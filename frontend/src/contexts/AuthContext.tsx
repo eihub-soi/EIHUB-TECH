@@ -1,10 +1,9 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
 import { Profile, UserRole } from "../types";
 import { mockEngine } from "../services/mockEngine";
-import { d1, isD1Configured } from "../lib/d1_client";
+import { d1, fetchCurrentUserProfile, isD1Configured } from "../lib/d1_client";
 import {
   auth as firebaseAuth,
-  db as firestoreDb,
   isFirebaseConfigured,
 } from "../firebase/client";
 import {
@@ -15,9 +14,9 @@ import {
   signInWithPopup,
   updateProfile,
 } from "firebase/auth";
-import { doc, getDoc, setDoc } from "firebase/firestore";
 import { apiRequest } from "../utils/api";
 import { validateEmail } from "../utils/emailValidation";
+import { useTenant } from "./TenantContext";
 
 interface AuthContextType {
   user: Profile | null;
@@ -46,12 +45,21 @@ const isUUID = (str: string): boolean => {
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
+  const { tenant } = useTenant();
   const demoProfiles = mockEngine.getProfiles();
 
-  // Load saved user from localStorage if authenticated
+  const clearAuthStorage = () => {
+    localStorage.removeItem("ei_hub_auth_token");
+    localStorage.removeItem("ei_hub_active_user_id");
+    localStorage.removeItem("ei_hub_active_user_profile");
+    localStorage.removeItem("ei_hub_profiles_v2");
+    localStorage.removeItem("d1_auth_session");
+    sessionStorage.clear();
+  };
+
+  // Load saved user from localStorage only if a verified Firebase user or explicit dev mock session exists
   const getSavedUser = (): Profile | null => {
-    const token = localStorage.getItem("ei_hub_auth_token");
-    if (!token && !mockEngine.isMockEnabled()) {
+    if (!firebaseAuth?.currentUser && !mockEngine.isMockEnabled()) {
       return null;
     }
     const savedId = localStorage.getItem("ei_hub_active_user_id");
@@ -61,7 +69,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       );
       if (savedProfileStr) {
         try {
-          return JSON.parse(savedProfileStr);
+          const parsed = JSON.parse(savedProfileStr);
+          if (parsed && parsed.tenant_id && parsed.tenant_id !== tenant.tenant_id) {
+            clearAuthStorage();
+            return null;
+          }
+          return parsed;
         } catch (e) {
           // ignore
         }
@@ -135,13 +148,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         
         try {
           if (fbUser) {
-            try {
-              const token = await fbUser.getIdToken();
-              localStorage.setItem("ei_hub_auth_token", token);
-            } catch {
-              // Ignore token fetch error
-            }
-
             if (fbUser.email && !validateEmail(fbUser.email).isValid) {
               try {
                 await fbUser.delete();
@@ -151,21 +157,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               await firebaseSignOut(firebaseAuth!);
               if (isMountedRef.current) {
                 setUser(null);
-                localStorage.removeItem("ei_hub_auth_token");
-                localStorage.removeItem("ei_hub_active_user_id");
-                localStorage.removeItem("ei_hub_active_user_profile");
+                clearAuthStorage();
                 setIsLoading(false);
               }
               return;
             }
             let profile = null;
+            let authRejected = false;
             try {
               profile = await fetchProfileWithRetry(controller.signal);
-            } catch {
-              // Ignore profile query error
+            } catch (err: any) {
+              const msg = String(err?.message || "");
+              if (
+                msg.includes("Unauthorized") ||
+                msg.includes("Forbidden") ||
+                msg.includes("deactivated") ||
+                msg.includes("401") ||
+                msg.includes("403")
+              ) {
+                authRejected = true;
+              }
             }
 
-            // Local fallback if FastAPI query failed (only in mock mode)
+            if (authRejected) {
+              try {
+                await firebaseSignOut(firebaseAuth!);
+              } catch {
+                // Ignore signout error
+              }
+              if (isMountedRef.current) {
+                setUser(null);
+                clearAuthStorage();
+                setIsLoading(false);
+              }
+              return;
+            }
+
+            // Local fallback if FastAPI query failed (only in dev mock mode)
             if (!profile && !controller.signal.aborted && mockEngine.isMockEnabled()) {
               const localProfiles = mockEngine.getProfiles();
               profile =
@@ -178,6 +206,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             }
 
             if (profile && !controller.signal.aborted) {
+              if (profile.is_active === false) {
+                try {
+                  await firebaseSignOut(firebaseAuth!);
+                } catch {}
+                if (isMountedRef.current) {
+                  setUser(null);
+                  clearAuthStorage();
+                }
+                return;
+              }
               const fullProfile = {
                 ...profile,
                 email: profile.email || fbUser.email || "",
@@ -206,16 +244,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                   // Safe silent fail
                 }
               }
+            } else if (!profile && !controller.signal.aborted && !mockEngine.isMockEnabled()) {
+              if (isMountedRef.current) {
+                setUser(null);
+                clearAuthStorage();
+              }
             }
           } else {
             // No fbUser
             if (isMountedRef.current) {
               setUser(null);
-              localStorage.removeItem("ei_hub_auth_token");
-              localStorage.removeItem("ei_hub_active_user_id");
-              localStorage.removeItem("ei_hub_active_user_profile");
-              localStorage.removeItem("ei_hub_profiles_v2");
-              localStorage.removeItem("d1_auth_session");
+              clearAuthStorage();
             }
           }
         } catch {
@@ -242,17 +281,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             data: { session },
           } = await d1.auth.getSession();
           if (session?.user) {
-            const { data } = await d1
-              .from("profiles")
-              .select("*")
-              .eq("id", session.user.id)
-              .single();
+            const { data, error } = await fetchCurrentUserProfile();
             if (data) {
               setUser(data as Profile);
               localStorage.setItem(
                 "ei_hub_active_user_profile",
                 JSON.stringify(data),
               );
+            } else if (error?.status === 401 || error?.status === 403 || error?.status === 404) {
+              await d1.auth.signOut();
+              localStorage.removeItem("ei_hub_auth_token");
+              localStorage.removeItem("ei_hub_active_user_id");
+              localStorage.removeItem("ei_hub_active_user_profile");
+              setUser(null);
             }
           }
         } catch {
@@ -267,19 +308,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       const { data: authListener } = d1.auth.onAuthStateChange(
         (event, session) => {
           if (session?.user) {
-            d1.from("profiles")
-              .select("*")
-              .eq("id", session.user.id)
-              .single()
-              .then(({ data }) => {
-                if (data) {
-                  setUser(data as Profile);
-                  localStorage.setItem(
-                    "ei_hub_active_user_profile",
-                    JSON.stringify(data),
-                  );
-                }
-              });
+            fetchCurrentUserProfile().then(({ data, error }) => {
+              if (data) {
+                setUser(data as Profile);
+                localStorage.setItem(
+                  "ei_hub_active_user_profile",
+                  JSON.stringify(data),
+                );
+              } else if (error?.status === 401 || error?.status === 403 || error?.status === 404) {
+                d1.auth.signOut();
+                localStorage.removeItem("ei_hub_auth_token");
+                localStorage.removeItem("ei_hub_active_user_id");
+                localStorage.removeItem("ei_hub_active_user_profile");
+                setUser(null);
+              }
+            });
           }
         },
       );
@@ -293,6 +336,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const switchRole = (newRole: UserRole) => {
+    if (!mockEngine.isMockEnabled()) {
+      return;
+    }
     const target = demoProfiles.find((p) => p.role === newRole);
     if (target) {
       const oldRole = user?.role;
@@ -340,12 +386,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
         if (userCredential?.user) {
           const t1 = performance.now();
-          try {
-            const token = await userCredential.user.getIdToken();
-            localStorage.setItem("ei_hub_auth_token", token);
-          } catch {
-            // Ignore token error
-          }
 
           let profile = null;
           try {
@@ -354,7 +394,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             // Fallback lookup
           }
 
-          if (!profile) {
+          if (!profile && mockEngine.isMockEnabled()) {
             const localProfiles = mockEngine.getProfiles();
             profile =
               localProfiles.find(
@@ -479,11 +519,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           throw new Error("Invalid ID/password");
         }
 
-        const { data: profile } = await d1
-          .from("profiles")
-          .select("*")
-          .eq("id", authData.user.id)
-          .single();
+        const { data: profile, error: profileError } = await fetchCurrentUserProfile();
+        if (profileError) {
+          d1.auth.signOut();
+          localStorage.removeItem("ei_hub_auth_token");
+          localStorage.removeItem("ei_hub_active_user_id");
+          localStorage.removeItem("ei_hub_active_user_profile");
+          setUser(null);
+          throw new Error(profileError.status === 403 ? profileError.message : "Invalid ID/password");
+        }
 
         if (profile) {
           if (profile.role !== role) {
@@ -504,7 +548,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         } else {
           throw new Error("Invalid ID/password");
         }
-      } else {
+      } else if (mockEngine.isMockEnabled()) {
         const credentials = JSON.parse(
           localStorage.getItem("ei_hub_mock_credentials") || "{}",
         );
@@ -532,6 +576,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           "ei_hub_active_user_profile",
           JSON.stringify(found),
         );
+      } else {
+        throw new Error("Authentication service is not configured.");
       }
     } catch (err: any) {
       if (
@@ -588,7 +634,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         );
       }
 
-      if (!profile) {
+      if (!profile && mockEngine.isMockEnabled()) {
         const localProfiles = mockEngine.getProfiles();
         profile =
           localProfiles.find(
@@ -599,6 +645,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           ) || null;
       }
 
+      if (profile && profile.is_active === false) {
+        await firebaseSignOut(firebaseAuth);
+        clearAuthStorage();
+        throw new Error("Account has been deactivated. Access denied.");
+      }
+
       if (profile && profile.role !== "student") {
         await firebaseSignOut(firebaseAuth);
         throw new Error(
@@ -607,37 +659,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       }
 
       if (!profile) {
-        // Create new profile record for first-time Google sign-up
+        // Create new profile record for first-time Google sign-up via authoritative FastAPI/D1 backend
+        // (Firestore authorization profile is provisioned server-side by Admin SDK after D1 sync, never by client)
         const newProfileId = crypto.randomUUID();
 
-        // 1. Insert into Firebase Firestore if configured
-        if (isFirebaseConfigured && firestoreDb) {
-          try {
-            await setDoc(doc(firestoreDb, "profiles", newProfileId), {
-              id: newProfileId,
-              firebase_uid: user.uid,
-              email: user.email || undefined,
-              full_name: user.displayName || "Google User",
-              role: "student",
-              department: "Electronics & Communication Engineering",
-              phone: user.phoneNumber || "",
-              register_number: `7117${Math.floor(21100000 + Math.random() * 900000)}`,
-              is_active: true,
-              created_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            });
-            console.log(
-              "[AuthContext] Auto-saved new Google user profile to Firebase Firestore",
-            );
-          } catch (firestoreErr) {
-            console.error(
-              "[AuthContext] Error auto-saving new Google user profile to Firestore:",
-              firestoreErr,
-            );
-          }
-        }
-
-        // 2. Sync Google profile with FastAPI backend
+        // Sync Google profile with FastAPI backend
         try {
           profile = await apiRequest("/api/profiles/sync", {
             timeout: 5000,
@@ -724,12 +750,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       d1.auth.signOut();
     }
     setUser(null);
-    localStorage.removeItem("ei_hub_auth_token");
-    localStorage.removeItem("ei_hub_active_user_id");
-    localStorage.removeItem("ei_hub_active_user_profile");
-    localStorage.removeItem("ei_hub_profiles_v2");
-    localStorage.removeItem("d1_auth_session");
+    clearAuthStorage();
   };
+
+  useEffect(() => {
+    const handleInvalidAuth = () => {
+      if (isFirebaseConfigured && firebaseAuth) {
+        firebaseSignOut(firebaseAuth).catch(() => {});
+      }
+      setUser(null);
+      clearAuthStorage();
+    };
+    window.addEventListener("ei_hub_auth_invalid", handleInvalidAuth);
+    return () => {
+      window.removeEventListener("ei_hub_auth_invalid", handleInvalidAuth);
+    };
+  }, []);
 
   useEffect(() => {
     if (user?.id) {

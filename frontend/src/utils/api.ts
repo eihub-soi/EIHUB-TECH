@@ -22,20 +22,18 @@ export const getAuthHeaders = async (forceRefresh = false): Promise<Record<strin
       try {
         const token = await firebaseAuth.currentUser.getIdToken(forceRefresh);
         if (token) {
-          localStorage.setItem("ei_hub_auth_token", token);
           headers["Authorization"] = `Bearer ${token}`;
           return headers;
         }
       } catch {
-        // Safe silent fallback to cached token
+        // Token retrieval failed (expired/revoked)
       }
     }
   }
 
-  const cachedToken = localStorage.getItem("ei_hub_auth_token");
-  if (cachedToken) {
-    headers["Authorization"] = `Bearer ${cachedToken}`;
-  } else {
+  // Only allow raw ID fallback in explicit non-production mock mode
+  const isProd = import.meta.env.PROD || import.meta.env.MODE === "production";
+  if (!isProd && import.meta.env.VITE_ENABLE_MOCK_ENGINE === "true") {
     const savedId = localStorage.getItem("ei_hub_active_user_id");
     if (savedId) {
       headers["Authorization"] = `Bearer ${savedId}`;
@@ -50,6 +48,15 @@ export const getAuthHeaders = async (forceRefresh = false): Promise<Record<strin
  * Trailing slashes are stripped.
  */
 export const getApiBaseUrl = (): string => {
+  // In production or non-localhost origins, always use same-origin relative /api/*
+  // so requests route through Vercel Edge Middleware and cannot bypass tenant signing.
+  const isProd = import.meta.env.PROD || import.meta.env.MODE === "production";
+  const isLocalHost =
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+  if (isProd || (typeof window !== "undefined" && !isLocalHost)) {
+    return "";
+  }
   const url = import.meta.env.VITE_API_BASE_URL;
   return url && typeof url === "string" ? url.trim().replace(/\/+$/, "") : "";
 };
@@ -108,12 +115,14 @@ export const apiRequest = async (
           },
         };
         const retryResponse = await fetch(targetUrl, retryOptions);
-        if (retryResponse.ok) {
-          response = retryResponse;
-        }
+        response = retryResponse;
       } catch {
         // Fall through to standard error handling
       }
+    }
+
+    if (response.status === 401 && typeof window !== "undefined") {
+      window.dispatchEvent(new Event("ei_hub_auth_invalid"));
     }
 
     if (!response.ok) {

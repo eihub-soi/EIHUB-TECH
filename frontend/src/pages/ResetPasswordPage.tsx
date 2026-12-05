@@ -1,21 +1,13 @@
 import React, { useState, useEffect } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import {
-  getAuth,
   verifyPasswordResetCode,
   confirmPasswordReset,
-  signInWithEmailAndPassword,
-  updatePassword,
-  createUserWithEmailAndPassword,
-  signOut,
 } from "firebase/auth";
-import { initializeApp, deleteApp } from "firebase/app";
 import {
-  firebaseConfig,
   auth as firebaseAuth,
   isFirebaseConfigured,
 } from "../firebase/client";
-import { d1, isD1Configured, client as d1Client } from "../lib/d1_client";
 import { toast } from "sonner";
 import {
   KeyRound,
@@ -31,10 +23,8 @@ export const ResetPasswordPage: React.FC = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
-  // Search parameters for either standard Firebase link or custom token link
+  // Standard Firebase password reset OOB code
   const oobCode = searchParams.get("oobCode") || "";
-  const emailParam = searchParams.get("email") || "";
-  const tokenParam = searchParams.get("token") || "";
 
   const [email, setEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -46,96 +36,43 @@ export const ResetPasswordPage: React.FC = () => {
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
 
-  // 1. Verify reset code / token on mount
+  // 1. Verify Firebase OOB reset code on mount (no Admin session or /api/query required)
   useEffect(() => {
     const verifyReset = async () => {
-      // Scenario A: Custom token validation via D1
-      if (emailParam && tokenParam) {
-        if (!isD1Configured) {
-          setErrorMessage("Database connection is not configured.");
-          setIsValidating(false);
-          return;
-        }
-
-        const emailValidation = validateEmail(emailParam.trim());
-        if (!emailValidation.isValid) {
-          setErrorMessage(
-            emailValidation.error ||
-              "Please enter a valid email address format.",
-          );
-          setIsValidating(false);
-          return;
-        }
-
-        try {
-          const res = await d1Client.execute({
-            sql: "SELECT token, expires_at FROM password_resets WHERE email = ?",
-            args: [emailParam.trim()],
-          });
-
-          const row = res.rows && res.rows.length > 0 ? res.rows[0] : null;
-
-          if (!row) {
-            setErrorMessage(
-              "This password reset link is invalid or has already been used.",
-            );
-          } else if (row.token !== tokenParam) {
-            setErrorMessage("The password reset token is incorrect.");
-          } else if (new Date(row.expires_at as string) < new Date()) {
-            setErrorMessage(
-              "This password reset link has expired. Please request a new link.",
-            );
-          } else {
-            setEmail(emailParam.trim());
-          }
-        } catch (err) {
-          console.error(
-            "[ResetPassword] Custom token verification failed:",
-            err,
-          );
-          setErrorMessage("Failed to verify reset token. Please try again.");
-        } finally {
-          setIsValidating(false);
-        }
+      if (!oobCode) {
+        setErrorMessage(
+          "No password reset verification code found in the link. Please request a new password reset link.",
+        );
+        setIsValidating(false);
         return;
       }
 
-      // Scenario B: Standard Firebase OOB code validation
-      if (oobCode) {
-        if (!isFirebaseConfigured || !firebaseAuth) {
-          setErrorMessage("Firebase Authentication is not configured.");
-          setIsValidating(false);
-          return;
-        }
-
-        try {
-          const userEmail = await verifyPasswordResetCode(
-            firebaseAuth,
-            oobCode,
-          );
-          setEmail(userEmail);
-        } catch (err: any) {
-          console.error("Error verifying Firebase reset code:", err);
-          setErrorMessage(
-            err.code === "auth/expired-action-code"
-              ? "This password reset link has expired. Please contact your administrator to request a new link."
-              : "The password reset link is invalid or has already been used.",
-          );
-        } finally {
-          setIsValidating(false);
-        }
+      if (!isFirebaseConfigured || !firebaseAuth) {
+        setErrorMessage("Firebase Authentication is not configured.");
+        setIsValidating(false);
         return;
       }
 
-      // Default: No verification details provided
-      setErrorMessage(
-        "No password reset verification parameters found in the link.",
-      );
-      setIsValidating(false);
+      try {
+        const userEmail = await verifyPasswordResetCode(
+          firebaseAuth,
+          oobCode,
+        );
+        setEmail(userEmail);
+      } catch (err: any) {
+        console.error("Error verifying Firebase reset code:", err);
+        setErrorMessage(
+          err.code === "auth/expired-action-code"
+            ? "This password reset link has expired. Please request a new link."
+            : "The password reset link is invalid or has already been used.",
+        );
+      } finally {
+        setIsValidating(false);
+      }
     };
 
     verifyReset();
-  }, [oobCode, emailParam, tokenParam]);
+  }, [oobCode]);
 
   // 2. Perform reset and sync
   const handleResetSubmit = async (e: React.FormEvent) => {
@@ -154,148 +91,24 @@ export const ResetPasswordPage: React.FC = () => {
       return;
     }
 
+    if (!isFirebaseConfigured || !firebaseAuth || !oobCode) {
+      toast.error("Password reset session is invalid or Firebase is not configured.");
+      return;
+    }
+
     setIsResetting(true);
     try {
-      if (emailParam && tokenParam) {
-        // Direct Flow: Custom token synchronization
-
-        // Fetch target user's old credentials
-        let oldPassword = null;
-
-        // Direct write / sync in Firebase Auth
-        if (isFirebaseConfigured) {
-          const finalCheck = validateEmail(email);
-          if (!finalCheck.isValid) {
-            throw new Error(finalCheck.error);
-          }
-          const tempAppName = `temp-auth-reset-${Date.now()}`;
-          let tempApp = null;
-          try {
-            tempApp = initializeApp(firebaseConfig, tempAppName);
-            const tempAuth = getAuth(tempApp);
-
-            if (oldPassword) {
-              // Sign in and update password
-              try {
-                const finalCheckInner = validateEmail(email);
-                if (!finalCheckInner.isValid) {
-                  throw new Error(finalCheckInner.error);
-                }
-                const userCredential = await signInWithEmailAndPassword(
-                  tempAuth,
-                  email,
-                  oldPassword,
-                );
-                if (userCredential.user) {
-                  await updatePassword(userCredential.user, newPassword);
-                  console.log(
-                    "[ResetPassword] Updated password directly in Firebase Auth",
-                  );
-                }
-              } catch (signInErr: any) {
-                // If login fails, provision the user directly as a fallback
-                console.warn(
-                  "[ResetPassword] Temporary sign-in failed, attempting direct creation:",
-                  signInErr.message || signInErr,
-                );
-                try {
-                  const finalCheckInner2 = validateEmail(email);
-                  if (!finalCheckInner2.isValid) {
-                    throw new Error(finalCheckInner2.error);
-                  }
-                  await createUserWithEmailAndPassword(
-                    tempAuth,
-                    email,
-                    newPassword,
-                  );
-                } catch (createErr: any) {
-                  if (createErr.code !== "auth/email-already-in-use") {
-                    throw createErr;
-                  }
-                }
-              }
-            } else {
-              // Fallback direct provision if no old credentials stored
-              try {
-                const finalCheckInner3 = validateEmail(email);
-                if (!finalCheckInner3.isValid) {
-                  throw new Error(finalCheckInner3.error);
-                }
-                await createUserWithEmailAndPassword(
-                  tempAuth,
-                  email,
-                  newPassword,
-                );
-              } catch (createErr: any) {
-                if (createErr.code !== "auth/email-already-in-use") {
-                  throw createErr;
-                }
-              }
-            }
-            if (tempAuth.currentUser) {
-              await signOut(tempAuth);
-            }
-          } catch (firebaseErr: any) {
-            console.error(
-              "[ResetPassword] Firebase sync failed during custom token update:",
-              firebaseErr,
-            );
-            throw new Error(
-              `Failed to sync password in Firebase Authentication: ${firebaseErr.message}`,
-            );
-          } finally {
-            if (tempApp) {
-              try {
-                await deleteApp(tempApp);
-              } catch (e) {}
-            }
-          }
-        }
-
-        // Update D1 credentials
-        if (isD1Configured) {
-          const { error } = await d1.auth.resetPassword(email, newPassword);
-          if (error) {
-            console.error(
-              "[ResetPassword] Failed to update password in D1:",
-              error,
-            );
-            throw new Error(`D1 Error: ${error.message}`);
-          }
-
-          // Clear the reset token from database
-          await d1Client.execute({
-            sql: "DELETE FROM password_resets WHERE email = ?",
-            args: [email],
-          });
-        }
-      } else {
-        // Fallback: Standard Firebase OOB Code Reset
-        if (isFirebaseConfigured && firebaseAuth) {
-          await confirmPasswordReset(firebaseAuth, oobCode, newPassword);
-        }
-
-        // Update D1 credentials
-        if (isD1Configured && email) {
-          const { error } = await d1.auth.resetPassword(email, newPassword);
-          if (error) {
-            console.warn(
-              "[ResetPassword] Warning updating password in D1:",
-              error.message || error,
-            );
-          }
-        }
-      }
+      await confirmPasswordReset(firebaseAuth, oobCode, newPassword);
 
       // Ensure legacy mock credentials cache is purged
       try {
         localStorage.removeItem("ei_hub_mock_credentials");
-      } catch (e) {
+      } catch {
         // ignore
       }
 
       setSuccessMessage(
-        "Your password has been successfully reset and synchronized across all portals!",
+        "Your password has been successfully reset! You can now sign in with your new password.",
       );
       toast.success("Password reset successfully!");
 

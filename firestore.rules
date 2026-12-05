@@ -2,19 +2,91 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // -------------------------------------------------------------------------
+    // =========================================================================
+    // Assumed Data Model
+    // =========================================================================
+    //
+    // Note: Cloudflare D1 (via FastAPI) is the authoritative database for
+    // profiles, inventory, requests, purchase orders, notifications, and audit
+    // logs. Firestore is used as a secondary store for student profile sync.
+    //
+    // Collection: profiles
+    // Document ID: Firebase UID (request.auth.uid)
+    // Fields:
+    //   - id: string (required, 1..128 chars, immutable)
+    //   - firebase_uid: string (required, 1..128 chars, immutable)
+    //   - email: string (optional, <= 254 chars, valid email, immutable)
+    //   - full_name: string (required, 1..150 chars)
+    //   - role: string (required, 'student'|'faculty'|'admin'|'super_admin', immutable for non-admins)
+    //   - is_active: bool (required, immutable for non-admins)
+    //   - department: string (optional, <= 150 chars)
+    //   - phone: string (optional, <= 30 chars)
+    //   - register_number: string (optional, <= 64 chars)
+    //   - roll_number: string (optional, <= 64 chars)
+    //   - institution: string (optional, <= 150 chars)
+    //   - username: string (optional, <= 100 chars)
+    //   - created_at: string | timestamp (optional, immutable)
+    //   - updated_at: string | timestamp (optional)
+    //
+    // Collection: components
+    // Document ID: string (componentId)
+    // Fields: Inventory metadata managed by Faculty/Admin.
+    //
+    // Collection: requests
+    // Document ID: string (requestId)
+    // Fields:
+    //   - student_id: string (required, == request.auth.uid on create, 1..128 chars)
+    //   - student_email: string (optional, <= 254 chars, == request.auth.token.email on create)
+    //   - component_id: string (required, 1..128 chars)
+    //   - quantity: int (required, > 0)
+    //   - status: string (required, == 'pending' on create)
+    //   - notes: string (optional, <= 1000 chars)
+    //   - purpose: string (optional, <= 1000 chars)
+    //   - return_requested_at: string | timestamp (optional)
+    //   - created_at: string | timestamp (optional)
+    //   - updated_at: string | timestamp (optional)
+    //
+    // Collection: purchase_orders
+    // Document ID: string (poId)
+    // Fields: Procurement & OCR purchase orders managed by Faculty/Admin.
+    //
+    // Collection: notifications
+    // Document ID: string (notificationId)
+    // Fields:
+    //   - user_id: string (required, UID or email of recipient, 1..254 chars)
+    //   - title: string (optional, <= 200 chars)
+    //   - message: string (optional, <= 2000 chars)
+    //   - is_read: bool (required)
+    //   - type: string (optional, <= 64 chars)
+    //   - created_at: string | timestamp (optional)
+    //
+    // Collection: activity_logs
+    // Document ID: string (logId)
+    // Fields: Immutable audit trail (server/D1 authoritative; client writes denied).
+    //
+    // =========================================================================
+
+    // =========================================================================
     // HELPER FUNCTIONS
-    // -------------------------------------------------------------------------
+    // =========================================================================
 
     // Returns true if the user is authenticated via Firebase Auth
     function isAuthenticated() {
       return request.auth != null;
     }
 
-    // Returns true if the user email ends with an official institutional domain
+    // Returns true if the user has a verified email ending with an official institutional domain
     function isOfficialDomain() {
       return isAuthenticated() &&
-        (request.auth.token.email.endsWith("@kgkite.ac.in") || request.auth.token.email.endsWith("@kgisl.com"));
+        request.auth.token.email != null &&
+        request.auth.token.email is string &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email.matches("^[^@\\s]+@(kgkite\\.ac\\.in|kgisl\\.com)$");
+    }
+
+    // Returns true if a profile document keyed by request.auth.uid exists
+    function userProfileExists() {
+      return exists(/databases/$(database)/documents/profiles/$(request.auth.uid));
     }
 
     // Retrieves user profile document from Firestore
@@ -22,97 +94,194 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data;
     }
 
-    // Role verification functions (checks Auth custom claims first, falls back to profile doc)
+    // Returns true if the user's Firestore profile exists and is active
+    function isActiveUser() {
+      return isAuthenticated() &&
+        userProfileExists() &&
+        getUserData().is_active == true;
+    }
+
+    // Role verification functions (active Firestore profile is authoritative; optional custom claim must match)
+    function hasConsistentRoleClaim(expectedRoles) {
+      return !('role' in request.auth.token) ||
+        request.auth.token.role == null ||
+        request.auth.token.role in expectedRoles;
+    }
+
     function isAdmin() {
-      return isAuthenticated() && (
-        request.auth.token.role == "admin" ||
-        request.auth.token.role == "super_admin" ||
-        (exists(/databases/$(database)/documents/profiles/$(request.auth.uid)) &&
-          (getUserData().role == "admin" || getUserData().role == "super_admin"))
-      );
+      return isActiveUser() &&
+        getUserData().role in ["admin", "super_admin"] &&
+        hasConsistentRoleClaim(["admin", "super_admin"]);
     }
 
     function isFacultyOrAdmin() {
-      return isAuthenticated() && (
-        isAdmin() ||
-        request.auth.token.role == "faculty" ||
-        (exists(/databases/$(database)/documents/profiles/$(request.auth.uid)) &&
-          getUserData().role == "faculty")
+      return isActiveUser() && (
+        isAdmin() || (
+          getUserData().role == "faculty" &&
+          hasConsistentRoleClaim(["faculty"])
+        )
       );
     }
 
     function isOwner(userId) {
-      return isAuthenticated() && (request.auth.uid == userId || request.auth.token.email == userId);
+      return isAuthenticated() && (
+        request.auth.uid == userId ||
+        (request.auth.token.email != null && request.auth.token.email == userId)
+      );
     }
 
-    // -------------------------------------------------------------------------
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidOptionalString(field, minLen, maxLen) {
+      return !(field in request.resource.data) ||
+        (request.resource.data[field] is string &&
+         request.resource.data[field].size() >= minLen &&
+         request.resource.data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalTimestampOrString(field) {
+      return !(field in request.resource.data) ||
+        request.resource.data[field] is timestamp ||
+        (request.resource.data[field] is string && request.resource.data[field].size() <= 64);
+    }
+
+    // =========================================================================
+    // DOMAIN VALIDATORS
+    // =========================================================================
+
+    function isValidProfile(data) {
+      return hasRequiredFields(['id', 'firebase_uid', 'full_name', 'role', 'is_active']) &&
+        hasOnlyAllowedFields([
+          'id', 'firebase_uid', 'email', 'full_name', 'role', 'is_active',
+          'department', 'phone', 'register_number', 'roll_number',
+          'institution', 'username', 'created_at', 'updated_at'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 128 &&
+        data.firebase_uid is string && data.firebase_uid.size() >= 1 && data.firebase_uid.size() <= 128 &&
+        (!('email' in data) || isValidEmail(data.email)) &&
+        data.full_name is string && data.full_name.size() >= 1 && data.full_name.size() <= 150 &&
+        data.role in ['student', 'faculty', 'admin', 'super_admin'] &&
+        data.is_active is bool &&
+        isValidOptionalString('department', 0, 150) &&
+        isValidOptionalString('phone', 0, 30) &&
+        isValidOptionalString('register_number', 0, 64) &&
+        isValidOptionalString('roll_number', 0, 64) &&
+        isValidOptionalString('institution', 0, 150) &&
+        isValidOptionalString('username', 0, 100) &&
+        isValidOptionalTimestampOrString('created_at') &&
+        isValidOptionalTimestampOrString('updated_at');
+    }
+
+    function isValidBorrowRequestCreate(data) {
+      return hasRequiredFields(['student_id', 'component_id', 'quantity', 'status']) &&
+        hasOnlyAllowedFields([
+          'student_id', 'student_email', 'component_id', 'quantity',
+          'status', 'notes', 'purpose', 'created_at', 'updated_at'
+        ]) &&
+        data.student_id is string &&
+        data.student_id == request.auth.uid &&
+        data.student_id.size() >= 1 &&
+        data.student_id.size() <= 128 &&
+        data.component_id is string &&
+        data.component_id.size() >= 1 &&
+        data.component_id.size() <= 128 &&
+        data.quantity is int &&
+        data.quantity > 0 &&
+        data.status == 'pending' &&
+        (!('student_email' in data) ||
+          (isValidEmail(data.student_email) &&
+           request.auth.token.email != null &&
+           data.student_email == request.auth.token.email)) &&
+        isValidOptionalString('notes', 0, 1000) &&
+        isValidOptionalString('purpose', 0, 1000) &&
+        isValidOptionalTimestampOrString('created_at') &&
+        isValidOptionalTimestampOrString('updated_at');
+    }
+
+    function isValidNotification(data) {
+      return hasRequiredFields(['user_id', 'is_read']) &&
+        hasOnlyAllowedFields(['user_id', 'title', 'message', 'is_read', 'type', 'created_at']) &&
+        data.user_id is string && data.user_id.size() >= 1 && data.user_id.size() <= 254 &&
+        data.is_read is bool &&
+        isValidOptionalString('title', 0, 200) &&
+        isValidOptionalString('message', 0, 2000) &&
+        isValidOptionalString('type', 0, 64) &&
+        isValidOptionalTimestampOrString('created_at');
+    }
+
+    // =========================================================================
     // PROFILES COLLECTION
-    // -------------------------------------------------------------------------
+    // =========================================================================
     match /profiles/{profileId} {
       // Users can read their own profile; Faculty/Admin can read any profile
-      allow read: if isAuthenticated() && (
+      allow read: if isAuthenticated() && isActiveUser() && (
         isOwner(profileId) ||
         resource.data.id == request.auth.uid ||
         resource.data.firebase_uid == request.auth.uid ||
         isFacultyOrAdmin()
       );
 
-      // New users can create their initial profile document (Must be official domain & role student unless created by Admin)
-      allow create: if isAuthenticated() && isOfficialDomain() && (
-        request.resource.data.firebase_uid == request.auth.uid ||
-        request.resource.data.id == request.auth.uid ||
-        isAdmin()
-      ) && (
-        isAdmin() ||
-        request.resource.data.role == "student" ||
-        !('role' in request.resource.data)
-      );
+      // No client (not even Admin client) may create profile documents; only trusted backend Firebase Admin SDK may provision profiles
+      allow create: if false;
 
-      // Users can update non-privileged fields on their own profile; Admins can update anything
-      allow update: if isAuthenticated() && (
-        isAdmin() || (
-          isOwner(profileId) &&
-          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'is_active'])
-        )
-      );
+      // Active owners or Admins can update non-protected fields on valid profiles; security-sensitive authority fields are immutable for all clients
+      allow update: if isAuthenticated() && isValidProfile(request.resource.data) && isActiveUser() && (isOwner(profileId) || resource.data.firebase_uid == request.auth.uid || isAdmin()) && areImmutableFieldsUnchanged(['role', 'is_active', 'firebase_uid', 'id', 'email', 'created_at']);
 
-      // Deletion is restricted to Admins only
-      allow delete: if isAdmin();
+      // No client (not even Admin client) may delete profile documents; deletion and deactivation must go through the FastAPI backend / Firebase Admin SDK
+      allow delete: if false;
     }
 
-    // -------------------------------------------------------------------------
+    // =========================================================================
     // COMPONENTS INVENTORY COLLECTION
-    // -------------------------------------------------------------------------
+    // =========================================================================
     match /components/{componentId} {
-      // Inventory components are visible to all authenticated users
-      allow read: if isAuthenticated();
+      // Inventory components are visible to all active authenticated users
+      allow read: if isAuthenticated() && isActiveUser();
 
       // Only Faculty and Administrators can add, modify, or adjust component inventory
       allow create, update, delete: if isFacultyOrAdmin();
     }
 
-    // -------------------------------------------------------------------------
+    // =========================================================================
     // BORROW REQUESTS COLLECTION
-    // -------------------------------------------------------------------------
+    // =========================================================================
     match /requests/{requestId} {
       // Students can read their own requests; Faculty/Admin can read all requests
-      allow read: if isAuthenticated() && (
+      allow read: if isAuthenticated() && isActiveUser() && (
         resource.data.student_id == request.auth.uid ||
-        resource.data.student_email == request.auth.token.email ||
+        (request.auth.token.email != null && resource.data.student_email == request.auth.token.email) ||
         isFacultyOrAdmin()
       );
 
-      // Students can create requests for themselves with status 'pending'
-      allow create: if isAuthenticated() && isOfficialDomain() && (
+      // Official-domain students can create requests for themselves with status 'pending'
+      allow create: if isOfficialDomain() && isActiveUser() &&
         request.resource.data.student_id == request.auth.uid &&
-        request.resource.data.status == "pending"
-      );
+        isValidBorrowRequestCreate(request.resource.data);
 
-      // Faculty/Admin can approve/reject/process returns; Students can initiate return request
-      allow update: if isAuthenticated() && (
+      // Faculty/Admin can approve/reject/process returns; Students can initiate return request on own record
+      allow update: if isAuthenticated() && isActiveUser() && (
         isFacultyOrAdmin() || (
           resource.data.student_id == request.auth.uid &&
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['return_requested_at', 'notes', 'updated_at'])
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['return_requested_at', 'notes', 'updated_at']) &&
+          isValidOptionalString('notes', 0, 1000) &&
+          isValidOptionalTimestampOrString('return_requested_at') &&
+          isValidOptionalTimestampOrString('updated_at')
         )
       );
 
@@ -120,39 +289,55 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // -------------------------------------------------------------------------
+    // =========================================================================
     // PURCHASE ORDERS & OCR PROCUREMENT COLLECTION
-    // -------------------------------------------------------------------------
+    // =========================================================================
     match /purchase_orders/{poId} {
       // Access to procurement purchase orders is restricted to Administrators & Faculty
       allow read, write: if isFacultyOrAdmin();
     }
 
-    // -------------------------------------------------------------------------
+    // =========================================================================
     // NOTIFICATIONS COLLECTION
-    // -------------------------------------------------------------------------
+    // =========================================================================
     match /notifications/{notificationId} {
-      // Users can read and update (e.g. mark as read) their own notifications
-      allow read, update: if isAuthenticated() && (
+      // Users can read their own notifications
+      allow read: if isAuthenticated() && isActiveUser() && (
         resource.data.user_id == request.auth.uid ||
-        resource.data.user_id == request.auth.token.email
+        (request.auth.token.email != null && resource.data.user_id == request.auth.token.email)
       );
 
-      // System or Admins can create notifications
-      allow create: if isAuthenticated();
+      // Only Admins can create notifications (backend D1 / Admin SDK handles system notifications)
+      allow create: if isAdmin() && isValidNotification(request.resource.data);
+
+      // Owners can only mark their own notifications as read; Admins can update valid notifications
+      allow update: if isAuthenticated() && isActiveUser() && isValidNotification(request.resource.data) && (
+        isAdmin() || (
+          (resource.data.user_id == request.auth.uid ||
+           (request.auth.token.email != null && resource.data.user_id == request.auth.token.email)) &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['is_read'])
+        )
+      );
+
+      // Deletion restricted to Admins
       allow delete: if isAdmin();
     }
 
-    // -------------------------------------------------------------------------
+    // =========================================================================
     // SYSTEM ACTIVITY / AUDIT LOGS
-    // -------------------------------------------------------------------------
+    // =========================================================================
     match /activity_logs/{logId} {
       // Audit logs can be read by Faculty and Administrators
       allow read: if isFacultyOrAdmin();
-      // Authenticated users can append audit entries for their own actions
-      allow create: if isAuthenticated();
-      allow update, delete: if false; // Audit logs are immutable once created
+      // Client writes denied: Cloudflare D1 (/api/activity-logs) is authoritative; Admin SDK bypasses rules
+      allow create, update, delete: if false;
     }
 
+    // =========================================================================
+    // DEFAULT DENY
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
   }
 }

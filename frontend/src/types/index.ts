@@ -22,6 +22,7 @@ export interface Profile {
   avatar_url?: string;
   is_active: boolean;
   firebase_uid?: string;
+  is_platform_admin?: boolean;
   created_at: string;
   updated_at: string;
   username?: string;
@@ -49,6 +50,7 @@ export interface ComponentItem {
 export interface BorrowRequest {
   id: string;
   request_code: string;
+  verification_token?: string;
   student_id: string;
   student_name?: string;
   student_register_no?: string;

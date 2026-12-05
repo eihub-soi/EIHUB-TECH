@@ -6,11 +6,13 @@ import { UserRole } from "../../types";
 interface ProtectedRouteProps {
   children: React.ReactNode;
   allowedRoles: UserRole[];
+  requirePlatformAdmin?: boolean;
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   children,
   allowedRoles,
+  requirePlatformAdmin = false,
 }) => {
   const { user, role, isLoading } = useAuth();
 
@@ -29,8 +31,14 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     return <Navigate to="/" replace />;
   }
 
+  if (requirePlatformAdmin && !user.is_platform_admin) {
+    if (role === "student") return <Navigate to="/student/dashboard" replace />;
+    if (role === "faculty") return <Navigate to="/faculty/dashboard" replace />;
+    return <Navigate to="/admin/dashboard" replace />;
+  }
+
   // If active user role is not allowed for this route group, redirect to their own home dashboard
-  if (!allowedRoles.includes(role)) {
+  if (!requirePlatformAdmin && !allowedRoles.includes(role)) {
     if (role === "student") return <Navigate to="/student/dashboard" replace />;
     if (role === "faculty") return <Navigate to="/faculty/dashboard" replace />;
     if (role === "admin") return <Navigate to="/admin/dashboard" replace />;

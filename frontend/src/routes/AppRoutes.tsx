@@ -77,6 +77,15 @@ const SystemSettings = lazy(() =>
 const ImportManager = lazy(() =>
   import("../pages/admin/ImportManager").then((m) => ({ default: m.ImportManager }))
 );
+const TenantWebsiteManager = lazy(() =>
+  import("../pages/admin/TenantWebsiteManager").then((m) => ({ default: m.TenantWebsiteManager }))
+);
+const PlatformDashboard = lazy(() =>
+  import("../pages/platform/PlatformDashboard").then((m) => ({ default: m.PlatformDashboard }))
+);
+const PublicWebsitePage = lazy(() =>
+  import("../pages/PublicWebsitePage").then((m) => ({ default: m.PublicWebsitePage }))
+);
 
 // Styled Loading Spinner Fallback Matching the Premium Theme
 const LoadingFallback = () => (
@@ -100,6 +109,10 @@ export const AppRoutes: React.FC = () => {
 
         {/* Public Receipt Verification */}
         <Route path="/verify-receipt/:requestCode" element={<VerifyReceipt />} />
+
+        {/* Public Tenant Website */}
+        <Route path="/site" element={<PublicWebsitePage />} />
+        <Route path="/website" element={<PublicWebsitePage />} />
 
         {/* Student Protected Routes */}
         <Route
@@ -164,8 +177,22 @@ export const AppRoutes: React.FC = () => {
           <Route path="reports/email" element={<EmailSendingPage />} />
           <Route path="requests" element={<PendingRequests />} />
           <Route path="settings" element={<SystemSettings />} />
+          <Route path="website" element={<TenantWebsiteManager />} />
           <Route path="imports" element={<ImportManager />} />
           <Route path="profile" element={<StudentProfile />} />
+        </Route>
+
+        {/* Central Platform Super Admin Routes */}
+        <Route
+          path="/platform"
+          element={
+            <ProtectedRoute allowedRoles={["admin"]} requirePlatformAdmin={true}>
+              <AppLayout />
+            </ProtectedRoute>
+          }
+        >
+          <Route index element={<Navigate to="/platform/dashboard" replace />} />
+          <Route path="dashboard" element={<PlatformDashboard />} />
         </Route>
 
         {/* Catch-all redirect to Landing */}

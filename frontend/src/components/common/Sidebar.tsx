@@ -21,6 +21,7 @@ import {
   Sparkles,
   Layers,
   ShoppingBag,
+  Globe,
 } from "lucide-react";
 
 interface SidebarProps {
@@ -349,6 +350,24 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                 <Settings className="w-4 h-4" />
                 <span>System Settings</span>
               </NavLink>
+
+              <NavLink
+                to="/admin/website"
+                className={({ isActive }) => getNavLinkClass(isActive)}
+              >
+                <Globe className="w-4 h-4" />
+                <span>Website & Branding</span>
+              </NavLink>
+
+              {user?.is_platform_admin && (
+                <NavLink
+                  to="/platform/dashboard"
+                  className={({ isActive }) => getNavLinkClass(isActive)}
+                >
+                  <ShieldCheck className="w-4 h-4 text-indigo-600" />
+                  <span>Super Admin</span>
+                </NavLink>
+              )}
 
               <NavLink
                 to="/admin/profile"

@@ -1,7 +1,5 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { client as d1Client, isD1Configured } from "../lib/d1_client";
-import { sendBrevoPasswordResetLink } from "../utils/brevoService";
 import { buildApiUrl } from "../utils/api";
 import { toast } from "sonner";
 import {
@@ -11,12 +9,6 @@ import {
   CheckCircle,
   RefreshCw,
 } from "lucide-react";
-import { sendPasswordResetEmail } from "firebase/auth";
-import {
-  auth as firebaseAuth,
-  isFirebaseConfigured,
-  firebaseConfig,
-} from "../firebase/client";
 import { validateEmail } from "../utils/emailValidation";
 
 export const ForgotPasswordPage: React.FC = () => {

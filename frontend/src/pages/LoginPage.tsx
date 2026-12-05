@@ -7,10 +7,9 @@ import { toast } from 'sonner';
 import { apiRequest } from '../utils/api';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 
-import { auth as firebaseAuth, db as firestoreDb, isFirebaseConfigured, firebaseConfig } from '../firebase/client';
+import { auth as firebaseAuth, isFirebaseConfigured, firebaseConfig } from '../firebase/client';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { createUserWithEmailAndPassword, sendPasswordResetEmail, getAuth } from 'firebase/auth';
-import { doc, setDoc } from 'firebase/firestore';
 import { sendBrevoOtp, verifyBrevoOtp } from '../utils/brevoService';
 import { EMAIL_REGEX, LOWERCASE_EMAIL_ERROR, hasUppercase, validateEmail } from '../utils/emailValidation';
 import {
@@ -315,31 +314,7 @@ export const LoginPage: React.FC = () => {
             }
             throw new Error('Registration failed: Could not persist profile in authoritative database. Please try again.');
           }
-
-          // 2. Insert profile record in Firebase Firestore if configured (secondary store)
-          if (firestoreDb) {
-            try {
-              await setDoc(doc(firestoreDb, 'profiles', profileId), {
-                id: profileId,
-                firebase_uid: userCredential.user.uid,
-                email: regEmail,
-                full_name: regFullName,
-                role: 'student',
-                department: regDepartment,
-                phone: regPhone,
-                register_number: regRegisterNumber,
-                roll_number: regRollNumber,
-                institution: regInstitution,
-                is_active: true,
-                created_at: new Date().toISOString(),
-                updated_at: new Date().toISOString(),
-                username: regUsername
-              });
-              console.log('[LoginPage] Successfully saved profile to Firebase Firestore');
-            } catch (firestoreErr) {
-              console.error('[LoginPage] Error writing profile to Firebase Firestore:', firestoreErr);
-            }
-          }
+          // Firestore authorization profile is provisioned server-side by FastAPI/Admin SDK after D1 creation.
         }
       } else {
         // Create new student profile in mockEngine
@@ -357,10 +332,11 @@ export const LoginPage: React.FC = () => {
           username: regUsername,
         });
 
-        // Store registration password in localStorage credentials registry
-        const credentials = JSON.parse(localStorage.getItem('ei_hub_mock_credentials') || '{}');
-        credentials[regEmail] = regPassword;
-        localStorage.setItem('ei_hub_mock_credentials', JSON.stringify(credentials));
+        if (!import.meta.env.PROD && import.meta.env.VITE_ENABLE_MOCK_ENGINE === 'true') {
+          const credentials = JSON.parse(localStorage.getItem('ei_hub_mock_credentials') || '{}');
+          credentials[regEmail] = regPassword;
+          localStorage.setItem('ei_hub_mock_credentials', JSON.stringify(credentials));
+        }
       }
 
       await loginWithEmail(regEmail, regPassword, 'student');

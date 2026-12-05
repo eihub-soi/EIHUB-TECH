@@ -13,6 +13,7 @@ import {
   INITIAL_PURCHASE_ORDERS,
 } from "./mockData";
 import { apiRequest } from "../utils/api";
+import { auth as firebaseAuth } from "../firebase/client";
 import { generateStudentReceiptPdf } from "../utils/pdfGenerator";
 
 const STORAGE_KEYS = {
@@ -33,13 +34,17 @@ class MockEngine {
     this.initStorage();
   }
 
+  private hasAuthSession(): boolean {
+    if (firebaseAuth?.currentUser) return true;
+    return this.isMockEnabled() && Boolean(localStorage.getItem("ei_hub_active_user_id"));
+  }
+
   /**
    * Synchronizes local storage data with the Python FastAPI backend
    */
   public async syncWithD1(force = false): Promise<void> {
-    // Check if token exists before trying to sync to prevent 401 spam when logged out
-    const token = localStorage.getItem("ei_hub_auth_token");
-    if (!token) return;
+    // Check if an authenticated session exists before trying to sync to prevent 401 spam when logged out
+    if (!this.hasAuthSession()) return;
 
     const now = Date.now();
     if (!force && now - this.lastSyncTime < 5000) {
@@ -147,7 +152,7 @@ class MockEngine {
 
   public isMockEnabled(): boolean {
     if (import.meta.env.PROD || import.meta.env.MODE === "production") {
-      return import.meta.env.VITE_ENABLE_MOCK_ENGINE === "true";
+      return false;
     }
     return import.meta.env.VITE_ENABLE_MOCK_ENGINE === "true";
   }
@@ -239,8 +244,7 @@ class MockEngine {
       "id" | "created_at" | "updated_at" | "borrowed_stock" | "available_stock"
     > & { available_stock?: number },
   ): Promise<ComponentItem> {
-    const token = localStorage.getItem("ei_hub_auth_token");
-    if (!token && this.isMockEnabled()) {
+    if (!this.hasAuthSession() && this.isMockEnabled()) {
       const list = this.getComponents();
       const newComp: ComponentItem = {
         ...comp,
@@ -286,8 +290,7 @@ class MockEngine {
     id: string,
     formData: Partial<ComponentItem>,
   ): Promise<void> {
-    const token = localStorage.getItem("ei_hub_auth_token");
-    if (!token && this.isMockEnabled()) {
+    if (!this.hasAuthSession() && this.isMockEnabled()) {
       const list = this.getComponents();
       const idx = list.findIndex((c) => c.id === id);
       if (idx !== -1) {
@@ -314,8 +317,7 @@ class MockEngine {
   }
 
   public async deleteComponent(id: string): Promise<void> {
-    const token = localStorage.getItem("ei_hub_auth_token");
-    if (!token && this.isMockEnabled()) {
+    if (!this.hasAuthSession() && this.isMockEnabled()) {
       let list = this.getComponents();
       list = list.filter((c) => c.id !== id);
       localStorage.setItem(STORAGE_KEYS.COMPONENTS, JSON.stringify(list));
@@ -344,8 +346,7 @@ class MockEngine {
     const newTotal = comp.total_stock + quantity;
     const newAvail = comp.available_stock + quantity;
 
-    const token = localStorage.getItem("ei_hub_auth_token");
-    if (!token && this.isMockEnabled()) {
+    if (!this.hasAuthSession() && this.isMockEnabled()) {
       comp.total_stock = newTotal;
       comp.available_stock = newAvail;
       comp.updated_at = new Date().toISOString();
@@ -382,8 +383,7 @@ class MockEngine {
     purpose: string,
     days: number = 14,
   ): Promise<BorrowRequest> {
-    const token = localStorage.getItem("ei_hub_auth_token");
-    if (!token && this.isMockEnabled()) {
+    if (!this.hasAuthSession() && this.isMockEnabled()) {
       const comp = this.getComponents().find((c) => c.id === componentId);
       const student = this.getProfiles().find((p) => p.id === studentId);
 
@@ -457,7 +457,8 @@ class MockEngine {
 
     return {
       id: serverRes?.id || crypto.randomUUID(),
-      request_code: serverRes?.code || "REQ-NEW",
+      request_code: serverRes?.request_code || serverRes?.code || "REQ-NEW",
+      verification_token: serverRes?.verification_token,
       student_id: studentId,
       student_name: "",
       student_register_no: "",
@@ -485,8 +486,7 @@ class MockEngine {
     const req = requests.find((r) => r.id === requestId);
     if (!req) throw new Error("Request not found");
 
-    const token = localStorage.getItem("ei_hub_auth_token");
-    if (!token && this.isMockEnabled()) {
+    if (!this.hasAuthSession() && this.isMockEnabled()) {
       req.status = "approved";
       req.approved_by = facultyId;
       req.approved_at = new Date().toISOString();
@@ -544,8 +544,7 @@ class MockEngine {
     const req = requests.find((r) => r.id === requestId);
     if (!req) throw new Error("Request not found");
 
-    const token = localStorage.getItem("ei_hub_auth_token");
-    if (!token && this.isMockEnabled()) {
+    if (!this.hasAuthSession() && this.isMockEnabled()) {
       req.status = "rejected";
       req.rejection_reason = reason;
       localStorage.setItem(STORAGE_KEYS.REQUESTS, JSON.stringify(requests));
@@ -580,8 +579,7 @@ class MockEngine {
     const req = requests.find((r) => r.id === requestId);
     if (!req) throw new Error("Request not found");
 
-    const token = localStorage.getItem("ei_hub_auth_token");
-    if (!token && this.isMockEnabled()) {
+    if (!this.hasAuthSession() && this.isMockEnabled()) {
       req.return_requested_at = new Date().toISOString();
       req.return_condition = condition;
       req.return_description = description;
@@ -617,8 +615,7 @@ class MockEngine {
     const req = requests.find((r) => r.id === requestId);
     if (!req) throw new Error("Request not found");
 
-    const token = localStorage.getItem("ei_hub_auth_token");
-    if (!token && this.isMockEnabled()) {
+    if (!this.hasAuthSession() && this.isMockEnabled()) {
       req.status = "returned";
       req.returned_at = new Date().toISOString();
       req.return_condition = condition;
@@ -672,8 +669,7 @@ class MockEngine {
     },
     password?: string,
   ): Promise<Profile> {
-    const token = localStorage.getItem("ei_hub_auth_token");
-    if (!token && this.isMockEnabled()) {
+    if (!this.hasAuthSession() && this.isMockEnabled()) {
       const list = this.getProfiles();
       const newProfile: Profile = {
         ...profile,
@@ -716,8 +712,7 @@ class MockEngine {
     id: string,
     formData: Partial<Profile>,
   ): Promise<void> {
-    const token = localStorage.getItem("ei_hub_auth_token");
-    if (!token && this.isMockEnabled()) {
+    if (!this.hasAuthSession() && this.isMockEnabled()) {
       const list = this.getProfiles();
       const idx = list.findIndex((p) => p.id === id);
       if (idx !== -1) {
@@ -741,8 +736,7 @@ class MockEngine {
   }
 
   public async deleteProfile(id: string): Promise<void> {
-    const token = localStorage.getItem("ei_hub_auth_token");
-    if (!token && this.isMockEnabled()) {
+    if (!this.hasAuthSession() && this.isMockEnabled()) {
       let list = this.getProfiles();
       list = list.filter((p) => p.id !== id);
       localStorage.setItem(STORAGE_KEYS.PROFILES, JSON.stringify(list));
@@ -769,8 +763,7 @@ class MockEngine {
       "id" | "po_number" | "status" | "purchased_at" | "created_at"
     >,
   ): Promise<PurchaseOrder> {
-    const token = localStorage.getItem("ei_hub_auth_token");
-    if (!token && this.isMockEnabled()) {
+    if (!this.hasAuthSession() && this.isMockEnabled()) {
       const purchases = this.getPurchases();
       const poNumber = `PO-2026-${Math.floor(1000 + Math.random() * 9000)}`;
       const newPO: PurchaseOrder = {
@@ -815,8 +808,7 @@ class MockEngine {
     id: string,
     poData: Partial<PurchaseOrder>,
   ): Promise<void> {
-    const token = localStorage.getItem("ei_hub_auth_token");
-    if (!token && this.isMockEnabled()) {
+    if (!this.hasAuthSession() && this.isMockEnabled()) {
       const list = this.getPurchases();
       const idx = list.findIndex((p) => p.id === id);
       if (idx !== -1) {
@@ -843,8 +835,7 @@ class MockEngine {
   }
 
   public async deletePurchaseOrder(id: string): Promise<void> {
-    const token = localStorage.getItem("ei_hub_auth_token");
-    if (!token && this.isMockEnabled()) {
+    if (!this.hasAuthSession() && this.isMockEnabled()) {
       const list = this.getPurchases();
       const filtered = list.filter((p) => p.id !== id);
       localStorage.setItem(STORAGE_KEYS.PURCHASES, JSON.stringify(filtered));

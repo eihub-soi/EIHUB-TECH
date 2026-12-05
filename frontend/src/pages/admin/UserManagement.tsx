@@ -5,17 +5,14 @@ import { Avatar } from "../../components/common/Avatar";
 import { Profile, UserRole } from "../../types";
 import { toast } from "sonner";
 import { formatDateOnly, formatTimestamp } from "../../utils/timestamp";
-import { d1, isD1Configured, client as d1Client } from "../../lib/d1_client";
-import { sendBrevoPasswordResetLink } from "../../utils/brevoService";
+import { d1, isD1Configured } from "../../lib/d1_client";
 import { useAuth } from "../../contexts/AuthContext";
 import { apiRequest } from "../../utils/api";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import {
   firebaseConfig,
   isFirebaseConfigured,
-  db as firestoreDb,
 } from "../../firebase/client";
-import { doc, deleteDoc } from "firebase/firestore";
 import { initializeApp, deleteApp } from "firebase/app";
 import {
   getAuth,
@@ -98,13 +95,14 @@ export const UserManagement: React.FC = () => {
     const loadProfiles = async () => {
       if (isD1Configured) {
         try {
-          const { data, error } = await d1.from("profiles").select("*");
-          if (!error && data) {
+          const data = await apiRequest("/api/admin/profiles");
+          if (Array.isArray(data)) {
             setProfiles(data as Profile[]);
             localStorage.setItem("ei_hub_profiles_v2", JSON.stringify(data));
           }
-        } catch (e) {
+        } catch (e: any) {
           console.error("Error loading profiles from D1:", e);
+          toast.error(e?.message || "Failed to load user profiles");
         }
       }
     };
@@ -347,36 +345,7 @@ export const UserManagement: React.FC = () => {
           }
         }
 
-        // 2.5. Save details directly in D1 if configured
-        if (isD1Configured) {
-          try {
-            const { error: profileError } = await d1.from("profiles").insert({
-              id: profileId,
-              firebase_uid: firebaseUid || null,
-              email: formData.email,
-              full_name: formData.full_name,
-              role: formData.role,
-              department: formData.department,
-              phone: formData.phone,
-              register_number: formData.register_number || null,
-              roll_number: formData.roll_number || null,
-              institution: formData.institution,
-              year_of_study: formData.year_of_study || null,
-              is_active: formData.is_active ? 1 : 0,
-              username: targetUsername,
-            });
-            if (profileError) {
-              console.error(
-                "[UserManagement] Error inserting profile directly in D1:",
-                profileError,
-              );
-            }
-          } catch (err) {
-            console.error("[UserManagement] D1 insert error:", err);
-          }
-        }
-
-        // 3. Create the user profile row
+        // 3. Create the user profile row via backend /api/profiles/sync
         await mockEngine.addProfile(
           {
             ...formData,
@@ -394,8 +363,8 @@ export const UserManagement: React.FC = () => {
 
       // Reload profiles from D1 database to reflect changes instantly on the UI
       if (isD1Configured) {
-        const { data } = await d1.from("profiles").select("*");
-        if (data) {
+        const data = await apiRequest("/api/admin/profiles");
+        if (Array.isArray(data)) {
           setProfiles(data as Profile[]);
           localStorage.setItem("ei_hub_profiles_v2", JSON.stringify(data));
         }
@@ -429,24 +398,10 @@ export const UserManagement: React.FC = () => {
     }
     try {
       const normalizedEmail = resetTargetUser.email.toLowerCase().trim();
-      const token =
-        Math.random().toString(36).substring(2, 15) + Date.now().toString(36);
-      const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
-
-      if (isD1Configured) {
-        await d1Client.execute({
-          sql: "INSERT OR REPLACE INTO password_resets (email, token, expires_at) VALUES (?, ?, ?)",
-          args: [normalizedEmail, token, expiresAt],
-        });
-      }
-
-      const resetLink = `${window.location.origin}/reset-password?email=${encodeURIComponent(normalizedEmail)}&token=${token}`;
-
-      await sendBrevoPasswordResetLink(
-        normalizedEmail,
-        resetTargetUser.full_name || "User",
-        resetLink,
-      );
+      await apiRequest("/api/auth/reset-link", {
+        method: "POST",
+        body: JSON.stringify({ email: normalizedEmail }),
+      });
 
       toast.success(
         `A secure password reset link has been successfully sent to ${resetTargetUser.email}.`,
@@ -460,41 +415,14 @@ export const UserManagement: React.FC = () => {
 
   const handleDeleteUser = async (id: string, name: string) => {
     if (confirm(`Are you sure you want to delete user ${name}?`)) {
-      // 1. Delete from Firebase Firestore if configured
-      if (isFirebaseConfigured && firestoreDb) {
-        try {
-          await deleteDoc(doc(firestoreDb, "profiles", id));
-          console.log(
-            "[UserManagement] Deleted user profile from Firestore:",
-            id,
-          );
-        } catch (firestoreErr) {
-          console.error(
-            "[UserManagement] Error deleting user profile from Firestore:",
-            firestoreErr,
-          );
-        }
-      }
-
-      // 2. Delete from D1 Database directly if configured on frontend
-      if (isD1Configured) {
-        try {
-          const targetUser = profiles.find((p) => p.id === id);
-          await d1.from("profiles").delete().eq("id", id);
-          console.log("[UserManagement] Deleted user profile from D1:", id);
-        } catch (err) {
-          console.error("[UserManagement] Error deleting user from D1:", err);
-        }
-      }
-
-      // 3. Delete from local mockEngine / FastAPI backend (which deletes from D1 and Firebase Auth)
+      // Authoritative deletion/deactivation via FastAPI backend (handles D1 + Firebase Auth + Firestore Admin SDK sync)
       await mockEngine.deleteProfile(id);
       toast.success(`Deleted user ${name}`);
 
       // Reload profiles from D1 database to reflect changes instantly on the UI
       if (isD1Configured) {
-        const { data } = await d1.from("profiles").select("*");
-        if (data) {
+        const data = await apiRequest("/api/admin/profiles");
+        if (Array.isArray(data)) {
           setProfiles(data as Profile[]);
           localStorage.setItem("ei_hub_profiles_v2", JSON.stringify(data));
         }

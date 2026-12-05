@@ -34,7 +34,10 @@ export const hasUppercase = (value: string): boolean => /[A-Z]/.test(value);
  * 5. Rejects domains other than @kgkite.ac.in: DOMAIN_EMAIL_ERROR
  * 6. Rejects invalid formats: INVALID_EMAIL_FORMAT_ERROR
  */
-export const validateEmail = (email: string): EmailValidationResult => {
+export const validateEmail = (
+  email: string,
+  allowedDomains?: string[],
+): EmailValidationResult => {
   if (!email || email.length === 0) {
     return { isValid: false, error: "Email address cannot be empty." };
   }
@@ -47,8 +50,19 @@ export const validateEmail = (email: string): EmailValidationResult => {
   if (/[^a-z0-9@._-]/.test(email)) {
     return { isValid: false, error: "Email contains invalid characters." };
   }
-  if (!email.endsWith("@kgkite.ac.in")) {
-    return { isValid: false, error: DOMAIN_EMAIL_ERROR };
+  const domains =
+    allowedDomains && allowedDomains.length > 0
+      ? allowedDomains.map((d) => d.trim().toLowerCase().replace(/^@/, ""))
+      : ["kgkite.ac.in"];
+  const domainMatches = domains.some((d) => email.endsWith(`@${d}`));
+  if (!domainMatches) {
+    if (domains.length === 1 && domains[0] === "kgkite.ac.in") {
+      return { isValid: false, error: DOMAIN_EMAIL_ERROR };
+    }
+    return {
+      isValid: false,
+      error: `Only official @${domains.join(", @")} email addresses are allowed.`,
+    };
   }
   if (!EMAIL_REGEX.test(email)) {
     return { isValid: false, error: INVALID_EMAIL_FORMAT_ERROR };

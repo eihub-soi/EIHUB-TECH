@@ -212,22 +212,24 @@ export const generateStudentReceiptPdf = async (
   // Verification & Signatures section
   const finalY = (doc as any).lastAutoTable.finalY || 125;
 
-  // Draw QR Code
-  try {
-    const qrDataUrl = await QRCode.toDataURL(
-      `${window.location.origin}/verify-receipt/${request.request_code}`,
-      {
-        width: 120,
-        margin: 1,
-        color: {
-          dark: "#0B132B",
-          light: "#FFFFFF",
+  // Draw QR Code strictly using cryptographically secure verification_token (never predictable request_code)
+  if (request.verification_token) {
+    try {
+      const qrDataUrl = await QRCode.toDataURL(
+        `${window.location.origin}/verify-receipt/${request.verification_token}`,
+        {
+          width: 120,
+          margin: 1,
+          color: {
+            dark: "#0B132B",
+            light: "#FFFFFF",
+          },
         },
-      },
-    );
-    doc.addImage(qrDataUrl, "PNG", 14, finalY + 12, 32, 32);
-  } catch (err) {
-    console.error("Error generating QR code:", err);
+      );
+      doc.addImage(qrDataUrl, "PNG", 14, finalY + 12, 32, 32);
+    } catch (err) {
+      console.error("Error generating QR code:", err);
+    }
   }
 
   doc.setFontSize(8.5);

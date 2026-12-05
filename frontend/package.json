@@ -7,7 +7,7 @@
     "dev": "concurrently -n \"vite,fastapi\" -c \"blue,green\" \"vite\" \"cd ../backend && .venv\\Scripts\\python.exe -m uvicorn app.main:app --port 8000 --reload\"",
     "build": "tsc && vite build",
     "lint": "tsc --noEmit",
-    "test": "node src/test_email_validation.js",
+    "test": "node src/test_email_validation.js && node src/test_auth_profile.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -19,8 +19,8 @@
     "clsx": "^2.1.0",
     "firebase": "^12.16.0",
     "framer-motion": "^11.0.24",
-    "jspdf": "^2.5.1",
-    "jspdf-autotable": "^3.8.2",
+    "jspdf": "^4.2.1",
+    "jspdf-autotable": "^5.0.9",
     "lucide-react": "^0.359.0",
     "papaparse": "^5.5.4",
     "qrcode": "^1.5.4",
@@ -29,8 +29,7 @@
     "react-router-dom": "^6.22.3",
     "recharts": "^2.12.3",
     "sonner": "^1.4.41",
-    "tailwind-merge": "^2.2.2",
-    "xlsx": "^0.18.5"
+    "tailwind-merge": "^2.2.2"
   },
   "devDependencies": {
     "@types/canvas-confetti": "^1.6.4",
@@ -54,6 +53,6 @@
     "workbox-routing": "^7.4.1",
     "workbox-strategies": "^7.4.1",
     "workbox-window": "^7.4.1",
-    "wrangler": "^3.42.0"
+    "wrangler": "^4.170.0"
   }
 }

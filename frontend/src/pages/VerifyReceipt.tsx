@@ -3,7 +3,8 @@ import { useParams, useNavigate } from "react-router-dom";
 import { mockEngine } from "../services/mockEngine";
 import { formatDateOnly } from "../utils/timestamp";
 import { generateStudentReceiptPdf } from "../utils/pdfGenerator";
-import { buildApiUrl } from "../utils/api";
+import { buildApiUrl, getAuthHeaders } from "../utils/api";
+import { auth as firebaseAuth } from "../firebase/client";
 import { BorrowRequest, RequestStatus } from "../types";
 import {
   CheckCircle2,
@@ -62,35 +63,45 @@ export const VerifyReceipt: React.FC = () => {
           isShortCode = true;
         }
 
-        // 2. If not found, try querying public API
+        // 2. If not found, try querying public API (include auth header if signed in for full details)
         if (!req) {
           try {
-            const response = await fetch(buildApiUrl(`/api/requests/verify/${encodeURIComponent(requestCode)}`));
+            const headers: Record<string, string> = {};
+            if (firebaseAuth?.currentUser) {
+              const authHeaders = await getAuthHeaders();
+              if (authHeaders.Authorization) {
+                headers.Authorization = authHeaders.Authorization;
+              }
+            }
+            const response = await fetch(buildApiUrl(`/api/requests/verify/${encodeURIComponent(requestCode)}`), {
+              headers,
+            });
             if (response.ok) {
               const rawData = await response.json();
               req = {
                 id: rawData.id,
                 request_code: rawData.request_code,
-                student_id: rawData.student_id,
-                student_name: rawData.student_name,
-                student_register_no: rawData.student_register_no,
-                student_email: rawData.student_email,
-                component_id: rawData.component_id,
+                verification_token: rawData.verification_token,
+                student_id: rawData.student_id || "",
+                student_name: rawData.student_name || "Protected (Sign in to view)",
+                student_register_no: rawData.student_register_no || "Protected",
+                student_email: rawData.student_email || "Protected",
+                component_id: rawData.component_id || "",
                 component_name: rawData.component_name,
                 component_category: rawData.component_category,
                 component_image: rawData.component_image,
                 quantity: rawData.quantity,
-                purpose: rawData.purpose,
+                purpose: rawData.purpose || "Protected (Sign in to view)",
                 status: rawData.status,
                 approved_by: rawData.approved_by,
                 approved_by_name: rawData.approved_by_name,
                 rejection_reason: rawData.rejection_reason,
                 requested_at: rawData.requested_at,
                 approved_at: rawData.approved_at,
-                expected_return_at: rawData.expected_return_at,
+                expected_return_at: rawData.expected_return_at || rawData.requested_at,
                 returned_at: rawData.returned_at,
                 return_condition: "Good / Fully Functional",
-                created_at: rawData.created_at,
+                created_at: rawData.created_at || rawData.requested_at,
               };
             }
           } catch (fetchErr) {
