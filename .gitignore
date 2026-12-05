@@ -44,3 +44,9 @@ test_database.db
 
 .vercel
 .env*
+
+
+# Database backups, debug logs, and temporary patches (never commit)
+backups/
+*.log
+*.patch
