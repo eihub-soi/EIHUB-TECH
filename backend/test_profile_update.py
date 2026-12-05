@@ -14,20 +14,63 @@ class TestProfileUpdate(unittest.TestCase):
         from app.main import app
         self.client = TestClient(app)
 
+    @patch('app.main._get_firestore_client')
     @patch('app.main.db_query', new_callable=AsyncMock)
     @patch('app.main.db_execute', new_callable=AsyncMock)
     @patch('firebase_admin.auth.update_user')
-    def test_update_profile_admin_success(self, mock_fb_update, mock_db_execute, mock_db_query):
+    def test_update_profile_admin_success(self, mock_fb_update, mock_db_execute, mock_db_query, mock_get_fs):
+        from unittest.mock import MagicMock
         from app.main import app, get_current_user
         
         # Current user is admin
         mock_user = {"uid": "usr-admin-1", "email": "admin@kgkite.ac.in", "role": "admin"}
         app.dependency_overrides[get_current_user] = lambda: mock_user
 
-        # Existing profile to update
-        mock_db_query.side_effect = [
-            # 1. Check profile existence
-            [{
+        # Mock Firestore canonical profile doc
+        mock_fs = MagicMock()
+        mock_snap = MagicMock()
+        mock_snap.exists = True
+        mock_snap.to_dict.return_value = {
+            "id": "usr-student-999",
+            "firebase_uid": "usr-student-999",
+            "email": "student@kgkite.ac.in",
+            "role": "student",
+            "is_active": True,
+        }
+        mock_fs.collection.return_value.document.return_value.get.return_value = mock_snap
+        mock_get_fs.return_value = mock_fs
+
+        # Track reserved op_id from Step 7 UPDATE so CAS checks in _assert_op_is_current pass
+        state = {"op_id": ""}
+        async def exec_side_effect(sql, params=None):
+            if "auth_sync_status = ?" in sql and params and len(params) >= 12 and isinstance(params[11], str) and "op_id" in params[11]:
+                import json
+                state["op_id"] = json.loads(params[11])["op_id"]
+            res = MagicMock()
+            res.changes = 1
+            return res
+        mock_db_execute.side_effect = exec_side_effect
+
+        async def query_side_effect(sql, params=None):
+            if "SELECT id FROM profiles WHERE LOWER(email)" in sql or "SELECT id FROM profiles WHERE LOWER(username)" in sql:
+                return []
+            if "SELECT auth_sync_status FROM profiles WHERE id = ?" in sql:
+                import json
+                return [{"auth_sync_status": json.dumps({"op": "email_sync", "op_id": state["op_id"], "status": "in_progress", "in_progress": True}, separators=(",", ":"))}]
+            if "SELECT * FROM profiles WHERE id = ?" in sql and state["op_id"]:
+                return [{
+                    "id": "usr-student-999",
+                    "firebase_uid": "usr-student-999",
+                    "email": "newstudent@kgkite.ac.in",
+                    "full_name": "New Student Name",
+                    "role": "student",
+                    "department": "CSE",
+                    "phone": "+918888888888",
+                    "is_active": 1,
+                    "username": "newstudent@kgkite.ac.in",
+                    "auth_sync_status": "synced",
+                }]
+            return [{
                 "id": "usr-student-999",
                 "firebase_uid": "usr-student-999",
                 "email": "student@kgkite.ac.in",
@@ -37,24 +80,9 @@ class TestProfileUpdate(unittest.TestCase):
                 "phone": "+919999999999",
                 "is_active": 1,
                 "username": "student@kgkite.ac.in"
-            }],
-            # 2. Check duplicate email query
-            [],
-            # 3. Check duplicate username query
-            [],
-            # 4. Get updated profile query
-            [{
-                "id": "usr-student-999",
-                "firebase_uid": "usr-student-999",
-                "email": "newstudent@kgkite.ac.in",
-                "full_name": "New Student Name",
-                "role": "student",
-                "department": "CSE",
-                "phone": "+918888888888",
-                "is_active": 1,
-                "username": "newstudent@kgkite.ac.in"
             }]
-        ]
+
+        mock_db_query.side_effect = query_side_effect
 
         payload = {
             "email": "newstudent@kgkite.ac.in",
