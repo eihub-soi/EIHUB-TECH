@@ -1,0 +1,30 @@
+{
+  "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
+  "name": "eihub-track-a-worker-staging",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-06",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "eihub-tech-staging",
+      "database_id": "15f9c7de-c09d-43c8-ae21-20f680713ae6"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "FILES_KV",
+      "id": "3f98d3424d1946e9a2ab1bcf9ca06c93"
+    }
+  ],
+  "vars": {
+    "ENVIRONMENT": "staging",
+    "FIREBASE_PROJECT_ID": "eihub-track-a-staging",
+    "ALLOWED_ORIGINS": "https://staging-preview.synthetic.local",
+    "EDGE_REQUIRE_SIGNATURE": "true",
+    "DISABLE_EMAIL_SENDING": "true",
+    "R2_ENABLED": "false"
+  },
+  "triggers": {
+    "crons": ["0 9 * * *", "0 10 * * *"]
+  }
+}

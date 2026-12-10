@@ -9,14 +9,58 @@ dist/
 
 # Local env files (highly critical)
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
+.env.*
+!.env.example
+!.env.production.example
 
 # Firebase Service Account key files (highly critical)
 *firebase-adminsdk*.json
 firebase-service-account.json
+
+# Vercel / Wrangler / Build & Test caches
+.vercel/
+.wrangler/
+**/.wrangler/
+frontend/dist/
+frontend/dev-dist/
+dev-dist/
+test-results/
+.pytest_cache/
+experiments/
+frontend/eng.traineddata
+
+# Generated security, audit, migration & diagnostic reports (preserve locally, exclude from Git)
+security/TRACK_A_FINAL_CLOUDFLARE_MIGRATION/
+security/TRACK_A_CLOUDFLARE_LOCAL_MIGRATION/
+security/RENDER_TO_CLOUDFLARE_MIGRATION/
+security/CONTROLLED_BLOCKER_REVIEW/
+security/PHASE_*.md
+security/*_REPORT.md
+security/*_AUDIT.md
+security/*_RESULTS.md
+security/*_FINDINGS*.md
+security/*_REGISTER.md
+security/*_CHECKLIST.md
+security/*_MATRIX.md
+security/*_COMPLIANCE.md
+security/*_VERIFICATION.md
+security/*_PLAN.md
+security/REMAINING_BLOCKERS.md
+security/D1_MIGRATION_APPROVAL.md
+security/FINAL_FREE_TIER_LIMITS.md
+security/FINAL_ENVIRONMENT_VARIABLES.md
+security/FINAL_OPERATIONS_GUIDE.md
+security/FINAL_DEPLOYMENT_GUIDE.md
+security/FINAL_ROLLBACK_GUIDE.md
+security/FINAL_TESTING_GUIDE.md
+security/FINAL_BACKUP_AND_RECOVERY_GUIDE.md
+security/FINAL_DATABASE_MIGRATION_GUIDE.md
+security/FINAL_PROJECT_ARCHITECTURE.md
+security/FINAL_PROJECT_BASELINE.md
+security/MULTI_TENANT_*.md
+security/SAAS_IMPLEMENTATION_ROADMAP.md
+security/SECURITY_REMAINING_TASKS.md
+security/TENANT_ISOLATION_THREAT_MODEL.md
 
 # Temp scratch scripts
 scratch/
@@ -50,3 +94,5 @@ test_database.db
 backups/
 *.log
 *.patch
+
+.env*

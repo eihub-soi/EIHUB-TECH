@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
+import { extractPurchaseBillLocally } from '../../utils/purchaseOcr';
 import {
   Upload,
   FileText,
@@ -36,6 +37,7 @@ import {
   CheckCheck
 } from 'lucide-react';
 import { apiRequest, getAuthHeaders, buildApiUrl } from '../../utils/api';
+import { mergeComponentCategories } from '../../utils/apiResponse';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -338,14 +340,16 @@ export const PurchaseBillImport: React.FC = () => {
     const fetchDbCategories = async () => {
       try {
         const data = await apiRequest('/api/components');
-        if (isMounted && Array.isArray(data)) {
-          const dbCats = data
-            .map((c: any) => c.category)
-            .filter((cat: any) => typeof cat === 'string' && cat.trim() && cat !== 'Select Category');
-          const merged = Array.from(new Set([...STANDARD_CATEGORIES, ...dbCats])).sort();
-          setAvailableCategories(merged);
+        const merged = mergeComponentCategories(data, STANDARD_CATEGORIES);
+        if (isMounted) {
+          if (merged !== null) {
+            setAvailableCategories(merged);
+          } else {
+            console.warn('[PurchaseBillImport] Unexpected /api/components response shape.');
+          }
         }
-      } catch {
+      } catch (err) {
+        console.warn('[PurchaseBillImport] Failed to load component categories:', err);
         // Fallback to STANDARD_CATEGORIES if fetch fails
       }
     };
@@ -414,28 +418,11 @@ export const PurchaseBillImport: React.FC = () => {
     }, 1400);
 
     try {
-      const formData = new FormData();
-      formData.append('file', selectedFile);
-
-      const headers = await getAuthHeaders();
-      delete headers['Content-Type'];
-
-      const response = await fetch(buildApiUrl('/api/imports/purchase/ocr'), {
-        method: 'POST',
-        headers,
-        body: formData
-      });
+      const result: any = await extractPurchaseBillLocally(selectedFile);
 
       clearTimeout(stageTimer1);
       clearTimeout(stageTimer2);
       clearTimeout(stageTimer3);
-
-      if (!response.ok) {
-        const errText = await response.text();
-        throw new Error(errText || 'OCR processing failed');
-      }
-
-      const result = await response.json();
       setExtractionProgress(100);
       setExtractionStage('Extraction complete!');
 

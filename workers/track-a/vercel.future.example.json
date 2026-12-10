@@ -1,0 +1,13 @@
+{
+  "outputDirectory": "frontend/dist",
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "https://REPLACE_WITH_TRACK_A_CLOUDFLARE_WORKER_URL/api/:path*"
+    },
+    {
+      "source": "/((?!api|assets|manifest.json|sw.js|logo.png|avatars|favicon.ico|robots.txt).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

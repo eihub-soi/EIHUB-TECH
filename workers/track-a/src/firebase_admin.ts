@@ -1,0 +1,230 @@
+import { HttpError } from "./tenant.ts";
+
+export interface ServiceAccountCreds {
+  client_email: string;
+  private_key: string;
+  token_uri?: string;
+}
+
+const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const IDENTITY_SCOPE =
+  "https://www.googleapis.com/auth/identitytoolkit https://www.googleapis.com/auth/datastore";
+const REQUEST_TIMEOUT_MS = 8000;
+const tokenCache = new Map<string, { token: string; expiresAt: number }>();
+const FIREBASE_UID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+
+export function isValidFirebaseUid(uid: unknown): uid is string {
+  if (typeof uid !== "string") return false;
+  if (uid !== uid.trim()) return false;
+  if (uid === "." || uid === "..") return false;
+  return FIREBASE_UID_RE.test(uid);
+}
+
+function base64UrlEncode(data: Uint8Array | string): string {
+  const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function pemToArrayBuffer(pem: string): ArrayBuffer {
+  const clean = pem
+    .replace(/-----BEGIN PRIVATE KEY-----/g, "")
+    .replace(/-----END PRIVATE KEY-----/g, "")
+    .replace(/\s+/g, "");
+  if (!clean) throw new HttpError(503, "Invalid Firebase service account private key.");
+  const bin = atob(clean);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+
+async function fetchWithTimeoutAndRetry(url: string, init: RequestInit, retries = 1): Promise<Response> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    try {
+      const resp = await fetch(url, { ...init, signal: controller.signal });
+      if (resp.status >= 500 && attempt < retries) continue;
+      return resp;
+    } catch (err) {
+      lastErr = err;
+      if (attempt >= retries) break;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw new HttpError(503, `Upstream Google API request failed: ${lastErr instanceof Error ? lastErr.name : "network_error"}`);
+}
+
+export function clearFirebaseAdminTokenCache(): void {
+  tokenCache.clear();
+}
+
+export function parseServiceAccount(rawJson?: string): ServiceAccountCreds {
+  if (!rawJson || !rawJson.trim()) {
+    throw new HttpError(503, "Firebase service account not configured in Workers.");
+  }
+  try {
+    const parsed = JSON.parse(rawJson) as Partial<ServiceAccountCreds>;
+    if (
+      typeof parsed.client_email !== "string" ||
+      !parsed.client_email.includes("@") ||
+      typeof parsed.private_key !== "string" ||
+      !parsed.private_key.includes("BEGIN PRIVATE KEY")
+    ) {
+      throw new Error("invalid_fields");
+    }
+    return {
+      client_email: parsed.client_email.trim(),
+      private_key: parsed.private_key,
+      token_uri: parsed.token_uri || GOOGLE_TOKEN_URL,
+    };
+  } catch {
+    throw new HttpError(503, "Invalid Firebase service account configuration.");
+  }
+}
+
+export async function createServiceAccountJwt(sa: ServiceAccountCreds): Promise<string> {
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64UrlEncode(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const payload = base64UrlEncode(
+    JSON.stringify({
+      iss: sa.client_email,
+      sub: sa.client_email,
+      aud: sa.token_uri || GOOGLE_TOKEN_URL,
+      scope: IDENTITY_SCOPE,
+      iat: now,
+      exp: now + 3600,
+    }),
+  );
+  const signingInput = `${header}.${payload}`;
+  let key: CryptoKey;
+  try {
+    key = await crypto.subtle.importKey(
+      "pkcs8",
+      pemToArrayBuffer(sa.private_key),
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+  } catch {
+    throw new HttpError(503, "Invalid Firebase service account private key format.");
+  }
+  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(signingInput));
+  return `${signingInput}.${base64UrlEncode(new Uint8Array(sig))}`;
+}
+
+export async function getGoogleAccessToken(sa: ServiceAccountCreds): Promise<string> {
+  const now = Date.now();
+  const cached = tokenCache.get(sa.client_email);
+  if (cached && now < cached.expiresAt) {
+    return cached.token;
+  }
+  const assertion = await createServiceAccountJwt(sa);
+  const resp = await fetchWithTimeoutAndRetry(sa.token_uri || GOOGLE_TOKEN_URL, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${encodeURIComponent(assertion)}`,
+  });
+  if (!resp.ok) {
+    throw new HttpError(503, `Google OAuth2 token exchange failed (${resp.status}).`);
+  }
+  const data = (await resp.json().catch(() => null)) as { access_token?: unknown; expires_in?: unknown } | null;
+  if (!data || typeof data.access_token !== "string" || !data.access_token) {
+    throw new HttpError(503, "Google OAuth2 response missing valid access_token.");
+  }
+  const ttlSec = Math.max(60, Number(data.expires_in ?? 3600) - 60);
+  tokenCache.set(sa.client_email, { token: data.access_token, expiresAt: now + ttlSec * 1000 });
+  return data.access_token;
+}
+
+export async function deleteFirebaseUser(
+  projectId: string,
+  firebaseUid: string,
+  sa: ServiceAccountCreds,
+): Promise<{ deleted: boolean; alreadyMissing: boolean }> {
+  if (!projectId || projectId.startsWith("REPLACE_WITH_")) {
+    throw new HttpError(503, "FIREBASE_PROJECT_ID not configured.");
+  }
+  if (!isValidFirebaseUid(firebaseUid)) {
+    throw new HttpError(400, "Invalid firebase_uid format.");
+  }
+  const token = await getGoogleAccessToken(sa);
+  const resp = await fetchWithTimeoutAndRetry(
+    `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:delete`,
+    {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ localId: firebaseUid }),
+    },
+  );
+  if (resp.ok) return { deleted: true, alreadyMissing: false };
+  const errBody = await resp.text().catch(() => "");
+  if (resp.status === 400 && errBody.includes("USER_NOT_FOUND")) {
+    return { deleted: true, alreadyMissing: true };
+  }
+  throw new HttpError(502, `Firebase Identity Toolkit delete failed (${resp.status}).`);
+}
+
+export async function deleteFirestoreUserDoc(
+  projectId: string,
+  firebaseUid: string,
+  sa: ServiceAccountCreds,
+): Promise<{ deleted: boolean; alreadyMissing: boolean }> {
+  if (!projectId || projectId.startsWith("REPLACE_WITH_")) {
+    throw new HttpError(503, "FIREBASE_PROJECT_ID not configured.");
+  }
+  if (!isValidFirebaseUid(firebaseUid)) {
+    throw new HttpError(400, "Invalid firebase_uid format.");
+  }
+  const token = await getGoogleAccessToken(sa);
+  const resp = await fetchWithTimeoutAndRetry(
+    `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents/profiles/${encodeURIComponent(firebaseUid)}`,
+    {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${token}` },
+    },
+  );
+  if (resp.ok) return { deleted: true, alreadyMissing: false };
+  if (resp.status === 404) return { deleted: true, alreadyMissing: true };
+  throw new HttpError(502, `Firestore document cleanup failed (${resp.status}).`);
+}
+
+export async function lookupFirebaseUser(
+  projectId: string,
+  firebaseUid: string,
+  sa: ServiceAccountCreds,
+): Promise<{ exists: boolean; disabled: boolean }> {
+  if (!projectId || projectId.startsWith("REPLACE_WITH_")) {
+    throw new HttpError(503, "FIREBASE_PROJECT_ID not configured.");
+  }
+  if (!isValidFirebaseUid(firebaseUid)) {
+    throw new HttpError(400, "Invalid firebase_uid format.");
+  }
+  const token = await getGoogleAccessToken(sa);
+  const resp = await fetchWithTimeoutAndRetry(
+    `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:lookup`,
+    {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({ localId: [firebaseUid] }),
+    },
+  );
+  if (!resp.ok) {
+    throw new HttpError(502, `Firebase Identity Toolkit lookup failed (${resp.status}).`);
+  }
+  const data = (await resp.json().catch(() => null)) as { users?: unknown } | null;
+  if (!data || typeof data !== "object") {
+    throw new HttpError(502, "Firebase Identity Toolkit lookup returned invalid payload.");
+  }
+  if (data.users === undefined) {
+    return { exists: false, disabled: false };
+  }
+  if (!Array.isArray(data.users)) {
+    throw new HttpError(502, "Firebase Identity Toolkit lookup returned invalid payload.");
+  }
+  const u = data.users[0] as { disabled?: boolean } | undefined;
+  return { exists: Boolean(u), disabled: Boolean(u?.disabled) };
+}

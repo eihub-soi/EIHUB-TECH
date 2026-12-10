@@ -1,0 +1,34 @@
+{
+	"$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
+	"name": "eihub-track-a-worker-local",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-12-06",
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "eihub-track-a-local-db",
+			"database_id": "00000000-0000-0000-0000-000000000000"
+		}
+	],
+	"kv_namespaces": [
+		{
+			"binding": "FILES_KV",
+			"id": "3f98d3424d1946e9a2ab1bcf9ca06c93"
+		}
+	],
+	"vars": {
+		"ENVIRONMENT": "development",
+		"FIREBASE_PROJECT_ID": "synthetic-track-a-dev",
+		"ALLOWED_ORIGINS": "http://localhost:5173,http://127.0.0.1:5173",
+		"EDGE_REQUIRE_SIGNATURE": "true",
+		"EDGE_TENANT_SIGNING_KEY": "dev-track-a-synthetic-hmac-key-do-not-use-in-production-00000000",
+		"R2_ENABLED": "false",
+		"DISABLE_EMAIL_SENDING": "true"
+	},
+	"triggers": {
+		"crons": [
+			"0 9 * * *",
+			"0 10 * * *"
+		]
+	}
+}

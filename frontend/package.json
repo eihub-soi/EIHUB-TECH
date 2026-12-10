@@ -7,7 +7,7 @@
     "dev": "concurrently -n \"vite,fastapi\" -c \"blue,green\" \"vite\" \"cd ../backend && .venv\\Scripts\\python.exe -m uvicorn app.main:app --port 8000 --reload\"",
     "build": "tsc && vite build",
     "lint": "tsc --noEmit",
-    "test": "node src/test_email_validation.js && node src/test_auth_profile.mjs",
+    "test": "node src/test_email_validation.js && node src/test_auth_profile.mjs && node src/test_api_response_compat.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -23,13 +23,15 @@
     "jspdf-autotable": "^5.0.9",
     "lucide-react": "^0.359.0",
     "papaparse": "^5.5.4",
+    "pdfjs-dist": "^6.5.438",
     "qrcode": "^1.5.4",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-router-dom": "^6.22.3",
     "recharts": "^2.12.3",
     "sonner": "^1.4.41",
-    "tailwind-merge": "^2.2.2"
+    "tailwind-merge": "^2.2.2",
+    "tesseract.js": "^7.0.0"
   },
   "devDependencies": {
     "@types/canvas-confetti": "^1.6.4",

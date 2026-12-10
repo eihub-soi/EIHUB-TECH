@@ -13,6 +13,7 @@ import {
   INITIAL_PURCHASE_ORDERS,
 } from "./mockData";
 import { apiRequest } from "../utils/api";
+import { normalizeListResponse } from "../utils/apiResponse";
 import { auth as firebaseAuth } from "../firebase/client";
 import { generateStudentReceiptPdf } from "../utils/pdfGenerator";
 
@@ -32,6 +33,19 @@ class MockEngine {
 
   constructor() {
     this.initStorage();
+  }
+
+  private readStoredList<T>(key: string, mockFallback: T[] = []): T[] {
+    const raw = localStorage.getItem(key);
+    if (!raw) {
+      return this.isMockEnabled() ? mockFallback : [];
+    }
+    try {
+      const parsed = JSON.parse(raw);
+      return normalizeListResponse<T>(parsed) ?? (this.isMockEnabled() ? mockFallback : []);
+    } catch {
+      return this.isMockEnabled() ? mockFallback : [];
+    }
   }
 
   private hasAuthSession(): boolean {
@@ -83,16 +97,26 @@ class MockEngine {
 
         // 2. Sync components
         try {
-          const comps = await apiRequest("/api/components");
-          localStorage.setItem(STORAGE_KEYS.COMPONENTS, JSON.stringify(comps));
+          const compsRes = await apiRequest("/api/components");
+          const comps = normalizeListResponse(compsRes);
+          if (comps !== null) {
+            localStorage.setItem(STORAGE_KEYS.COMPONENTS, JSON.stringify(comps));
+          } else {
+            console.warn("[MockEngine] Unexpected /api/components response shape.");
+          }
         } catch (compErr) {
           console.warn("[MockEngine] Failed to sync components:", compErr);
         }
 
         // 3. Sync borrow requests
         try {
-          const reqs = await apiRequest("/api/requests");
-          localStorage.setItem(STORAGE_KEYS.REQUESTS, JSON.stringify(reqs));
+          const reqsRes = await apiRequest("/api/requests");
+          const reqs = normalizeListResponse(reqsRes);
+          if (reqs !== null) {
+            localStorage.setItem(STORAGE_KEYS.REQUESTS, JSON.stringify(reqs));
+          } else {
+            console.warn("[MockEngine] Unexpected /api/requests response shape.");
+          }
         } catch (reqErr) {
           console.warn("[MockEngine] Failed to sync requests:", reqErr);
         }
@@ -100,18 +124,28 @@ class MockEngine {
         // 4. Sync purchase orders (only for authorized admin users)
         if (currentRole === "admin" || currentRole === "super_admin") {
           try {
-            const purchases = await apiRequest("/api/purchase-orders");
-            localStorage.setItem(STORAGE_KEYS.PURCHASES, JSON.stringify(purchases));
+            const purchasesRes = await apiRequest("/api/purchase-orders");
+            const purchases = normalizeListResponse(purchasesRes);
+            if (purchases !== null) {
+              localStorage.setItem(STORAGE_KEYS.PURCHASES, JSON.stringify(purchases));
+            } else {
+              console.warn("[MockEngine] Unexpected /api/purchase-orders response shape.");
+            }
           } catch (poErr) {
             console.warn("[MockEngine] Failed to sync purchase orders:", poErr);
           }
         }
 
-        // 5. Sync audit logs (only for authorized faculty or admin users)
-        if (currentRole === "faculty" || currentRole === "admin" || currentRole === "super_admin") {
+        // 5. Sync audit logs (only for authorized admin users, matching Worker RBAC)
+        if (currentRole === "admin" || currentRole === "super_admin") {
           try {
-            const logs = await apiRequest("/api/activity-logs");
-            localStorage.setItem(STORAGE_KEYS.LOGS, JSON.stringify(logs));
+            const logsRes = await apiRequest("/api/activity-logs");
+            const logs = normalizeListResponse(logsRes);
+            if (logs !== null) {
+              localStorage.setItem(STORAGE_KEYS.LOGS, JSON.stringify(logs));
+            } else {
+              console.warn("[MockEngine] Unexpected /api/activity-logs response shape.");
+            }
           } catch (logsErr) {
             console.warn("[MockEngine] Failed to sync activity logs:", logsErr);
           }
@@ -120,14 +154,19 @@ class MockEngine {
         // 6. Sync user notifications (only if authenticated)
         if (
           typeof window !== "undefined" &&
-          localStorage.getItem("ei_hub_active_user_id")
+          (Boolean(firebaseAuth?.currentUser) || Boolean(localStorage.getItem("ei_hub_active_user_id")))
         ) {
           try {
-            const notifications = await apiRequest("/api/notifications");
-            localStorage.setItem(
-              STORAGE_KEYS.NOTIFS,
-              JSON.stringify(notifications),
-            );
+            const notificationsRes = await apiRequest("/api/notifications");
+            const notifications = normalizeListResponse(notificationsRes);
+            if (notifications !== null) {
+              localStorage.setItem(
+                STORAGE_KEYS.NOTIFS,
+                JSON.stringify(notifications),
+              );
+            } else {
+              console.warn("[MockEngine] Unexpected /api/notifications response shape.");
+            }
           } catch (notifErr) {
             console.warn(
               "[MockEngine] Failed to sync notifications:",
@@ -213,8 +252,7 @@ class MockEngine {
 
   // --- COMPONENTS ---
   public getComponents(): ComponentItem[] {
-    const data = localStorage.getItem(STORAGE_KEYS.COMPONENTS);
-    const comps: ComponentItem[] = data ? JSON.parse(data) : (this.isMockEnabled() ? INITIAL_COMPONENTS : []);
+    const comps = this.readStoredList<ComponentItem>(STORAGE_KEYS.COMPONENTS, INITIAL_COMPONENTS);
 
     // Dynamically retrieve borrow requests to compute active loan quantities
     const requests = this.getRequests();
@@ -372,8 +410,7 @@ class MockEngine {
 
   // --- BORROW REQUESTS ---
   public getRequests(): BorrowRequest[] {
-    const data = localStorage.getItem(STORAGE_KEYS.REQUESTS);
-    return data ? JSON.parse(data) : (this.isMockEnabled() ? INITIAL_REQUESTS : []);
+    return this.readStoredList<BorrowRequest>(STORAGE_KEYS.REQUESTS, INITIAL_REQUESTS);
   }
 
   public async submitBorrowRequest(
@@ -659,8 +696,7 @@ class MockEngine {
 
   // --- PROFILES ---
   public getProfiles(): Profile[] {
-    const data = localStorage.getItem(STORAGE_KEYS.PROFILES);
-    return data ? JSON.parse(data) : (this.isMockEnabled() ? INITIAL_PROFILES : []);
+    return this.readStoredList<Profile>(STORAGE_KEYS.PROFILES, INITIAL_PROFILES);
   }
 
   public async addProfile(
@@ -753,8 +789,7 @@ class MockEngine {
 
   // --- PROCUREMENT ---
   public getPurchases(): PurchaseOrder[] {
-    const data = localStorage.getItem(STORAGE_KEYS.PURCHASES);
-    return data ? JSON.parse(data) : [];
+    return this.readStoredList<PurchaseOrder>(STORAGE_KEYS.PURCHASES, []);
   }
 
   public async addPurchaseOrder(
@@ -851,9 +886,8 @@ class MockEngine {
   }
 
   // --- SYSTEM LOGS ---
-  public getLogs(): [] {
-    const data = localStorage.getItem(STORAGE_KEYS.LOGS);
-    return data ? JSON.parse(data) : [];
+  public getLogs(): any[] {
+    return this.readStoredList<any>(STORAGE_KEYS.LOGS, []);
   }
 
   public logActivity(
@@ -897,8 +931,7 @@ class MockEngine {
 
   // --- NOTIFICATIONS ---
   public getNotifications(userId?: string): NotificationItem[] {
-    const data = localStorage.getItem(STORAGE_KEYS.NOTIFS);
-    const list = data ? JSON.parse(data) : [];
+    const list = this.readStoredList<NotificationItem>(STORAGE_KEYS.NOTIFS, []);
     if (userId) {
       return list.filter((n: any) => n.user_id === userId);
     }

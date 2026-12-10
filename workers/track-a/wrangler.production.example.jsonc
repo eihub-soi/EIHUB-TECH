@@ -1,0 +1,27 @@
+{
+  "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
+  "name": "eihub-track-a-worker-production",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-06",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ei-hub-soi",
+      "database_id": "ecf93e46-708d-44ca-885f-ffc169f0fce5"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "FILES_KV",
+      "id": "7073212fd6c74fdbbb8d3a7b27cc0b48"
+    }
+  ],
+  "vars": {
+    "ENVIRONMENT": "production",
+    "FIREBASE_PROJECT_ID": "ei-hub-9a4a2",
+    "ALLOWED_ORIGINS": "https://testcase-ei.vercel.app",
+    "EDGE_REQUIRE_SIGNATURE": "true",
+    "DISABLE_EMAIL_SENDING": "true",
+    "R2_ENABLED": "false"
+  }
+}

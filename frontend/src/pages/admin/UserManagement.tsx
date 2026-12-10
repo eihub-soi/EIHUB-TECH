@@ -8,6 +8,7 @@ import { formatDateOnly, formatTimestamp } from "../../utils/timestamp";
 import { d1, isD1Configured } from "../../lib/d1_client";
 import { useAuth } from "../../contexts/AuthContext";
 import { apiRequest } from "../../utils/api";
+import { normalizeListResponse } from "../../utils/apiResponse";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import {
   firebaseConfig,
@@ -95,9 +96,10 @@ export const UserManagement: React.FC = () => {
     const loadProfiles = async () => {
       if (isD1Configured) {
         try {
-          const data = await apiRequest("/api/admin/profiles");
-          if (Array.isArray(data)) {
-            setProfiles(data as Profile[]);
+          const rawProfiles = await apiRequest("/api/admin/profiles");
+          const data = normalizeListResponse<Profile>(rawProfiles);
+          if (data) {
+            setProfiles(data);
             localStorage.setItem("ei_hub_profiles_v2", JSON.stringify(data));
           }
         } catch (e: any) {
@@ -363,9 +365,10 @@ export const UserManagement: React.FC = () => {
 
       // Reload profiles from D1 database to reflect changes instantly on the UI
       if (isD1Configured) {
-        const data = await apiRequest("/api/admin/profiles");
-        if (Array.isArray(data)) {
-          setProfiles(data as Profile[]);
+        const rawProfiles = await apiRequest("/api/admin/profiles");
+        const data = normalizeListResponse<Profile>(rawProfiles);
+        if (data) {
+          setProfiles(data);
           localStorage.setItem("ei_hub_profiles_v2", JSON.stringify(data));
         }
       } else {
@@ -421,9 +424,10 @@ export const UserManagement: React.FC = () => {
 
       // Reload profiles from D1 database to reflect changes instantly on the UI
       if (isD1Configured) {
-        const data = await apiRequest("/api/admin/profiles");
-        if (Array.isArray(data)) {
-          setProfiles(data as Profile[]);
+        const rawProfiles = await apiRequest("/api/admin/profiles");
+        const data = normalizeListResponse<Profile>(rawProfiles);
+        if (data) {
+          setProfiles(data);
           localStorage.setItem("ei_hub_profiles_v2", JSON.stringify(data));
         }
       } else {

@@ -31,7 +31,11 @@ export async function fetchCurrentUserProfile(): Promise<FetchOwnProfileResult> 
       return { data: null, error: { status: response.status, message: detail } };
     }
 
-    const profile = await response.json();
+    const payload = await response.json();
+    const profile =
+      payload && typeof payload === "object" && payload.user && !payload.role
+        ? payload.user
+        : payload;
     return { data: profile, error: null };
   } catch (err: any) {
     return {

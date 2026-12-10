@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { formatTimeOnly } from "../../utils/timestamp";
 import { mockEngine } from "../../services/mockEngine";
+import { normalizeSystemOverviewResponse } from "../../utils/apiResponse";
 import { StatCard } from "../../components/common/StatCard";
 import {
   LineChart,
@@ -44,12 +45,8 @@ export const AdminDashboard: React.FC = () => {
     }
     try {
       const response = await apiRequest("/api/admin/system-overview");
-      if (response && response.labels) {
-        const formatted = response.labels.map((label: string, index: number) => ({
-          day: label,
-          users: response.users[index] || 0,
-          requests: response.requests[index] || 0,
-        }));
+      const formatted = normalizeSystemOverviewResponse(response);
+      if (formatted) {
         setSystemOverviewData(formatted);
         setIsReconnecting(false);
       }
