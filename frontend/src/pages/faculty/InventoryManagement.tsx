@@ -37,6 +37,9 @@ export const InventoryManagement: React.FC = () => {
   const [editingComp, setEditingComp] = useState<ComponentItem | null>(null);
   const [restockComp, setRestockComp] = useState<ComponentItem | null>(null);
   const [restockQty, setRestockQty] = useState(5);
+  const [isSavingComp, setIsSavingComp] = useState(false);
+  const [deletingCompId, setDeletingCompId] = useState<string | null>(null);
+  const [isRestocking, setIsRestocking] = useState(false);
 
   useEscapeKey(() => setShowAddModal(false), showAddModal);
   useEscapeKey(() => setRestockComp(null), !!restockComp);
@@ -102,6 +105,8 @@ export const InventoryManagement: React.FC = () => {
 
   const handleSaveComponent = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSavingComp) return;
+    setIsSavingComp(true);
     try {
       if (editingComp) {
         await mockEngine.updateComponent(editingComp.id, formData);
@@ -114,24 +119,31 @@ export const InventoryManagement: React.FC = () => {
       setShowAddModal(false);
     } catch (err: any) {
       toast.error(err.message || "Error saving component");
+    } finally {
+      setIsSavingComp(false);
     }
   };
 
   const handleDeleteComponent = async (id: string, name: string) => {
+    if (deletingCompId) return;
     if (confirm(`Are you sure you want to delete ${name} from inventory?`)) {
+      setDeletingCompId(id);
       try {
         await mockEngine.deleteComponent(id);
         toast.success(`Deleted ${name}`);
         setComponents(mockEngine.getComponents());
       } catch (err: any) {
         toast.error(err.message || "Failed to delete component");
+      } finally {
+        setDeletingCompId(null);
       }
     }
   };
 
   const handleConfirmRestock = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!restockComp) return;
+    if (!restockComp || isRestocking) return;
+    setIsRestocking(true);
     try {
       await mockEngine.restockComponent(
         restockComp.id,
@@ -143,6 +155,8 @@ export const InventoryManagement: React.FC = () => {
       setRestockComp(null);
     } catch (err: any) {
       toast.error(err.message || "Restock failed");
+    } finally {
+      setIsRestocking(false);
     }
   };
 
@@ -295,7 +309,8 @@ export const InventoryManagement: React.FC = () => {
                         onClick={() =>
                           handleDeleteComponent(comp.id, comp.name)
                         }
-                        className="p-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500 text-rose-900 hover:text-black transition-all"
+                        disabled={deletingCompId === comp.id}
+                        className="p-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500 text-rose-900 hover:text-black transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                         title="Delete Component"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -343,9 +358,10 @@ export const InventoryManagement: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-black font-bold"
+                  disabled={isRestocking}
+                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-black font-bold disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  Confirm Restock
+                  {isRestocking ? "Restocking..." : "Confirm Restock"}
                 </button>
               </div>
             </form>
@@ -512,9 +528,10 @@ export const InventoryManagement: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-bold "
+                  disabled={isSavingComp}
+                  className="px-5 py-2.5 rounded-xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-bold disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {editingComp ? "Update Component" : "Add Component"}
+                  {isSavingComp ? "Saving..." : editingComp ? "Update Component" : "Add Component"}
                 </button>
               </div>
             </form>

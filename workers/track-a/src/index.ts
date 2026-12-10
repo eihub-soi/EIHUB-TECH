@@ -7,6 +7,11 @@ import {
   handleKvUpload,
   KV_FREE_STORAGE_LIMIT_BYTES,
 } from "./kv_storage.ts";
+import {
+  checkAuthenticatedRateLimit,
+  checkPreAuthRateLimit,
+  recordAuthFailure,
+} from "./rate_limit.ts";
 import { handlePlatformRoute, handleTenantAdminRoute } from "./routes_platform_and_tenant.ts";
 import { handlePublicAuthRoute, handleWorkflowRoute, processPendingAccountDeletions } from "./routes_workflows.ts";
 import {
@@ -36,36 +41,15 @@ export interface Env {
   FIREBASE_SERVICE_ACCOUNT_JSON?: string;
   CRON_SECRET?: string;
   RATE_LIMIT_MAX?: string;
+  AUTH_RATE_LIMIT_MAX?: string;
+  NAT_IP_CEILING?: string;
+  AUTH_FAIL_LIMIT?: string;
   DEV_JWKS_JSON?: string;
   DEV_REVOKED_UIDS?: string;
 }
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MAX_UPLOAD_REQUEST_BYTES = 2 * 1024 * 1024 + 64 * 1024; // 2 MiB file + multipart boundary overhead
-const rateBuckets = new Map<string, { count: number; expiresAt: number }>();
-
-function checkRateLimit(request: Request, env: Env): { allowed: boolean; retryAfter: number } {
-  const maxReq = Math.max(5, Number(env.RATE_LIMIT_MAX || "100"));
-  const windowSec = 60;
-  const now = Math.floor(Date.now() / 1000);
-  if (rateBuckets.size > 5000) {
-    for (const [k, v] of rateBuckets.entries()) {
-      if (now >= v.expiresAt) rateBuckets.delete(k);
-    }
-  }
-  const ip = request.headers.get("cf-connecting-ip") || request.headers.get("x-forwarded-for") || "local";
-  const key = `${ip}:${new URL(request.url).pathname.split("/").slice(0, 3).join("/")}`;
-  const cur = rateBuckets.get(key);
-  if (!cur || now >= cur.expiresAt) {
-    rateBuckets.set(key, { count: 1, expiresAt: now + windowSec });
-    return { allowed: true, retryAfter: 0 };
-  }
-  cur.count += 1;
-  if (cur.count > maxReq) {
-    return { allowed: false, retryAfter: Math.max(1, cur.expiresAt - now) };
-  }
-  return { allowed: true, retryAfter: 0 };
-}
 
 function timingSafeStringEqual(a: string, b: string): boolean {
   const enc = new TextEncoder();
@@ -146,7 +130,7 @@ export default {
     }
 
     try {
-      const rl = checkRateLimit(request, env);
+      const rl = checkPreAuthRateLimit(request, env);
       if (!rl.allowed) {
         return jsonResponse(
           { detail: "Too many requests. Please try again later." },
@@ -166,7 +150,15 @@ export default {
         if (len > bodyLimit) throw new HttpError(413, "Payload exceeds 2 MB limit.");
       }
 
-      const verifiedHost = await verifyEdgeTenantSignature(request, env.DB, env);
+      let verifiedHost: string | null;
+      try {
+        verifiedHost = await verifyEdgeTenantSignature(request, env.DB, env);
+      } catch (err) {
+        if (err instanceof HttpError && (err.status === 401 || err.status === 403)) {
+          recordAuthFailure(request, env);
+        }
+        throw err;
+      }
       const tenantCtx = await resolveTenantByHost(env.DB, verifiedHost);
       const tdb = new TenantScopedDB(tenantCtx.tenantId, env.DB);
 
@@ -286,7 +278,23 @@ export default {
       }
 
       // Authenticated endpoints
-      const user = await authenticateRequest(request, tenantCtx, tdb, env.DB, env);
+      let user;
+      try {
+        user = await authenticateRequest(request, tenantCtx, tdb, env.DB, env);
+      } catch (err) {
+        if (err instanceof HttpError && (err.status === 401 || err.status === 403)) {
+          recordAuthFailure(request, env);
+        }
+        throw err;
+      }
+      const authRl = await checkAuthenticatedRateLimit(request, tenantCtx.tenantId, user.id, env);
+      if (!authRl.allowed) {
+        return jsonResponse(
+          { detail: "Too many requests. Please try again later." },
+          429,
+          { ...cors, "retry-after": String(authRl.retryAfter) },
+        );
+      }
       const isFacultyOrAdmin = user.role === "faculty" || user.role === "admin";
       const isAdmin = user.role === "admin";
 
@@ -338,16 +346,41 @@ export default {
         return jsonResponse(row, 200, cors);
       }
 
+function sanitizeImageUrl(val: unknown): string {
+  const raw = String(val ?? "").trim();
+  if (!raw) return "";
+  if (raw.length > 500 || /[\x00-\x1f\x7f\s]/.test(raw) || raw.startsWith("//")) {
+    throw new HttpError(400, "Invalid image_url format.");
+  }
+  if (raw.startsWith("/api/storage/files/")) {
+    const rest = raw.slice("/api/storage/files/".length);
+    if (!rest || rest.includes("..") || rest.includes("//")) {
+      throw new HttpError(400, "Invalid storage image_url path.");
+    }
+    return raw;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new HttpError(400, "Invalid image_url format.");
+  }
+  if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password) {
+    throw new HttpError(400, "Invalid or unsupported image_url. Only HTTPS URLs or /api/storage/files/ paths are allowed.");
+  }
+  return raw;
+}
+
       // Components
       if (path === "/api/components" && request.method === "GET") {
         const search = (url.searchParams.get("search") || "").trim();
         const rows = search
           ? await tdb.all(
-              "SELECT id, tenant_id, name, category, total_stock, available_stock, location FROM components WHERE tenant_id = ? AND name LIKE ? ORDER BY name ASC",
+              "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url FROM components WHERE tenant_id = ? AND name LIKE ? ORDER BY name ASC",
               [tenantCtx.tenantId, `%${search}%`],
             )
           : await tdb.all(
-              "SELECT id, tenant_id, name, category, total_stock, available_stock, location FROM components WHERE tenant_id = ? ORDER BY name ASC",
+              "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url FROM components WHERE tenant_id = ? ORDER BY name ASC",
               [tenantCtx.tenantId],
             );
         return jsonResponse({ items: rows }, 200, cors);
@@ -355,33 +388,91 @@ export default {
 
       if (path === "/api/components" && request.method === "POST") {
         if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
-        const body = (await request.json()) as { name?: string; category?: string; total_stock?: number; location?: string };
+        const body = (await request.json()) as {
+          name?: string;
+          category?: string;
+          description?: string;
+          total_stock?: number;
+          location?: string;
+          image_url?: string;
+        };
         const name = sanitizeText(body.name, 120);
         const category = sanitizeText(body.category, 80);
         if (!name || !category) throw new HttpError(400, "name and category are required.");
         const stock = Math.max(0, Number(body.total_stock ?? 0));
+        const description = sanitizeText(body.description, 1000);
+        const location = sanitizeText(body.location, 120);
+        const imageUrl = sanitizeImageUrl(body.image_url);
         const id = `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
         const now = new Date().toISOString();
         await tdb.run(
-          "INSERT INTO components (id, tenant_id, name, category, total_stock, available_stock, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-          [id, tenantCtx.tenantId, name, category, stock, stock, sanitizeText(body.location, 120), now, now],
+          "INSERT INTO components (id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          [id, tenantCtx.tenantId, name, category, description, stock, stock, location, imageUrl, now, now],
         );
         await writeAuditLog(tdb, user.id, "component.create", "component", id);
-        return jsonResponse({ id, tenant_id: tenantCtx.tenantId, name, category, total_stock: stock, available_stock: stock }, 201, cors);
+        return jsonResponse(
+          {
+            id,
+            tenant_id: tenantCtx.tenantId,
+            name,
+            category,
+            description,
+            total_stock: stock,
+            available_stock: stock,
+            location,
+            image_url: imageUrl,
+          },
+          201,
+          cors,
+        );
       }
 
       if (path.startsWith("/api/components/") && request.method === "PUT") {
         if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
         const compId = path.slice("/api/components/".length);
-        const body = (await request.json()) as { name?: string; available_stock?: number };
+        const body = (await request.json()) as {
+          name?: string;
+          category?: string;
+          description?: string;
+          total_stock?: number;
+          available_stock?: number;
+          location?: string;
+          image_url?: string | null;
+        };
+        const hasImageUrl = body.image_url !== undefined;
+        const imageUrlParam = hasImageUrl ? sanitizeImageUrl(body.image_url) : null;
         const now = new Date().toISOString();
         const changes = await tdb.run(
-          "UPDATE components SET name = COALESCE(?, name), available_stock = COALESCE(?, available_stock), updated_at = ? WHERE id = ? AND tenant_id = ?",
-          [body.name ? sanitizeText(body.name, 120) : null, body.available_stock ?? null, now, compId, tenantCtx.tenantId],
+          `UPDATE components SET
+            name = COALESCE(?, name),
+            category = COALESCE(?, category),
+            description = COALESCE(?, description),
+            total_stock = COALESCE(?, total_stock),
+            available_stock = COALESCE(?, available_stock),
+            location = COALESCE(?, location),
+            image_url = COALESCE(?, image_url),
+            updated_at = ?
+          WHERE id = ? AND tenant_id = ?`,
+          [
+            body.name !== undefined ? sanitizeText(body.name, 120) : null,
+            body.category !== undefined ? sanitizeText(body.category, 80) : null,
+            body.description !== undefined ? sanitizeText(body.description, 1000) : null,
+            body.total_stock !== undefined ? Math.max(0, Number(body.total_stock)) : null,
+            body.available_stock !== undefined ? Math.max(0, Number(body.available_stock)) : null,
+            body.location !== undefined ? sanitizeText(body.location, 120) : null,
+            imageUrlParam,
+            now,
+            compId,
+            tenantCtx.tenantId,
+          ],
         );
         if (changes === 0) throw new HttpError(404, "Component not found.");
         await writeAuditLog(tdb, user.id, "component.update", "component", compId);
-        return jsonResponse({ id: compId, updated: true }, 200, cors);
+        const updated = await tdb.first<Record<string, unknown>>(
+          "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url FROM components WHERE id = ? AND tenant_id = ?",
+          [compId, tenantCtx.tenantId],
+        );
+        return jsonResponse({ ...(updated ?? { id: compId }), updated: true }, 200, cors);
       }
 
       if (path.startsWith("/api/components/") && request.method === "DELETE") {
@@ -394,32 +485,107 @@ export default {
       }
 
       // Requests (IDOR protected)
+      const enrichRequestRows = async (rows: Record<string, unknown>[]) => {
+        if (rows.length === 0) return [];
+        const [profRows, compRows] = await Promise.all([
+          tdb.all<{
+            id: string;
+            full_name?: string;
+            register_number?: string;
+            email?: string;
+            department?: string;
+            year_of_study?: string;
+            phone?: string;
+            roll_number?: string;
+            institution?: string;
+          }>(
+            "SELECT id, full_name, register_number, email, department, year_of_study, phone, roll_number, institution FROM profiles WHERE tenant_id = ?",
+            [tenantCtx.tenantId],
+          ),
+          tdb.all<{ id: string; name?: string; category?: string; image_url?: string }>(
+            "SELECT id, name, category, image_url FROM components WHERE tenant_id = ?",
+            [tenantCtx.tenantId],
+          ),
+        ]);
+        const profMap = new Map(profRows.map((p) => [p.id, p]));
+        const compMap = new Map(compRows.map((c) => [c.id, c]));
+        return rows.map((r) => {
+          const stu = profMap.get(String(r.student_id || ""));
+          const app = profMap.get(String(r.reviewed_by || ""));
+          const retApp = profMap.get(String(r.return_reviewed_by || ""));
+          const comp = compMap.get(String(r.component_id || ""));
+          return {
+            ...r,
+            student_name: stu?.full_name ?? r.student_name ?? null,
+            student_register_no: stu?.register_number ?? r.student_register_no ?? null,
+            student_email: stu?.email ?? r.student_email ?? null,
+            student_department: stu?.department ?? r.student_department ?? null,
+            student_year: stu?.year_of_study ?? r.student_year ?? null,
+            student_phone: stu?.phone ?? r.student_phone ?? null,
+            student_roll_no: stu?.roll_number ?? r.student_roll_no ?? null,
+            student_institution: stu?.institution ?? r.student_institution ?? null,
+            approver_name: app?.full_name ?? r.approver_name ?? null,
+            return_reviewed_by_name: retApp?.full_name ?? r.return_reviewed_by_name ?? null,
+            component_name: comp?.name ?? r.component_name ?? null,
+            component_category: comp?.category ?? r.component_category ?? null,
+            component_image: comp?.image_url ?? r.component_image ?? null,
+            notes: r.notes ?? "",
+            purpose: r.purpose ?? r.notes ?? "",
+            reject_reason: r.reject_reason ?? "",
+            rejection_reason: r.rejection_reason ?? r.reject_reason ?? "",
+            approved_by: r.approved_by ?? r.reviewed_by ?? null,
+            approved_at: r.approved_at ?? r.reviewed_at ?? null,
+            approved_by_name: r.approved_by_name ?? app?.full_name ?? "",
+          };
+        });
+      };
+
       if (path === "/api/requests" && request.method === "GET") {
         const rows = isFacultyOrAdmin
-          ? await tdb.listByTenant("requests")
-          : await tdb.all("SELECT * FROM requests WHERE tenant_id = ? AND student_id = ? ORDER BY created_at DESC", [
-              tenantCtx.tenantId,
-              user.id,
-            ]);
-        return jsonResponse({ items: rows }, 200, cors);
+          ? await tdb.listByTenant<Record<string, unknown>>("requests", 200)
+          : await tdb.all<Record<string, unknown>>(
+              "SELECT * FROM requests WHERE tenant_id = ? AND student_id = ? ORDER BY created_at DESC LIMIT 200",
+              [tenantCtx.tenantId, user.id],
+            );
+        return jsonResponse({ items: await enrichRequestRows(rows) }, 200, cors);
       }
 
       if (path === "/api/requests/submit" && request.method === "POST") {
-        const body = (await request.json()) as { purpose?: string; items?: Array<{ component_id?: string; quantity?: number }> };
+        const body = (await request.json()) as {
+          student_id?: string;
+          component_id?: string;
+          quantity?: number;
+          notes?: string;
+          purpose?: string;
+          items?: Array<{ component_id?: string; quantity?: number }>;
+        };
         const items = Array.isArray(body.items) ? body.items : [];
-        const firstCompId = String(items[0]?.component_id || "none");
-        const firstQty = Math.max(1, Number(items[0]?.quantity ?? 1));
+        const rawCompId =
+          items.length > 0 ? String(items[0]?.component_id ?? "").trim() : String(body.component_id ?? "").trim();
+        if (!rawCompId || rawCompId === "none") {
+          throw new HttpError(400, "component_id is required.");
+        }
+        const comp = await tdb.getById<{ id: string }>("components", rawCompId);
+        if (!comp) {
+          throw new HttpError(400, "Component not found in this tenant.");
+        }
+        const rawQty = items.length > 0 ? Number(items[0]?.quantity) : Number(body.quantity);
+        if (!Number.isInteger(rawQty) || rawQty < 1) {
+          throw new HttpError(400, "quantity must be a positive integer.");
+        }
+
         const id = `req_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
         const code = `REQ-${Date.now().toString().slice(-6)}`;
         const now = new Date().toISOString();
-        const purposeText = sanitizeText(body.purpose, 240);
-        const notesValue = items.length > 1 ? JSON.stringify({ purpose: purposeText, items }) : purposeText;
+        const rawNotes = body.notes !== undefined ? body.notes : body.purpose;
+        const notesText = sanitizeText(rawNotes, 4000);
+        const notesValue = items.length > 1 ? JSON.stringify({ purpose: notesText, items }) : notesText;
         await tdb.run(
           "INSERT INTO requests (id, tenant_id, request_code, verification_token, student_id, component_id, quantity, status, notes, requested_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
-          [id, tenantCtx.tenantId, code, crypto.randomUUID(), user.id, firstCompId, firstQty, notesValue, now, now],
+          [id, tenantCtx.tenantId, code, crypto.randomUUID(), user.id, comp.id, rawQty, notesValue, now, now],
         );
         await writeAuditLog(tdb, user.id, "request.submit", "request", id);
-        return jsonResponse({ id, request_code: code, status: "pending" }, 201, cors);
+        return jsonResponse({ id, request_code: code, status: "pending", component_id: comp.id, quantity: rawQty, notes: notesValue }, 201, cors);
       }
 
       if (path.startsWith("/api/requests/") && path.endsWith("/approve") && request.method === "POST") {
@@ -437,23 +603,31 @@ export default {
       if (path.startsWith("/api/requests/") && path.endsWith("/reject") && request.method === "POST") {
         if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
         const reqId = path.slice("/api/requests/".length, -"/reject".length);
+        let reason = "";
+        try {
+          const body = (await request.json()) as { reject_reason?: string; rejection_reason?: string };
+          reason = sanitizeText(body.reject_reason ?? body.rejection_reason, 1000);
+        } catch {
+          reason = "";
+        }
         const changes = await tdb.run(
-          "UPDATE requests SET status = 'rejected', reviewed_by = ?, reviewed_at = ? WHERE id = ? AND tenant_id = ?",
-          [user.id, new Date().toISOString(), reqId, tenantCtx.tenantId],
+          "UPDATE requests SET status = 'rejected', reject_reason = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ? AND tenant_id = ?",
+          [reason, user.id, new Date().toISOString(), reqId, tenantCtx.tenantId],
         );
         if (changes === 0) throw new HttpError(404, "Request not found.");
         await writeAuditLog(tdb, user.id, "request.reject", "request", reqId);
-        return jsonResponse({ id: reqId, status: "rejected" }, 200, cors);
+        return jsonResponse({ id: reqId, status: "rejected", reject_reason: reason, rejection_reason: reason }, 200, cors);
       }
 
       if (path.startsWith("/api/requests/") && request.method === "GET") {
         const reqId = path.slice("/api/requests/".length);
-        const row = await tdb.getById<{ id: string; student_id: string }>("requests", reqId);
+        const row = await tdb.getById<Record<string, unknown>>("requests", reqId);
         if (!row) throw new HttpError(404, "Request not found.");
         if (!isFacultyOrAdmin && row.student_id !== user.id) {
           throw new HttpError(403, "Access denied to another user's request.");
         }
-        return jsonResponse(row, 200, cors);
+        const [enriched] = await enrichRequestRows([row]);
+        return jsonResponse(enriched, 200, cors);
       }
 
       // Purchase Orders
@@ -497,11 +671,20 @@ export default {
       // Admin Overview & CSV Export & Email
       if (path === "/api/admin/system-overview" && request.method === "GET") {
         if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
-        const comps = await tdb.listByTenant("components");
-        const reqs = await tdb.listByTenant("requests");
-        const profs = await tdb.listByTenant("profiles");
+        const [compCount, reqCount, profCount] = await Promise.all([
+          tdb.first<{ total: number }>("SELECT COUNT(*) AS total FROM components WHERE tenant_id = ?", [tenantCtx.tenantId]),
+          tdb.first<{ total: number }>("SELECT COUNT(*) AS total FROM requests WHERE tenant_id = ?", [tenantCtx.tenantId]),
+          tdb.first<{ total: number }>("SELECT COUNT(*) AS total FROM profiles WHERE tenant_id = ?", [tenantCtx.tenantId]),
+        ]);
         return jsonResponse(
-          { tenant: tenantCtx, counts: { components: comps.length, requests: reqs.length, profiles: profs.length } },
+          {
+            tenant: tenantCtx,
+            counts: {
+              components: Number(compCount?.total ?? 0),
+              requests: Number(reqCount?.total ?? 0),
+              profiles: Number(profCount?.total ?? 0),
+            },
+          },
           200,
           cors,
         );

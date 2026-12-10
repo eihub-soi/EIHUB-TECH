@@ -7,7 +7,7 @@
     "dev": "concurrently -n \"vite,fastapi\" -c \"blue,green\" \"vite\" \"cd ../backend && .venv\\Scripts\\python.exe -m uvicorn app.main:app --port 8000 --reload\"",
     "build": "tsc && vite build",
     "lint": "tsc --noEmit",
-    "test": "node src/test_email_validation.js && node src/test_auth_profile.mjs && node src/test_api_response_compat.mjs",
+    "test": "node src/test_email_validation.js && node src/test_auth_profile.mjs && node src/test_api_response_compat.mjs && node src/test_admin_profiles_prefetch.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

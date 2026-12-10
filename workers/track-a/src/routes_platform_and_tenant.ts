@@ -150,10 +150,22 @@ export async function handleTenantAdminRoute(
   }
 
   if (path === "/api/tenant-admin/overview" && method === "GET") {
-    const comps = await tdb.listByTenant("components");
-    const reqs = await tdb.listByTenant("requests");
-    const profs = await tdb.listByTenant("profiles");
-    return json({ tenant: tenantCtx, counts: { components: comps.length, requests: reqs.length, users: profs.length } }, 200);
+    const [compCount, reqCount, profCount] = await Promise.all([
+      tdb.first<{ total: number }>("SELECT COUNT(*) AS total FROM components WHERE tenant_id = ?", [tenantCtx.tenantId]),
+      tdb.first<{ total: number }>("SELECT COUNT(*) AS total FROM requests WHERE tenant_id = ?", [tenantCtx.tenantId]),
+      tdb.first<{ total: number }>("SELECT COUNT(*) AS total FROM profiles WHERE tenant_id = ?", [tenantCtx.tenantId]),
+    ]);
+    return json(
+      {
+        tenant: tenantCtx,
+        counts: {
+          components: Number(compCount?.total ?? 0),
+          requests: Number(reqCount?.total ?? 0),
+          users: Number(profCount?.total ?? 0),
+        },
+      },
+      200,
+    );
   }
 
   if (path === "/api/tenant-admin/settings" && method === "GET") {

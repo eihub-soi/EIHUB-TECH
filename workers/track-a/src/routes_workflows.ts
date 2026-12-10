@@ -600,8 +600,172 @@ export async function handleWorkflowRoute(
   // Profiles & Account Deletions
   if (path === "/api/admin/profiles" && method === "GET") {
     if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
-    const rows = await tdb.listByTenant("profiles", 500);
-    return json({ items: rows }, 200);
+    const reqUrl = new URL(request.url);
+    const rawLimit = Number(reqUrl.searchParams.get("limit"));
+    const pageLimit =
+      Number.isFinite(rawLimit) && rawLimit > 0 ? Math.min(Math.floor(rawLimit), 500) : 250;
+    const rawOffset = Number(reqUrl.searchParams.get("offset"));
+    const pageOffset =
+      Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
+    const cursorRaw = reqUrl.searchParams.get("cursor");
+    const roleParam = (reqUrl.searchParams.get("role") || "").trim().toLowerCase();
+    const hasRoleFilter = roleParam === "student" || roleParam === "faculty" || roleParam === "admin";
+    const expectedRole = hasRoleFilter ? roleParam : "";
+
+    const cursorSecret = (env.OTP_HMAC_SECRET || env.EDGE_TENANT_SIGNING_KEY || "").trim();
+    const prevCursorSecret = (env.EDGE_TENANT_SIGNING_KEY_PREV || "").trim();
+    const signCursorWith = async (payloadB64: string, secret: string): Promise<string> => {
+      if (!secret) return payloadB64;
+      const key = await crypto.subtle.importKey(
+        "raw",
+        new TextEncoder().encode(secret),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"],
+      );
+      const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payloadB64)));
+      const hex = Array.from(sig).map((b) => b.toString(16).padStart(2, "0")).join("");
+      return `${payloadB64}.${hex}`;
+    };
+
+    let decodedCursor: { b: number; n: string; e: string; id: string } | null = null;
+    if (cursorRaw !== null) {
+      const trimmedCursor = cursorRaw.trim();
+      if (!trimmedCursor) throw new HttpError(400, "Invalid pagination cursor.");
+      const parts = trimmedCursor.split(".");
+      if (cursorSecret && parts.length !== 2) throw new HttpError(400, "Invalid pagination cursor.");
+      const payloadB64 = parts[0];
+      if (cursorSecret) {
+        const expectedPrimary = await signCursorWith(payloadB64, cursorSecret);
+        const primaryOk = timingSafeHexEqual(trimmedCursor, expectedPrimary);
+        let prevOk = false;
+        if (!primaryOk && prevCursorSecret) {
+          const expectedPrev = await signCursorWith(payloadB64, prevCursorSecret);
+          prevOk = timingSafeHexEqual(trimmedCursor, expectedPrev);
+        }
+        if (!primaryOk && !prevOk) {
+          throw new HttpError(400, "Invalid pagination cursor.");
+        }
+      }
+      try {
+        const b64 = payloadB64.replace(/-/g, "+").replace(/_/g, "/");
+        const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+        const bin = atob(padded);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const obj = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
+        const nowSec = Math.floor(Date.now() / 1000);
+        if (
+          obj.v !== 1 ||
+          obj.tid !== tenantCtx.tenantId ||
+          obj.role !== expectedRole ||
+          (obj.b !== 0 && obj.b !== 1) ||
+          typeof obj.n !== "string" ||
+          typeof obj.e !== "string" ||
+          typeof obj.id !== "string" ||
+          obj.id.length === 0 ||
+          typeof obj.exp !== "number" ||
+          obj.exp < nowSec
+        ) {
+          throw new Error("Bad or expired cursor fields");
+        }
+        decodedCursor = { b: obj.b, n: obj.n, e: obj.e, id: obj.id };
+      } catch {
+        throw new HttpError(400, "Invalid or expired pagination cursor.");
+      }
+    }
+
+    const baseWhere = hasRoleFilter ? "tenant_id = ? AND role = ?" : "tenant_id = ?";
+    const baseParams: unknown[] = hasRoleFilter ? [tenantCtx.tenantId, roleParam] : [tenantCtx.tenantId];
+
+    const keysetSql = decodedCursor
+      ? ` AND (
+            CASE WHEN TRIM(COALESCE(full_name, '')) = '' THEN 1 ELSE 0 END,
+            LOWER(TRIM(COALESCE(full_name, ''))),
+            LOWER(TRIM(COALESCE(email, ''))),
+            id
+          ) > (?, ?, ?, ?)`
+      : "";
+    const keysetParams: unknown[] = decodedCursor
+      ? [decodedCursor.b, decodedCursor.n, decodedCursor.e, decodedCursor.id]
+      : [];
+
+    const useOffsetFallback = !decodedCursor && pageOffset > 0;
+    const [countRow, fetchedRows] = await Promise.all([
+      tdb.first<{ total: number }>(
+        `SELECT COUNT(*) AS total FROM profiles WHERE ${baseWhere}`,
+        baseParams,
+      ),
+      tdb.all<Record<string, unknown>>(
+        `SELECT *
+           FROM profiles
+          WHERE ${baseWhere}${keysetSql}
+          ORDER BY CASE WHEN TRIM(COALESCE(full_name, '')) = '' THEN 1 ELSE 0 END ASC,
+                   LOWER(TRIM(COALESCE(full_name, ''))) ASC,
+                   LOWER(TRIM(COALESCE(email, ''))) ASC,
+                   id ASC
+          LIMIT ?${useOffsetFallback ? " OFFSET ?" : ""}`,
+        useOffsetFallback
+          ? [...baseParams, pageLimit + 1, pageOffset]
+          : [...baseParams, ...keysetParams, pageLimit + 1],
+      ),
+    ]);
+
+    const total = Number(countRow?.total ?? fetchedRows.length);
+    const hasMore = fetchedRows.length > pageLimit;
+    const rawRows = hasMore ? fetchedRows.slice(0, pageLimit) : fetchedRows;
+    const rows = rawRows.map((row) => {
+      const {
+        password_hash: _ph,
+        password: _pw,
+        token: _tk,
+        id_token: _it,
+        refresh_token: _rt,
+        secret: _sc,
+        private_key: _pk,
+        ...safeRow
+      } = row;
+      return {
+        ...safeRow,
+        is_active: row.is_active === 1 || row.is_active === true,
+      };
+    });
+
+    let nextCursor: string | null = null;
+    if (hasMore && rows.length > 0) {
+      const last = rows[rows.length - 1] as Record<string, unknown>;
+      const lastName = String(last.full_name ?? "").trim().toLowerCase();
+      const lastEmail = String(last.email ?? "").trim().toLowerCase();
+      const payload = {
+        v: 1,
+        tid: tenantCtx.tenantId,
+        role: expectedRole,
+        b: lastName.length === 0 ? 1 : 0,
+        n: lastName,
+        e: lastEmail,
+        id: String(last.id ?? ""),
+        exp: Math.floor(Date.now() / 1000) + 900,
+      };
+      const bytes = new TextEncoder().encode(JSON.stringify(payload));
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      const payloadB64 = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+      nextCursor = await signCursorWith(payloadB64, cursorSecret);
+    }
+
+    const nextOffset = useOffsetFallback ? pageOffset + rows.length : rows.length;
+    return json(
+      {
+        items: rows,
+        total,
+        limit: pageLimit,
+        offset: useOffsetFallback ? pageOffset : 0,
+        has_more: hasMore,
+        next_cursor: nextCursor,
+        next_offset: hasMore ? nextOffset : null,
+      },
+      200,
+    );
   }
 
   if (path === "/api/profiles/sync" && method === "POST") {

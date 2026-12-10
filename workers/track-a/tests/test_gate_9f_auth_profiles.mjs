@@ -181,6 +181,35 @@ const rList = await worker.fetch(
 assert.equal(rList.status, 200);
 const listBody = await rList.json();
 assert.ok(Array.isArray(listBody.items) && listBody.items.length >= 4);
+assert.equal(listBody.total, listBody.items.length);
+assert.equal(listBody.has_more, false);
+assert.equal(listBody.next_offset, null);
+
+// 2b. Verify tenant-scoped pagination on GET /api/admin/profiles
+const rPage1 = await worker.fetch(
+  new Request(`https://${HOST}/api/admin/profiles?limit=2&offset=0`, {
+    headers: { ...edgeHeaders("GET", "/api/admin/profiles"), authorization: `Bearer ${admTok}` },
+  }),
+  env,
+);
+assert.equal(rPage1.status, 200);
+const page1 = await rPage1.json();
+assert.equal(page1.items.length, 2);
+assert.equal(page1.has_more, true);
+assert.equal(page1.next_offset, 2);
+
+const rPage2 = await worker.fetch(
+  new Request(`https://${HOST}/api/admin/profiles?limit=2&offset=2`, {
+    headers: { ...edgeHeaders("GET", "/api/admin/profiles"), authorization: `Bearer ${admTok}` },
+  }),
+  env,
+);
+assert.equal(rPage2.status, 200);
+const page2 = await rPage2.json();
+assert.equal(page2.items.length, 2);
+assert.equal(page1.total, page2.total);
+const combinedIds = new Set([...page1.items, ...page2.items].map((p) => p.id));
+assert.equal(combinedIds.size, 4, "Paginated pages must not overlap");
 
 // 3. POST /api/profiles/sync returns flat profile object
 const rSync = await worker.fetch(

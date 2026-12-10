@@ -8,6 +8,16 @@ import { formatDateOnly, formatTimestamp } from "../../utils/timestamp";
 import { d1, isD1Configured } from "../../lib/d1_client";
 import { useAuth } from "../../contexts/AuthContext";
 import { apiRequest } from "../../utils/api";
+import {
+  fetchAdminProfiles,
+  getCachedAdminProfileById,
+  getCachedAdminProfiles,
+  invalidateAdminProfilesCache,
+  isAdminRole,
+  removeCachedAdminProfile,
+  sortProfilesAlphabetically,
+  upsertCachedAdminProfile,
+} from "../../services/adminProfilesCache";
 import { normalizeListResponse } from "../../utils/apiResponse";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import {
@@ -39,8 +49,25 @@ import {
 
 export const UserManagement: React.FC = () => {
   const { user: currentUser, setUser: setCurrentUser } = useAuth();
+  const adminScope = React.useMemo(
+    () => ({
+      tenantId: (currentUser as any)?.tenant_id || "default",
+      userId: currentUser?.id || "",
+      role: currentUser?.role,
+    }),
+    [currentUser?.id, currentUser?.role, (currentUser as any)?.tenant_id],
+  );
   const [isSaving, setIsSaving] = useState(false);
-  const [profiles, setProfiles] = useState<Profile[]>(mockEngine.getProfiles());
+  const [isResettingPassword, setIsResettingPassword] = useState(false);
+  const [deletingUserId, setDeletingUserId] = useState<string | null>(null);
+  const [profiles, setProfiles] = useState<Profile[]>(() =>
+    sortProfilesAlphabetically(
+      getCachedAdminProfiles(adminScope)?.items ?? mockEngine.getProfiles(),
+    ),
+  );
+  const [isLoadingProfiles, setIsLoadingProfiles] = useState(false);
+  const [isRefreshingProfiles, setIsRefreshingProfiles] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("All");
   const [statusFilter, setStatusFilter] = useState<string>("All");
@@ -91,47 +118,86 @@ export const UserManagement: React.FC = () => {
     }
   }, [showAddModal]);
 
-  useEffect(() => {
-    // 1. Initial Load of profiles from D1 database
-    const loadProfiles = async () => {
-      if (isD1Configured) {
-        try {
-          const rawProfiles = await apiRequest("/api/admin/profiles");
-          const data = normalizeListResponse<Profile>(rawProfiles);
-          if (data) {
-            setProfiles(data);
-            localStorage.setItem("ei_hub_profiles_v2", JSON.stringify(data));
-          }
-        } catch (e: any) {
-          console.error("Error loading profiles from D1:", e);
-          toast.error(e?.message || "Failed to load user profiles");
-        }
+  const loadProfiles = React.useCallback(
+    async (force = false) => {
+      if (!isD1Configured || !adminScope.userId || !isAdminRole(adminScope.role)) {
+        return;
       }
-    };
-    loadProfiles();
+      const cached = getCachedAdminProfiles(adminScope);
+      if (cached) {
+        setProfiles(cached.items);
+        if (!force && cached.isFresh) {
+          setLoadError(null);
+          return;
+        }
+        setIsRefreshingProfiles(true);
+      } else {
+        setIsLoadingProfiles(true);
+      }
+      setLoadError(null);
+      try {
+        const data = await fetchAdminProfiles(adminScope, {
+          force,
+          fetcher: (query = "") => apiRequest(`/api/admin/profiles${query}`),
+        });
+        setProfiles(data);
+        localStorage.setItem("ei_hub_profiles_v2", JSON.stringify(data));
+      } catch (e: any) {
+        console.error("Error loading profiles from D1:", e);
+        const msg = e?.message || "Failed to load user profiles";
+        setLoadError(msg);
+        if (!cached) {
+          toast.error(msg);
+        }
+      } finally {
+        setIsLoadingProfiles(false);
+        setIsRefreshingProfiles(false);
+      }
+    },
+    [adminScope],
+  );
+
+  useEffect(() => {
+    void loadProfiles(false);
 
     // 2. Subscribe to mockEngine updates (which triggers on live D1 Realtime Channel events)
     const unsubscribe = mockEngine.subscribe(() => {
-      console.log("[UserManagement] Realtime update notified by mockEngine!");
-      setProfiles(mockEngine.getProfiles());
+      const cached = getCachedAdminProfiles(adminScope);
+      if (cached) {
+        setProfiles(cached.items);
+      } else {
+        setProfiles(mockEngine.getProfiles());
+      }
     });
 
     return () => {
       unsubscribe();
     };
-  }, []);
+  }, [adminScope, loadProfiles]);
 
-  const filteredUsers = profiles.filter((p) => {
-    const matchesRole = roleFilter === "All" || p.role === roleFilter;
-    const matchesStatus =
-      statusFilter === "All" ||
-      (statusFilter === "Active" ? p.is_active : !p.is_active);
-    const matchesSearch =
-      (p.full_name || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (p.email || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (p.register_number && p.register_number.includes(searchQuery));
-    return matchesRole && matchesStatus && matchesSearch;
-  });
+  useEffect(() => {
+    if (roleFilter !== "All" && !getCachedAdminProfiles(adminScope)?.isFresh) {
+      void loadProfiles(false);
+    }
+  }, [roleFilter, adminScope, loadProfiles]);
+
+  const filteredUsers = React.useMemo(
+    () =>
+      sortProfilesAlphabetically(
+        profiles.filter((p) => {
+          const matchesRole = roleFilter === "All" || p.role === roleFilter;
+          const matchesStatus =
+            statusFilter === "All" ||
+            (statusFilter === "Active" ? p.is_active : !p.is_active);
+          const matchesSearch =
+            (p.full_name || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+            (p.email || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+            (p.register_number && p.register_number.includes(searchQuery));
+          return matchesRole && matchesStatus && matchesSearch;
+        }),
+      ),
+    [profiles, roleFilter, statusFilter, searchQuery],
+  );
 
   const handleOpenAdd = () => {
     setEditingUser(null);
@@ -254,14 +320,18 @@ export const UserManagement: React.FC = () => {
             updated_at: new Date().toISOString()
           };
 
-          // 1. Update localStorage profiles list
-          const currentProfiles = mockEngine.getProfiles();
-          const idx = currentProfiles.findIndex((p) => p.id === updatedUser.id);
-          if (idx !== -1) {
-            currentProfiles[idx] = updatedUser;
-          } else {
-            currentProfiles.push(updatedUser);
+          // 1. Update shared cache & localStorage profiles list
+          const nextCached = upsertCachedAdminProfile(adminScope, updatedUser);
+          const currentProfiles = nextCached ?? mockEngine.getProfiles();
+          if (!nextCached) {
+            const idx = currentProfiles.findIndex((p) => p.id === updatedUser.id);
+            if (idx !== -1) {
+              currentProfiles[idx] = updatedUser;
+            } else {
+              currentProfiles.push(updatedUser);
+            }
           }
+          setProfiles(currentProfiles);
           localStorage.setItem("ei_hub_profiles_v2", JSON.stringify(currentProfiles));
 
           // 2. If the edited user is the currently logged-in user, update AuthContext
@@ -365,12 +435,8 @@ export const UserManagement: React.FC = () => {
 
       // Reload profiles from D1 database to reflect changes instantly on the UI
       if (isD1Configured) {
-        const rawProfiles = await apiRequest("/api/admin/profiles");
-        const data = normalizeListResponse<Profile>(rawProfiles);
-        if (data) {
-          setProfiles(data);
-          localStorage.setItem("ei_hub_profiles_v2", JSON.stringify(data));
-        }
+        invalidateAdminProfilesCache(adminScope);
+        await loadProfiles(true);
       } else {
         setProfiles(mockEngine.getProfiles());
       }
@@ -383,7 +449,8 @@ export const UserManagement: React.FC = () => {
   };
 
   const handleOpenDetails = (user: Profile) => {
-    setSelectedDetailsUser(user);
+    const cachedUser = getCachedAdminProfileById(adminScope, user.id);
+    setSelectedDetailsUser(cachedUser ?? user);
     setShowDetailsModal(true);
   };
 
@@ -394,11 +461,12 @@ export const UserManagement: React.FC = () => {
 
   const handleConfirmResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!resetTargetUser) return;
+    if (!resetTargetUser || isResettingPassword) return;
     if (!resetTargetUser.email) {
       toast.error("This user does not have a registered email address.");
       return;
     }
+    setIsResettingPassword(true);
     try {
       const normalizedEmail = resetTargetUser.email.toLowerCase().trim();
       await apiRequest("/api/auth/reset-link", {
@@ -413,25 +481,33 @@ export const UserManagement: React.FC = () => {
       setResetTargetUser(null);
     } catch (err: any) {
       toast.error(err.message || "Failed to send reset link");
+    } finally {
+      setIsResettingPassword(false);
     }
   };
 
   const handleDeleteUser = async (id: string, name: string) => {
+    if (deletingUserId) return;
     if (confirm(`Are you sure you want to delete user ${name}?`)) {
-      // Authoritative deletion/deactivation via FastAPI backend (handles D1 + Firebase Auth + Firestore Admin SDK sync)
-      await mockEngine.deleteProfile(id);
-      toast.success(`Deleted user ${name}`);
+      setDeletingUserId(id);
+      try {
+        // Authoritative deletion/deactivation via backend (handles D1 + Firebase Auth + Firestore Admin SDK sync)
+        await mockEngine.deleteProfile(id);
+        toast.success(`Deleted user ${name}`);
 
-      // Reload profiles from D1 database to reflect changes instantly on the UI
-      if (isD1Configured) {
-        const rawProfiles = await apiRequest("/api/admin/profiles");
-        const data = normalizeListResponse<Profile>(rawProfiles);
-        if (data) {
-          setProfiles(data);
-          localStorage.setItem("ei_hub_profiles_v2", JSON.stringify(data));
+        // Reload profiles from D1 database to reflect changes instantly on the UI
+        if (isD1Configured) {
+          const nextAfterDelete = removeCachedAdminProfile(adminScope, id);
+          if (nextAfterDelete) setProfiles(nextAfterDelete);
+          invalidateAdminProfilesCache(adminScope);
+          await loadProfiles(true);
+        } else {
+          setProfiles(mockEngine.getProfiles());
         }
-      } else {
-        setProfiles(mockEngine.getProfiles());
+      } catch (err: any) {
+        toast.error(err?.message || "Failed to delete user");
+      } finally {
+        setDeletingUserId(null);
       }
     }
   };
@@ -516,6 +592,25 @@ export const UserManagement: React.FC = () => {
         </select>
       </div>
 
+      {loadError && (
+        <div className="flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 text-xs">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={() => void loadProfiles(true)}
+            className="px-3 py-1 rounded-xl bg-rose-600 text-white font-bold hover:bg-rose-700"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {isRefreshingProfiles && (
+        <div className="text-[11px] text-gray-600 font-medium px-1">
+          Refreshing user records in background...
+        </div>
+      )}
+
       {/* Users Data Table matching preview UI */}
       <div className="glass-card rounded-3xl border border-[#E5E7EB] overflow-hidden ">
         <div className="overflow-x-auto">
@@ -531,7 +626,13 @@ export const UserManagement: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5 text-xs">
-              {filteredUsers.map((u) => (
+              {isLoadingProfiles && filteredUsers.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-8 px-6 text-center text-gray-600">
+                    Loading user records...
+                  </td>
+                </tr>
+              ) : filteredUsers.map((u) => (
                 <tr key={u.id} className="hover:bg-white transition-colors">
                   <td className="py-4 px-6">
                     <div className="flex items-center gap-3">
@@ -585,7 +686,8 @@ export const UserManagement: React.FC = () => {
                       </button>
                       <button
                         onClick={() => handleDeleteUser(u.id, u.full_name)}
-                        className="p-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500 text-rose-900 hover:text-black transition-all"
+                        disabled={deletingUserId === u.id}
+                        className="p-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500 text-rose-900 hover:text-black transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                         title="Delete User"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -1143,9 +1245,10 @@ export const UserManagement: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-black font-bold transition-all"
+                  disabled={isResettingPassword}
+                  className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-black font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  Reset Password Gmail
+                  {isResettingPassword ? "Sending..." : "Reset Password Gmail"}
                 </button>
               </div>
             </form>

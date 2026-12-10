@@ -8,6 +8,16 @@
     font-family: "Plus Jakarta Sans", sans-serif;
     color: #000000;
   }
+
+  button,
+  [role="button"] {
+    touch-action: manipulation;
+  }
+
+  button:not(:disabled):active,
+  [role="button"]:not([aria-disabled="true"]):active {
+    transform: scale(0.98);
+  }
 }
 
 /* Custom Scrollbar */

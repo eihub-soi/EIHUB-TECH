@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from "react";
 import { Profile, UserRole } from "../types";
 import { mockEngine } from "../services/mockEngine";
 import { d1, fetchCurrentUserProfile, isD1Configured } from "../lib/d1_client";
+import { clearAdminProfilesCache, isAdminRole, prefetchAdminProfiles } from "../services/adminProfilesCache";
 import {
   auth as firebaseAuth,
   isFirebaseConfigured,
@@ -49,6 +50,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const demoProfiles = mockEngine.getProfiles();
 
   const clearAuthStorage = () => {
+    clearAdminProfilesCache();
     localStorage.removeItem("ei_hub_auth_token");
     localStorage.removeItem("ei_hub_active_user_id");
     localStorage.removeItem("ei_hub_active_user_profile");
@@ -772,8 +774,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       mockEngine
         .syncWithD1()
         .catch((err) => console.error("D1 sync on user change failed:", err));
+      if (isAdminRole(user.role)) {
+        void prefetchAdminProfiles({
+          tenantId: (user as any).tenant_id || "default",
+          userId: user.id,
+          role: user.role,
+        });
+      }
     }
-  }, [user?.id]);
+  }, [user?.id, user?.role]);
 
   useEffect(() => {
     const handleProfilesChange = () => {
