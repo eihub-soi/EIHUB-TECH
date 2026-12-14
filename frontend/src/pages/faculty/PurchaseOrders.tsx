@@ -4,6 +4,7 @@ import { mockEngine } from "../../services/mockEngine";
 import { useAuth } from "../../contexts/AuthContext";
 import { formatDateOnly, parseUTCDate } from "../../utils/timestamp";
 import { PurchaseOrder, ComponentCategory } from "../../types";
+import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { toast } from "sonner";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import {
@@ -92,19 +93,25 @@ export const PurchaseOrders: React.FC = () => {
     }
   };
 
-  const handleDeletePO = async (po: PurchaseOrder) => {
-    if (
-      window.confirm(
-        `Are you sure you want to delete purchase order ${po.po_number}?`,
-      )
-    ) {
-      try {
-        await mockEngine.deletePurchaseOrder(po.id);
-        toast.success("Purchase order deleted!");
-        setPurchases(mockEngine.getPurchases());
-      } catch (err: any) {
-        toast.error(err.message || "Failed to delete purchase order");
-      }
+  const [deletePOTarget, setDeletePOTarget] = useState<PurchaseOrder | null>(null);
+  const [isDeletingPO, setIsDeletingPO] = useState(false);
+
+  const handleDeletePO = (po: PurchaseOrder) => {
+    setDeletePOTarget(po);
+  };
+
+  const handleConfirmDeletePO = async () => {
+    if (!deletePOTarget || isDeletingPO) return;
+    setIsDeletingPO(true);
+    try {
+      await mockEngine.deletePurchaseOrder(deletePOTarget.id);
+      toast.success("Purchase order deleted!");
+      setPurchases(mockEngine.getPurchases());
+      setDeletePOTarget(null);
+    } catch (err: any) {
+      toast.error(err.message || "Failed to delete purchase order");
+    } finally {
+      setIsDeletingPO(false);
     }
   };
 
@@ -201,7 +208,7 @@ export const PurchaseOrders: React.FC = () => {
           </button>
           <button
             onClick={() => setShowCreateModal(true)}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-bold text-xs transition-all hover:scale-105"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs transition-all hover:scale-105"
           >
             <Plus className="w-4 h-4" /> Create Purchase Order
           </button>
@@ -210,7 +217,7 @@ export const PurchaseOrders: React.FC = () => {
 
       {/* Summary KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-5 rounded-3xl glass-card border border-[#E5E7EB] space-y-1">
+        <div className="p-5 rounded-2xl glass-card border border-[#E5E7EB] space-y-1">
           <p className="text-xs text-gray-700 font-semibold flex items-center gap-1.5">
             <ShoppingBag className="w-4 h-4 text-blue-900" /> Total Purchase
             Orders
@@ -220,7 +227,7 @@ export const PurchaseOrders: React.FC = () => {
           </h3>
         </div>
 
-        <div className="p-5 rounded-3xl glass-card border border-[#E5E7EB] space-y-1">
+        <div className="p-5 rounded-2xl glass-card border border-[#E5E7EB] space-y-1">
           <p className="text-xs text-gray-700 font-semibold flex items-center gap-1.5">
             <DollarSign className="w-4 h-4 text-emerald-900" /> Total
             Expenditure
@@ -231,7 +238,7 @@ export const PurchaseOrders: React.FC = () => {
           </h3>
         </div>
 
-        <div className="p-5 rounded-3xl glass-card border border-[#E5E7EB] space-y-1">
+        <div className="p-5 rounded-2xl glass-card border border-[#E5E7EB] space-y-1">
           <p className="text-xs text-gray-700 font-semibold flex items-center gap-1.5">
             <TrendingUp className="w-4 h-4 text-amber-900" /> Units Procured &
             Stocked
@@ -243,7 +250,7 @@ export const PurchaseOrders: React.FC = () => {
       </div>
 
       {/* Filter Toolbar */}
-      <div className="p-4 rounded-3xl glass-card border border-[#E5E7EB] flex items-center gap-3">
+      <div className="p-4 rounded-2xl glass-card border border-[#E5E7EB] flex items-center gap-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-gray-700 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
@@ -257,7 +264,7 @@ export const PurchaseOrders: React.FC = () => {
       </div>
 
       {/* Purchase Orders Table */}
-      <div className="glass-card rounded-3xl border border-[#E5E7EB] overflow-hidden ">
+      <div className="glass-card rounded-2xl border border-[#E5E7EB] overflow-hidden ">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -327,7 +334,7 @@ export const PurchaseOrders: React.FC = () => {
                       </button>
                       <button
                         onClick={() => handleOpenEdit(po)}
-                        className="p-1.5 rounded-lg bg-[#E6F0FF] border border-[#60A5FA] text-blue-900 hover:text-white hover:bg-[#60A5FA] transition-colors"
+                        className="p-1.5 rounded-lg bg-[#EFF6FF] border border-blue-200 text-[#0B1F4A] hover:text-white hover:bg-[#0B1F4A] transition-colors"
                         title="Edit PO"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
@@ -350,8 +357,8 @@ export const PurchaseOrders: React.FC = () => {
 
       {/* Create Purchase Order Modal */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-white animate-in fade-in">
-          <div className="w-full max-w-lg glass-card p-6 border border-[#E5E7EB] shadow-sm rounded-3xl space-y-5 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
+          <div className="w-full max-w-lg bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
               <h3 className="text-sm font-bold text-black flex items-center gap-2">
                 <ShoppingBag className="w-4 h-4 text-blue-900" /> New Hardware
@@ -509,7 +516,7 @@ export const PurchaseOrders: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-bold "
+                  className="px-5 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold "
                 >
                   Confirm Purchase & Add Stock
                 </button>
@@ -521,8 +528,8 @@ export const PurchaseOrders: React.FC = () => {
 
       {/* View Purchase Order Details Modal */}
       {showDetailsModal && selectedDetailsPO && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-white animate-in fade-in">
-          <div className="w-full max-w-md glass-card p-6 border border-[#E5E7EB] shadow-sm rounded-3xl space-y-5 max-h-[90vh] overflow-y-auto bg-white text-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
+          <div className="w-full max-w-md bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto text-xs">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
               <h3 className="text-sm font-bold text-black flex items-center gap-2">
                 <ShoppingBag className="w-4 h-4 text-blue-900" /> Purchase
@@ -557,7 +564,7 @@ export const PurchaseOrders: React.FC = () => {
               <div className="space-y-2.5">
                 <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-white border border-white/5">
                   <div>
-                    <span className="text-[10px] text-black0 block">
+                    <span className="text-[10px] text-[#6B7280] block">
                       Component Name
                     </span>
                     <span className="font-semibold text-black">
@@ -565,7 +572,7 @@ export const PurchaseOrders: React.FC = () => {
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-black0 block">
+                    <span className="text-[10px] text-[#6B7280] block">
                       Category
                     </span>
                     <span className="font-semibold text-black">
@@ -576,7 +583,7 @@ export const PurchaseOrders: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-white border border-white/5">
                   <div>
-                    <span className="text-[10px] text-black0 block">
+                    <span className="text-[10px] text-[#6B7280] block">
                       Supplier
                     </span>
                     <span className="font-semibold text-black">
@@ -584,7 +591,7 @@ export const PurchaseOrders: React.FC = () => {
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-black0 block">
+                    <span className="text-[10px] text-[#6B7280] block">
                       Invoice Reference
                     </span>
                     <span className="font-semibold text-black font-mono">
@@ -595,7 +602,7 @@ export const PurchaseOrders: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-white border border-white/5">
                   <div>
-                    <span className="text-[10px] text-black0 block">
+                    <span className="text-[10px] text-[#6B7280] block">
                       Quantity Purchased
                     </span>
                     <span className="font-semibold text-emerald-900 font-mono">
@@ -603,7 +610,7 @@ export const PurchaseOrders: React.FC = () => {
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-black0 block">
+                    <span className="text-[10px] text-[#6B7280] block">
                       Storage Rack Location
                     </span>
                     <span className="font-semibold text-black">
@@ -615,7 +622,7 @@ export const PurchaseOrders: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-white border border-white/5">
                   <div>
-                    <span className="text-[10px] text-black0 block">
+                    <span className="text-[10px] text-[#6B7280] block">
                       Unit Cost
                     </span>
                     <span className="font-semibold text-black">
@@ -626,7 +633,7 @@ export const PurchaseOrders: React.FC = () => {
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-black0 block">
+                    <span className="text-[10px] text-[#6B7280] block">
                       Total Expenditure
                     </span>
                     <span className="font-semibold text-emerald-900">
@@ -640,7 +647,7 @@ export const PurchaseOrders: React.FC = () => {
 
                 <div className="grid grid-cols-1 p-3 rounded-2xl bg-white border border-white/5">
                   <div>
-                    <span className="text-[10px] text-black0 block">
+                    <span className="text-[10px] text-[#6B7280] block">
                       Purchased By
                     </span>
                     <span className="font-semibold text-indigo-900">
@@ -666,8 +673,8 @@ export const PurchaseOrders: React.FC = () => {
 
       {/* Edit Purchase Order Modal */}
       {showEditModal && editingPO && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-white animate-in fade-in">
-          <div className="w-full max-w-lg glass-card p-6 border border-[#E5E7EB] shadow-sm rounded-3xl space-y-5 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
+          <div className="w-full max-w-lg bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
               <h3 className="text-sm font-bold text-black flex items-center gap-2">
                 <ShoppingBag className="w-4 h-4 text-blue-900" /> Edit Purchase
@@ -803,7 +810,7 @@ export const PurchaseOrders: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-bold "
+                  className="px-5 py-2 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold transition-colors"
                 >
                   Save Changes
                 </button>
@@ -813,6 +820,16 @@ export const PurchaseOrders: React.FC = () => {
         </div>
       )}
 
+      <ConfirmDialog
+        isOpen={deletePOTarget !== null}
+        title="Delete Purchase Order"
+        description={`Are you sure you want to delete purchase order ${deletePOTarget?.po_number || ""}?`}
+        confirmLabel="Delete Order"
+        variant="danger"
+        isSubmitting={isDeletingPO}
+        onCancel={() => setDeletePOTarget(null)}
+        onConfirm={handleConfirmDeletePO}
+      />
     </div>
   );
 };

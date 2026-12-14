@@ -2,6 +2,7 @@ import React, { useState, useEffect } from "react";
 import { mockEngine } from "../../services/mockEngine";
 import { getAvatarUrl } from "../../utils/avatar";
 import { Avatar } from "../../components/common/Avatar";
+import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { Profile, UserRole } from "../../types";
 import { toast } from "sonner";
 import { formatDateOnly, formatTimestamp } from "../../utils/timestamp";
@@ -486,29 +487,36 @@ export const UserManagement: React.FC = () => {
     }
   };
 
-  const handleDeleteUser = async (id: string, name: string) => {
-    if (deletingUserId) return;
-    if (confirm(`Are you sure you want to delete user ${name}?`)) {
-      setDeletingUserId(id);
-      try {
-        // Authoritative deletion/deactivation via backend (handles D1 + Firebase Auth + Firestore Admin SDK sync)
-        await mockEngine.deleteProfile(id);
-        toast.success(`Deleted user ${name}`);
+  const [deleteTargetUser, setDeleteTargetUser] = useState<{ id: string; name: string } | null>(null);
 
-        // Reload profiles from D1 database to reflect changes instantly on the UI
-        if (isD1Configured) {
-          const nextAfterDelete = removeCachedAdminProfile(adminScope, id);
-          if (nextAfterDelete) setProfiles(nextAfterDelete);
-          invalidateAdminProfilesCache(adminScope);
-          await loadProfiles(true);
-        } else {
-          setProfiles(mockEngine.getProfiles());
-        }
-      } catch (err: any) {
-        toast.error(err?.message || "Failed to delete user");
-      } finally {
-        setDeletingUserId(null);
+  const handleDeleteUser = (id: string, name: string) => {
+    if (deletingUserId) return;
+    setDeleteTargetUser({ id, name });
+  };
+
+  const handleConfirmDeleteUser = async () => {
+    if (!deleteTargetUser || deletingUserId) return;
+    const { id, name } = deleteTargetUser;
+    setDeletingUserId(id);
+    try {
+      // Authoritative deletion/deactivation via backend (handles D1 + Firebase Auth + Firestore Admin SDK sync)
+      await mockEngine.deleteProfile(id);
+      toast.success(`Deleted user ${name}`);
+
+      // Reload profiles from D1 database to reflect changes instantly on the UI
+      if (isD1Configured) {
+        const nextAfterDelete = removeCachedAdminProfile(adminScope, id);
+        if (nextAfterDelete) setProfiles(nextAfterDelete);
+        invalidateAdminProfilesCache(adminScope);
+        await loadProfiles(true);
+      } else {
+        setProfiles(mockEngine.getProfiles());
       }
+      setDeleteTargetUser(null);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to delete user");
+    } finally {
+      setDeletingUserId(null);
     }
   };
 
@@ -551,14 +559,14 @@ export const UserManagement: React.FC = () => {
 
         <button
           onClick={handleOpenAdd}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-bold text-xs transition-all hover:scale-105"
+          className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs transition-all hover:scale-105"
         >
           <Plus className="w-4 h-4" /> Add User
         </button>
       </div>
 
       {/* Filter Toolbar matching preview UI */}
-      <div className="p-4 rounded-3xl glass-card border border-[#E5E7EB] flex flex-wrap items-center gap-3">
+      <div className="p-4 rounded-2xl glass-card border border-[#E5E7EB] flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[200px]">
           <Search className="w-4 h-4 text-gray-700 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
@@ -612,7 +620,7 @@ export const UserManagement: React.FC = () => {
       )}
 
       {/* Users Data Table matching preview UI */}
-      <div className="glass-card rounded-3xl border border-[#E5E7EB] overflow-hidden ">
+      <div className="glass-card rounded-2xl border border-[#E5E7EB] overflow-hidden ">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -665,7 +673,7 @@ export const UserManagement: React.FC = () => {
                     <div className="flex items-center justify-end gap-2">
                       <button
                         onClick={() => handleOpenDetails(u)}
-                        className="p-1.5 rounded-xl bg-[#E6F0FF] hover:bg-[#60A5FA] text-blue-900 hover:text-white transition-all"
+                        className="p-1.5 rounded-lg bg-[#EFF6FF] hover:bg-[#0B1F4A] text-[#0B1F4A] hover:text-white transition-colors"
                         title="View Full Details"
                       >
                         <Eye className="w-3.5 h-3.5" />
@@ -703,8 +711,8 @@ export const UserManagement: React.FC = () => {
 
       {/* Add / Edit User Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-white animate-in fade-in">
-          <div className="w-full max-w-md glass-card p-6 border border-[#E5E7EB] shadow-sm rounded-3xl space-y-5 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
+          <div className="w-full max-w-md bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
               <h3 className="text-sm font-bold text-black flex items-center gap-2">
                 <Users className="w-4 h-4 text-blue-900" />{" "}
@@ -993,7 +1001,7 @@ export const UserManagement: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isSaving}
-                  className="px-5 py-2.5 rounded-xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="px-5 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isSaving ? "Updating..." : (editingUser ? "Update User" : "Create User")}
                 </button>
@@ -1005,8 +1013,8 @@ export const UserManagement: React.FC = () => {
 
       {/* View User Details Modal */}
       {showDetailsModal && selectedDetailsUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-white animate-in fade-in">
-          <div className="w-full max-w-md glass-card p-6 border border-[#E5E7EB] shadow-sm rounded-3xl space-y-5 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
+          <div className="w-full max-w-md bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
               <h3 className="text-sm font-bold text-black flex items-center gap-2">
                 <Eye className="w-4 h-4 text-blue-900" /> User Profile Details
@@ -1042,7 +1050,7 @@ export const UserManagement: React.FC = () => {
               <div className="space-y-2.5">
                 <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-white border border-white/5">
                   <div>
-                    <span className="text-[10px] text-black0 block">
+                    <span className="text-[10px] text-[#6B7280] block">
                       Username
                     </span>
                     <span className="font-semibold text-black">
@@ -1050,7 +1058,7 @@ export const UserManagement: React.FC = () => {
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-black0 block">
+                    <span className="text-[10px] text-[#6B7280] block">
                       Email Address
                     </span>
                     <span className="font-semibold text-black break-all">
@@ -1061,7 +1069,7 @@ export const UserManagement: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-white border border-white/5">
                   <div>
-                    <span className="text-[10px] text-black0 block">
+                    <span className="text-[10px] text-[#6B7280] block">
                       Mobile Number
                     </span>
                     <span className="font-semibold text-black">
@@ -1069,7 +1077,7 @@ export const UserManagement: React.FC = () => {
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-black0 block">
+                    <span className="text-[10px] text-[#6B7280] block">
                       Role Privilege
                     </span>
                     <span className="font-semibold text-black capitalize">
@@ -1080,7 +1088,7 @@ export const UserManagement: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-white border border-white/5">
                   <div>
-                    <span className="text-[10px] text-black0 block">
+                    <span className="text-[10px] text-[#6B7280] block">
                       Department
                     </span>
                     <span className="font-semibold text-black">
@@ -1088,7 +1096,7 @@ export const UserManagement: React.FC = () => {
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-black0 block">
+                    <span className="text-[10px] text-[#6B7280] block">
                       Institution / College
                     </span>
                     <span className="font-semibold text-black">
@@ -1100,7 +1108,7 @@ export const UserManagement: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-white border border-white/5">
                   <div>
-                    <span className="text-[10px] text-black0 block">
+                    <span className="text-[10px] text-[#6B7280] block">
                       Status
                     </span>
                     <span
@@ -1117,7 +1125,7 @@ export const UserManagement: React.FC = () => {
                       {selectedDetailsUser.role === "student" && (
                         <>
                           <div>
-                            <span className="text-[10px] text-black0 block">
+                            <span className="text-[10px] text-[#6B7280] block">
                               Register Number / Roll No
                             </span>
                             <span className="font-semibold text-black font-mono">
@@ -1126,7 +1134,7 @@ export const UserManagement: React.FC = () => {
                             </span>
                           </div>
                           <div>
-                            <span className="text-[10px] text-black0 block">
+                            <span className="text-[10px] text-[#6B7280] block">
                               Year of Study
                             </span>
                             <span className="font-semibold text-black font-mono">
@@ -1137,7 +1145,7 @@ export const UserManagement: React.FC = () => {
                       )}
                       {selectedDetailsUser.role === "faculty" && (
                         <div>
-                          <span className="text-[10px] text-black0 block">
+                          <span className="text-[10px] text-[#6B7280] block">
                             Faculty ID
                           </span>
                           <span className="font-semibold text-black font-mono">
@@ -1150,7 +1158,7 @@ export const UserManagement: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-white border border-white/5 text-[10px]">
                   <div>
-                    <span className="text-black0 block">Joined Date</span>
+                    <span className="text-[#6B7280] block">Joined Date</span>
                     <span className="text-black font-medium">
                       {selectedDetailsUser.created_at
                         ? formatDateOnly(selectedDetailsUser.created_at)
@@ -1158,7 +1166,7 @@ export const UserManagement: React.FC = () => {
                     </span>
                   </div>
                   <div>
-                    <span className="text-black0 block">Last Updated</span>
+                    <span className="text-[#6B7280] block">Last Updated</span>
                     <span className="text-black font-medium">
                       {selectedDetailsUser.updated_at
                         ? formatTimestamp(selectedDetailsUser.updated_at)
@@ -1175,7 +1183,7 @@ export const UserManagement: React.FC = () => {
                     setShowDetailsModal(false);
                     setSelectedDetailsUser(null);
                   }}
-                  className="px-5 py-2.5 rounded-xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-bold "
+                  className="px-5 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold "
                 >
                   Close Detail Card
                 </button>
@@ -1187,8 +1195,8 @@ export const UserManagement: React.FC = () => {
 
       {/* Reset Password Modal */}
       {showResetModal && resetTargetUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-white animate-in fade-in">
-          <div className="w-full max-w-sm glass-card p-6 border border-[#E5E7EB] shadow-sm rounded-3xl space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
+          <div className="w-full max-w-sm bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
               <h3 className="text-sm font-bold text-black flex items-center gap-2">
                 <KeyRound className="w-4 h-4 text-amber-900" /> Reset User
@@ -1214,7 +1222,7 @@ export const UserManagement: React.FC = () => {
             </p>
 
             <div className="p-3.5 rounded-2xl bg-white border border-white/5 space-y-1.5 text-xs">
-              <span className="text-[10px] text-black0 block">
+              <span className="text-[10px] text-[#6B7280] block">
                 User Gmail / Email ID
               </span>
               <span className="font-mono font-bold text-blue-900 select-all block break-all">
@@ -1222,10 +1230,8 @@ export const UserManagement: React.FC = () => {
               </span>
             </div>
 
-            <p className="text-[11px] text-gray-700 leading-normal">
-              This will send a custom reset token link directly to the user's
-              inbox using **Brevo**, allowing them to securely set a new
-              password.
+            <p className="text-xs text-[#4B5565] leading-normal">
+              This will send a password reset link directly to the user&apos;s inbox, allowing them to securely set a new password.
             </p>
 
             <form
@@ -1239,22 +1245,33 @@ export const UserManagement: React.FC = () => {
                     setShowResetModal(false);
                     setResetTargetUser(null);
                   }}
-                  className="px-4 py-2.5 rounded-xl text-gray-700 hover:text-black hover:bg-[#E6F0FF] transition-all text-xs font-bold"
+                  className="px-4 py-2 rounded-lg text-[#4B5565] hover:text-[#111827] hover:bg-[#ECEFF3] transition-colors text-xs font-medium"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isResettingPassword}
-                  className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-black font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="px-5 py-2 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {isResettingPassword ? "Sending..." : "Reset Password Gmail"}
+                  {isResettingPassword ? "Sending..." : "Send Password Reset"}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={deleteTargetUser !== null}
+        title="Delete User Account"
+        description={`Are you sure you want to delete user ${deleteTargetUser?.name || ""}? Active authentication access will be revoked immediately.`}
+        confirmLabel="Delete User"
+        variant="danger"
+        isSubmitting={Boolean(deletingUserId)}
+        onCancel={() => setDeleteTargetUser(null)}
+        onConfirm={handleConfirmDeleteUser}
+      />
     </div>
   );
 };

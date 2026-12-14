@@ -394,13 +394,19 @@ class MockEngine {
       return;
     }
 
-    // Authoritative server update
+    // Authoritative server update (send mutable metadata + computed total_stock; server preserves active loans)
     await apiRequest(`/api/components/${componentId}`, {
       method: "PUT",
       body: JSON.stringify({
-        ...comp,
+        name: comp.name,
+        category: comp.category,
+        description: comp.description,
+        location: comp.location,
+        cabinet: comp.cabinet,
+        shelf: comp.shelf,
+        unit: comp.unit,
+        unit_cost: comp.unit_cost,
         total_stock: newTotal,
-        available_stock: newAvail,
       }),
     });
 
@@ -481,6 +487,7 @@ class MockEngine {
         component_id: componentId,
         quantity,
         notes: purpose,
+        days,
       }),
     });
 
@@ -527,7 +534,9 @@ class MockEngine {
       req.status = "approved";
       req.approved_by = facultyId;
       req.approved_at = new Date().toISOString();
-      req.rejection_reason = remark || "";
+      if (remark) {
+        req.return_remarks = remark;
+      }
       localStorage.setItem(STORAGE_KEYS.REQUESTS, JSON.stringify(requests));
 
       // Deduct local component stock
@@ -938,27 +947,33 @@ class MockEngine {
     return list;
   }
 
-  public markNotificationAsRead(id: string) {
+  public async markNotificationAsRead(id: string): Promise<void> {
     const data = localStorage.getItem(STORAGE_KEYS.NOTIFS);
     if (!data) return;
-    const list: NotificationItem[] = JSON.parse(data);
+    let list: NotificationItem[] = [];
+    try {
+      const parsed = JSON.parse(data);
+      list = normalizeListResponse<NotificationItem>(parsed) ?? (Array.isArray(parsed) ? parsed : []);
+    } catch {
+      return;
+    }
     const notif = list.find((n) => n.id === id);
     if (notif) {
       notif.is_read = true;
       localStorage.setItem(STORAGE_KEYS.NOTIFS, JSON.stringify(list));
-
-      apiRequest(`/api/notifications/${id}/read`, {
-        method: "PUT",
-      })
-        .then(() => this.syncWithD1())
-        .catch((err) =>
-          console.error(
-            "[MockEngine] Failed to mark notification read on backend:",
-            err,
-          ),
-        );
-
       this.notify();
+
+      try {
+        await apiRequest(`/api/notifications/${id}/read`, {
+          method: "PUT",
+        });
+        await this.syncWithD1();
+      } catch (err) {
+        console.error(
+          "[MockEngine] Failed to mark notification read on backend:",
+          err,
+        );
+      }
     }
   }
 
@@ -996,7 +1011,7 @@ class MockEngine {
       (r) => r.return_requested_at && r.status !== "returned",
     ).length;
     const activeLoansCount = requests.filter(
-      (r) => r.status === "approved" && !r.returned_at,
+      (r) => (r.status === "approved" || r.status === "overdue") && !r.returned_at,
     ).length;
 
     return {

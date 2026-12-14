@@ -2168,13 +2168,24 @@ async def _verify_token_identity(
     token = credentials.credentials
     is_production = is_production_env()
 
-    def validate_user_record(user_dict: Dict[str, Any]) -> Dict[str, Any]:
+    def validate_user_record(
+        user_dict: Dict[str, Any],
+        allowed_domains: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
         email_val = user_dict.get("email")
         if email_val:
             if any(c.isupper() for c in email_val):
                 raise HTTPException(status_code=401, detail="invalid emailid/password")
-            if is_production and not email_val.strip().lower().endswith("@kgkite.ac.in"):
-                raise HTTPException(status_code=403, detail="Only official @kgkite.ac.in accounts are permitted.")
+            if is_production:
+                domains = allowed_domains if allowed_domains is not None else ["kgkite.ac.in"]
+                email_clean = email_val.strip().lower()
+                if domains and not any(email_clean.endswith("@" + dom) for dom in domains):
+                    detail_msg = (
+                        "Only official @kgkite.ac.in accounts are permitted."
+                        if active_tenant_id == DEFAULT_TENANT_ID
+                        else "Email domain is not authorized for this institution."
+                    )
+                    raise HTTPException(status_code=403, detail=detail_msg)
         if user_dict.get("is_active") in (0, False, "0", "false"):
             raise HTTPException(status_code=403, detail="Account has been deactivated. Access denied.")
         return user_dict
@@ -2236,6 +2247,7 @@ async def _verify_token_identity(
     email_verified = decoded.get("email_verified") is True
     name = decoded.get("name", "User")
 
+    allowed_domains: Optional[List[str]] = None
     if email:
         email_lower = email.strip().lower()
         if any(c.isupper() for c in email):
@@ -2249,6 +2261,8 @@ async def _verify_token_identity(
                     else "Email domain is not authorized for this institution."
                 )
                 raise HTTPException(status_code=403, detail=detail_msg)
+    elif is_production:
+        allowed_domains = await _get_allowed_email_domains_for_tenant(active_tenant_id)
 
     # Query authoritative D1 profile resolving all identity matches together (fail-closed on DB errors)
     try:
@@ -2308,7 +2322,7 @@ async def _verify_token_identity(
                 raise HTTPException(status_code=403, detail="Account has been deactivated. Access denied.")
         user_dict = _extract_profile_dict(p, firebase_uid=fb_uid)
         user_dict["email_verified"] = email_verified
-        return validate_user_record(user_dict)
+        return validate_user_record(user_dict, allowed_domains)
 
     if require_existing_profile:
         # Never auto-create a Student profile during ordinary authentication
@@ -2325,7 +2339,7 @@ async def _verify_token_identity(
         "role": "student",
         "is_active": True,
         "is_unregistered": True,
-    })
+    }, allowed_domains)
 
 
 async def get_current_user(credentials: Optional[HTTPAuthorizationCredentials] = Depends(security)) -> Dict[str, Any]:
@@ -2735,12 +2749,12 @@ async def get_components(
         cleaned_rows = []
         for r in rows:
             c = dict(r)
-            # Add frontend-specific virtual fields
-            c["borrowed_stock"] = c["total_stock"] - c["available_stock"]
-            c["sku"] = f"COMP-{c['id'][:4].upper()}"
+            # Add frontend-specific virtual fields without discarding real stored values
+            c["borrowed_stock"] = max(0, int(c.get("total_stock") or 0) - int(c.get("available_stock") or 0))
+            c["sku"] = c.get("sku") or f"COMP-{c['id'][:4].upper()}"
             c["cabinet"] = c["location"].split(",")[0].strip() if c["location"] and "," in c["location"] else c["location"] or "Lab A"
             c["shelf"] = c["location"].split(",")[1].strip() if c["location"] and "," in c["location"] else "Shelf 1"
-            c["unit_cost"] = 0
+            c["unit_cost"] = float(c["unit_cost"]) if c.get("unit_cost") is not None else 0
             cleaned_rows.append(c)
             
         await COMPONENTS_CACHE.set(cache_key, cleaned_rows)
@@ -2927,10 +2941,11 @@ async def get_requests(
         return await ACTIVE_FETCHES[cache_key]
         
     async def fetch_task():
-        params = [tenant_ctx.tenant_id, user_id] if role == "student" else [tenant_ctx.tenant_id]
+        is_staff_reader = role in ("faculty", "admin", "super_admin")
+        params = [tenant_ctx.tenant_id] if is_staff_reader else [tenant_ctx.tenant_id, user_id]
         
         if page is None or limit is None:
-            if role == "student":
+            if not is_staff_reader:
                 sql = """
                     SELECT r.*, 
                            s.full_name as student_name, s.register_number as student_register_no, s.email as student_email,
@@ -2967,7 +2982,7 @@ async def get_requests(
             rows = await tenant_db.query(sql, params)
         else:
             offset = (page - 1) * limit
-            if role == "student":
+            if not is_staff_reader:
                 sql = """
                     SELECT r.*, 
                            s.full_name as student_name, s.register_number as student_register_no, s.email as student_email,
@@ -3287,7 +3302,10 @@ async def submit_request(
     if student_id != user["uid"] and user.get("role") not in ["admin", "super_admin"]:
         raise HTTPException(status_code=403, detail="You can only submit requests for yourself.")
     
-    quantity = int(data.get("quantity", 1))
+    try:
+        quantity = int(data.get("quantity", 1))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Quantity must be a valid integer")
     if quantity <= 0:
         raise HTTPException(status_code=400, detail="Quantity must be greater than zero")
     purpose = data.get("notes", "Lab Experimentation")
@@ -6322,20 +6340,20 @@ async def delete_profile(
     insert_job_stmt = Statement(
         """
         INSERT INTO account_deletion_jobs (
-            op_id, profile_id, firebase_uid, deletion_mode,
+            op_id, tenant_id, profile_id, firebase_uid, deletion_mode,
             requires_auth_cleanup, requires_firestore_cleanup,
             auth_done, firestore_done, status, worker_token,
             attempts, max_attempts, next_retry_at, lease_expires_at,
             last_error_category, created_at, updated_at
         )
         SELECT
-            ?, id, COALESCE(firebase_uid, ''), ?,
+            ?, tenant_id, id, COALESCE(firebase_uid, ''), ?,
             ?, ?,
             ?, ?, 'in_progress', ?,
             1, ?, NULL, ?,
             NULL, ?, ?
         FROM profiles
-        WHERE id = ? AND auth_sync_status = ? AND COALESCE(firebase_uid, '') = ?
+        WHERE id = ? AND tenant_id = ? AND auth_sync_status = ? AND COALESCE(firebase_uid, '') = ?
         """,
         [
             delete_op_id, deletion_mode,
@@ -6343,7 +6361,7 @@ async def delete_profile(
             initial_done, initial_done, worker_token,
             MAX_DELETION_RETRY_ATTEMPTS, lease_iso,
             now_iso, now_iso,
-            target_id, reserved_del_sync, orig_fb_uid,
+            target_id, tenant_ctx.tenant_id, reserved_del_sync, orig_fb_uid,
         ],
     )
 
@@ -6354,15 +6372,15 @@ async def delete_profile(
         WHERE NOT (
             EXISTS (
                 SELECT 1 FROM profiles
-                WHERE id = ? AND is_active = 0 AND auth_sync_status = ? AND COALESCE(firebase_uid, '') = ?
+                WHERE id = ? AND tenant_id = ? AND is_active = 0 AND auth_sync_status = ? AND COALESCE(firebase_uid, '') = ?
             )
             AND EXISTS (
                 SELECT 1 FROM account_deletion_jobs
-                WHERE op_id = ? AND profile_id = ? AND status = 'in_progress' AND worker_token = ?
+                WHERE op_id = ? AND tenant_id = ? AND profile_id = ? AND status = 'in_progress' AND worker_token = ?
             )
         )
         """,
-        [target_id, reserved_del_sync, orig_fb_uid, delete_op_id, target_id, worker_token],
+        [target_id, tenant_ctx.tenant_id, reserved_del_sync, orig_fb_uid, delete_op_id, tenant_ctx.tenant_id, target_id, worker_token],
     )
     batch_stmts = [cas_stmt, insert_job_stmt, assert_stmt]
 
@@ -6394,7 +6412,7 @@ async def delete_profile(
 
     # 2. Execute idempotent external cleanup (Firebase Auth disable/revoke + Firestore deactivation)
     try:
-        await _execute_account_deletion_cleanup(delete_op_id, worker_token)
+        await _execute_account_deletion_cleanup(delete_op_id, worker_token, tenant_id=tenant_ctx.tenant_id)
     except HTTPException:
         await USER_PROFILE_CACHE.clear()
         raise
@@ -6838,10 +6856,16 @@ async def create_purchase_order(
     component_id = data.get("component_id")
     component_name = data.get("component_name")
     component_category = data.get("component_category", "Electronics")
-    quantity = int(data.get("quantity", 1))
+    try:
+        quantity = int(data.get("quantity", 1))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Quantity must be a valid integer")
     if quantity <= 0:
         raise HTTPException(status_code=400, detail="Quantity must be greater than zero")
-    unit_cost = float(data.get("unit_cost", 0.0))
+    try:
+        unit_cost = float(data.get("unit_cost", 0.0))
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Unit cost must be a valid number")
     if unit_cost < 0:
         raise HTTPException(status_code=400, detail="Unit cost cannot be negative")
     total_cost = quantity * unit_cost
@@ -6890,11 +6914,17 @@ async def update_purchase_order(
     
     supplier_name = data.get("supplier_name", po["supplier_name"])
     raw_qty = data.get("quantity")
-    new_quantity = int(raw_qty) if raw_qty is not None else int(po["quantity"])
+    try:
+        new_quantity = int(raw_qty) if raw_qty is not None else int(po["quantity"])
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Quantity must be a valid integer")
     if new_quantity <= 0:
         raise HTTPException(status_code=400, detail="Quantity must be greater than zero")
     raw_cost = data.get("unit_cost")
-    unit_cost = float(raw_cost) if raw_cost is not None else float(po["unit_cost"])
+    try:
+        unit_cost = float(raw_cost) if raw_cost is not None else float(po["unit_cost"])
+    except (TypeError, ValueError):
+        raise HTTPException(status_code=422, detail="Unit cost must be a valid number")
     if unit_cost < 0:
         raise HTTPException(status_code=400, detail="Unit cost cannot be negative")
     total_cost = new_quantity * unit_cost
@@ -7387,6 +7417,7 @@ async def fetch_filtered_report_data(
                s.institution as student_institution,
                c.name as component_name,
                c.category as component_category,
+               c.sku as component_sku,
                a.full_name as approver_name,
                ar.full_name as return_reviewed_by_name
         FROM requests r
@@ -7419,17 +7450,21 @@ async def fetch_filtered_report_data(
     components = []
     for r in components_rows:
         c = dict(r)
-        c["sku"] = f"COMP-{c['id'][:4].upper()}"
+        c["borrowed_stock"] = max(0, int(c.get("total_stock") or 0) - int(c.get("available_stock") or 0))
+        c["sku"] = c.get("sku") or f"COMP-{c['id'][:4].upper()}"
         c["cabinet"] = c.get("location", "Lab A").split(",")[0].strip() if c.get("location") and "," in c.get("location") else c.get("location", "Lab A")
         c["shelf"] = c.get("location", "Shelf 1").split(",")[1].strip() if c.get("location") and "," in c.get("location") else "Shelf 1"
         components.append(c)
 
     # Process requests
     requests = []
-    mapping = await get_all_request_codes()
+    mapping = await get_all_request_codes(tid)
     for r in requests_rows:
         req = dict(r)
-        req["request_code"] = mapping.get(req["id"], f"REQ-{req['id'][:8].upper()}")
+        req["request_code"] = req.get("request_code") or mapping.get(req["id"], f"REQ-{req['id'][:8].upper()}")
+        req["purpose"] = req.get("purpose") or req.get("notes") or ""
+        req["approved_at"] = req.get("approved_at") or req.get("reviewed_at") or ""
+        req["rejection_reason"] = req.get("rejection_reason") or req.get("reject_reason") or ""
         requests.append(req)
 
     return components, requests
@@ -7852,7 +7887,9 @@ async def email_report_pdf(
             return {"status": "success", "message": "Email sent"}
         else:
             raise HTTPException(status_code=500, detail="Failed to send email via Brevo")
-            
+
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"[Email Dispatch Error] Failed to send email: {e}")
         raise HTTPException(status_code=500, detail="Failed to send email. Please verify settings and try again.")
@@ -8091,28 +8128,29 @@ async def confirm_csv_import(
     
     statements = []
     
+    seen_ids = set()
     for r in req.rows:
         status = r.get("status")
-        data = r.get("data")
+        data = r.get("data") or {}
         existing_id = r.get("existing_id")
-        
-        if status == "invalid":
+        comp_name = str(data.get("name") or "").strip()
+
+        if status == "invalid" or not comp_name:
             skipped += 1
             continue
-            
+
         if status == "duplicate":
             if req.mode == "skip":
                 skipped += 1
                 continue
             elif req.mode == "update" and existing_id:
-                # Update existing
                 statements.append(Statement(
                     '''UPDATE components SET 
                        name = ?, category = ?, description = ?, 
                        total_stock = ?, available_stock = ?, location = ?, unit = ?, 
                        manufacturer = ?, supplier = ?, unit_cost = ?, reorder_level = ?, updated_at = ?
                        WHERE id = ? AND tenant_id = ?''',
-                    [data["name"], data.get("category", ""), data.get("description", ""),
+                    [comp_name, data.get("category", ""), data.get("description", ""),
                      data.get("total_stock", 0), data.get("available_stock", 0),
                      data.get("location", ""), data.get("unit", "pcs"),
                      data.get("manufacturer", ""), data.get("supplier", ""),
@@ -8121,16 +8159,19 @@ async def confirm_csv_import(
                 ))
                 updated += 1
                 continue
-                
+
         # Insert new
         comp_id_val = str(data.get("component_id", "")).strip()
-        new_id = comp_id_val if comp_id_val else "comp-" + str(uuid.uuid4())[:8]
+        new_id = comp_id_val if comp_id_val and comp_id_val not in seen_ids else "comp-" + str(uuid.uuid4())[:8]
+        while new_id in seen_ids:
+            new_id = "comp-" + str(uuid.uuid4())[:8]
+        seen_ids.add(new_id)
         sku = comp_id_val if comp_id_val else new_id
-        
+
         statements.append(Statement(
             '''INSERT INTO components (id, tenant_id, sku, name, category, description, total_stock, available_stock, location, unit, manufacturer, supplier, unit_cost, reorder_level, created_at, updated_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
-            [new_id, tenant_ctx.tenant_id, sku, data["name"], data.get("category", ""), data.get("description", ""),
+            [new_id, tenant_ctx.tenant_id, sku, comp_name, data.get("category", ""), data.get("description", ""),
              data.get("total_stock", 0), data.get("available_stock", 0),
              data.get("location", ""), data.get("unit", "pcs"),
              data.get("manufacturer", ""), data.get("supplier", ""),

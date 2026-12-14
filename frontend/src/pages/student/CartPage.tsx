@@ -116,7 +116,7 @@ export const CartPage: React.FC = () => {
         </button>
         <div>
           <h1 className="text-2xl font-extrabold text-black tracking-tight flex items-center gap-2.5">
-            <ShoppingBag className="w-6 h-6 text-blue-900 animate-pulse" />{" "}
+            <ShoppingBag className="w-5 h-5 text-[#1D4ED8]" aria-hidden="true" />{" "}
             Requirements Cart
           </h1>
           <p className="text-xs text-gray-700 mt-0.5">
@@ -126,8 +126,8 @@ export const CartPage: React.FC = () => {
       </div>
 
       {cart.length === 0 ? (
-        <div className="p-12 rounded-3xl border border-dashed border-white/15 text-center space-y-4 max-w-lg mx-auto mt-8">
-          <div className="w-16 h-16 rounded-full bg-white border border-white/5 flex items-center justify-center mx-auto text-black0">
+        <div className="p-12 rounded-2xl border border-dashed border-[#111827]/15 bg-white text-center space-y-4 max-w-lg mx-auto mt-8">
+          <div className="w-14 h-14 rounded-xl bg-[#F6F7F9] border border-[#111827]/8 flex items-center justify-center mx-auto text-[#6B7280]">
             <ShoppingBag className="w-8 h-8" />
           </div>
           <div>
@@ -141,7 +141,7 @@ export const CartPage: React.FC = () => {
           </div>
           <button
             onClick={() => navigate("/student/browse")}
-            className="px-5 py-2.5 rounded-xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white text-xs font-bold transition-all flex items-center gap-2 mx-auto"
+            className="px-5 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white text-xs font-bold transition-all flex items-center gap-2 mx-auto"
           >
             <Boxes className="w-4 h-4" />
             <span>Browse Components</span>
@@ -169,7 +169,7 @@ export const CartPage: React.FC = () => {
                     <p className="text-[10px] text-gray-700 mt-0.5">
                       {item.component.category}
                     </p>
-                    <p className="text-[10px] text-black0">
+                    <p className="text-[10px] text-[#6B7280]">
                       Cabinet: {item.component.cabinet} • SKU:{" "}
                       {item.component.sku}
                     </p>
@@ -229,9 +229,9 @@ export const CartPage: React.FC = () => {
           </div>
 
           {/* Borrow Request Form */}
-          <div className="p-6 rounded-3xl glass-card border border-[#E5E7EB] space-y-5 bg-white">
-            <h3 className="text-xs font-bold text-black flex items-center gap-1.5 border-b border-[#E5E7EB] pb-2">
-              <Sparkles className="w-4 h-4 text-blue-900 animate-pulse" />{" "}
+          <div className="p-6 rounded-2xl bg-white border border-[#111827]/8 shadow-card space-y-5">
+            <h3 className="text-sm font-semibold text-[#111827] flex items-center gap-2 border-b border-[#111827]/8 pb-3">
+              <FileText className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />{" "}
               Borrow Request Form
             </h3>
 
@@ -304,10 +304,12 @@ export const CartPage: React.FC = () => {
                   required
                 />
                 <datalist id="faculty-guides-list">
-                  <option value="Prof. Robert Chen (FAC-ECE-102)" />
-                  <option value="Dr. Sarah Johnson (FAC-ECE-105)" />
-                  <option value="Dr. M. K. Ananth (FAC-ECE-108)" />
-                  <option value="Prof. S. R. Priya (FAC-ECE-112)" />
+                  {mockEngine
+                    .getProfiles()
+                    .filter((p) => p.role === "faculty" && p.full_name)
+                    .map((fac) => (
+                      <option key={fac.id} value={fac.full_name} />
+                    ))}
                 </datalist>
               </div>
 
@@ -329,7 +331,7 @@ export const CartPage: React.FC = () => {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full py-3 rounded-xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-extrabold text-xs transition-all flex items-center justify-center gap-2 hover:scale-[1.02]"
+                className="w-full py-2.5 px-4 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 {isSubmitting
                   ? "Submitting Borrowing Request..."

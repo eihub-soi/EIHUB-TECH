@@ -126,6 +126,13 @@ async def upload_tenant_file(
 
     verify_tenant_membership(user, tenant_ctx)
     tid = tenant_ctx.tenant_id
+    clean_purpose = "".join(c for c in purpose if c.isalnum() or c in ("_", "-"))[:64] or "general"
+    is_public_asset = clean_purpose in ("website_logo", "website_asset")
+    if is_public_asset:
+        role = (user.get("role") or "").strip().lower()
+        if role not in ("admin", "super_admin"):
+            raise HTTPException(status_code=403, detail="Only tenant admins can upload public website assets.")
+
     mime = (file.content_type or "").strip().lower()
     if mime not in ALLOWED_MIME_TYPES:
         raise HTTPException(status_code=400, detail="Unsupported file type. Allowed: PNG, JPEG, WEBP, PDF.")
@@ -161,11 +168,6 @@ async def upload_tenant_file(
         f.write(data)
 
     orig_name = os.path.basename(file.filename or stored_name)[:200]
-    clean_purpose = "".join(c for c in purpose if c.isalnum() or c in ("_", "-"))[:64] or "general"
-    if clean_purpose in ("website_logo", "website_asset"):
-        role = (user.get("role") or "").strip().lower()
-        if role not in ("admin", "super_admin"):
-            raise HTTPException(status_code=403, detail="Only tenant admins can upload public website assets.")
     now = datetime.now(timezone.utc).isoformat()
     uid = (user.get("uid") or user.get("firebase_uid") or "").strip()
 
@@ -185,7 +187,7 @@ async def upload_tenant_file(
         "mime_type": mime,
         "size_bytes": len(data),
         "purpose": clean_purpose,
-        "url": f"/api/storage/files/{file_id}",
+        "url": f"/api/storage/public/{file_id}" if is_public_asset else f"/api/storage/files/{file_id}",
     }
 
 

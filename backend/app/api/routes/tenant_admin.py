@@ -61,6 +61,15 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _safe_json_loads(raw: Optional[str], default: Any) -> Any:
+    if not raw:
+        return default
+    try:
+        return json.loads(raw)
+    except Exception:
+        return default
+
+
 def _sanitize_text(val: Optional[str], max_len: int = 1000) -> str:
     if not val:
         return ""
@@ -224,10 +233,7 @@ async def get_tenant_admin_settings(
     rows = await tenant_db.query("SELECT * FROM tenant_settings WHERE tenant_id = ? LIMIT 1", [tid])
     domains = await tenant_db.query("SELECT id, hostname, is_primary, ssl_status, verified_at FROM tenant_domains WHERE tenant_id = ?", [tid])
     setting = rows[0] if rows else {}
-    try:
-        allowed_domains = json.loads(setting.get("allowed_email_domains_json") or "[]")
-    except Exception:
-        allowed_domains = []
+    allowed_domains = _safe_json_loads(setting.get("allowed_email_domains_json"), [])
     return {
         "settings": {
             **setting,
@@ -313,10 +319,10 @@ async def get_tenant_website_admin(
             "hero_subtitle": w["hero_subtitle"],
             "secondary_color": w["secondary_color"],
             "accent_color": w["accent_color"],
-            "navigation": json.loads(w.get("navigation_json") or "[]"),
-            "sections": json.loads(w.get("sections_json") or "[]"),
-            "contact": json.loads(w.get("contact_json") or "{}"),
-            "footer": json.loads(w.get("footer_json") or "{}"),
+            "navigation": _safe_json_loads(w.get("navigation_json"), []),
+            "sections": _safe_json_loads(w.get("sections_json"), []),
+            "contact": _safe_json_loads(w.get("contact_json"), {}),
+            "footer": _safe_json_loads(w.get("footer_json"), {}),
             "published_at": w.get("published_at"),
             "updated_at": w.get("updated_at"),
         }
@@ -574,10 +580,7 @@ async def list_tenant_roles(
     verify_tenant_membership(user, tenant_ctx)
     rows = await tenant_db.query("SELECT * FROM tenant_roles WHERE tenant_id = ? ORDER BY is_system DESC, role_key ASC", [tenant_ctx.tenant_id])
     for r in rows:
-        try:
-            r["permissions"] = json.loads(r.get("permissions_json") or "[]")
-        except Exception:
-            r["permissions"] = []
+        r["permissions"] = _safe_json_loads(r.get("permissions_json"), [])
     return {"items": rows}
 
 

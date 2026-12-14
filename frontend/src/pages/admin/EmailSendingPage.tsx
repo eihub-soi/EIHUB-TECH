@@ -817,7 +817,7 @@ export const EmailSendingPage: React.FC = () => {
   if (isSuccess) {
     return (
       <div className="max-w-2xl mx-auto py-12 px-4">
-        <div className="bg-white rounded-3xl border border-[#E5E7EB] p-8 text-center space-y-6">
+        <div className="bg-white rounded-2xl border border-[#E5E7EB] p-8 text-center space-y-6">
           <div className="w-16 h-16 bg-emerald-100 rounded-full flex items-center justify-center mx-auto">
             <CheckCircle2 className="w-8 h-8 text-emerald-600" />
           </div>
@@ -933,7 +933,7 @@ export const EmailSendingPage: React.FC = () => {
       {/* Main Single Column Form */}
       <form
         onSubmit={handleSendEmail}
-        className="p-8 rounded-3xl bg-white border border-[#E5E7EB] space-y-6 shadow-sm"
+        className="p-8 rounded-2xl bg-white border border-[#E5E7EB] space-y-6 shadow-sm"
       >
         {/* From Email Field */}
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
@@ -1270,8 +1270,8 @@ export const EmailSendingPage: React.FC = () => {
 
       {/* Preview Modal Overlay */}
       {previewContent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200 text-left">
-          <div className="bg-white rounded-[32px] max-w-4xl w-full p-8 shadow-2xl flex flex-col max-h-[90vh] overflow-hidden animate-in zoom-in-95 duration-200">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px] text-left">
+          <div className="bg-white rounded-2xl border border-[#111827]/10 max-w-4xl w-full p-6 sm:p-8 shadow-dialog flex flex-col max-h-[90vh] overflow-hidden">
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-4 mb-6">
               <div>

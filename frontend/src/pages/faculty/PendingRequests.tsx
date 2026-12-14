@@ -8,6 +8,7 @@ import {
   parseUTCDate,
 } from "../../utils/timestamp";
 import { BorrowRequest } from "../../types";
+import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { toast } from "sonner";
 import { Search, Check, X, Clock, CheckCircle2 } from "lucide-react";
 
@@ -103,28 +104,13 @@ export const PendingRequests: React.FC = () => {
           r.component_name.toLowerCase().includes(searchQuery.toLowerCase()))),
   );
 
-  const handleApprove = async (req: BorrowRequest) => {
-    const remark = prompt(
-      `Enter approval remark/notes for ${req.student_name} (optional):`,
-      "Approved for lab project",
-    );
-    if (remark === null) return;
-    setIsProcessing(true);
-    try {
-      await mockEngine.approveBorrowRequest(
-        req.id,
-        user?.id || "usr-faculty-1",
-        remark,
-      );
-      toast.success(
-        `Approved ${req.request_code} for ${req.student_name} (${req.quantity}x ${req.component_name})!`,
-      );
-      setRequests(mockEngine.getRequests());
-    } catch (err: any) {
-      toast.error(err.message || "Failed to approve request");
-    } finally {
-      setIsProcessing(false);
-    }
+  const [approvalDialog, setApprovalDialog] = useState<{
+    mode: "single" | "bulk";
+    req?: BorrowRequest;
+  } | null>(null);
+
+  const handleApprove = (req: BorrowRequest) => {
+    setApprovalDialog({ mode: "single", req });
   };
 
   const handleConfirmReject = async (e: React.FormEvent) => {
@@ -147,31 +133,43 @@ export const PendingRequests: React.FC = () => {
     }
   };
 
-  const handleBulkApprove = async () => {
+  const handleBulkApprove = () => {
     if (pendingRequests.length === 0) return;
-    const remark = prompt(
-      "Enter bulk approval remark/notes (optional):",
-      "Bulk approved by coordinator",
-    );
-    if (remark === null) return;
+    setApprovalDialog({ mode: "bulk" });
+  };
+
+  const handleConfirmApprovalDialog = async (remark?: string) => {
+    if (!approvalDialog) return;
+    const note = remark || (approvalDialog.mode === "bulk" ? "Bulk approved by coordinator" : "Approved for lab project");
     setIsProcessing(true);
-    let approvedCount = 0;
     try {
-      const promises = pendingRequests.map(async (req) => {
-        try {
-          await mockEngine.approveBorrowRequest(
-            req.id,
-            user?.id || "usr-faculty-1",
-            remark,
-          );
-          approvedCount++;
-        } catch (e) {
-          // Skip failed
-        }
-      });
-      await Promise.all(promises);
-      toast.success(`Bulk approved ${approvedCount} pending requests!`);
+      if (approvalDialog.mode === "single" && approvalDialog.req) {
+        await mockEngine.approveBorrowRequest(
+          approvalDialog.req.id,
+          user?.id || "usr-faculty-1",
+          note,
+        );
+        toast.success(
+          `Approved ${approvalDialog.req.request_code} for ${approvalDialog.req.student_name} (${approvalDialog.req.quantity}x ${approvalDialog.req.component_name})!`,
+        );
+      } else {
+        let approvedCount = 0;
+        await Promise.all(
+          pendingRequests.map(async (req) => {
+            try {
+              await mockEngine.approveBorrowRequest(req.id, user?.id || "usr-faculty-1", note);
+              approvedCount++;
+            } catch {
+              // Skip failed individual items
+            }
+          }),
+        );
+        toast.success(`Approved ${approvedCount} of ${pendingRequests.length} pending requests.`);
+      }
       setRequests(mockEngine.getRequests());
+      setApprovalDialog(null);
+    } catch (err: any) {
+      toast.error(err.message || "Failed to approve request");
     } finally {
       setIsProcessing(false);
     }
@@ -203,7 +201,7 @@ export const PendingRequests: React.FC = () => {
       </div>
 
       {/* Filter Toolbar */}
-      <div className="p-4 rounded-3xl glass-card border border-[#E5E7EB] flex items-center gap-3">
+      <div className="p-4 rounded-2xl glass-card border border-[#E5E7EB] flex items-center gap-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-gray-700 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
@@ -217,7 +215,7 @@ export const PendingRequests: React.FC = () => {
       </div>
 
       {/* Pending Queue Table */}
-      <div className="glass-card rounded-3xl border border-[#E5E7EB] overflow-hidden ">
+      <div className="glass-card rounded-2xl border border-[#E5E7EB] overflow-hidden ">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -239,7 +237,7 @@ export const PendingRequests: React.FC = () => {
                     <p className="font-bold text-black text-sm">
                       No Pending Approvals
                     </p>
-                    <p className="text-xs text-black0 mt-1">
+                    <p className="text-xs text-[#6B7280] mt-1">
                       All student component requests have been processed.
                     </p>
                   </td>
@@ -326,8 +324,8 @@ export const PendingRequests: React.FC = () => {
 
       {/* Reject Modal */}
       {selectedReqForReject && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-white animate-in fade-in">
-          <div className="w-full max-w-md glass-card p-6 border border-[#E5E7EB] shadow-sm rounded-3xl space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
+          <div className="w-full max-w-md bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-4 max-h-[90vh] overflow-y-auto">
             <h3 className="text-sm font-bold text-black flex items-center gap-2">
               <X className="w-4 h-4 text-rose-900" /> Reject Request (
               {selectedReqForReject.request_code})
@@ -359,7 +357,7 @@ export const PendingRequests: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isProcessing}
-                  className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-black font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="px-5 py-2 rounded-lg bg-[#DC2626] hover:bg-red-700 text-white font-semibold disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
                   {isProcessing ? "Rejecting..." : "Confirm Rejection"}
                 </button>
@@ -368,6 +366,29 @@ export const PendingRequests: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={approvalDialog !== null}
+        title={
+          approvalDialog?.mode === "bulk"
+            ? `Approve ${pendingRequests.length} Pending Requests`
+            : `Approve ${approvalDialog?.req?.request_code || "Request"}`
+        }
+        description={
+          approvalDialog?.mode === "bulk"
+            ? "Confirm bulk approval and issue components for all currently filtered pending requests."
+            : `Confirm approval for ${approvalDialog?.req?.student_name || "student"} (${approvalDialog?.req?.quantity || 0}x ${approvalDialog?.req?.component_name || "item"}).`
+        }
+        confirmLabel={approvalDialog?.mode === "bulk" ? "Approve All" : "Approve Request"}
+        inputLabel="Approval Remark (optional)"
+        defaultInputValue={
+          approvalDialog?.mode === "bulk" ? "Bulk approved by coordinator" : "Approved for lab project"
+        }
+        requireInput={false}
+        isSubmitting={isProcessing}
+        onCancel={() => setApprovalDialog(null)}
+        onConfirm={handleConfirmApprovalDialog}
+      />
     </div>
   );
 };

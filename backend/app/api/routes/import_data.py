@@ -16,6 +16,7 @@ import csv
 # We will assume db_query, db_batch are available in main app or db module
 from app.main import (
     db_query,
+    db_execute,
     db_batch,
     require_admin,
     require_faculty_or_admin,
@@ -24,6 +25,7 @@ from app.main import (
     tenant_batch,
     get_tenant_context,
     verify_tenant_membership,
+    is_production_env,
 )
 from app.tenant import TenantContext, TenantScopedDB
 
@@ -438,7 +440,7 @@ async def verify_components(
     """
     try:
         tid = get_active_tenant_id()
-        tdb = TenantScopedDB(tid, db_query, db_query)
+        tdb = TenantScopedDB(tid, db_query, db_execute)
         existing = await tdb.query("SELECT id, sku, name, category, description, total_stock, available_stock, location, unit, unit_cost, image_url FROM components WHERE tenant_id = ?", [tid])
         sku_lookup = {}
         name_lookup = {}
@@ -547,7 +549,7 @@ async def commit_components(
     # Get latest stock values from D1 to prevent race conditions during transaction
     try:
         tid = get_active_tenant_id()
-        tdb = TenantScopedDB(tid, db_query, db_query)
+        tdb = TenantScopedDB(tid, db_query, db_execute)
         existing = await tdb.query("SELECT id, total_stock, available_stock FROM components WHERE tenant_id = ?", [tid])
         db_stock_lookup = {c["id"]: c for c in existing}
     except Exception as e:
@@ -1864,6 +1866,11 @@ def perform_ocr_sync(content: bytes, is_pdf: bool) -> Dict[str, Any]:
     cloud_ocr_key = os.environ.get("GOOGLE_VISION_API_KEY") or os.environ.get("OCR_API_KEY")
 
     if not tess_available and not cloud_ocr_key:
+        if is_production_env():
+            raise HTTPException(
+                status_code=503,
+                detail="OCR processing service is not configured. Please enter invoice items manually or configure OCR credentials.",
+            )
         print("[OCR Warning] Neither Tesseract nor Cloud Vision API key is configured. Utilizing structured fallback for manual entry.")
         raw_data = get_mock_image_to_data()
         parsed = parse_ocr_coordinates(raw_data)
@@ -1888,6 +1895,8 @@ def perform_ocr_sync(content: bytes, is_pdf: bool) -> Dict[str, Any]:
             print(f"[OCR Open Image] Image open failed: {e}")
 
     if not pages:
+        if is_production_env():
+            raise HTTPException(status_code=422, detail="Could not extract readable pages from the uploaded invoice.")
         raw_data = get_mock_image_to_data()
         parsed = parse_ocr_coordinates(raw_data)
         parsed['raw_text'] = "\n".join(parsed['all_row_texts'])
@@ -2212,7 +2221,7 @@ async def purchase_ocr(
     is_duplicate = False
     duplicate_info = None
     tid = get_active_tenant_id()
-    tdb = TenantScopedDB(tid, db_query, db_query)
+    tdb = TenantScopedDB(tid, db_query, db_execute)
     if invoice_number:
         try:
             dup_query = "SELECT id, invoice_number, supplier_name, grand_total, created_at FROM purchase_invoices WHERE invoice_number = ? AND tenant_id = ?"
@@ -2620,7 +2629,7 @@ async def verify_purchase(
             detail="Access Denied: The Purchase Bills feature is available for Administrators only."
         )
     tid = get_active_tenant_id()
-    tdb = TenantScopedDB(tid, db_query, db_query)
+    tdb = TenantScopedDB(tid, db_query, db_execute)
     existing_comps = await tdb.query("SELECT id, name, category, description, total_stock FROM components WHERE tenant_id = ?", [tid])
     comp_map = {normalize_name(c["name"]): c for c in existing_comps}
 
@@ -2693,7 +2702,7 @@ async def confirm_purchase(
 
     # Duplicate Invoice Validation
     tid = get_active_tenant_id()
-    tdb = TenantScopedDB(tid, db_query, db_query)
+    tdb = TenantScopedDB(tid, db_query, db_execute)
     if not allow_duplicate and invoice_ref:
         try:
             dup_records = await tdb.query("SELECT id, invoice_number, supplier_name FROM purchase_invoices WHERE invoice_number = ? AND tenant_id = ?", [invoice_ref, tid])

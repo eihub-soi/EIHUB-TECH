@@ -62,21 +62,17 @@ export const ForgotPasswordPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#FFFFFF] p-4 relative overflow-hidden select-none">
-      {/* Background Gradients */}
-      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-[#E6F0FF] rounded-full -[120px] pointer-events-none" />
-      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-emerald-600/10 rounded-full -[120px] pointer-events-none" />
-
-      <div className="w-full max-w-md glass-card border border-[#E5E7EB] rounded-[32px] p-8 shadow-sm space-y-6 relative z-10">
+    <div className="min-h-screen flex items-center justify-center bg-[#F6F7F9] p-4 relative">
+      <div className="w-full max-w-md bg-white border border-[#111827]/10 rounded-2xl p-8 shadow-card space-y-6">
         <div className="text-center space-y-2">
-          <div className="inline-flex p-3 rounded-2xl bg-[#60A5FA]/15 border border-[#60A5FA] text-blue-900 mb-2">
-            <KeyRound className="w-6 h-6 animate-pulse" />
+          <div className="inline-flex p-3 rounded-xl bg-[#EFF6FF] border border-blue-200 text-[#1D4ED8] mb-2">
+            <KeyRound className="w-5 h-5" aria-hidden="true" />
           </div>
-          <h1 className="text-xl sm:text-2xl font-black text-black tracking-tight">
+          <h1 className="text-xl font-semibold text-[#111827] tracking-tight">
             Forgot Password?
           </h1>
-          <p className="text-xs text-gray-700">
-            Request a secure credential sync link via Brevo Email
+          <p className="text-xs text-[#4B5565]">
+            Request a secure credential reset link via email
           </p>
         </div>
 
@@ -142,7 +138,7 @@ export const ForgotPasswordPage: React.FC = () => {
             <button
               type="submit"
               disabled={isLoading || isEmailInvalid}
-              className="w-full py-3 rounded-2xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-extrabold text-xs flex items-center justify-center gap-2 transition-all hover:scale-[1.02] disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full py-2.5 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isLoading ? (
                 <>

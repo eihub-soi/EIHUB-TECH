@@ -68,7 +68,7 @@ export const StudentNotifications: React.FC = () => {
               onClick={() => setFilter("All")}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
                 filter === "All"
-                  ? "bg-[#60A5FA] text-white shadow-md"
+                  ? "bg-[#0B1F4A] text-white shadow-sm"
                   : "text-gray-700 hover:text-black"
               }`}
             >
@@ -78,7 +78,7 @@ export const StudentNotifications: React.FC = () => {
               onClick={() => setFilter("Unread")}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
                 filter === "Unread"
-                  ? "bg-[#60A5FA] text-white shadow-md"
+                  ? "bg-[#0B1F4A] text-white shadow-sm"
                   : "text-gray-700 hover:text-black"
               }`}
             >
@@ -98,19 +98,19 @@ export const StudentNotifications: React.FC = () => {
       {/* Notifications List */}
       <div className="space-y-3">
         {filteredNotifs.length === 0 ? (
-          <div className="p-12 text-center glass-card rounded-3xl border border-[#E5E7EB] space-y-2">
-            <Bell className="w-10 h-10 text-black0 mx-auto" />
-            <h3 className="text-sm font-bold text-black">No Notifications</h3>
-            <p className="text-xs text-gray-700">You are all caught up!</p>
+          <div className="p-12 text-center bg-white rounded-2xl border border-[#111827]/8 shadow-card space-y-2">
+            <Bell className="w-9 h-9 text-[#6B7280] mx-auto" aria-hidden="true" />
+            <h3 className="text-sm font-semibold text-[#111827]">No Notifications</h3>
+            <p className="text-xs text-[#4B5565]">You are all caught up.</p>
           </div>
         ) : (
           filteredNotifs.map((n) => (
             <div
               key={n.id}
-              className={`p-4 rounded-3xl border transition-all flex items-start justify-between gap-4 ${
+              className={`p-4 rounded-xl border transition-colors flex items-start justify-between gap-4 ${
                 n.is_read
-                  ? "glass-card opacity-60 border-white/5"
-                  : "glass-card border-[#60A5FA] bg-indigo-950/20 "
+                  ? "bg-white border-[#111827]/8 opacity-75"
+                  : "bg-[#EFF6FF] border-blue-200"
               }`}
             >
               <div className="flex items-start gap-3.5">
@@ -137,7 +137,7 @@ export const StudentNotifications: React.FC = () => {
                   <p className="text-xs text-black mt-0.5 leading-relaxed">
                     {n.message}
                   </p>
-                  <span className="text-[10px] text-black0 block mt-2 font-mono">
+                  <span className="text-[11px] text-[#6B7280] block mt-2 font-mono tabular-nums">
                     {formatTimestamp(n.created_at)}
                   </span>
                 </div>
@@ -146,7 +146,7 @@ export const StudentNotifications: React.FC = () => {
               {!n.is_read && (
                 <button
                   onClick={() => handleMarkAsRead(n.id)}
-                  className="px-3 py-1.5 rounded-xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-semibold text-xs border border-[#60A5FA] shrink-0 transition-all"
+                  className="px-3 py-1.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-xs border border-[#60A5FA] shrink-0 transition-all"
                 >
                   Mark as read
                 </button>

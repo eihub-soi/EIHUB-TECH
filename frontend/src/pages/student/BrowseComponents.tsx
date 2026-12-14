@@ -47,7 +47,7 @@ export const BrowseComponents: React.FC = () => {
   ];
 
   // Checkout Wizard Modal State
-  const [showCartCheckoutModal, setShowCartCheckoutModal] = useState(false);
+  const [, setShowCartCheckoutModal] = useState(false);
   const [checkoutStep, setCheckoutStep] = useState<1 | 2>(1);
 
   // Requirements Form Fields (Start empty so student enters their own data)
@@ -168,12 +168,12 @@ export const BrowseComponents: React.FC = () => {
           {/* Floating Cart Trigger Button */}
           <button
             onClick={() => navigate("/student/cart")}
-            className="relative flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-bold text-xs transition-all hover:scale-105 shrink-0"
+            className="relative flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs transition-all hover:scale-105 shrink-0"
           >
             <ShoppingBag className="w-4 h-4" />
             <span className="hidden sm:inline">Requirements Cart</span>
             {totalItems > 0 && (
-              <span className="w-5 h-5 rounded-full bg-gold-500 text-slate-950 font-extrabold text-[10px] flex items-center justify-center animate-pulse">
+              <span className="min-w-[20px] h-5 px-1 rounded-md bg-[#B45309] text-white font-mono font-semibold text-[11px] tabular-nums flex items-center justify-center">
                 {totalItems}
               </span>
             )}
@@ -189,7 +189,7 @@ export const BrowseComponents: React.FC = () => {
             onClick={() => setSelectedCategory(cat)}
             className={`px-4 py-2 rounded-2xl text-xs font-bold transition-all whitespace-nowrap ${
               selectedCategory === cat
-                ? "bg-[#60A5FA] text-white shadow-md "
+                ? "bg-[#0B1F4A] text-white shadow-sm"
                 : "bg-white text-gray-700 hover:text-black hover:bg-white border border-white/5"
             }`}
           >
@@ -207,11 +207,11 @@ export const BrowseComponents: React.FC = () => {
           return (
             <div
               key={comp.id}
-              className="group glass-card p-4 border border-[#E5E7EB] hover:border-[#60A5FA] transition-all duration-300 hover:-translate-y-1.5 flex flex-col justify-between"
+              className="group rounded-xl bg-white p-4 border border-[#111827]/8 shadow-card hover:border-[#1D4ED8]/40 transition-colors duration-150 flex flex-col justify-between"
             >
               <div className="space-y-3">
                 {/* Image Showcase Box */}
-                <div className="relative h-44 rounded-2xl overflow-hidden bg-white border border-white/5 flex items-center justify-center p-4 group-hover:scale-[1.02] transition-transform">
+                <div className="relative h-44 rounded-lg overflow-hidden bg-[#F6F7F9] border border-[#111827]/6 flex items-center justify-center p-4">
                   <img
                     src={comp.image_url}
                     alt={comp.name}
@@ -245,7 +245,7 @@ export const BrowseComponents: React.FC = () => {
                       {comp.available_stock}
                     </span>
                   )}
-                  <p className="text-[10px] text-black0">{comp.cabinet}</p>
+                  <p className="text-[10px] text-[#6B7280]">{comp.cabinet}</p>
                 </div>
 
                 {cartItem ? (
@@ -281,8 +281,8 @@ export const BrowseComponents: React.FC = () => {
                     onClick={() => handleAddToCart(comp)}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
                       isOutOfStock
-                        ? "bg-white text-black0 cursor-not-allowed"
-                        : "bg-[#60A5FA] hover:bg-[#60A5FA] text-white hover:scale-105"
+                        ? "bg-white text-[#6B7280] cursor-not-allowed"
+                        : "bg-[#0B1F4A] hover:bg-[#163570] text-white hover:scale-105"
                     }`}
                   >
                     <ShoppingBag className="w-3.5 h-3.5" />

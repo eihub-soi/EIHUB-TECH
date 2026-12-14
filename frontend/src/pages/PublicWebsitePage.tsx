@@ -30,9 +30,20 @@ export const PublicWebsitePage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const normalizeSite = (raw: any): PublicWebsiteConfig => {
+      const payload = raw?.website || raw || {};
+      return {
+        ...payload,
+        navigation: Array.isArray(payload.navigation) ? payload.navigation : [],
+        sections: Array.isArray(payload.sections) ? payload.sections : [],
+        contact: payload.contact && typeof payload.contact === "object" ? payload.contact : {},
+        footer: payload.footer && typeof payload.footer === "object" ? payload.footer : {},
+      };
+    };
+
     if (isPreview) {
       apiRequest("/api/tenant-admin/website/preview")
-        .then((data) => setSite(data))
+        .then((data) => setSite(normalizeSite(data)))
         .catch((err) => setError(err?.message || "Preview unavailable (Tenant Admin login required)"));
       return;
     }
@@ -44,7 +55,7 @@ export const PublicWebsitePage: React.FC = () => {
         }
         return res.json();
       })
-      .then((data) => setSite(data))
+      .then((data) => setSite(normalizeSite(data)))
       .catch((err) => setError(err?.message || "Website unavailable"));
   }, [isPreview]);
 

@@ -30,7 +30,7 @@ import {
   Calendar,
   Hash,
   Search,
-  Sparkles,
+  ScanText,
   ShieldCheck,
   ShieldAlert,
   Percent,
@@ -242,19 +242,6 @@ export const PurchaseBillImport: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  // Role validation: Admin & Super Admin are primary; Student is denied
-  if (user && user.role === 'student') {
-    return (
-      <div className="p-8 text-center bg-white rounded-3xl border border-gray-200 m-6 max-w-xl mx-auto shadow-sm">
-        <ShieldAlert className="w-12 h-12 text-red-500 mx-auto mb-3" />
-        <h2 className="text-xl font-bold text-gray-900">Access Restricted</h2>
-        <p className="text-gray-500 mt-2 text-sm">
-          The Smart Purchase Bill Automation module is restricted to administrators and procurement staff.
-        </p>
-      </div>
-    );
-  }
-
   // Workflow Steps:
   // 1: Upload / Photograph
   // 2: Intelligent Extraction (Processing)
@@ -375,11 +362,14 @@ export const PurchaseBillImport: React.FC = () => {
       toast.error('Unsupported file format. Please upload a PDF, PNG, JPG, or JPEG file.');
       return;
     }
-    if (selectedFile.size > 20 * 1024 * 1024) {
-      toast.error('File size exceeds the 20MB limit.');
+    if (selectedFile.size > 5 * 1024 * 1024) {
+      toast.error('File size exceeds the 5MB limit.');
       return;
     }
 
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+    }
     setFile(selectedFile);
     setFileSizeStr(formatFileSize(selectedFile.size));
     const isPdfDoc = ext === 'pdf';
@@ -946,14 +936,34 @@ export const PurchaseBillImport: React.FC = () => {
     return /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(gst.trim());
   };
 
+  useEffect(() => {
+    return () => {
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+      }
+    };
+  }, [previewUrl]);
+
+  if (user && user.role === 'student') {
+    return (
+      <div className="p-8 text-center bg-white rounded-2xl border border-[#111827]/10 m-6 max-w-xl mx-auto shadow-card">
+        <ShieldAlert className="w-10 h-10 text-[#DC2626] mx-auto mb-3" aria-hidden="true" />
+        <h2 className="text-lg font-semibold text-[#111827]">Access Restricted</h2>
+        <p className="text-[#4B5565] mt-2 text-sm">
+          The Purchase Bill Import module is restricted to administrators and procurement staff.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-[1600px] mx-auto space-y-6">
       {/* Top Header Section */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-gray-100 pb-5">
         <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-50 border border-sky-200 text-sky-700 text-xs font-bold tracking-wide mb-2 shadow-xs">
-            <Sparkles className="w-3.5 h-3.5 text-sky-600 animate-pulse" />
-            Smart Bill Automation &middot; Optical Character Recognition
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#EFF6FF] border border-blue-200 text-[#0B1F4A] text-xs font-semibold mb-2">
+            <ScanText className="w-3.5 h-3.5 text-[#1D4ED8]" aria-hidden="true" />
+            Purchase Bill OCR Extraction
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight flex items-center gap-2.5">
             Import Purchase Bills from PDF &amp; JPG
@@ -1025,7 +1035,7 @@ export const PurchaseBillImport: React.FC = () => {
                   fileInputRef.current.click();
                 }
               }}
-              className="group cursor-pointer bg-white rounded-3xl p-6 border-2 border-gray-200 hover:border-sky-500 hover:shadow-md transition-all duration-300 flex flex-col justify-between"
+              className="group cursor-pointer bg-white rounded-2xl p-6 border-2 border-gray-200 hover:border-sky-500 hover:shadow-md transition-all duration-300 flex flex-col justify-between"
             >
               <div>
                 <div className="w-12 h-12 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
@@ -1042,7 +1052,7 @@ export const PurchaseBillImport: React.FC = () => {
                 <span className="text-xs font-bold text-sky-600 flex items-center gap-1">
                   Upload PDF <ArrowRight className="w-3.5 h-3.5" />
                 </span>
-                <span className="text-[11px] font-semibold text-gray-400">PDF &middot; Up to 20MB</span>
+                <span className="text-[11px] font-semibold text-gray-400">PDF &middot; Up to 5MB</span>
               </div>
             </div>
 
@@ -1053,7 +1063,7 @@ export const PurchaseBillImport: React.FC = () => {
                   cameraInputRef.current.click();
                 }
               }}
-              className="group cursor-pointer bg-white rounded-3xl p-6 border-2 border-gray-200 hover:border-sky-500 hover:shadow-md transition-all duration-300 flex flex-col justify-between"
+              className="group cursor-pointer bg-white rounded-2xl p-6 border-2 border-gray-200 hover:border-sky-500 hover:shadow-md transition-all duration-300 flex flex-col justify-between"
             >
               <div>
                 <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
@@ -1077,7 +1087,7 @@ export const PurchaseBillImport: React.FC = () => {
 
           {/* Drag & Drop Upload Zone */}
           <div
-            className="border-2 border-dashed border-sky-300 bg-sky-50/20 hover:bg-sky-50/40 rounded-3xl p-12 text-center transition-all duration-300 cursor-pointer flex flex-col items-center justify-center shadow-xs"
+            className="border-2 border-dashed border-sky-300 bg-sky-50/20 hover:bg-sky-50/40 rounded-2xl p-12 text-center transition-all duration-300 cursor-pointer flex flex-col items-center justify-center shadow-xs"
             onDragOver={(e) => e.preventDefault()}
             onDrop={async (e) => {
               e.preventDefault();
@@ -1111,7 +1121,7 @@ export const PurchaseBillImport: React.FC = () => {
               Drag &amp; drop purchase bill here, or browse
             </h3>
             <p className="text-xs text-gray-500 mb-5">
-              Supports PDF, PNG, JPG, JPEG documents (Max file size: 20MB)
+              Supports PDF, PNG, JPG, JPEG documents (Max file size: 5MB)
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3">
               <button
@@ -1155,11 +1165,11 @@ export const PurchaseBillImport: React.FC = () => {
       {/* STEP 2: Intelligent Extraction Progress Animation */}
       {/* ========================================================================= */}
       {step === 2 && (
-        <div className="max-w-2xl mx-auto py-16 px-6 bg-white rounded-3xl border border-gray-200 text-center shadow-xs space-y-6">
+        <div className="max-w-2xl mx-auto py-16 px-6 bg-white rounded-2xl border border-gray-200 text-center shadow-xs space-y-6">
           <div className="relative w-20 h-20 mx-auto">
             <div className="w-20 h-20 rounded-full border-4 border-sky-100 border-t-sky-600 animate-spin flex items-center justify-center" />
             <div className="absolute inset-0 flex items-center justify-center">
-              <Sparkles className="w-8 h-8 text-sky-600 animate-pulse" />
+              <ScanText className="w-7 h-7 text-[#1D4ED8]" aria-hidden="true" />
             </div>
           </div>
 
@@ -1208,7 +1218,7 @@ export const PurchaseBillImport: React.FC = () => {
           {/* ------------------------------------------------------------- */}
           {/* LEFT PANEL: Document Preview (5 cols on xl) */}
           {/* ------------------------------------------------------------- */}
-          <div className="xl:col-span-5 bg-white rounded-3xl border border-gray-200 shadow-xs flex flex-col sticky top-4 max-h-[calc(100vh-120px)] overflow-hidden">
+          <div className="xl:col-span-5 bg-white rounded-2xl border border-gray-200 shadow-xs flex flex-col sticky top-4 max-h-[calc(100vh-120px)] overflow-hidden">
             {/* Viewer Header & Controls */}
             <div className="p-3.5 bg-gray-50 border-b border-gray-200 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
@@ -1399,7 +1409,7 @@ export const PurchaseBillImport: React.FC = () => {
             )}
 
             {/* Card 1: Supplier Information */}
-            <div className="bg-white rounded-3xl border border-gray-200 p-5 shadow-xs space-y-4">
+            <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-xs space-y-4">
               <div className="flex items-center justify-between border-b border-gray-100 pb-3">
                 <div className="flex items-center gap-2">
                   <Building2 className="w-4 h-4 text-sky-600" />
@@ -1450,7 +1460,7 @@ export const PurchaseBillImport: React.FC = () => {
                           ? 'bg-emerald-50 text-emerald-700'
                           : 'bg-amber-50 text-amber-700'
                       }`}>
-                        {isValidGSTIN(metadata.supplier_gst) ? '✓ Valid' : 'Format check'}
+                        {isValidGSTIN(metadata.supplier_gst) ? 'Valid' : 'Format check'}
                       </span>
                     ) : (
                       <span className="text-[10px] font-medium px-1.5 py-0.2 rounded bg-gray-100 text-gray-500">
@@ -1496,7 +1506,7 @@ export const PurchaseBillImport: React.FC = () => {
             </div>
 
             {/* Card 2: Invoice Details */}
-            <div className="bg-white rounded-3xl border border-gray-200 p-5 shadow-xs space-y-4">
+            <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-xs space-y-4">
               <div className="flex items-center justify-between border-b border-gray-100 pb-3">
                 <div className="flex items-center gap-2">
                   <Hash className="w-4 h-4 text-sky-600" />
@@ -1579,7 +1589,7 @@ export const PurchaseBillImport: React.FC = () => {
             </div>
 
             {/* Card 3: Line Items Table (Practical for 40+ Items) */}
-            <div className="bg-white rounded-3xl border border-gray-200 shadow-xs overflow-hidden">
+            <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
               {/* Table Toolbar */}
               <div className="p-4 bg-gray-50/80 border-b border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -1796,7 +1806,7 @@ export const PurchaseBillImport: React.FC = () => {
                             ) : item.status.includes('POSSIBLE MATCH') && !item.accepted_as_new ? (
                               <div className="flex flex-col items-center gap-1">
                                 <span className="bg-amber-50 text-amber-800 text-[10px] px-2 py-0.5 rounded-full font-bold border border-amber-200">
-                                  ⚠ Possible Match ({item.possible_match?.similarity}%)
+                                  Possible Match ({item.possible_match?.similarity}%)
                                 </span>
                                 <span className="text-[10px] text-gray-500 truncate max-w-[130px]">
                                   {item.possible_match?.name}
@@ -1913,7 +1923,7 @@ export const PurchaseBillImport: React.FC = () => {
                     ) : (
                       <>
                         <Check className="w-3 h-3 text-emerald-600" />
-                        <span>✓ Reconciled</span>
+                        <span>Reconciled</span>
                       </>
                     )}
                   </span>
@@ -2196,7 +2206,7 @@ export const PurchaseBillImport: React.FC = () => {
             )}
 
             {/* Bottom Actions Bar */}
-            <div className="flex items-center justify-between bg-white p-4 rounded-3xl border border-gray-200">
+            <div className="flex items-center justify-between bg-white p-4 rounded-2xl border border-gray-200">
               <button
                 onClick={resetWizard}
                 className="text-xs font-semibold text-gray-500 hover:text-gray-900 px-3 py-2"
@@ -2222,7 +2232,7 @@ export const PurchaseBillImport: React.FC = () => {
       {/* ========================================================================= */}
       {step === 4 && (
         <div className="max-w-3xl mx-auto space-y-6">
-          <div className="bg-white rounded-3xl border border-gray-200 p-6 sm:p-8 shadow-md space-y-6">
+          <div className="bg-white rounded-2xl border border-gray-200 p-6 sm:p-8 shadow-md space-y-6">
             <div className="border-b border-gray-100 pb-4">
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold mb-2">
                 <CheckCircle2 className="w-3.5 h-3.5" /> Verification Checklist
@@ -2373,7 +2383,7 @@ export const PurchaseBillImport: React.FC = () => {
       {/* STEP 5: Success Summary Screen */}
       {/* ========================================================================= */}
       {step === 5 && importSummary && (
-        <div className="max-w-2xl mx-auto bg-white shadow-md border border-gray-200 rounded-3xl p-8 text-center space-y-6">
+        <div className="max-w-2xl mx-auto bg-white shadow-md border border-gray-200 rounded-2xl p-8 text-center space-y-6">
           <div className="w-16 h-16 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto shadow-xs">
             <CheckCircle2 className="w-10 h-10" />
           </div>

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ComponentImport } from '../../components/import/ComponentImport';
 import { PurchaseBillImport } from '../../components/import/PurchaseBillImport';
-import { FileText, FileSpreadsheet, Sparkles } from 'lucide-react';
+import { FileText, FileSpreadsheet, ScanText } from 'lucide-react';
 
 export const ImportManager: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -36,8 +36,8 @@ export const ImportManager: React.FC = () => {
           >
             <FileText className="w-4 h-4 text-sky-600" />
             <span>Smart Purchase Bill (OCR)</span>
-            <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase px-1.5 py-0.2 rounded-full bg-sky-100 text-sky-800">
-              <Sparkles className="w-2.5 h-2.5" /> OCR
+            <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded-md bg-[#EFF6FF] text-[#1D4ED8] border border-blue-200">
+              <ScanText className="w-2.5 h-2.5" aria-hidden="true" /> OCR
             </span>
           </button>
 

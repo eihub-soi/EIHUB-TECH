@@ -21,28 +21,46 @@ export const AppLayout: React.FC = () => {
 
   useEscapeKey(() => setIsSidebarOpen(false), isSidebarOpen && isMobile);
 
-  return (
-    <div className="min-h-screen bg-[#FFFFFF] text-black flex flex-col font-['Plus_Jakarta_Sans',sans-serif]">
-      {/* Toast Notifications Provider */}
-      <Toaster position="top-right" theme="dark" richColors />
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setIsSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
-      {/* Top Navbar */}
+  return (
+    <div className="min-h-screen bg-[#F6F7F9] text-[#111827] flex flex-col font-sans">
+      <Toaster
+        position="top-right"
+        theme="light"
+        richColors
+        toastOptions={{
+          style: {
+            background: "#FFFFFF",
+            border: "1px solid rgba(17, 24, 39, 0.1)",
+            color: "#111827",
+          },
+        }}
+      />
+
       <Navbar
         onOpenSearch={() => setIsSearchOpen(true)}
         onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)}
       />
 
-      {/* Mobile Sidebar Backdrop Overlay */}
       {isSidebarOpen && (
         <div
-          className="fixed inset-0 top-[65px] z-20 bg-white lg:hidden transition-all duration-300"
+          className="fixed inset-0 top-[61px] z-20 bg-[#111827]/40 backdrop-blur-[2px] lg:hidden transition-opacity duration-200 ease-snappy"
           onClick={() => setIsSidebarOpen(false)}
+          aria-hidden="true"
         />
       )}
 
-      {/* Main Workspace Layout */}
       <div className="flex flex-1 overflow-hidden">
-        {/* Sidebar */}
         <Sidebar
           isOpen={isSidebarOpen}
           onClose={() => {
@@ -52,13 +70,11 @@ export const AppLayout: React.FC = () => {
           }}
         />
 
-        {/* Dynamic Page Workspace View */}
-        <main className="flex-1 p-4 lg:p-8 overflow-y-auto max-w-[1600px] mx-auto w-full">
+        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8 overflow-y-auto max-w-[1600px] mx-auto w-full">
           <Outlet />
         </main>
       </div>
 
-      {/* Global Command Palette (Ctrl+K) */}
       <CommandPalette
         isOpen={isSearchOpen}
         onClose={() => setIsSearchOpen(false)}

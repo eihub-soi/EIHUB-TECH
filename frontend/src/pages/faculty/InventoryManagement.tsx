@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { mockEngine } from "../../services/mockEngine";
 import { CSVImportModal } from "../../components/inventory/CSVImportModal";
+import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { useAuth } from "../../contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
@@ -124,19 +125,25 @@ export const InventoryManagement: React.FC = () => {
     }
   };
 
-  const handleDeleteComponent = async (id: string, name: string) => {
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+
+  const handleDeleteComponent = (id: string, name: string) => {
     if (deletingCompId) return;
-    if (confirm(`Are you sure you want to delete ${name} from inventory?`)) {
-      setDeletingCompId(id);
-      try {
-        await mockEngine.deleteComponent(id);
-        toast.success(`Deleted ${name}`);
-        setComponents(mockEngine.getComponents());
-      } catch (err: any) {
-        toast.error(err.message || "Failed to delete component");
-      } finally {
-        setDeletingCompId(null);
-      }
+    setDeleteTarget({ id, name });
+  };
+
+  const handleConfirmDeleteComponent = async () => {
+    if (!deleteTarget || deletingCompId) return;
+    setDeletingCompId(deleteTarget.id);
+    try {
+      await mockEngine.deleteComponent(deleteTarget.id);
+      toast.success(`Deleted ${deleteTarget.name}`);
+      setComponents(mockEngine.getComponents());
+      setDeleteTarget(null);
+    } catch (err: any) {
+      toast.error(err.message || "Failed to delete component");
+    } finally {
+      setDeletingCompId(null);
     }
   };
 
@@ -182,7 +189,7 @@ export const InventoryManagement: React.FC = () => {
           </button>
           <button
             onClick={handleOpenAddModal}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-bold text-xs transition-all hover:scale-105"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs transition-all hover:scale-105"
           >
             <Plus className="w-4 h-4" /> Add Component
           </button>
@@ -190,7 +197,7 @@ export const InventoryManagement: React.FC = () => {
       </div>
 
       {/* Filter Toolbar matching preview UI */}
-      <div className="p-4 rounded-3xl glass-card border border-[#E5E7EB] flex flex-wrap items-center gap-3">
+      <div className="p-4 rounded-2xl glass-card border border-[#E5E7EB] flex flex-wrap items-center gap-3">
         <div className="relative flex-1 min-w-[200px]">
           <Search className="w-4 h-4 text-gray-700 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
@@ -225,13 +232,22 @@ export const InventoryManagement: React.FC = () => {
           <option value="Lab B">Lab B Box</option>
         </select>
 
-        <button className="flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-white border border-[#E5E7EB] text-xs font-semibold text-black hover:text-black">
-          <Filter className="w-3.5 h-3.5" /> Filters
+        <button
+          type="button"
+          onClick={() => {
+            setSearchQuery("");
+            setCategoryFilter("All");
+            setLocationFilter("All");
+          }}
+          disabled={!searchQuery && categoryFilter === "All" && locationFilter === "All"}
+          className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-[#111827]/12 text-xs font-medium text-[#4B5565] hover:bg-[#ECEFF3] hover:text-[#111827] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+        >
+          <Filter className="w-3.5 h-3.5" aria-hidden="true" /> Reset Filters
         </button>
       </div>
 
       {/* Inventory Table matching reference preview UI */}
-      <div className="glass-card rounded-3xl border border-[#E5E7EB] overflow-hidden ">
+      <div className="glass-card rounded-2xl border border-[#E5E7EB] overflow-hidden ">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -326,8 +342,8 @@ export const InventoryManagement: React.FC = () => {
 
       {/* Restock Modal */}
       {restockComp && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-white animate-in fade-in">
-          <div className="w-full max-w-sm glass-card p-6 border border-[#E5E7EB] shadow-sm rounded-3xl space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
+          <div className="w-full max-w-sm bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-4 max-h-[90vh] overflow-y-auto">
             <h3 className="text-sm font-bold text-black flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-emerald-900" /> Restock
               Component ({restockComp.name})
@@ -371,8 +387,8 @@ export const InventoryManagement: React.FC = () => {
 
       {/* Add / Edit Component Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-white animate-in fade-in">
-          <div className="w-full max-w-lg glass-card p-6 border border-[#E5E7EB] shadow-sm rounded-3xl space-y-5 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
+          <div className="w-full max-w-lg bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
               <h3 className="text-sm font-bold text-black flex items-center gap-2">
                 <Boxes className="w-4 h-4 text-blue-900" />{" "}
@@ -529,7 +545,7 @@ export const InventoryManagement: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isSavingComp}
-                  className="px-5 py-2.5 rounded-xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="px-5 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isSavingComp ? "Saving..." : editingComp ? "Update Component" : "Add Component"}
                 </button>
@@ -543,13 +559,23 @@ export const InventoryManagement: React.FC = () => {
         <CSVImportModal 
           onClose={() => setShowImportModal(false)}
           onSuccess={() => {
-            // Ideally we should sync with D1 here, but since the rest of the file uses mockEngine:
             mockEngine.syncWithD1().then(() => {
               setComponents(mockEngine.getComponents());
             });
           }}
         />
       )}
+
+      <ConfirmDialog
+        isOpen={deleteTarget !== null}
+        title="Delete Inventory Component"
+        description={`Are you sure you want to remove "${deleteTarget?.name || ""}" from lab inventory? This action cannot be undone.`}
+        confirmLabel="Delete Component"
+        variant="danger"
+        isSubmitting={Boolean(deletingCompId)}
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDeleteComponent}
+      />
     </div>
   );
 };

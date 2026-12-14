@@ -21,9 +21,9 @@ export const ReturnPortal: React.FC = () => {
       .getRequests()
       .filter(
         (r) =>
-          r.status === "approved" &&
+          (r.status === "approved" || r.status === "overdue") &&
           !r.return_requested_at &&
-          (r.student_id === user?.id || r.student_id === "usr-student-1"),
+          (user?.id ? r.student_id === user.id : r.student_id === "usr-student-1"),
       ),
   );
   const [selectedReq, setSelectedReq] = useState<BorrowRequest | null>(null);
@@ -51,9 +51,9 @@ export const ReturnPortal: React.FC = () => {
           .getRequests()
           .filter(
             (r) =>
-              r.status === "approved" &&
+              (r.status === "approved" || r.status === "overdue") &&
               !r.return_requested_at &&
-              (r.student_id === user?.id || r.student_id === "usr-student-1"),
+              (user?.id ? r.student_id === user.id : r.student_id === "usr-student-1"),
           ),
       );
       setSelectedReq(null);
@@ -76,7 +76,7 @@ export const ReturnPortal: React.FC = () => {
       </div>
 
       {activeLoans.length === 0 ? (
-        <div className="p-12 text-center glass-card rounded-3xl border border-[#E5E7EB] space-y-3">
+        <div className="p-12 text-center glass-card rounded-xl border border-[#E5E7EB] space-y-3">
           <CheckCircle2 className="w-12 h-12 text-emerald-900 mx-auto" />
           <h3 className="text-base font-bold text-black">
             No Active Component Loans
@@ -90,7 +90,7 @@ export const ReturnPortal: React.FC = () => {
           {activeLoans.map((req) => (
             <div
               key={req.id}
-              className="p-5 rounded-3xl glass-card border border-[#E5E7EB] space-y-4"
+              className="p-5 rounded-xl glass-card border border-[#E5E7EB] space-y-4"
             >
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-3">
@@ -126,7 +126,7 @@ export const ReturnPortal: React.FC = () => {
                   setCondition("Good Working Condition");
                   setDescription("");
                 }}
-                className="w-full py-2.5 rounded-2xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-bold text-xs flex items-center justify-center gap-2 transition-all"
+                className="w-full py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs flex items-center justify-center gap-2 transition-all"
               >
                 <RotateCcw className="w-4 h-4" /> Initiate Return
               </button>
@@ -137,8 +137,8 @@ export const ReturnPortal: React.FC = () => {
 
       {/* Return Modal */}
       {selectedReq && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-white animate-in fade-in">
-          <div className="w-full max-w-md glass-card p-6 border border-[#E5E7EB] shadow-sm rounded-3xl space-y-5 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
+          <div className="w-full max-w-md bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <h3 className="text-sm font-bold text-black flex items-center gap-2">
               <RotateCcw className="w-4 h-4 text-blue-900" /> Return Inspection
               ({selectedReq.component_name})
@@ -201,7 +201,7 @@ export const ReturnPortal: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-bold "
+                  className="px-5 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold "
                 >
                   Request Return
                 </button>

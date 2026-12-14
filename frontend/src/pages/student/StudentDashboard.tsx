@@ -75,7 +75,7 @@ export const StudentDashboard: React.FC = () => {
     const updateDashboardData = () => {
       const allReqs = mockEngine.getRequests();
       const studentReqs = allReqs.filter(
-        (r) => r.student_id === user?.id || r.student_id === "usr-student-1",
+        (r) => (user?.id ? r.student_id === user.id : r.student_id === "usr-student-1"),
       );
       setRequests(studentReqs);
 
@@ -132,27 +132,28 @@ export const StudentDashboard: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Welcome Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-3xl glass-card border border-[#E5E7EB] bg-gradient-to-r from-slate-900/90 via-indigo-950/40 to-slate-900/90">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-2xl bg-white border border-[#111827]/8 shadow-card">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-extrabold text-black tracking-tight">
-              Welcome back, {user?.full_name || "Aravind R"}! 👋
+          <div className="flex items-center gap-2.5">
+            <h1 className="text-xl sm:text-2xl font-semibold text-[#111827] tracking-tight">
+              Welcome back, {user?.full_name || "Student"}
             </h1>
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#E6F0FF] text-indigo-900 border border-[#60A5FA]">
-              Student Mode
+            <span className="px-2.5 py-0.5 rounded-md text-xs font-medium bg-[#EFF6FF] text-[#0B1F4A] border border-blue-200">
+              Student
             </span>
           </div>
-          <p className="text-xs text-gray-700 mt-1">
-            Here's what's happening in your lab workspace today.
+          <p className="text-xs sm:text-sm text-[#4B5565] mt-1">
+            Overview of active lab loans, request statuses, and updates.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
           <button
+            type="button"
             onClick={() => navigate("/student/browse")}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white text-xs font-bold transition-all hover:scale-105"
+            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] text-white text-xs sm:text-sm font-semibold transition-colors"
           >
-            <PlusCircle className="w-4 h-4" />
+            <PlusCircle className="w-4 h-4" aria-hidden="true" />
             <span>Request Component</span>
           </button>
         </div>
@@ -193,7 +194,7 @@ export const StudentDashboard: React.FC = () => {
       {/* Main Grid: Borrowing Chart & Notifications */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Borrowing Overview Chart */}
-        <div className="lg:col-span-2 p-6 rounded-3xl glass-card border border-[#E5E7EB] space-y-4">
+        <div className="lg:col-span-2 p-6 glass-card border border-[#E5E7EB] space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-sm font-bold text-black">
@@ -226,11 +227,11 @@ export const StudentDashboard: React.FC = () => {
                 <YAxis stroke="#64748B" fontSize={11} tickLine={false} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "#0B132B",
-                    borderColor: "rgba(255,255,255,0.1)",
-                    borderRadius: "12px",
+                    backgroundColor: "#FFFFFF",
+                    borderColor: "rgba(17, 24, 39, 0.12)",
+                    borderRadius: "10px",
                     fontSize: "12px",
-                    color: "#FFF",
+                    color: "#111827",
                   }}
                 />
                 <Area
@@ -247,7 +248,7 @@ export const StudentDashboard: React.FC = () => {
         </div>
 
         {/* Recent Notifications List */}
-        <div className="p-6 rounded-3xl glass-card border border-[#E5E7EB] space-y-4">
+        <div className="p-6 glass-card border border-[#E5E7EB] space-y-4">
           <div className="flex items-center justify-between pb-2 border-b border-[#E5E7EB]">
             <h3 className="text-sm font-bold text-black flex items-center gap-2">
               <Bell className="w-4 h-4 text-blue-900" /> Recent Notifications
@@ -292,7 +293,7 @@ export const StudentDashboard: React.FC = () => {
                         <Icon className="w-3.5 h-3.5" />
                         <span className="capitalize">{n.title}</span>
                       </span>
-                      <span className="text-[10px] text-black0 font-mono">
+                      <span className="text-[10px] text-[#6B7280] font-mono">
                         {formatTimeOnly(n.created_at)}
                       </span>
                     </div>

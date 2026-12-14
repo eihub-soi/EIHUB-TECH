@@ -395,12 +395,16 @@ export const ComponentImport: React.FC = () => {
     
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", "import_error_report.csv");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    try {
+      const link = document.createElement("a");
+      link.setAttribute("href", url);
+      link.setAttribute("download", "import_error_report.csv");
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   };
 
   const renderStepper = () => {
@@ -422,7 +426,7 @@ export const ComponentImport: React.FC = () => {
     };
 
     return (
-      <div className="flex items-center justify-between mb-8 bg-white p-5 rounded-3xl border border-gray-100 shadow-sm overflow-x-auto">
+      <div className="flex items-center justify-between mb-8 bg-white p-5 rounded-2xl border border-gray-100 shadow-sm overflow-x-auto">
         {steps.map((s, i) => {
           const avail = isAvailable(s.num) && step !== 6;
           return (
@@ -468,7 +472,7 @@ export const ComponentImport: React.FC = () => {
       {/* STEP 1: Upload File */}
       {step === 1 && (
         <div className="max-w-3xl mx-auto space-y-6">
-          <div className="bg-blue-50 border border-blue-100 rounded-3xl p-5 flex items-start gap-4">
+          <div className="bg-blue-50 border border-blue-100 rounded-2xl p-5 flex items-start gap-4">
             <Info className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
             <div>
               <h4 className="font-bold text-blue-900 text-sm sm:text-base">CSV & Excel Ingestion Pipeline</h4>
@@ -479,7 +483,7 @@ export const ComponentImport: React.FC = () => {
           </div>
 
           <div 
-            className="border-2 border-dashed border-gray-300 rounded-3xl p-16 text-center hover:bg-blue-50/30 hover:border-blue-500 transition-all duration-300 cursor-pointer bg-white shadow-sm flex flex-col items-center justify-center"
+            className="border-2 border-dashed border-gray-300 rounded-2xl p-16 text-center hover:bg-blue-50/30 hover:border-blue-500 transition-all duration-300 cursor-pointer bg-white shadow-sm flex flex-col items-center justify-center"
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault();
@@ -523,7 +527,7 @@ export const ComponentImport: React.FC = () => {
           </div>
 
           {/* Footer controls */}
-          <div className="flex justify-between items-center bg-white p-4 rounded-3xl border border-gray-200">
+          <div className="flex justify-between items-center bg-white p-4 rounded-2xl border border-gray-200">
             <button 
               onClick={() => { if (file) { setFile(null); } }} 
               disabled={!file}
@@ -546,7 +550,7 @@ export const ComponentImport: React.FC = () => {
       {/* STEP 2: Analyze summary */}
       {step === 2 && analysisResult && (
         <div className="max-w-3xl mx-auto space-y-6">
-          <div className="bg-white rounded-3xl border border-gray-200 shadow-sm overflow-hidden">
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
             <div className="p-6 border-b border-gray-100 bg-gray-50">
               <h3 className="text-lg font-bold text-gray-900">File Ingest Summary</h3>
               <p className="text-xs text-gray-500 mt-1">Review the overall analysis parsed by the backend engine.</p>
@@ -577,7 +581,7 @@ export const ComponentImport: React.FC = () => {
           </div>
 
           {/* Footer controls */}
-          <div className="flex justify-between items-center bg-white p-4 rounded-3xl border border-gray-200">
+          <div className="flex justify-between items-center bg-white p-4 rounded-2xl border border-gray-200">
             <button onClick={() => setStep(1)} className="px-5 py-2.5 border border-gray-200 rounded-xl text-xs font-bold hover:bg-gray-50">
               &larr; Back
             </button>
@@ -594,7 +598,7 @@ export const ComponentImport: React.FC = () => {
       {/* STEP 3: Column Mapping & Filters */}
       {step === 3 && analysisResult && (
         <div className="max-w-4xl mx-auto space-y-6">
-          <div className="bg-white rounded-3xl border border-gray-200 shadow-sm overflow-hidden">
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
             <div className="p-6 border-b border-gray-100 bg-gray-50">
               <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2">
                 <FileSpreadsheet className="w-5 h-5 text-blue-600" />
@@ -644,7 +648,7 @@ export const ComponentImport: React.FC = () => {
           </div>
 
           {/* Auto-Filtering Configuration Panel */}
-          <div className="bg-white rounded-3xl border border-gray-200 shadow-sm overflow-hidden">
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
             <div className="p-6 border-b border-gray-100 bg-gray-50">
               <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2">
                 <AlertTriangle className="w-5 h-5 text-amber-500" />
@@ -736,7 +740,7 @@ export const ComponentImport: React.FC = () => {
           </div>
 
           {/* Quick Selection Toolbar */}
-          <div className="bg-white p-4 rounded-3xl border border-gray-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex flex-wrap gap-2 items-center">
               <span className="text-xs text-gray-500 font-bold uppercase mr-2">Selection filters:</span>
               <button onClick={() => selectQuickFilter('all')} className="px-3 py-1.5 border border-gray-200 rounded-xl text-xs font-semibold hover:bg-gray-50">Select All</button>
@@ -761,7 +765,7 @@ export const ComponentImport: React.FC = () => {
           </div>
 
           {/* Preview Table */}
-          <div className="bg-white rounded-3xl border border-gray-200 shadow-sm overflow-hidden">
+          <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
             <div className="overflow-x-auto max-h-[500px]">
               <table className="min-w-full divide-y divide-gray-200 border-collapse">
                 <thead className="bg-gray-50 sticky top-0 z-10">
@@ -787,20 +791,21 @@ export const ComponentImport: React.FC = () => {
                       return r.data.name.toLowerCase().includes(searchTerm.toLowerCase());
                     })
                     .slice(page * ROWS_PER_PAGE, (page + 1) * ROWS_PER_PAGE)
-                    .map((row, relativeIdx) => {
-                      const idx = page * ROWS_PER_PAGE + relativeIdx;
+                    .map((row) => {
+                      const idx = rows.findIndex((r) => r.__row_index === row.__row_index);
                       const isError = row.status === 'error';
                       return (
-                        <tr key={row.__row_index} className={`hover:bg-gray-50/70 transition-all ${
-                          isError ? 'bg-red-50/30' : row.status === 'warning' ? 'bg-amber-50/20' : ''
+                        <tr key={row.__row_index} className={`hover:bg-[#F6F7F9] transition-colors ${
+                          isError ? 'bg-red-50/40' : row.status === 'warning' ? 'bg-amber-50/30' : ''
                         }`}>
                           <td className="px-3 py-3 whitespace-nowrap text-center">
                             <input 
                               type="checkbox" 
                               checked={!!row.selected} 
-                              disabled={isError}
-                              onChange={() => toggleRowSelection(idx)}
-                              className="rounded border-gray-300 text-blue-600 focus:ring-blue-500 w-4.5 h-4.5 disabled:opacity-30"
+                              disabled={isError || idx === -1}
+                              onChange={() => idx !== -1 && toggleRowSelection(idx)}
+                              aria-label={`Select row ${row.__row_index + 1}`}
+                              className="rounded border-gray-300 text-[#0B1F4A] focus:ring-[#1D4ED8] w-4 h-4 disabled:opacity-30"
                             />
                           </td>
                           <td className="px-3 py-3 whitespace-nowrap text-xs font-bold text-gray-500">
@@ -941,7 +946,7 @@ export const ComponentImport: React.FC = () => {
           </div>
 
           {/* Footer controls */}
-          <div className="flex justify-between items-center bg-white p-4 rounded-3xl border border-gray-200">
+          <div className="flex justify-between items-center bg-white p-4 rounded-2xl border border-gray-200">
             <button onClick={() => setStep(3)} className="px-5 py-2.5 border border-gray-200 rounded-xl text-xs font-bold hover:bg-gray-50">
               &larr; Back
             </button>
@@ -974,7 +979,7 @@ export const ComponentImport: React.FC = () => {
           {/* Left panel: Mode Selection & Preview Table */}
           <div className="lg:col-span-2 space-y-6">
             {/* Stock Selector Panel */}
-            <div className="bg-white p-6 rounded-3xl border border-gray-200 shadow-sm space-y-4">
+            <div className="bg-white p-6 rounded-2xl border border-gray-200 shadow-sm space-y-4">
               <div>
                 <h3 className="text-base font-bold text-gray-900 flex items-center gap-2">
                   <Database className="w-5 h-5 text-blue-600" />
@@ -1002,7 +1007,7 @@ export const ComponentImport: React.FC = () => {
             </div>
 
             {/* In-Memory comparison preview */}
-            <div className="bg-white rounded-3xl border border-gray-200 shadow-sm overflow-hidden">
+            <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
               <div className="px-6 py-4 border-b border-gray-100 bg-gray-50 flex items-center justify-between">
                 <h3 className="text-base font-bold text-gray-900">Verification Table Preview</h3>
                 <span className="text-xs text-gray-500 font-bold">{rows.filter(r => r.selected).length} Items Selected</span>
@@ -1051,7 +1056,7 @@ export const ComponentImport: React.FC = () => {
 
           {/* Right summary panel */}
           <div className="space-y-6">
-            <div className="bg-white rounded-3xl border border-gray-200 shadow-md overflow-hidden">
+            <div className="bg-white rounded-2xl border border-gray-200 shadow-md overflow-hidden">
               <div className="p-6 border-b border-gray-100 bg-gray-50">
                 <h3 className="text-lg font-bold text-gray-900">Verification Summary</h3>
                 <p className="text-xs text-gray-500 mt-0.5">Please review these details before updating database records.</p>
@@ -1094,7 +1099,7 @@ export const ComponentImport: React.FC = () => {
           </div>
 
           {/* Stepper controls */}
-          <div className="lg:col-span-3 flex justify-between items-center bg-white p-4 rounded-3xl border border-gray-200 mt-4">
+          <div className="lg:col-span-3 flex justify-between items-center bg-white p-4 rounded-2xl border border-gray-200 mt-4">
             <button onClick={() => setStep(4)} className="px-5 py-2.5 border border-gray-200 rounded-xl text-xs font-bold hover:bg-gray-50">
               &larr; Back
             </button>
@@ -1116,8 +1121,8 @@ export const ComponentImport: React.FC = () => {
 
       {/* STEP 6: Success Result Summary */}
       {step === 6 && importSummary && (
-        <div className="max-w-3xl mx-auto bg-white shadow-lg border border-gray-100 rounded-3xl p-8 text-center space-y-6">
-          <div className="w-20 h-20 bg-green-50 text-green-500 rounded-full flex items-center justify-center mx-auto mb-2 animate-bounce">
+        <div className="max-w-3xl mx-auto bg-white shadow-lg border border-gray-100 rounded-2xl p-8 text-center space-y-6">
+          <div className="w-16 h-16 bg-emerald-50 text-[#16A34A] rounded-full flex items-center justify-center mx-auto mb-2">
             <CheckCircle2 className="w-12 h-12" />
           </div>
           <div>
@@ -1166,7 +1171,7 @@ export const ComponentImport: React.FC = () => {
       {/* CANCEL IMPORT CONFIRMATION MODAL */}
       {showCancelModal && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-6">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-6">
             <div className="flex items-center gap-3 text-red-600">
               <AlertCircle className="w-8 h-8 flex-shrink-0" />
               <h3 className="text-lg font-extrabold text-gray-900">Cancel Import?</h3>
@@ -1199,7 +1204,7 @@ export const ComponentImport: React.FC = () => {
       {/* CONFIRM COMMIT MODAL */}
       {showConfirmModal && (
         <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-6">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-6">
             <div className="flex items-center gap-3 text-blue-600">
               <Database className="w-8 h-8 flex-shrink-0" />
               <h3 className="text-lg font-extrabold text-gray-900">Confirm Import?</h3>

@@ -233,7 +233,7 @@ export const ApprovalHistory: React.FC = () => {
       </div>
 
       {/* Help Guide Banner */}
-      <div className="p-4 rounded-3xl bg-[#E6F0FF] border border-[#60A5FA] text-xs text-gray-900 flex items-start gap-3">
+      <div className="p-4 rounded-2xl bg-[#EFF6FF] border border-blue-200 text-xs text-[#111827] flex items-start gap-3">
         <AlertCircle className="w-5 h-5 text-blue-900 shrink-0 mt-0.5" />
         <div>
           <span className="font-bold text-gray-900 block mb-0.5">
@@ -249,7 +249,7 @@ export const ApprovalHistory: React.FC = () => {
       </div>
 
       {/* Filters Toolbar */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-3xl glass-card border border-[#E5E7EB]">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 p-4 rounded-2xl glass-card border border-[#E5E7EB]">
         {/* Search */}
         <div className="relative">
           <Search className="w-4 h-4 text-gray-700 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -313,7 +313,7 @@ export const ApprovalHistory: React.FC = () => {
       </div>
 
       {/* History Table */}
-      <div className="glass-card rounded-3xl border border-[#E5E7EB] overflow-hidden ">
+      <div className="glass-card rounded-2xl border border-[#E5E7EB] overflow-hidden ">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -333,11 +333,11 @@ export const ApprovalHistory: React.FC = () => {
               {historyRequests.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-gray-700">
-                    <CheckCircle2 className="w-10 h-10 text-black0 mx-auto mb-2 opacity-40" />
+                    <CheckCircle2 className="w-10 h-10 text-[#6B7280] mx-auto mb-2 opacity-40" />
                     <p className="font-bold text-black text-sm">
                       No History Records
                     </p>
-                    <p className="text-xs text-black0 mt-1">
+                    <p className="text-xs text-[#6B7280] mt-1">
                       No completed component transactions found.
                     </p>
                   </td>
@@ -394,7 +394,7 @@ export const ApprovalHistory: React.FC = () => {
                           </span>
                         )}
                         {effectiveStatus === "returned" && (
-                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#60A5FA]/15 border border-[#60A5FA] text-indigo-350">
+                          <span className="px-2.5 py-0.5 rounded-md text-xs font-medium bg-[#EFF6FF] border border-blue-200 text-[#0B1F4A]">
                             Returned
                           </span>
                         )}
@@ -424,8 +424,8 @@ export const ApprovalHistory: React.FC = () => {
 
       {/* Request Details Timeline Modal */}
       {selectedReq && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-white animate-in fade-in">
-          <div className="w-full max-w-lg glass-card p-6 border border-[#E5E7EB] shadow-sm rounded-3xl space-y-5 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
+          <div className="w-full max-w-lg bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
               <div>
                 <h3 className="text-sm font-bold text-black flex items-center gap-2">
@@ -490,7 +490,7 @@ export const ApprovalHistory: React.FC = () => {
                       </span>
                     )}
                     {getEffectiveStatus(selectedReq) === "returned" && (
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#60A5FA]/15 border border-[#60A5FA] text-indigo-350">
+                      <span className="px-2.5 py-0.5 rounded-md text-xs font-medium bg-[#EFF6FF] border border-blue-200 text-[#0B1F4A]">
                         Returned
                       </span>
                     )}
@@ -540,7 +540,7 @@ export const ApprovalHistory: React.FC = () => {
                 </p>
 
                 <div className="flex items-start gap-3">
-                  <div className="w-6 h-6 rounded-full bg-[#E6F0FF] text-blue-900 flex items-center justify-center shrink-0 border border-[#60A5FA] text-[10px] font-bold animate-pulse">
+                  <div className="w-6 h-6 rounded-full bg-[#EFF6FF] text-[#1D4ED8] flex items-center justify-center shrink-0 border border-blue-200 text-[10px] font-semibold">
                     1
                   </div>
                   <div>

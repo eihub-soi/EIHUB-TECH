@@ -23,18 +23,29 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({ onClose, onSucce
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const downloadTemplate = async () => {
-    const headers = await getAuthHeaders();
-    fetch(buildApiUrl("/api/admin/components/import/template"), {
-      headers
-    })
-    .then(res => res.blob())
-    .then(blob => {
+    try {
+      const headers = await getAuthHeaders();
+      const res = await fetch(buildApiUrl("/api/admin/components/import/template"), {
+        headers,
+      });
+      if (!res.ok) {
+        throw new Error(`Failed to download template (${res.status})`);
+      }
+      const blob = await res.blob();
       const url = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "components_import_template.csv";
-      a.click();
-    });
+      try {
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "components_import_template.csv";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      } finally {
+        window.URL.revokeObjectURL(url);
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Failed to download template");
+    }
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -121,8 +132,8 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({ onClose, onSucce
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="bg-white rounded-3xl shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-[#111827]/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+      <div className="bg-white rounded-2xl shadow-dialog border border-[#111827]/10 w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
         
         {/* Header */}
         <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
@@ -151,7 +162,7 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({ onClose, onSucce
               </div>
               
               <div 
-                className="border-2 border-dashed border-gray-300 rounded-3xl p-12 text-center hover:bg-gray-50 hover:border-blue-400 transition-colors cursor-pointer bg-white"
+                className="border-2 border-dashed border-[#111827]/15 rounded-xl p-12 text-center hover:bg-[#F6F7F9] hover:border-[#1D4ED8]/50 transition-colors cursor-pointer bg-white"
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={handleDrop}
                 onClick={() => fileInputRef.current?.click()}
@@ -296,11 +307,12 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({ onClose, onSucce
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-4 bg-gray-50 border-t border-gray-200 flex justify-end gap-3 rounded-b-3xl">
+        <div className="px-6 py-4 bg-[#F6F7F9] border-t border-[#111827]/8 flex justify-end gap-3">
           {step !== "completed" && (
             <button 
+              type="button"
               onClick={onClose}
-              className="px-6 py-2.5 rounded-xl font-bold text-gray-700 bg-white border border-gray-300 hover:bg-gray-50 transition-colors"
+              className="px-5 py-2 rounded-lg font-medium text-[#4B5565] bg-white border border-[#111827]/12 hover:bg-[#ECEFF3] transition-colors text-sm"
             >
               Cancel
             </button>
@@ -308,8 +320,9 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({ onClose, onSucce
           
           {step === "preview" && (
             <button 
+              type="button"
               onClick={handleConfirmImport}
-              className="px-6 py-2.5 rounded-xl font-bold text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow-sm flex items-center gap-2"
+              className="px-5 py-2 rounded-lg font-semibold text-white bg-[#0B1F4A] hover:bg-[#163570] transition-colors flex items-center gap-2 text-sm"
             >
               Confirm Import <ArrowRight className="w-4 h-4" />
             </button>
@@ -317,8 +330,9 @@ export const CSVImportModal: React.FC<CSVImportModalProps> = ({ onClose, onSucce
           
           {step === "completed" && (
             <button 
+              type="button"
               onClick={() => { onSuccess(); onClose(); }}
-              className="px-6 py-2.5 rounded-xl font-bold text-white bg-blue-600 hover:bg-blue-700 transition-colors shadow-sm"
+              className="px-5 py-2 rounded-lg font-semibold text-white bg-[#0B1F4A] hover:bg-[#163570] transition-colors text-sm"
             >
               Done
             </button>

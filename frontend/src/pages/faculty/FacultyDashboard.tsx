@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { mockEngine } from "../../services/mockEngine";
 import { StatCard } from "../../components/common/StatCard";
+import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { BorrowRequest } from "../../types";
 import { toast } from "sonner";
 import {
@@ -128,43 +129,45 @@ export const FacultyDashboard: React.FC = () => {
   const stats = mockEngine.getSystemStats();
   const components = mockEngine.getComponents();
   const totalCategories = new Set(components.map((c) => c.category)).size;
+  const [confirmAction, setConfirmAction] = useState<{
+    type: "approve" | "reject";
+    reqId: string;
+  } | null>(null);
+  const [isActionSubmitting, setIsActionSubmitting] = useState(false);
 
-  const handleApprove = async (reqId: string) => {
-    const remark = prompt(
-      "Enter approval remark/notes (optional):",
-      "Approved for project use",
-    );
-    if (remark === null) return;
-    try {
-      await mockEngine.approveBorrowRequest(
-        reqId,
-        user?.id || "usr-faculty-1",
-        remark,
-      );
-      toast.success("Request approved successfully!");
-      setRequests(mockEngine.getRequests());
-    } catch (err: any) {
-      toast.error(err.message || "Failed to approve request");
-    }
+  const handleApprove = (reqId: string) => {
+    setConfirmAction({ type: "approve", reqId });
   };
 
-  const handleReject = async (reqId: string) => {
-    const reason = prompt(
-      "Enter rejection reason for student:",
-      "Stock allocated for advanced lab session",
-    );
-    if (reason !== null) {
-      try {
-        await mockEngine.rejectBorrowRequest(
-          reqId,
+  const handleReject = (reqId: string) => {
+    setConfirmAction({ type: "reject", reqId });
+  };
+
+  const handleConfirmAction = async (inputValue?: string) => {
+    if (!confirmAction) return;
+    setIsActionSubmitting(true);
+    try {
+      if (confirmAction.type === "approve") {
+        await mockEngine.approveBorrowRequest(
+          confirmAction.reqId,
           user?.id || "usr-faculty-1",
-          reason,
+          inputValue || "Approved for project use",
+        );
+        toast.success("Request approved successfully!");
+      } else {
+        await mockEngine.rejectBorrowRequest(
+          confirmAction.reqId,
+          user?.id || "usr-faculty-1",
+          inputValue || "Stock allocated for advanced lab session",
         );
         toast.success("Request rejected.");
-        setRequests(mockEngine.getRequests());
-      } catch (err: any) {
-        toast.error(err.message || "Failed to reject request");
       }
+      setRequests(mockEngine.getRequests());
+      setConfirmAction(null);
+    } catch (err: any) {
+      toast.error(err.message || `Failed to ${confirmAction.type} request`);
+    } finally {
+      setIsActionSubmitting(false);
     }
   };
 
@@ -174,7 +177,7 @@ export const FacultyDashboard: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Faculty Welcome Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-3xl glass-card border border-[#E5E7EB]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-2xl glass-card border border-[#E5E7EB]">
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-extrabold text-black tracking-tight">
@@ -283,7 +286,7 @@ export const FacultyDashboard: React.FC = () => {
       {/* Analytics Charts Grid matching preview UI */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Requests Overview Bar Chart */}
-        <div className="lg:col-span-2 p-6 rounded-3xl glass-card border border-[#E5E7EB] space-y-4">
+        <div className="lg:col-span-2 p-6 rounded-2xl glass-card border border-[#E5E7EB] space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-sm font-bold text-black">
@@ -319,11 +322,11 @@ export const FacultyDashboard: React.FC = () => {
                 <YAxis stroke="#64748B" fontSize={11} tickLine={false} />
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "#0B132B",
-                    borderColor: "rgba(255,255,255,0.1)",
-                    borderRadius: "12px",
+                    backgroundColor: "#FFFFFF",
+                    borderColor: "rgba(17, 24, 39, 0.12)",
+                    borderRadius: "10px",
                     fontSize: "12px",
-                    color: "#FFF",
+                    color: "#111827",
                   }}
                 />
                 <Bar dataKey="pending" fill="#F59E0B" radius={[4, 4, 0, 0]} />
@@ -335,7 +338,7 @@ export const FacultyDashboard: React.FC = () => {
         </div>
 
         {/* Top Requested Components Pie Chart */}
-        <div className="p-6 rounded-3xl glass-card border border-[#E5E7EB] space-y-4">
+        <div className="p-6 rounded-2xl glass-card border border-[#E5E7EB] space-y-4">
           <div>
             <h3 className="text-sm font-bold text-black">
               Top Requested Components
@@ -363,11 +366,11 @@ export const FacultyDashboard: React.FC = () => {
                 </Pie>
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "#0B132B",
-                    borderColor: "rgba(255,255,255,0.1)",
-                    borderRadius: "12px",
+                    backgroundColor: "#FFFFFF",
+                    borderColor: "rgba(17, 24, 39, 0.12)",
+                    borderRadius: "10px",
                     fontSize: "12px",
-                    color: "#FFF",
+                    color: "#111827",
                   }}
                 />
               </PieChart>
@@ -393,6 +396,27 @@ export const FacultyDashboard: React.FC = () => {
           </div>
         </div>
       </div>
+      <ConfirmDialog
+        isOpen={confirmAction !== null}
+        title={confirmAction?.type === "approve" ? "Approve Borrow Request" : "Reject Borrow Request"}
+        description={
+          confirmAction?.type === "approve"
+            ? "Add an optional approval remark for the student's transaction receipt."
+            : "Provide a clear reason for rejecting this hardware request."
+        }
+        confirmLabel={confirmAction?.type === "approve" ? "Approve Request" : "Confirm Rejection"}
+        variant={confirmAction?.type === "reject" ? "danger" : "primary"}
+        requireInput={confirmAction?.type === "reject"}
+        inputLabel={confirmAction?.type === "approve" ? "Approval Remark" : "Rejection Reason"}
+        defaultInputValue={
+          confirmAction?.type === "approve"
+            ? "Approved for project use"
+            : "Stock allocated for advanced lab session"
+        }
+        isSubmitting={isActionSubmitting}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={handleConfirmAction}
+      />
     </div>
   );
 };

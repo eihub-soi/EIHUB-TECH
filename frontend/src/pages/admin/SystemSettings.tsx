@@ -27,7 +27,7 @@ export const SystemSettings: React.FC = () => {
 
       <form onSubmit={handleSaveSettings} className="space-y-6">
         {/* Borrowing Policies */}
-        <div className="p-6 rounded-3xl glass-card border border-[#E5E7EB] space-y-4">
+        <div className="p-6 rounded-2xl glass-card border border-[#E5E7EB] space-y-4">
           <h3 className="text-sm font-bold text-black flex items-center gap-2">
             <Shield className="w-4 h-4 text-blue-900" /> Laboratory Borrowing
             Policies
@@ -91,7 +91,7 @@ export const SystemSettings: React.FC = () => {
         </div>
 
         {/* Database Connection Status */}
-        <div className="p-6 rounded-3xl glass-card border border-[#E5E7EB] space-y-4">
+        <div className="p-6 rounded-2xl glass-card border border-[#E5E7EB] space-y-4">
           <h3 className="text-sm font-bold text-black flex items-center gap-2">
             <Database className="w-4 h-4 text-emerald-900" /> Database & D1
             Status
@@ -117,7 +117,7 @@ export const SystemSettings: React.FC = () => {
         <div className="flex justify-end">
           <button
             type="submit"
-            className="flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-bold text-xs transition-all"
+            className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-xs sm:text-sm transition-colors"
           >
             <Save className="w-4 h-4" /> Save System Settings
           </button>

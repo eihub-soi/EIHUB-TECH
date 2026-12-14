@@ -13,7 +13,7 @@ import {
   FileText,
   Download,
   Calendar,
-  Sparkles,
+  Check,
   QrCode,
   BarChart3,
   Boxes,
@@ -334,7 +334,7 @@ export const ReportsAnalytics: React.FC = () => {
       </div>
 
       {/* Report Filter Controls */}
-      <div className="p-4 rounded-3xl glass-card border border-[#E5E7EB] flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="p-4 rounded-2xl glass-card border border-[#E5E7EB] flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <label className="block text-[10px] text-gray-700 font-bold uppercase mb-1">
             Select Report Type
@@ -446,7 +446,7 @@ export const ReportsAnalytics: React.FC = () => {
       </div>
 
       {/* Styled PDF Preview Card */}
-      <div className="p-8 rounded-3xl glass-card border border-white/15 space-y-8 max-w-5xl mx-auto bg-gradient-to-b from-slate-900/90 to-slate-950/90">
+      <div className="p-8 rounded-2xl bg-white border border-[#111827]/10 shadow-card space-y-8 max-w-5xl mx-auto">
         {/* PDF Header Branding */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-[#E5E7EB] pb-6 gap-4">
           <div className="flex items-center gap-4">
@@ -469,7 +469,7 @@ export const ReportsAnalytics: React.FC = () => {
           </div>
 
           <div className="text-right">
-            <span className="px-3 py-1 rounded-full text-xs font-bold bg-gold-500/20 text-amber-900 border border-gold-500/30">
+            <span className="px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-[#B45309] border border-amber-200">
               OFFICIAL DOCUMENT
             </span>
           </div>
@@ -555,11 +555,11 @@ export const ReportsAnalytics: React.FC = () => {
                   </Pie>
                   <ChartTooltip
                     contentStyle={{
-                      backgroundColor: "#0B132B",
-                      borderColor: "rgba(255,255,255,0.1)",
-                      borderRadius: "12px",
+                      backgroundColor: "#FFFFFF",
+                      borderColor: "rgba(17, 24, 39, 0.12)",
+                      borderRadius: "10px",
                       fontSize: "12px",
-                      color: "#FFF",
+                      color: "#111827",
                     }}
                     formatter={(value: any, name: any, props: any) => [
                       `${value} units (${props.payload.percentage}%)`,
@@ -629,8 +629,8 @@ export const ReportsAnalytics: React.FC = () => {
         {/* Export / Email Selection Modal */}
         {/* Email Selection Modal */}
         {isExportModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm">
-            <div className="bg-white rounded-[32px] max-w-md w-full p-8 shadow-2xl space-y-6 animate-in zoom-in-95 duration-200 text-left">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
+            <div className="bg-white rounded-2xl border border-[#111827]/10 max-w-md w-full p-6 sm:p-8 shadow-dialog space-y-6 text-left">
               <div>
                 <h2 className="text-xl font-black text-black">Select Report Attachments</h2>
                 <p className="text-xs text-gray-500 font-semibold mt-1">Select report formats to attach to your email</p>

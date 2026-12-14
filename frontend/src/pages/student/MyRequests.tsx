@@ -91,7 +91,7 @@ export const MyRequests: React.FC = () => {
     mockEngine
       .getRequests()
       .filter(
-        (r) => r.student_id === user?.id || r.student_id === "usr-student-1",
+        (r) => (user?.id ? r.student_id === user.id : r.student_id === "usr-student-1"),
       ),
   );
   const [statusFilter, setStatusFilter] = useState<RequestStatus | "All">(
@@ -186,7 +186,7 @@ export const MyRequests: React.FC = () => {
                   onClick={() => setStatusFilter(st as any)}
                   className={`px-3 py-1.5 rounded-xl text-xs font-bold capitalize transition-all ${
                     statusFilter === st
-                      ? "bg-[#60A5FA] text-white shadow-md "
+                      ? "bg-[#0B1F4A] text-white shadow-sm"
                       : "bg-white text-gray-700 hover:text-black border border-white/5"
                   }`}
                 >
@@ -198,7 +198,7 @@ export const MyRequests: React.FC = () => {
 
           <button
             onClick={() => navigate("/student/browse")}
-            className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-bold text-xs transition-all hover:scale-105 shrink-0"
+            className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs transition-all hover:scale-105 shrink-0"
           >
             + New Request
           </button>
@@ -206,7 +206,7 @@ export const MyRequests: React.FC = () => {
       </div>
 
       {/* Data Table matching preview UI */}
-      <div className="glass-card rounded-3xl border border-[#E5E7EB] overflow-hidden ">
+      <div className="bg-white rounded-xl border border-[#111827]/8 shadow-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -281,7 +281,7 @@ export const MyRequests: React.FC = () => {
                           {req.status === "approved" && (
                             <button
                               onClick={() => handleDownloadReceipt(req)}
-                              className="px-2.5 py-1.5 rounded-xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-semibold text-[11px] flex items-center gap-1 border border-[#60A5FA] transition-all"
+                              className="px-2.5 py-1.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-[11px] flex items-center gap-1 border border-[#60A5FA] transition-all"
                               title="Download Receipt"
                             >
                               <Download className="w-3.5 h-3.5" /> Download
@@ -300,8 +300,8 @@ export const MyRequests: React.FC = () => {
 
       {/* Request Details Timeline Modal */}
       {selectedReq && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-white animate-in fade-in">
-          <div className="w-full max-w-lg glass-card p-6 border border-[#E5E7EB] shadow-sm rounded-3xl space-y-5 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
+          <div className="w-full max-w-lg bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
               <div>
                 <h3 className="text-sm font-bold text-black flex items-center gap-2">
@@ -493,7 +493,7 @@ export const MyRequests: React.FC = () => {
               {selectedReq.status === "approved" && (
                 <button
                   onClick={() => handleDownloadReceipt(selectedReq)}
-                  className="px-4 py-2 rounded-xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-bold text-xs flex items-center gap-1.5"
+                  className="px-4 py-2 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs flex items-center gap-1.5"
                 >
                   <Download className="w-3.5 h-3.5" /> Download PDF Receipt
                 </button>

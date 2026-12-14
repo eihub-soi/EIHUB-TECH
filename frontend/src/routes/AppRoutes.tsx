@@ -89,8 +89,11 @@ const PublicWebsitePage = lazy(() =>
 
 // Styled Loading Spinner Fallback Matching the Premium Theme
 const LoadingFallback = () => (
-  <div className="min-h-screen bg-[#0B132B] flex items-center justify-center">
-    <div className="w-10 h-10 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
+  <div className="min-h-screen bg-[#F6F7F9] flex items-center justify-center">
+    <div className="flex flex-col items-center gap-3">
+      <div className="w-8 h-8 border-2 border-[#0B1F4A] border-t-transparent rounded-full animate-spin" aria-hidden="true" />
+      <span className="text-xs font-medium text-[#4B5565]">Loading workspace...</span>
+    </div>
   </div>
 );
 

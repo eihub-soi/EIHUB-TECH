@@ -119,8 +119,8 @@ export const generateStudentReceiptPdf = async (
 
   doc.setFont("helvetica", "bold");
   doc.text(request.student_register_no || "N/A", 152, 69);
-  doc.text("ECE", 152, 76);
-  doc.text(request.approved_by_name || "Faculty User 01", 152, 83);
+  doc.text(request.student_department || "N/A", 152, 76);
+  doc.text(request.approved_by_name || "Pending Approval", 152, 83);
 
   // Title text replacing the old right-aligned title
   doc.setTextColor(primaryNavy[0], primaryNavy[1], primaryNavy[2]);
@@ -141,8 +141,8 @@ export const generateStudentReceiptPdf = async (
     body: [
       [
         request.component_id,
-        request.component_name || "Arduino Uno R3",
-        request.component_category || "Microcontrollers",
+        request.component_name || "N/A",
+        request.component_category || "Others",
         request.quantity.toString(),
         formattedPurpose,
         request.status.toUpperCase(),
@@ -588,16 +588,16 @@ export const generateEnterpriseReportPdf = (
       : "",
     r.student_name || "N/A",
     r.student_register_no || "N/A",
-    "ECE", // Dept
+    r.student_department || "N/A",
     r.component_name || "N/A",
-    "SKU", // Placeholder SKU
+    r.component_sku || "N/A",
     r.quantity.toString(),
     r.purpose && r.purpose.length > 20
       ? r.purpose.substring(0, 20) + "..."
       : r.purpose || "Project",
-    "Faculty",
+    r.approved_by_name || "Pending",
     r.status.toUpperCase(),
-    "None",
+    r.return_condition || "None",
   ]);
 
   if (borrowRows.length === 0) {
@@ -1068,7 +1068,17 @@ export const generateEnterpriseReportPdf = (
     },
     { label: "Pending Requests Count", val: pendingReq.toString() },
     { label: "Rejected Requests Count", val: rejectedReq.toString() },
-    { label: "Estimated Total Inventory Value", val: "$28,250.00" },
+    {
+      label: "Estimated Total Inventory Value",
+      val: `INR ${components
+        .reduce(
+          (acc, c) =>
+            acc +
+            (Number(c.total_stock || 0) * Number((c as any).unit_cost || 0)),
+          0,
+        )
+        .toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+    },
   ];
 
   doc.setFont("helvetica", "normal");
@@ -1174,7 +1184,7 @@ export const generateEnterpriseReportPdf = (
   doc.setFont("helvetica", "normal");
   doc.setFontSize(6.5);
   doc.text("Secure QR Authenticated Log Verified", 138, 218);
-  doc.text("Authorized officer: Prof. Robert Chen", 138, 224);
+  doc.text("Authorized officer: EI HUB Lab Administration", 138, 224);
   const currDate = new Date().toISOString().split("T")[0];
   doc.text(`Digitally signed on ${currDate}`, 138, 230);
 

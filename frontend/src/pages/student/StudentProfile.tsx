@@ -30,7 +30,7 @@ export const StudentProfile: React.FC = () => {
         </p>
       </div>
 
-      <div className="p-6 rounded-3xl glass-card border border-[#E5E7EB] space-y-6">
+      <div className="p-6 rounded-xl glass-card border border-[#E5E7EB] space-y-6">
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 border-b border-[#E5E7EB] pb-6 text-center sm:text-left">
           <Avatar user={user} size="xl" className="" alt={user.full_name} />
           <div>

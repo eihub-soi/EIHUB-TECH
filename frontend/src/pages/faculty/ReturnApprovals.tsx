@@ -99,7 +99,7 @@ export const ReturnApprovals: React.FC = () => {
       </div>
 
       {/* Filter Toolbar */}
-      <div className="p-4 rounded-3xl glass-card border border-[#E5E7EB] flex items-center gap-3">
+      <div className="p-4 rounded-2xl glass-card border border-[#E5E7EB] flex items-center gap-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-gray-700 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
@@ -113,7 +113,7 @@ export const ReturnApprovals: React.FC = () => {
       </div>
 
       {/* Return Inspection Table */}
-      <div className="glass-card rounded-3xl border border-[#E5E7EB] overflow-hidden ">
+      <div className="glass-card rounded-2xl border border-[#E5E7EB] overflow-hidden ">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -135,7 +135,7 @@ export const ReturnApprovals: React.FC = () => {
                     <p className="font-bold text-black text-sm">
                       No Active Loans Pending Return
                     </p>
-                    <p className="text-xs text-black0 mt-1">
+                    <p className="text-xs text-[#6B7280] mt-1">
                       All borrowed items are in stock or processed.
                     </p>
                   </td>
@@ -189,7 +189,7 @@ export const ReturnApprovals: React.FC = () => {
                           setRemarks("");
                         }}
                         disabled={isProcessing}
-                        className="px-3.5 py-1.5 rounded-xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-bold text-xs flex items-center gap-1.5 mx-auto transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="px-3.5 py-1.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs flex items-center gap-1.5 mx-auto transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                       >
                         <RotateCcw className="w-3.5 h-3.5" /> Process Return
                       </button>
@@ -204,8 +204,8 @@ export const ReturnApprovals: React.FC = () => {
 
       {/* Return Inspection Modal */}
       {selectedReturn && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-white animate-in fade-in">
-          <div className="w-full max-w-md glass-card p-6 border border-[#E5E7EB] shadow-sm rounded-3xl space-y-4 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
+          <div className="w-full max-w-md bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
               <h3 className="text-sm font-bold text-black flex items-center gap-2">
                 <RotateCcw className="w-4 h-4 text-blue-900" /> Physical Return

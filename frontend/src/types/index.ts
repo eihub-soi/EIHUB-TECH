@@ -43,6 +43,8 @@ export interface ComponentItem {
   image_url: string;
   datasheet_url?: string;
   unit_cost: number;
+  unit?: string;
+  location?: string;
   created_at: string;
   updated_at: string;
 }
@@ -55,12 +57,15 @@ export interface BorrowRequest {
   student_name?: string;
   student_register_no?: string;
   student_email?: string;
+  student_department?: string;
   component_id: string;
   component_name?: string;
   component_category?: ComponentCategory;
+  component_sku?: string;
   component_image?: string;
   quantity: number;
   purpose: string;
+  notes?: string;
   status: RequestStatus;
   approved_by?: string;
   approved_by_name?: string;

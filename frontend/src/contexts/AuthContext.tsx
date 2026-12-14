@@ -37,12 +37,6 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const isUUID = (str: string): boolean => {
-  const uuidPattern =
-    /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
-  return uuidPattern.test(str);
-};
-
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
@@ -309,6 +303,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
       const { data: authListener } = d1.auth.onAuthStateChange(
         (event, session) => {
+          if (event === "SIGNED_OUT" || !session?.user) {
+            clearAuthStorage();
+            setUser(null);
+            return;
+          }
           if (session?.user) {
             fetchCurrentUserProfile().then(({ data, error }) => {
               if (data) {
@@ -319,9 +318,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                 );
               } else if (error?.status === 401 || error?.status === 403 || error?.status === 404) {
                 d1.auth.signOut();
-                localStorage.removeItem("ei_hub_auth_token");
-                localStorage.removeItem("ei_hub_active_user_id");
-                localStorage.removeItem("ei_hub_active_user_profile");
+                clearAuthStorage();
                 setUser(null);
               }
             });
@@ -469,6 +466,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                 username: userCredential.user.email || email,
               } as Profile;
               localProfiles.push(newLocalProfile);
+              localStorage.setItem(
+                "ei_hub_profiles",
+                JSON.stringify(localProfiles),
+              );
               profile = newLocalProfile;
             }
           }
@@ -585,6 +586,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       if (
         err.message === "ID/email cannot be empty." ||
         err.message === "Password cannot be empty." ||
+        err.message === "Authentication service is not configured." ||
         err.message?.includes("must be") ||
         err.message?.includes("lowercase")
       ) {

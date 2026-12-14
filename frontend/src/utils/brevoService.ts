@@ -63,12 +63,16 @@ export const sendBrevoReportEmail = async (
   reportType: string = "Inventory Report",
 ): Promise<void> => {
   try {
+    const dateSlug = new Date().toISOString().slice(0, 10);
+    const safeName = `${reportType.replace(/\s+/g, "_")}_${dateSlug}.pdf`;
     await apiRequest(`/api/admin/reports/email-pdf`, {
       method: "POST",
       body: JSON.stringify({
-        email: email,
-        reportType: reportType,
-        pdfBase64: pdfBase64
+        report_type: reportType,
+        to: [email],
+        subject: `EI HUB ${reportType} (${dateSlug})`,
+        message: `Please find attached the ${reportType} generated on ${dateSlug}.`,
+        attachments: pdfBase64 ? [{ name: safeName, content: pdfBase64 }] : undefined,
       }),
     });
     toast.success("Report emailed successfully!");

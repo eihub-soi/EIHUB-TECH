@@ -149,22 +149,22 @@ export const VerifyReceipt: React.FC = () => {
     switch (status) {
       case "approved":
         return (
-          <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/20 text-emerald-900 border border-emerald-500/30 flex items-center gap-1.5 w-fit">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
+          <span className="px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-50 text-[#16A34A] border border-emerald-200 flex items-center gap-1.5 w-fit">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#16A34A]" aria-hidden="true" />
             Approved & Verified
           </span>
         );
       case "pending":
         return (
-          <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-500/20 text-amber-900 border border-amber-500/30 flex items-center gap-1.5 w-fit">
-            <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+          <span className="px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-[#B45309] border border-amber-200 flex items-center gap-1.5 w-fit">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#B45309]" aria-hidden="true" />
             Pending Approval
           </span>
         );
       case "rejected":
         return (
-          <span className="px-3 py-1 rounded-full text-xs font-bold bg-rose-500/20 text-rose-900 border border-rose-500/30 flex items-center gap-1.5 w-fit">
-            <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
+          <span className="px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-[#DC2626] border border-red-200 flex items-center gap-1.5 w-fit">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#DC2626]" aria-hidden="true" />
             Rejected
           </span>
         );
@@ -203,7 +203,7 @@ export const VerifyReceipt: React.FC = () => {
       )}
 
       {!loading && error && (
-        <div className="glass-card border border-[#E5E7EB] p-8 max-w-md w-full text-center space-y-6">
+        <div className="bg-white rounded-2xl border border-[#111827]/10 shadow-card p-8 max-w-md w-full text-center space-y-6">
           <div className="w-20 h-20 text-rose-900 mx-auto rounded-full bg-rose-500/10 p-4 border border-rose-500/30 flex items-center justify-center">
             <AlertTriangle className="w-12 h-12" />
           </div>
@@ -228,18 +228,18 @@ export const VerifyReceipt: React.FC = () => {
       )}
 
       {!loading && request && (
-        <div className="glass-card border border-[#E5E7EB] p-8 max-w-2xl w-full space-y-6">
+        <div className="bg-white rounded-2xl border border-[#111827]/10 shadow-card p-8 max-w-2xl w-full space-y-6">
           {/* Badge & Authenticity Title */}
-          <div className="text-center space-y-3 pb-6 border-b border-white/5">
-            <div className="w-16 h-16 text-emerald-900 mx-auto rounded-full bg-emerald-500/10 p-3 border border-emerald-500/25 flex items-center justify-center shadow-[0_0_30px_rgba(16,185,129,0.15)]">
-              <ShieldCheck className="w-10 h-10 animate-pulse" />
+          <div className="text-center space-y-3 pb-6 border-b border-[#111827]/8">
+            <div className="w-14 h-14 text-[#16A34A] mx-auto rounded-xl bg-emerald-50 p-3 border border-emerald-200 flex items-center justify-center">
+              <ShieldCheck className="w-7 h-7" aria-hidden="true" />
             </div>
             <div>
-              <span className="text-[10px] font-black text-blue-900 tracking-widest uppercase">
-                OFFICIAL EI HUB VERIFICATION
+              <span className="text-xs font-semibold text-[#1D4ED8]">
+                Official EI HUB Verification
               </span>
-              <h1 className="text-2xl font-black text-black tracking-tight mt-0.5">
-                TRANSACTION VERIFIED
+              <h1 className="text-2xl font-semibold text-[#111827] tracking-tight mt-0.5">
+                Transaction Verified
               </h1>
               <p className="text-xs text-gray-700 mt-1">
                 This digital receipt represents a valid and authenticated
@@ -255,7 +255,7 @@ export const VerifyReceipt: React.FC = () => {
                 <span className="text-[9px] uppercase tracking-wider text-gray-700 font-bold">
                   Transaction Reference
                 </span>
-                <div className="text-base font-extrabold text-black gradient-text-gold">
+                <div className="text-base font-semibold font-mono text-[#0B1F4A] tabular-nums">
                   {request.request_code}
                 </div>
               </div>
@@ -289,7 +289,9 @@ export const VerifyReceipt: React.FC = () => {
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-700">Department</span>
-                    <span className="font-semibold text-black">ECE</span>
+                    <span className="font-semibold text-[#111827]">
+                    {request.student_department || "N/A"}
+                  </span>
                   </div>
                 </div>
               </div>
@@ -303,7 +305,7 @@ export const VerifyReceipt: React.FC = () => {
                   <div className="flex justify-between">
                     <span className="text-gray-700">Name</span>
                     <span className="font-semibold text-black text-right truncate max-w-[150px]">
-                      {request.component_name || "Arduino Uno R3"}
+                      {request.component_name || "N/A"}
                     </span>
                   </div>
                   <div className="flex justify-between">
@@ -349,7 +351,7 @@ export const VerifyReceipt: React.FC = () => {
                 <div className="flex justify-between">
                   <span className="text-gray-700">Authorized Issuer</span>
                   <span className="font-semibold text-black">
-                    {request.approved_by_name || "Prof. Robert Chen"}
+                    {request.approved_by_name || "Lab Administration"}
                   </span>
                 </div>
                 <div className="flex justify-between">
@@ -381,7 +383,7 @@ export const VerifyReceipt: React.FC = () => {
             <button
               onClick={handleDownloadReceipt}
               disabled={downloading}
-              className="flex items-center justify-center gap-2 flex-1 py-3.5 rounded-2xl bg-[#60A5FA] hover:bg-[#60A5FA] disabled:bg-[#60A5FA] disabled:opacity-50 text-white font-bold transition-all hover:scale-102 cursor-pointer"
+              className="flex items-center justify-center gap-2 flex-1 py-3 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] disabled:opacity-50 text-white font-semibold text-sm transition-colors cursor-pointer"
             >
               {downloading ? (
                 <RefreshCw className="w-4 h-4 animate-spin" />

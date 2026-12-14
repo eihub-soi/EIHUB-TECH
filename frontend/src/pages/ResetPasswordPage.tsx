@@ -127,10 +127,7 @@ export const ResetPasswordPage: React.FC = () => {
   return (
     <div className="min-h-screen flex items-center justify-center bg-[#FFFFFF] p-4 relative overflow-hidden select-none">
       {/* Background Gradients */}
-      <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-[#E6F0FF] rounded-full -[120px] pointer-events-none" />
-      <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-emerald-600/10 rounded-full -[120px] pointer-events-none" />
-
-      <div className="w-full max-w-md glass-card border border-[#E5E7EB] rounded-[32px] p-8 shadow-sm space-y-6 relative z-10">
+      <div className="w-full max-w-md bg-white border border-[#111827]/10 rounded-2xl p-8 shadow-card space-y-6 relative z-10">
         <div className="text-center space-y-2">
           <div className="inline-flex p-3 rounded-2xl bg-[#60A5FA]/15 border border-[#60A5FA] text-blue-900 mb-2">
             <KeyRound className="w-6 h-6" />
@@ -145,7 +142,7 @@ export const ResetPasswordPage: React.FC = () => {
 
         {isValidating ? (
           <div className="flex flex-col items-center justify-center py-10 space-y-3">
-            <div className="w-8 h-8 border-4 border-[#60A5FA] border-t-transparent rounded-full animate-spin" />
+            <div className="w-8 h-8 border-2 border-[#0B1F4A] border-t-transparent rounded-full animate-spin" aria-hidden="true" />
             <p className="text-xs text-gray-700 font-medium">
               Verifying reset code...
             </p>
@@ -178,7 +175,7 @@ export const ResetPasswordPage: React.FC = () => {
               </p>
             </div>
             <div className="flex items-center gap-2 text-[10px] text-gray-700 pt-2 border-t border-white/5 w-full justify-center">
-              <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-ping" />
+              <span className="w-1.5 h-1.5 bg-[#16A34A] rounded-full" aria-hidden="true" />
               <span>Redirecting to Login Page...</span>
             </div>
           </div>
@@ -235,7 +232,7 @@ export const ResetPasswordPage: React.FC = () => {
             <button
               type="submit"
               disabled={isResetting}
-              className="w-full py-3 rounded-2xl bg-[#60A5FA] hover:bg-[#60A5FA] text-white font-extrabold text-xs flex items-center justify-center gap-2 transition-all hover:scale-[1.02] disabled:opacity-50"
+              className="w-full py-2.5 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50"
             >
               <span>
                 {isResetting

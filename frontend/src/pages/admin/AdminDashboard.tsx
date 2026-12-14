@@ -90,7 +90,7 @@ export const AdminDashboard: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-3xl glass-card border border-[#E5E7EB]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-2xl glass-card border border-[#E5E7EB]">
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-extrabold text-black tracking-tight">
@@ -199,15 +199,15 @@ export const AdminDashboard: React.FC = () => {
       {/* Main Charts Section matching reference preview UI */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* System Overview Multi-Line Chart */}
-        <div className="lg:col-span-2 p-6 rounded-3xl glass-card border border-[#E5E7EB] space-y-4">
+        <div className="lg:col-span-2 p-6 rounded-2xl glass-card border border-[#E5E7EB] space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-bold text-black">System Overview</h3>
                 {isReconnecting && (
-                  <span className="flex items-center gap-1 text-[10px] font-bold text-amber-600 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20 animate-pulse">
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                    Database reconnecting...
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-[#B45309] bg-amber-50 px-2.5 py-0.5 rounded-md border border-amber-200">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#B45309]" aria-hidden="true" />
+                    Database reconnecting
                   </span>
                 )}
               </div>
@@ -219,17 +219,17 @@ export const AdminDashboard: React.FC = () => {
               <span className="flex items-center gap-1 text-blue-900">
                 <span className="w-2 h-2 rounded-full bg-[#60A5FA]" /> Users
               </span>
-              <span className="flex items-center gap-1 text-amber-900">
-                <span className="w-2 h-2 rounded-full bg-gold-400" /> Requests
+              <span className="flex items-center gap-1.5 text-[#B45309]">
+                <span className="w-2 h-2 rounded-full bg-[#B45309]" /> Requests
               </span>
             </div>
           </div>
 
           <div className="h-64 w-full pt-4">
             {isLoading ? (
-              <div className="h-full w-full flex flex-col items-center justify-center bg-gray-50/50 rounded-2xl animate-pulse space-y-2 border border-[#E5E7EB]">
-                <div className="w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin"></div>
-                <p className="text-[10px] text-gray-500 font-bold uppercase tracking-wider">Loading live analytics...</p>
+              <div className="h-full w-full flex flex-col items-center justify-center bg-[#F6F7F9] rounded-xl space-y-2 border border-[#111827]/8">
+                <div className="w-6 h-6 border-2 border-[#0B1F4A] border-t-transparent rounded-full animate-spin" aria-hidden="true" />
+                <p className="text-xs text-[#6B7280] font-medium">Loading live analytics...</p>
               </div>
             ) : systemOverviewData.length === 0 ? (
               <div className="h-full w-full flex flex-col items-center justify-center bg-gray-50/50 rounded-2xl space-y-1 border border-[#E5E7EB]">
@@ -248,11 +248,11 @@ export const AdminDashboard: React.FC = () => {
                   <YAxis stroke="#64748B" fontSize={11} tickLine={false} />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: "#0B132B",
-                      borderColor: "rgba(255,255,255,0.1)",
-                      borderRadius: "12px",
+                      backgroundColor: "#FFFFFF",
+                      borderColor: "rgba(17, 24, 39, 0.12)",
+                      borderRadius: "10px",
                       fontSize: "12px",
-                      color: "#FFF",
+                      color: "#111827",
                     }}
                   />
                   <Line
@@ -276,7 +276,7 @@ export const AdminDashboard: React.FC = () => {
         </div>
 
         {/* Inventory Summary Donut Chart */}
-        <div className="p-6 rounded-3xl glass-card border border-[#E5E7EB] space-y-4">
+        <div className="p-6 rounded-2xl glass-card border border-[#E5E7EB] space-y-4">
           <div>
             <h3 className="text-sm font-bold text-black">Inventory Summary</h3>
             <p className="text-[11px] text-gray-700">
@@ -302,11 +302,11 @@ export const AdminDashboard: React.FC = () => {
                 </Pie>
                 <Tooltip
                   contentStyle={{
-                    backgroundColor: "#0B132B",
-                    borderColor: "rgba(255,255,255,0.1)",
-                    borderRadius: "12px",
+                    backgroundColor: "#FFFFFF",
+                    borderColor: "rgba(17, 24, 39, 0.12)",
+                    borderRadius: "10px",
                     fontSize: "12px",
-                    color: "#FFF",
+                    color: "#111827",
                   }}
                 />
               </PieChart>

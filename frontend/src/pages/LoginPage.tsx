@@ -354,90 +354,79 @@ export const LoginPage: React.FC = () => {
 
 
   return (
-    <div className="h-screen w-screen bg-[#F8FAFC] text-[#102044] flex flex-col justify-between login-page-container relative overflow-hidden font-['Plus_Jakarta_Sans',sans-serif]">
-
-      {/* Background Abstract Circles */}
-      <div className="absolute top-0 left-0 -translate-x-1/4 -translate-y-1/4 w-[600px] h-[600px] border-[3px] border-[#475569]/10 rounded-full pointer-events-none z-0" />
-      <div className="absolute top-0 left-0 -translate-x-1/3 -translate-y-1/3 w-[800px] h-[800px] border border-[#475569]/5 rounded-full pointer-events-none z-0" />
-
-      {/* Ambient Glows */}
-      <div className="absolute -bottom-48 -right-48 w-[600px] h-[600px] bg-[#F1F5F9]/80 rounded-full blur-3xl pointer-events-none z-0" />
-      <div className="absolute -top-48 -left-48 w-[600px] h-[600px] bg-[#F1F5F9]/60 rounded-full blur-3xl pointer-events-none z-0" />
-
-      {/* Dot Patterns */}
-      <div className="absolute bottom-12 left-12 w-24 h-24 slate-dot-pattern opacity-40 hidden md:block pointer-events-none z-0" />
-      <div className="absolute top-12 left-12 w-16 h-16 slate-dot-pattern opacity-40 hidden md:block pointer-events-none z-0" />
+    <div className="min-h-screen w-full bg-[#F6F7F9] text-[#111827] flex flex-col justify-between relative overflow-x-hidden font-sans py-8 px-4">
 
       {/* Main Content Area */}
-      <div className="flex-1 flex items-center justify-center w-full max-w-7xl mx-auto px-4 overflow-hidden relative z-10">
+      <div className="flex-1 flex items-center justify-center w-full max-w-6xl mx-auto relative z-10">
 
         {/* Two-Column Container */}
-        <div className="w-full grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-12 items-center max-h-full overflow-hidden">
+        <div className="w-full grid grid-cols-1 md:grid-cols-12 gap-8 md:gap-12 items-center">
 
-          {/* LEFT COLUMN: MARKETING CONTENT */}
-          <div className="md:col-span-5 flex flex-col justify-center text-left login-left-space pr-0 md:pr-6 hidden md:flex shrink-0">
+          {/* LEFT COLUMN: PRODUCT SUMMARY */}
+          <div className="md:col-span-5 flex flex-col justify-center text-left space-y-8 pr-0 md:pr-6 hidden md:flex shrink-0">
             <div className="space-y-3">
-              <h1 className="text-4xl md:text-6xl font-black text-[#102044] tracking-tight leading-tight select-none">
+              <h1 className="text-4xl lg:text-5xl font-bold text-[#0B1F4A] tracking-tight leading-tight">
                 Manage.
                 <br />
                 Track.
                 <br />
-                <span className="text-[#475569]">Innovate.</span>
+                <span className="text-[#1D4ED8]">Innovate.</span>
               </h1>
-              <p className="text-sm md:text-base text-[#24324A] font-medium max-w-sm">
-                A smart inventory management solution for the <span className="font-bold text-[#475569]">School of Innovation</span>.
+              <p className="text-sm lg:text-base text-[#4B5565] max-w-sm leading-relaxed">
+                A laboratory inventory &amp; borrowing platform for the{" "}
+                <span className="font-semibold text-[#111827]">School of Innovation</span>.
               </p>
             </div>
 
-            <div className="login-feature-space">
+            <div className="space-y-5">
               {/* Feature 1 */}
-              <div className="login-feature-item">
-                <div className="login-feature-icon-wrapper bg-[#F1F5F9] flex items-center justify-center shrink-0 border border-[#CBD5E1]">
-                  <Package className="w-6 h-6 text-[#475569]" />
+              <div className="flex items-start gap-3.5">
+                <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center shrink-0 border border-[#111827]/10 shadow-card">
+                  <Package className="w-5 h-5 text-[#1D4ED8]" aria-hidden="true" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-[#102044]">Smart Inventory</h3>
-                  <p className="text-xs md:text-sm text-[#475569] font-medium mt-0.5 leading-relaxed">
-                    Track components, stock levels and availability in real-time.
+                  <h3 className="text-sm font-semibold text-[#111827]">Real-Time Lab Inventory</h3>
+                  <p className="text-xs sm:text-sm text-[#4B5565] mt-0.5 leading-relaxed">
+                    Track components, SKU stock levels, and cabinet locations cleanly.
                   </p>
                 </div>
               </div>
 
               {/* Feature 2 */}
-              <div className="login-feature-item">
-                <div className="login-feature-icon-wrapper bg-[#F1F5F9] flex items-center justify-center shrink-0 border border-[#CBD5E1]">
-                  <ClipboardList className="w-6 h-6 text-[#475569]" />
+              <div className="flex items-start gap-3.5">
+                <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center shrink-0 border border-[#111827]/10 shadow-card">
+                  <ClipboardList className="w-5 h-5 text-[#16A34A]" aria-hidden="true" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-[#102044]">Request & Approvals</h3>
-                  <p className="text-xs md:text-sm text-[#475569] font-medium mt-0.5 leading-relaxed">
-                    Seamless request, approval and return management.
+                  <h3 className="text-sm font-semibold text-[#111827]">Requests &amp; Approvals</h3>
+                  <p className="text-xs sm:text-sm text-[#4B5565] mt-0.5 leading-relaxed">
+                    Streamlined borrow requests, QR receipts, and condition returns.
                   </p>
                 </div>
               </div>
 
               {/* Feature 3 */}
-              <div className="login-feature-item">
-                <div className="login-feature-icon-wrapper bg-[#F1F5F9] flex items-center justify-center shrink-0 border border-[#CBD5E1]">
-                  <BarChart3 className="w-6 h-6 text-[#475569]" />
+              <div className="flex items-start gap-3.5">
+                <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center shrink-0 border border-[#111827]/10 shadow-card">
+                  <BarChart3 className="w-5 h-5 text-[#0B1F4A]" aria-hidden="true" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-[#102044]">Reports & Analytics</h3>
-                  <p className="text-xs md:text-sm text-[#475569] font-medium mt-0.5 leading-relaxed">
-                    Insightful reports and analytics for better decision making.
+                  <h3 className="text-sm font-semibold text-[#111827]">Reports &amp; Telemetry</h3>
+                  <p className="text-xs sm:text-sm text-[#4B5565] mt-0.5 leading-relaxed">
+                    Audit-ready PDF, CSV, and procurement tracking reports.
                   </p>
                 </div>
               </div>
 
               {/* Feature 4 */}
-              <div className="login-feature-item">
-                <div className="login-feature-icon-wrapper bg-[#F1F5F9] flex items-center justify-center shrink-0 border border-[#CBD5E1]">
-                  <ShieldCheck className="w-6 h-6 text-[#475569]" />
+              <div className="flex items-start gap-3.5">
+                <div className="w-10 h-10 rounded-xl bg-white flex items-center justify-center shrink-0 border border-[#111827]/10 shadow-card">
+                  <ShieldCheck className="w-5 h-5 text-[#B45309]" aria-hidden="true" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-[#102044]">Secure & Reliable</h3>
-                  <p className="text-xs md:text-sm text-[#475569] font-medium mt-0.5 leading-relaxed">
-                    Role-based access with enterprise grade security.
+                  <h3 className="text-sm font-semibold text-[#111827]">Role-Based Access</h3>
+                  <p className="text-xs sm:text-sm text-[#4B5565] mt-0.5 leading-relaxed">
+                    Tenant-isolated accounts with verified institutional onboarding.
                   </p>
                 </div>
               </div>
@@ -445,35 +434,32 @@ export const LoginPage: React.FC = () => {
           </div>
 
           {/* RIGHT COLUMN: LOGIN CARD */}
-          <div className="col-span-1 md:col-span-7 flex flex-col items-center justify-center w-full max-h-full overflow-hidden">
+          <div className="col-span-1 md:col-span-7 flex flex-col items-center justify-center w-full">
 
-            <div className="w-full max-w-xl bg-white border border-[#D8E4E8] rounded-[32px] shadow-xl login-card-wrapper login-card-space relative flex flex-col h-[82vh] max-h-[82vh] overflow-hidden">
+            <div className="w-full max-w-xl bg-white border border-[#111827]/10 rounded-2xl shadow-elevated p-6 sm:p-8 space-y-5 relative flex flex-col">
 
               {/* Brand Logo & Header */}
-              <div className="text-center login-card-space shrink-0">
-                <div className="login-brand-logo mx-auto rounded-full bg-white p-1 border border-[#D8E4E8] shadow-md flex items-center justify-center">
-                  <img src="/logo.png" alt="EI HUB Logo" className="w-full h-full object-contain rounded-full" />
+              <div className="text-center space-y-2 shrink-0">
+                <div className="w-14 h-14 mx-auto rounded-xl bg-white p-1.5 border border-[#111827]/10 shadow-card flex items-center justify-center">
+                  <img src="/logo.png" alt="EI HUB Logo" className="w-full h-full object-contain rounded-lg" />
                 </div>
 
                 <div>
-                  <h2 className="text-2xl sm:text-3xl font-black text-[#102044] tracking-wide">EI HUB</h2>
-                  <p className="text-[10px] sm:text-xs font-black text-[#475569] uppercase tracking-widest mt-0.5">
-                    INNOVATE • INVENT • INSPIRE
-                  </p>
-                  <p className="text-xs sm:text-sm text-[#334155] mt-1 font-semibold">
-                    KGISL Institute of Technology • <span className="text-[#475569] font-black">School of Innovation</span>
+                  <h2 className="text-2xl font-bold text-[#0B1F4A] tracking-tight">EI HUB</h2>
+                  <p className="text-xs font-medium text-[#4B5565] mt-0.5">
+                    KGISL Institute of Technology · School of Innovation
                   </p>
                 </div>
               </div>
 
               {/* Sign In vs Student Register Navigation Tabs */}
-              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#F8FAFC] border border-[#D8E4E8] shrink-0 login-card-tabs-space">
+              <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F6F7F9] border border-[#111827]/10 shrink-0">
                 <button
                   type="button"
                   onClick={() => setAuthMode('login')}
-                  className={`login-tabs-btn rounded-xl text-xs sm:text-sm font-bold transition-all duration-300 ${authMode === 'login'
-                      ? 'bg-[#475569] text-white shadow-md shadow-[#475569]/20'
-                      : 'bg-[#F8FAFC] text-[#102044] hover:text-[#102044]/80'
+                  className={`py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-colors ${authMode === 'login'
+                      ? 'bg-[#0B1F4A] text-white shadow-card'
+                      : 'text-[#4B5565] hover:text-[#111827]'
                     }`}
                 >
                   Sign In
@@ -481,9 +467,9 @@ export const LoginPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setAuthMode('register')}
-                  className={`login-tabs-btn rounded-xl text-xs sm:text-sm font-bold transition-all duration-300 ${authMode === 'register'
-                      ? 'bg-[#475569] text-white shadow-md shadow-[#475569]/20'
-                      : 'bg-[#F8FAFC] text-[#102044] hover:text-[#102044]/80'
+                  className={`py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-colors ${authMode === 'register'
+                      ? 'bg-[#0B1F4A] text-white shadow-card'
+                      : 'text-[#4B5565] hover:text-[#111827]'
                     }`}
                 >
                   Student Register
@@ -492,7 +478,7 @@ export const LoginPage: React.FC = () => {
 
               {/* MODE 1: LOGIN FORM */}
               {authMode === 'login' && (
-                <div className="login-form-container pr-1 flex-grow flex flex-col justify-between">
+                <div className="space-y-4 flex-grow flex flex-col justify-between">
 
                   {/* Role Cards Grid */}
                   <div className="grid grid-cols-3 gap-3 sm:gap-4 py-0.5 shrink-0">
@@ -500,19 +486,19 @@ export const LoginPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleTabChange('student')}
-                      className={`flex flex-col items-center login-role-card rounded-2xl border transition-all duration-300 ${activeTab === 'student'
+                      className={`flex flex-col items-center p-3 rounded-xl border transition-colors ${activeTab === 'student'
                           ? 'border-[#2563EB] bg-[#E6F0FF] scale-105 shadow-md shadow-[#2563EB]/10 ring-1 ring-[#2563EB]/20'
                           : 'border-[#E2E8F0] bg-white hover:scale-102 hover:border-[#2563EB]/50'
                         }`}
                     >
-                      <div className="login-role-icon-wrapper rounded-full flex items-center justify-center transition-all duration-300 bg-white text-[#2563EB] shadow-sm">
+                      <div className="w-9 h-9 rounded-lg flex items-center justify-center transition-colors bg-white text-[#2563EB] shadow-sm">
                         <GraduationCap className="w-full h-full p-2.5 sm:p-3" />
                       </div>
-                      <span className={`text-xs sm:text-sm font-black mt-2 transition-colors ${activeTab === 'student' ? 'text-black' : 'text-[#102044]'
+                      <span className={`text-xs sm:text-sm font-semibold mt-2 transition-colors ${activeTab === 'student' ? 'text-black' : 'text-[#102044]'
                         }`}>
                         Student
                       </span>
-                      <div className={`login-role-badge mt-1.5 flex items-center gap-1 px-2 py-0.5 rounded-full font-extrabold tracking-wider uppercase border transition-all ${activeTab === 'student'
+                      <div className={`text-[10px] px-2 py-0.5 rounded-md font-semibold border transition-colors ${activeTab === 'student'
                           ? 'bg-[#E6F0FF] text-[#2563EB] border-[#2563EB]/20'
                           : 'bg-[#F8FAFC] text-[#475569] border-[#E2E8F0]'
                         }`}>
@@ -525,19 +511,19 @@ export const LoginPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleTabChange('faculty')}
-                      className={`flex flex-col items-center login-role-card rounded-2xl border transition-all duration-300 ${activeTab === 'faculty'
+                      className={`flex flex-col items-center p-3 rounded-xl border transition-colors ${activeTab === 'faculty'
                           ? 'border-[#10B981] bg-[#E8F8F3] scale-105 shadow-md shadow-[#10B981]/10 ring-1 ring-[#10B981]/20'
                           : 'border-[#E2E8F0] bg-white hover:scale-102 hover:border-[#10B981]/50'
                         }`}
                     >
-                      <div className="login-role-icon-wrapper rounded-full flex items-center justify-center transition-all duration-300 bg-[#F8FAFC] text-[#475569]">
+                      <div className="w-9 h-9 rounded-lg flex items-center justify-center transition-colors bg-[#F8FAFC] text-[#475569]">
                         <User className="w-full h-full p-2.5 sm:p-3" />
                       </div>
-                      <span className={`text-xs sm:text-sm font-black mt-2 transition-colors ${activeTab === 'faculty' ? 'text-black' : 'text-[#102044]'
+                      <span className={`text-xs sm:text-sm font-semibold mt-2 transition-colors ${activeTab === 'faculty' ? 'text-black' : 'text-[#102044]'
                         }`}>
                         Faculty
                       </span>
-                      <div className={`login-role-badge mt-1.5 flex items-center gap-1 px-2 py-0.5 rounded-full font-extrabold tracking-wider uppercase border transition-all ${activeTab === 'faculty'
+                      <div className={`text-[10px] px-2 py-0.5 rounded-md font-semibold border transition-colors ${activeTab === 'faculty'
                           ? 'bg-[#E8F8F3] text-[#10B981] border-[#10B981]/20'
                           : 'bg-[#F8FAFC] text-[#475569] border-[#E2E8F0]'
                         }`}>
@@ -550,19 +536,19 @@ export const LoginPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleTabChange('admin')}
-                      className={`flex flex-col items-center login-role-card rounded-2xl border transition-all duration-300 ${activeTab === 'admin'
+                      className={`flex flex-col items-center p-3 rounded-xl border transition-colors ${activeTab === 'admin'
                           ? 'border-[#7C3AED] bg-[#F1EEFF] scale-105 shadow-md shadow-[#7C3AED]/10 ring-1 ring-[#7C3AED]/20'
                           : 'border-[#E2E8F0] bg-white hover:scale-102 hover:border-[#7C3AED]/50'
                         }`}
                     >
-                      <div className="login-role-icon-wrapper rounded-full flex items-center justify-center transition-all duration-300 bg-[#F8FAFC] text-[#475569]">
+                      <div className="w-9 h-9 rounded-lg flex items-center justify-center transition-colors bg-[#F8FAFC] text-[#475569]">
                         <Shield className="w-full h-full p-2.5 sm:p-3" />
                       </div>
-                      <span className={`text-xs sm:text-sm font-black mt-2 transition-colors ${activeTab === 'admin' ? 'text-black' : 'text-[#102044]'
+                      <span className={`text-xs sm:text-sm font-semibold mt-2 transition-colors ${activeTab === 'admin' ? 'text-black' : 'text-[#102044]'
                         }`}>
                         Admin
                       </span>
-                      <div className={`login-role-badge mt-1.5 flex items-center gap-1 px-2 py-0.5 rounded-full font-extrabold tracking-wider uppercase border transition-all ${activeTab === 'admin'
+                      <div className={`text-[10px] px-2 py-0.5 rounded-md font-semibold border transition-colors ${activeTab === 'admin'
                           ? 'bg-[#F1EEFF] text-[#7C3AED] border-[#7C3AED]/20'
                           : 'bg-[#F8FAFC] text-[#475569] border-[#E2E8F0]'
                         }`}>
@@ -579,7 +565,7 @@ export const LoginPage: React.FC = () => {
                   )}
 
                   {/* Login Form */}
-                  <form onSubmit={handleLoginSubmit} className="login-form-fields flex-grow flex flex-col justify-between mt-2">
+                  <form onSubmit={handleLoginSubmit} className="space-y-4 flex-grow flex flex-col justify-between mt-2">
                     <div>
                       <label className="block text-[#102044] font-semibold text-xs mb-1 uppercase tracking-wide">
                         Email
@@ -625,7 +611,7 @@ export const LoginPage: React.FC = () => {
                             }
                           }}
                           placeholder={activeTab === 'student' ? 'studentname@kgkite.ac.in' : activeTab === 'faculty' ? 'facultyname@kgkite.ac.in' : 'adminname@kgkite.ac.in'}
-                          className="w-full pl-10 pr-4 login-input rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-sm font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
+                          className="w-full pl-10 pr-4 py-2.5 px-3.5 text-sm rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-sm font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
                           required
                         />
                       </div>
@@ -650,7 +636,7 @@ export const LoginPage: React.FC = () => {
                             }
                           }}
                           placeholder="••••••••••••"
-                          className="w-full pl-10 pr-10 login-input rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-sm font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
+                          className="w-full pl-10 pr-10 py-2.5 px-3.5 text-sm rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-sm font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
                           required
                         />
                         <button
@@ -676,7 +662,7 @@ export const LoginPage: React.FC = () => {
                     <button
                       type="submit"
                       disabled={isLoading || isLoginEmailInvalid || !password}
-                      className="w-full login-btn rounded-xl bg-[#475569] hover:bg-[#334155] text-white font-black text-sm flex items-center justify-center gap-2 transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed shadow-md shadow-[#475569]/10"
+                      className="w-full py-2.5 px-4 text-sm rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-md shadow-[#475569]/10"
                     >
                       <span>{isLoading ? 'Signing In...' : `Sign In to ${activeTab.toUpperCase()} Portal  →`}</span>
                     </button>
@@ -689,7 +675,7 @@ export const LoginPage: React.FC = () => {
               {authMode === 'register' && (
                 <div className="space-y-4 overflow-y-auto pr-1 flex-1">
 
-                  <div className="login-notice-banner rounded-xl bg-[#F1F5F9] border border-[#CBD5E1] text-[#475569] text-xs shrink-0">
+                  <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#111827]/10 text-[#4B5565] text-xs shrink-0">
                     <p className="font-extrabold flex items-center gap-2">
                       <ShieldCheck className="w-4 h-4 text-[#475569] shrink-0" /> Student Self-Registration
                     </p>
@@ -698,10 +684,10 @@ export const LoginPage: React.FC = () => {
                     </p>
                   </div>
 
-                  <form onSubmit={handleRegisterSubmit} className="login-reg-form-space">
+                  <form onSubmit={handleRegisterSubmit} className="space-y-3">
 
                     {/* Full Name & Institution */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 login-reg-grid">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-[#102044] font-semibold text-xs mb-1 uppercase tracking-wide">Full Name</label>
                         <div className="relative">
@@ -716,7 +702,7 @@ export const LoginPage: React.FC = () => {
                               }
                             }}
                             placeholder="E.g. Aravind R"
-                            className="w-full pl-9 pr-3.5 login-reg-input rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
+                            className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
                             required
                           />
                         </div>
@@ -735,7 +721,7 @@ export const LoginPage: React.FC = () => {
                                 e.preventDefault();
                               }
                             }}
-                            className="w-full pl-9 pr-3.5 login-reg-input rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
+                            className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
                             required
                           />
                         </div>
@@ -788,7 +774,7 @@ export const LoginPage: React.FC = () => {
                             }
                           }}
                           placeholder="studentname@kgkite.ac.in"
-                          className="w-full pl-9 pr-3.5 login-reg-input rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
+                          className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
                           required
                         />
                         {regEmailError && (
@@ -798,13 +784,13 @@ export const LoginPage: React.FC = () => {
                     </div>
 
                     {/* Department & Year of Study */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 login-reg-grid">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-[#102044] font-semibold text-xs mb-1 uppercase tracking-wide">Department</label>
                         <select
                           value={regDepartment}
                           onChange={(e) => setRegDepartment(e.target.value)}
-                          className="w-full px-3 login-reg-input rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all"
+                          className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all"
                         >
                           <option value="">-- Select Department --</option>
                           <option value="Electronics & Communication Engineering (ECE)">Electronics & Communication (ECE)</option>
@@ -825,7 +811,7 @@ export const LoginPage: React.FC = () => {
                         <select
                           value={regYear}
                           onChange={(e) => setRegYear(e.target.value)}
-                          className="w-full px-3 login-reg-input rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all"
+                          className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all"
                         >
                           <option value="">-- Select Year --</option>
                           <option value="1st Year">1st Year</option>
@@ -837,7 +823,7 @@ export const LoginPage: React.FC = () => {
                     </div>
 
                     {/* Username (Readonly) & Mobile Number */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 login-reg-grid">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-[#102044] font-semibold text-xs mb-1 uppercase tracking-wide">Username</label>
                         <div className="relative">
@@ -845,7 +831,7 @@ export const LoginPage: React.FC = () => {
                           <input
                             type="text"
                             value={regEmail}
-                            className="w-full pl-9 pr-3.5 login-reg-input rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#475569] text-xs font-semibold select-none cursor-not-allowed"
+                            className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#475569] text-xs font-semibold select-none cursor-not-allowed"
                             placeholder="user@kgkite.ac.in"
                             readOnly
                           />
@@ -866,7 +852,7 @@ export const LoginPage: React.FC = () => {
                               }
                             }}
                             placeholder="9876543210"
-                            className="w-full pl-9 pr-3.5 login-reg-input rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
+                            className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
                             required
                           />
                         </div>
@@ -874,7 +860,7 @@ export const LoginPage: React.FC = () => {
                     </div>
 
                     {/* Registration Number & Roll Number */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 login-reg-grid">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-[#102044] font-semibold text-xs mb-1 uppercase tracking-wide">Registration Number</label>
                         <div className="relative">
@@ -890,7 +876,7 @@ export const LoginPage: React.FC = () => {
                               }
                             }}
                             placeholder="711721106001"
-                            className="w-full pl-9 pr-3.5 login-reg-input rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
+                            className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
                             required
                           />
                         </div>
@@ -911,7 +897,7 @@ export const LoginPage: React.FC = () => {
                               }
                             }}
                             placeholder="21EC005"
-                            className="w-full pl-9 pr-3.5 login-reg-input rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
+                            className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
                             required
                           />
                         </div>
@@ -919,7 +905,7 @@ export const LoginPage: React.FC = () => {
                     </div>
 
                     {/* Password & Confirm Password */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 login-reg-grid">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className="block text-[#102044] font-semibold text-xs mb-1 uppercase tracking-wide">Password</label>
                         <div className="relative">
@@ -934,7 +920,7 @@ export const LoginPage: React.FC = () => {
                               }
                             }}
                             placeholder="••••••••"
-                            className={`w-full pl-9 pr-8 py-2.5 login-reg-input rounded-xl bg-[#F8FAFC] border text-[#102044] text-xs font-semibold focus:ring-1 outline-none transition-all placeholder:text-[#475569]/40 ${showPasswordMismatch
+                            className={`w-full pl-9 pr-8 py-2.5 py-2.5 rounded-xl bg-[#F8FAFC] border text-[#102044] text-xs font-semibold focus:ring-1 outline-none transition-all placeholder:text-[#475569]/40 ${showPasswordMismatch
                                 ? 'border-[#DC2626] focus:border-[#DC2626] focus:ring-[#DC2626]'
                                 : 'border-[#D8E4E8] focus:border-[#475569] focus:ring-[#475569]'
                               }`}
@@ -964,7 +950,7 @@ export const LoginPage: React.FC = () => {
                               }
                             }}
                             placeholder="••••••••"
-                            className={`w-full pl-9 pr-3.5 py-2.5 login-reg-input rounded-xl bg-[#F8FAFC] border text-[#102044] text-xs font-semibold focus:ring-1 outline-none transition-all placeholder:text-[#475569]/40 ${showPasswordMismatch
+                            className={`w-full pl-9 pr-3.5 py-2.5 py-2.5 rounded-xl bg-[#F8FAFC] border text-[#102044] text-xs font-semibold focus:ring-1 outline-none transition-all placeholder:text-[#475569]/40 ${showPasswordMismatch
                                 ? 'border-[#DC2626] focus:border-[#DC2626] focus:ring-[#DC2626]'
                                 : 'border-[#D8E4E8] focus:border-[#475569] focus:ring-[#475569]'
                               }`}
@@ -983,7 +969,7 @@ export const LoginPage: React.FC = () => {
                     <button
                       type="submit"
                       disabled={isLoading || isRegFormInvalid}
-                      className="w-full login-btn rounded-xl bg-[#475569] hover:bg-[#334155] text-white font-black text-sm flex items-center justify-center gap-2 transition-all hover:scale-[1.02] active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed shadow-md shadow-[#475569]/10 mt-1"
+                      className="w-full py-2.5 px-4 text-sm rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-md shadow-[#475569]/10 mt-1"
                     >
                       <span>Register & Send Verification OTP</span>
                       <ArrowRight className="w-4 h-4" />
@@ -1003,7 +989,7 @@ export const LoginPage: React.FC = () => {
       </div>
 
       {/* Footer Credits */}
-      <div className="w-full text-center login-footer py-4 relative z-10 shrink-0">
+      <div className="w-full text-center py-4 relative z-10 shrink-0 text-xs text-[#6B7280]">
         <p className="text-xs text-[#334155] font-semibold select-none">
           © 2026 KGISL Institute of Technology • School of Innovation. All rights reserved.
         </p>
@@ -1012,7 +998,7 @@ export const LoginPage: React.FC = () => {
       {/* OTP Email Verification Modal */}
       {showOtpModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#102044]/60 backdrop-blur-sm animate-in fade-in">
-          <div className="w-full max-w-md bg-white p-6 sm:p-8 border border-[#D8E4E8] shadow-2xl rounded-3xl space-y-5 text-center max-h-[90vh] overflow-y-auto">
+          <div className="w-full max-w-md bg-white p-6 sm:p-8 border border-[#D8E4E8] shadow-2xl rounded-2xl space-y-5 text-center max-h-[90vh] overflow-y-auto">
 
             <div className="w-12 h-12 mx-auto rounded-2xl bg-[#F1F5F9] text-[#475569] flex items-center justify-center border border-[#CBD5E1] shadow-sm">
               <Mail className="w-6 h-6" />
@@ -1021,7 +1007,7 @@ export const LoginPage: React.FC = () => {
             <div>
               <h3 className="text-base font-extrabold text-[#102044]">Enter OTP Verification Code</h3>
               <p className="text-xs text-[#475569] mt-1 font-semibold">
-                We sent a 6-digit OTP code to <span className="font-black text-[#475569]">{regEmail}</span>
+                We sent a 6-digit OTP code to <span className="font-semibold text-[#475569]">{regEmail}</span>
               </p>
             </div>
 
@@ -1033,7 +1019,7 @@ export const LoginPage: React.FC = () => {
                   value={inputOtp}
                   onChange={(e) => setInputOtp(e.target.value)}
                   placeholder="ENTER 6 DIGIT OTP"
-                  className="w-full text-center tracking-[1em] placeholder:tracking-normal text-xl font-mono py-3 rounded-2xl bg-white border border-[#D8E4E8] text-[#475569] font-black placeholder:text-xs placeholder:text-[#475569] placeholder:font-sans focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none"
+                  className="w-full text-center tracking-[1em] placeholder:tracking-normal text-xl font-mono py-3 rounded-2xl bg-white border border-[#D8E4E8] text-[#475569] font-semibold placeholder:text-xs placeholder:text-[#475569] placeholder:font-sans focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none"
                   autoFocus
                   required
                 />
@@ -1064,7 +1050,7 @@ export const LoginPage: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className="px-6 py-2.5 rounded-xl bg-[#475569] hover:bg-[#334155] text-white font-black text-xs shadow-md shadow-[#475569]/10 transition-all"
+                  className="px-6 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-xs shadow-md shadow-[#475569]/10 transition-all"
                 >
                   {isLoading ? 'Verifying...' : 'Verify OTP & Register'}
                 </button>
