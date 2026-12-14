@@ -19,7 +19,7 @@
   "vars": {
     "ENVIRONMENT": "staging",
     "FIREBASE_PROJECT_ID": "eihub-track-a-staging",
-    "ALLOWED_ORIGINS": "https://staging-preview.synthetic.local",
+    "ALLOWED_ORIGINS": "https://eihub-tech-staging.eihubsoi.workers.dev",
     "EDGE_REQUIRE_SIGNATURE": "true",
     "DISABLE_EMAIL_SENDING": "true",
     "R2_ENABLED": "false"
