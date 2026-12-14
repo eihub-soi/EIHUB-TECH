@@ -45,6 +45,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const clearAuthStorage = () => {
     clearAdminProfilesCache();
+    mockEngine.clearCache();
     localStorage.removeItem("ei_hub_auth_token");
     localStorage.removeItem("ei_hub_active_user_id");
     localStorage.removeItem("ei_hub_active_user_profile");
@@ -303,7 +304,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
       const { data: authListener } = d1.auth.onAuthStateChange(
         (event, session) => {
-          if (event === "SIGNED_OUT" || !session?.user) {
+          if (event === "SIGNED_OUT") {
             clearAuthStorage();
             setUser(null);
             return;
@@ -691,28 +692,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           );
         }
 
-        if (!profile && mockEngine.isMockEnabled()) {
-          const localProfiles = mockEngine.getProfiles();
-          const newLocalProfile = {
-            id: newProfileId,
-            firebase_uid: user.uid,
-            email: user.email || "",
-            full_name: user.displayName || "Google User",
-            role: "student",
-            department: "Electronics & Communication Engineering",
-            phone: user.phoneNumber || "",
-            register_number: `7117${Math.floor(21100000 + Math.random() * 900000)}`,
-            is_active: true,
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-            username: user.email?.toLowerCase() || "",
-          } as Profile;
-          localProfiles.push(newLocalProfile);
-          localStorage.setItem(
-            "ei_hub_profiles_v2",
-            JSON.stringify(localProfiles),
-          );
-          profile = newLocalProfile;
+        if (!profile) {
+          throw new Error("Failed to create or synchronize profile in database.");
         }
       }
 

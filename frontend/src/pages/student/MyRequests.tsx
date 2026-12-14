@@ -9,6 +9,7 @@ import {
   parseUTCDate,
 } from "../../utils/timestamp";
 import { BorrowRequest, RequestStatus } from "../../types";
+import { RequestDetailsModal } from "../../components/common/RequestDetailsModal";
 import { generateStudentReceiptPdf } from "../../utils/pdfGenerator";
 import { toast } from "sonner";
 import {
@@ -94,10 +95,24 @@ export const MyRequests: React.FC = () => {
         (r) => (user?.id ? r.student_id === user.id : r.student_id === "usr-student-1"),
       ),
   );
+
+  React.useEffect(() => {
+    const refresh = () => {
+      setRequests(
+        mockEngine
+          .getRequests()
+          .filter((r) => (user?.id ? r.student_id === user.id : r.student_id === "usr-student-1")),
+      );
+    };
+    refresh();
+    mockEngine.syncWithD1(true);
+    return mockEngine.subscribe(refresh);
+  }, [user?.id]);
   const [statusFilter, setStatusFilter] = useState<RequestStatus | "All">(
     "All",
   );
   const [selectedReq, setSelectedReq] = useState<BorrowRequest | null>(null);
+  const [detailReq, setDetailReq] = useState<BorrowRequest | null>(null);
 
   useEscapeKey(() => setSelectedReq(null), !!selectedReq);
 
@@ -127,6 +142,38 @@ export const MyRequests: React.FC = () => {
   const renderStatusBadge = (req: BorrowRequest) => {
     const status = req.status;
     switch (status) {
+      case "return-requested":
+      case "return_requested":
+      case "return-pending":
+        return (
+          <span className="px-2.5 py-1 rounded-xl text-[10px] font-bold bg-amber-500/20 text-amber-900 border border-amber-500/30 flex items-center gap-1 w-fit">
+            <Clock className="w-3 h-3 text-amber-900" /> Return Pending
+          </span>
+        );
+      case "partially-returned":
+        return (
+          <span className="px-2.5 py-1 rounded-xl text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200 flex items-center gap-1 w-fit">
+            <RotateCcw className="w-3 h-3" /> Partially Returned
+          </span>
+        );
+      case "return-approved":
+        return (
+          <span className="px-2.5 py-1 rounded-xl text-[10px] font-bold bg-[#EFF6FF] text-[#1D4ED8] border border-blue-200 flex items-center gap-1 w-fit">
+            <CheckCircle2 className="w-3 h-3" /> Return Approved
+          </span>
+        );
+      case "return-rejected":
+        return (
+          <span className="px-2.5 py-1 rounded-xl text-[10px] font-bold bg-red-50 text-[#DC2626] border border-red-200 flex items-center gap-1 w-fit">
+            <AlertTriangle className="w-3 h-3" /> Return Rejected
+          </span>
+        );
+      case "overdue":
+        return (
+          <span className="px-2.5 py-1 rounded-xl text-[10px] font-bold bg-red-50 text-[#DC2626] border border-red-200 flex items-center gap-1 w-fit">
+            <AlertTriangle className="w-3 h-3" /> Overdue
+          </span>
+        );
       case "approved":
         if (req.return_requested_at) {
           return (
@@ -179,7 +226,7 @@ export const MyRequests: React.FC = () => {
         <div className="flex items-center gap-3">
           {/* Status Filter Tabs */}
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {["All", "pending", "approved", "returned", "rejected"].map(
+            {["All", "pending", "approved", "partially-returned", "return-pending", "returned", "rejected"].map(
               (st) => (
                 <button
                   key={st}
@@ -249,16 +296,25 @@ export const MyRequests: React.FC = () => {
                           />
                           <div>
                             <p className="font-bold text-black">
-                              {req.component_name}
+                              {req.items && req.items.length > 1
+                                ? `${req.items[0].component_name || req.component_name} (+${req.items.length - 1} more)`
+                                : req.component_name}
                             </p>
                             <p className="text-[10px] text-gray-700">
-                              {req.component_category}
+                              {req.items && req.items.length > 1
+                                ? `${req.items.length} distinct components`
+                                : req.component_category}
                             </p>
                           </div>
                         </div>
                       </td>
                       <td className="py-4 px-6 font-semibold text-black">
-                        {req.quantity}
+                        <div>{req.total_requested_qty ?? req.quantity}</div>
+                        {(req.total_returned_qty ?? 0) > 0 && (
+                          <div className="text-[10px] text-emerald-700 font-normal">
+                            {req.total_returned_qty} returned
+                          </div>
+                        )}
                       </td>
                       <td className="py-4 px-6 text-gray-700">
                         <div>{formatTimestamp(req.requested_at)}</div>
@@ -273,12 +329,12 @@ export const MyRequests: React.FC = () => {
                       <td className="py-4 px-6 text-right">
                         <div className="flex items-center justify-end gap-2">
                           <button
-                            onClick={() => setSelectedReq(req)}
+                            onClick={() => setDetailReq(req)}
                             className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-[#E6F0FF] text-black hover:text-black font-semibold text-[11px] flex items-center gap-1 transition-all"
                           >
                             <Eye className="w-3.5 h-3.5" /> View
                           </button>
-                          {req.status === "approved" && (
+                          {(req.status === "approved" || req.status === "partially-returned") && (
                             <button
                               onClick={() => handleDownloadReceipt(req)}
                               className="px-2.5 py-1.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-[11px] flex items-center gap-1 border border-[#60A5FA] transition-all"
@@ -508,6 +564,12 @@ export const MyRequests: React.FC = () => {
           </div>
         </div>
       )}
+
+      <RequestDetailsModal
+        request={detailReq}
+        onClose={() => setDetailReq(null)}
+        canReview={false}
+      />
     </div>
   );
 };

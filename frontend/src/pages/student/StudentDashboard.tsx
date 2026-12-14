@@ -68,11 +68,13 @@ export const StudentDashboard: React.FC = () => {
 
   const [requests, setRequests] = useState<BorrowRequest[]>([]);
   const [notifications, setNotifications] = useState<any[]>([]);
+  const [syncState, setSyncState] = useState(() => mockEngine.getSyncState());
 
   useEffect(() => {
-    mockEngine.syncWithD1();
-    
+    mockEngine.syncWithD1(false);
+
     const updateDashboardData = () => {
+      setSyncState(mockEngine.getSyncState());
       const allReqs = mockEngine.getRequests();
       const studentReqs = allReqs.filter(
         (r) => (user?.id ? r.student_id === user.id : r.student_id === "usr-student-1"),
@@ -96,12 +98,41 @@ export const StudentDashboard: React.FC = () => {
   }, [user]);
 
   const borrowedCount = requests.filter(
-    (r) => r.status === "approved" && !r.return_requested_at,
+    (r) =>
+      (r.status === "approved" ||
+        r.status === "overdue" ||
+        r.status === "partially-returned" ||
+        r.status === "return-pending" ||
+        r.status === "return-requested" ||
+        r.status === "return_requested" ||
+        r.status === "return-approved" ||
+        r.status === "return-rejected") &&
+      !r.returned_at,
   ).length;
   const pendingCount = requests.filter((r) => r.status === "pending").length;
-  const approvedCount = requests.filter((r) => r.status === "approved").length;
+  const approvedCount = requests.filter(
+    (r) =>
+      r.status === "approved" ||
+      r.status === "partially-returned" ||
+      r.status === "return-pending" ||
+      r.status === "overdue" ||
+      r.status === "return-requested" ||
+      r.status === "return_requested" ||
+      r.status === "return-approved" ||
+      r.status === "return-rejected",
+  ).length;
   const returnPendingCount = requests.filter(
-    (r) => r.return_requested_at && r.status !== "returned",
+    (r) =>
+      r.status === "return-requested" ||
+      r.status === "return_requested" ||
+      r.status === "return-pending" ||
+      (Boolean(r.return_requested_at) &&
+        !r.returned_at &&
+        r.status !== "returned" &&
+        r.status !== "return-approved" &&
+        r.status !== "return-rejected" &&
+        r.status !== "partially-returned" &&
+        r.status !== "rejected"),
   ).length;
 
   const handleDownloadLatestReceipt = async () => {
@@ -159,7 +190,27 @@ export const StudentDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* KPI Cards Grid */}
+      {syncState.lastSyncError && (
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-3 text-xs text-rose-800">
+          <span>{syncState.lastSyncError}</span>
+          <button
+            type="button"
+            onClick={() => mockEngine.syncWithD1(true)}
+            className="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-semibold shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {syncState.isSyncing && !syncState.hasSyncedOnce && requests.length === 0 ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((idx) => (
+            <div key={idx} className="h-24 rounded-xl bg-white border border-[#E5E7EB] animate-pulse" />
+          ))}
+        </div>
+      ) : (
+      /* KPI Cards Grid */
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           title="Borrowed Items"
@@ -190,6 +241,7 @@ export const StudentDashboard: React.FC = () => {
           roleTheme="student"
         />
       </div>
+      )}
 
       {/* Main Grid: Borrowing Chart & Notifications */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

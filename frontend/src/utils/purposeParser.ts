@@ -1,9 +1,14 @@
 export interface BorrowRequestLike {
   status?: string;
   expected_return_at?: string | null;
+  return_requested_at?: string | null;
+  returned_at?: string | null;
+  return_status?: string | null;
   notes?: string | null;
   purpose?: string | null;
 }
+
+export type ReturnLifecycleStatus = "pending" | "approved" | "rejected" | "completed";
 
 /**
  * Extracts a clean human-readable purpose description from stored request notes,
@@ -36,4 +41,24 @@ export function getEffectiveStatus(req: BorrowRequestLike, nowMs: number = Date.
     }
   }
   return status;
+}
+
+/**
+ * Classifies a borrow request into its return-review lifecycle state if a student
+ * initiated a return or the loan was returned.
+ */
+export function getReturnLifecycleStatus(req: BorrowRequestLike): ReturnLifecycleStatus | null {
+  const status = (req.status || "").toLowerCase();
+  if (status === "returned") return "completed";
+  if (status === "return-rejected") return "rejected";
+  if (status === "return-approved") return "approved";
+  if (status === "return-requested" || status === "return_requested") return "pending";
+  if (req.return_requested_at && !req.returned_at && status !== "rejected") {
+    return "pending";
+  }
+  return null;
+}
+
+export function isReturnRequestRecord(req: BorrowRequestLike): boolean {
+  return getReturnLifecycleStatus(req) !== null;
 }

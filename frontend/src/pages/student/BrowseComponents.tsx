@@ -36,6 +36,15 @@ export const BrowseComponents: React.FC = () => {
   const [components, setComponents] = useState<ComponentItem[]>(
     mockEngine.getComponents(),
   );
+
+  React.useEffect(() => {
+    setComponents(mockEngine.getComponents());
+    mockEngine.syncWithD1(true);
+    const unsub = mockEngine.subscribe(() => {
+      setComponents(mockEngine.getComponents());
+    });
+    return unsub;
+  }, []);
   const [selectedCategory, setSelectedCategory] = useState<
     ComponentCategory | "All"
   >("All");

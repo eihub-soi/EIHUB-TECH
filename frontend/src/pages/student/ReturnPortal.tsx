@@ -1,65 +1,165 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { mockEngine } from "../../services/mockEngine";
 import { useAuth } from "../../contexts/AuthContext";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { formatDateOnly } from "../../utils/timestamp";
-import { BorrowRequest } from "../../types";
+import { BorrowRequest, RequestItem } from "../../types";
 import { toast } from "sonner";
 import {
   RotateCcw,
   CheckCircle2,
   Clock,
   Info,
-  ShieldCheck,
+  Package,
 } from "lucide-react";
+
+const getReturnableItems = (req: BorrowRequest) => {
+  if (req.items && req.items.length > 0) {
+    return req.items
+      .map((item) => {
+        const baseOutstanding =
+          item.outstanding_qty ??
+          Math.max(0, (item.approved_qty || item.requested_qty) - (item.returned_qty || 0));
+        const pendingQty = item.pending_return_qty || 0;
+        const availableToReturn = Math.max(0, baseOutstanding - pendingQty);
+        return { item, baseOutstanding, pendingQty, availableToReturn };
+      })
+      .filter((entry) => entry.availableToReturn > 0);
+  }
+  const canLegacyReturn =
+    !req.returned_at &&
+    (req.status === "return-rejected" ||
+      ((req.status === "approved" || req.status === "overdue" || req.status === "partially-returned") &&
+        !req.return_requested_at));
+  if (!canLegacyReturn) return [];
+  const syntheticItem: RequestItem = {
+    id: "",
+    request_id: req.id,
+    component_id: req.component_id,
+    component_name: req.component_name || "Lab Component",
+    component_category: req.component_category,
+    component_image: req.component_image,
+    requested_qty: req.quantity,
+    approved_qty: req.quantity,
+    returned_qty: 0,
+    outstanding_qty: req.quantity,
+    pending_return_qty: 0,
+    status: "approved",
+  };
+  return [
+    {
+      item: syntheticItem,
+      baseOutstanding: req.quantity,
+      pendingQty: 0,
+      availableToReturn: req.quantity,
+    },
+  ];
+};
 
 export const ReturnPortal: React.FC = () => {
   const { user } = useAuth();
-  const [activeLoans, setActiveLoans] = useState<BorrowRequest[]>(
+  const filterStudentReturnable = () =>
     mockEngine
       .getRequests()
-      .filter(
-        (r) =>
-          (r.status === "approved" || r.status === "overdue") &&
-          !r.return_requested_at &&
-          (user?.id ? r.student_id === user.id : r.student_id === "usr-student-1"),
-      ),
-  );
+      .filter((r) => {
+        const isOwner = user?.id ? r.student_id === user.id : r.student_id === "usr-student-1";
+        if (!isOwner) return false;
+        if (r.status === "pending" || r.status === "rejected" || r.status === "returned") return false;
+        return (
+          getReturnableItems(r).length > 0 ||
+          Boolean(r.return_history && r.return_history.length > 0 && (r.total_outstanding_qty ?? 0) > 0)
+        );
+      });
+
+  const [activeLoans, setActiveLoans] = useState<BorrowRequest[]>(filterStudentReturnable);
   const [selectedReq, setSelectedReq] = useState<BorrowRequest | null>(null);
+  const [selectedQtys, setSelectedQtys] = useState<Record<string, number>>({});
   const [condition, setCondition] = useState("Good Working Condition");
   const [description, setDescription] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    setActiveLoans(filterStudentReturnable());
+    mockEngine.syncWithD1(true);
+    const unsubscribe = mockEngine.subscribe(() => {
+      setActiveLoans(filterStudentReturnable());
+    });
+    return unsubscribe;
+  }, [user?.id]);
 
   useEscapeKey(() => setSelectedReq(null), !!selectedReq);
+
+  const openReturnModal = (req: BorrowRequest) => {
+    const returnable = getReturnableItems(req);
+    const initial: Record<string, number> = {};
+    returnable.forEach(({ item, availableToReturn }) => {
+      initial[item.component_id] = availableToReturn;
+    });
+    setSelectedQtys(initial);
+    setSelectedReq(req);
+    setCondition("Good Working Condition");
+    setDescription("");
+  };
+
+  const toggleItemSelection = (componentId: string, maxQty: number) => {
+    setSelectedQtys((prev) => {
+      const next = { ...prev };
+      if (next[componentId] && next[componentId] > 0) {
+        delete next[componentId];
+      } else {
+        next[componentId] = maxQty;
+      }
+      return next;
+    });
+  };
+
+  const updateItemQty = (componentId: string, val: number, maxQty: number) => {
+    const clamped = Math.max(1, Math.min(maxQty, val || 1));
+    setSelectedQtys((prev) => ({ ...prev, [componentId]: clamped }));
+  };
 
   const handleProcessReturn = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedReq) return;
 
+    const returnable = getReturnableItems(selectedReq);
+    const chosenItems = returnable
+      .filter(({ item }) => (selectedQtys[item.component_id] || 0) > 0)
+      .map(({ item, availableToReturn }) => {
+        const qty = Math.min(availableToReturn, Math.max(1, selectedQtys[item.component_id] || 0));
+        return {
+          request_item_id: item.id || undefined,
+          component_id: item.component_id,
+          quantity: qty,
+        };
+      });
+
+    if (chosenItems.length === 0) {
+      toast.error("Select at least one component to return.");
+      return;
+    }
+
+    setIsSubmitting(true);
     try {
       await mockEngine.requestReturnComponent(
         selectedReq.id,
         user?.id || "usr-student-1",
         condition,
         description,
+        chosenItems,
       );
       toast.success(
-        `Return request submitted! Faculty will inspect and confirm the return.`,
+        `Return request submitted for ${chosenItems.length} component${chosenItems.length > 1 ? "s" : ""} under ${selectedReq.request_code}.`,
       );
-      setActiveLoans(
-        mockEngine
-          .getRequests()
-          .filter(
-            (r) =>
-              (r.status === "approved" || r.status === "overdue") &&
-              !r.return_requested_at &&
-              (user?.id ? r.student_id === user.id : r.student_id === "usr-student-1"),
-          ),
-      );
+      setActiveLoans(filterStudentReturnable());
       setSelectedReq(null);
+      setSelectedQtys({});
       setDescription("");
     } catch (err: any) {
       toast.error(err.message || "Failed to request return");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -87,64 +187,193 @@ export const ReturnPortal: React.FC = () => {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {activeLoans.map((req) => (
-            <div
-              key={req.id}
-              className="p-5 rounded-xl glass-card border border-[#E5E7EB] space-y-4"
-            >
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-3">
-                  <img
-                    src={req.component_image}
-                    alt={req.component_name}
-                    className="w-12 h-12 rounded-2xl object-cover"
-                  />
-                  <div>
-                    <h3 className="text-sm font-bold text-black">
-                      {req.component_name}
-                    </h3>
-                    <p className="text-[10px] text-gray-700">
-                      Code: {req.request_code} • Qty: {req.quantity}
-                    </p>
-                  </div>
-                </div>
-                <span className="px-2.5 py-1 rounded-xl text-[10px] font-bold bg-amber-500/20 text-amber-900 border border-amber-500/30">
-                  Due: {formatDateOnly(req.expected_return_at)}
-                </span>
-              </div>
-
-              <div className="p-3 rounded-2xl bg-white text-xs space-y-1">
-                <p className="text-gray-700 text-[10px]">Issued By</p>
-                <p className="font-semibold text-black">
-                  {req.approved_by_name || "Prof. Robert Chen"}
-                </p>
-              </div>
-
-              <button
-                onClick={() => {
-                  setSelectedReq(req);
-                  setCondition("Good Working Condition");
-                  setDescription("");
-                }}
-                className="w-full py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs flex items-center justify-center gap-2 transition-all"
+          {activeLoans.map((req) => {
+            const returnable = getReturnableItems(req);
+            const displayItems =
+              req.items && req.items.length > 0
+                ? req.items
+                : returnable.map((r) => r.item);
+            return (
+              <div
+                key={req.id}
+                className="p-5 rounded-xl glass-card border border-[#E5E7EB] space-y-4 flex flex-col justify-between"
               >
-                <RotateCcw className="w-4 h-4" /> Initiate Return
-              </button>
-            </div>
-          ))}
+                <div className="space-y-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-3">
+                      <div className="w-11 h-11 rounded-2xl bg-[#EFF6FF] border border-blue-200 flex items-center justify-center shrink-0">
+                        <Package className="w-5 h-5 text-[#0B1F4A]" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-bold text-black font-mono">
+                          {req.request_code}
+                        </h3>
+                        <p className="text-[11px] text-gray-700">
+                          {displayItems.length} component{displayItems.length > 1 ? "s" : ""} • Issued by{" "}
+                          {req.approved_by_name || "Lab Faculty"}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="px-2.5 py-1 rounded-xl text-[10px] font-bold bg-amber-500/20 text-amber-900 border border-amber-500/30 shrink-0">
+                      Due: {formatDateOnly(req.expected_return_at)}
+                    </span>
+                  </div>
+
+                  {/* Component-level Issued / Returned / Pending / Outstanding */}
+                  <div className="rounded-xl border border-[#E5E7EB] bg-white overflow-hidden">
+                    <table className="w-full text-left text-[11px]">
+                      <thead className="bg-[#F6F7F9] text-[#4B5565] font-semibold border-b border-[#E5E7EB]">
+                        <tr>
+                          <th className="py-2 px-3">Component</th>
+                          <th className="py-2 px-2 text-right">Issued</th>
+                          <th className="py-2 px-2 text-right">Ret</th>
+                          <th className="py-2 px-3 text-right">Outst.</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E5E7EB]">
+                        {displayItems.map((it) => {
+                          const issued = it.approved_qty || it.requested_qty;
+                          const returned = it.returned_qty || 0;
+                          const outst = it.outstanding_qty ?? Math.max(0, issued - returned);
+                          const pend = it.pending_return_qty || 0;
+                          return (
+                            <tr key={it.id || it.component_id}>
+                              <td className="py-2 px-3 font-medium text-[#111827]">
+                                {it.component_name || "Component"}
+                                {pend > 0 && (
+                                  <span className="ml-1.5 text-[10px] text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded">
+                                    {pend} pending
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2 px-2 text-right font-mono">{issued}</td>
+                              <td className="py-2 px-2 text-right font-mono text-emerald-700">{returned}</td>
+                              <td className="py-2 px-3 text-right font-mono font-bold text-[#0B1F4A]">{outst}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {req.return_history && req.return_history.length > 0 && (
+                    <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#111827]/8 space-y-1.5 text-[11px]">
+                      <p className="font-semibold text-[#111827] flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 text-[#0B1F4A]" /> Return History ({req.request_code})
+                      </p>
+                      {req.return_history.map((ret) => (
+                        <div key={ret.id} className="flex items-center justify-between gap-2 text-[#4B5565]">
+                          <span className="font-mono font-semibold text-[#0B1F4A]">
+                            {ret.return_code} → {ret.original_request_code}
+                          </span>
+                          <span className="truncate">
+                            {(ret.items || []).map((ri) => `${ri.component_name} ×${ri.return_qty}`).join(", ")}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold uppercase shrink-0 ${
+                              ret.status === "approved"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : ret.status === "rejected"
+                                  ? "bg-rose-100 text-rose-800"
+                                  : "bg-amber-100 text-amber-800"
+                            }`}
+                          >
+                            {ret.status}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {req.status === "return-rejected" && (
+                    <p className="text-xs text-[#DC2626] font-medium">
+                      Previous return rejected: {req.return_remarks || "Please verify hardware & resubmit."}
+                    </p>
+                  )}
+                </div>
+
+                <button
+                  onClick={() => openReturnModal(req)}
+                  disabled={returnable.length === 0}
+                  className="w-full py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs flex items-center justify-center gap-2 transition-all"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  {returnable.length === 0 ? "All Outstanding Units Pending Review" : "Select Components to Return"}
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
 
-      {/* Return Modal */}
+      {/* Component-wise Partial Return Modal */}
       {selectedReq && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
-          <div className="w-full max-w-md bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
-            <h3 className="text-sm font-bold text-black flex items-center gap-2">
-              <RotateCcw className="w-4 h-4 text-blue-900" /> Return Inspection
-              ({selectedReq.component_name})
-            </h3>
+          <div className="w-full max-w-lg bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+            <div>
+              <h3 className="text-sm font-bold text-black flex items-center gap-2">
+                <RotateCcw className="w-4 h-4 text-blue-900" /> Return Components ({selectedReq.request_code})
+              </h3>
+              <p className="text-[11px] text-gray-600 mt-0.5">
+                Select individual components and enter the quantity you are returning now.
+              </p>
+            </div>
 
             <form onSubmit={handleProcessReturn} className="space-y-4 text-xs">
+              <div className="space-y-2">
+                <label className="block text-black font-semibold">
+                  Components with Outstanding Quantities
+                </label>
+                <div className="rounded-xl border border-[#E5E7EB] divide-y divide-[#E5E7EB] max-h-56 overflow-y-auto">
+                  {getReturnableItems(selectedReq).map(({ item, baseOutstanding, pendingQty, availableToReturn }) => {
+                    const isChecked = (selectedQtys[item.component_id] || 0) > 0;
+                    const qtyVal = selectedQtys[item.component_id] || availableToReturn;
+                    return (
+                      <div
+                        key={item.id || item.component_id}
+                        className="p-3 flex items-center justify-between gap-3 bg-white"
+                      >
+                        <label className="flex items-start gap-2.5 cursor-pointer flex-1">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleItemSelection(item.component_id, availableToReturn)}
+                            className="mt-0.5 rounded border-gray-300 text-[#0B1F4A]"
+                          />
+                          <div>
+                            <p className="font-semibold text-[#111827]">{item.component_name}</p>
+                            <p className="text-[10px] text-[#6B7280]">
+                              Outstanding: {baseOutstanding}
+                              {pendingQty > 0 ? ` (${pendingQty} pending review)` : ""} • Max returnable:{" "}
+                              {availableToReturn}
+                            </p>
+                          </div>
+                        </label>
+                        {isChecked && (
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] text-[#6B7280]">Qty:</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={availableToReturn}
+                              value={qtyVal}
+                              onChange={(e) =>
+                                updateItemQty(
+                                  item.component_id,
+                                  parseInt(e.target.value, 10) || 1,
+                                  availableToReturn,
+                                )
+                              }
+                              className="w-16 px-2 py-1 rounded-lg border border-[#D1D5DB] text-center font-mono font-bold text-[#111827]"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               <div>
                 <label className="block text-black font-semibold mb-1">
                   Component Condition Status
@@ -171,7 +400,7 @@ export const ReturnPortal: React.FC = () => {
 
               <div>
                 <label className="block text-black font-semibold mb-1">
-                  Description (Optional)
+                  Return Remarks (Optional)
                 </label>
                 <textarea
                   value={description}
@@ -185,25 +414,26 @@ export const ReturnPortal: React.FC = () => {
               <div className="p-3 rounded-2xl bg-amber-950/40 border border-amber-500/30 text-[11px] text-amber-900 flex items-start gap-2">
                 <Info className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>
-                  Please return the physical component to Lab Cabinet (
-                  {selectedReq.component_name}) for physical faculty
-                  verification.
+                  Your return stays linked to original request{" "}
+                  <strong className="font-mono">{selectedReq.request_code}</strong>. Stock increases only after faculty/admin approval.
                 </span>
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-2">
                 <button
                   type="button"
+                  disabled={isSubmitting}
                   onClick={() => setSelectedReq(null)}
-                  className="px-4 py-2 text-gray-700 hover:text-black"
+                  className="px-4 py-2 text-gray-700 hover:text-black disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold "
+                  disabled={isSubmitting}
+                  className="px-5 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold disabled:opacity-50"
                 >
-                  Request Return
+                  {isSubmitting ? "Submitting..." : "Submit Return Request"}
                 </button>
               </div>
             </form>

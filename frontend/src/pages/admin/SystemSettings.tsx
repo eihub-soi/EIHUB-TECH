@@ -1,29 +1,114 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Settings, Shield, Database, Bell, Save, Lock } from "lucide-react";
+import { Shield, Database, Save, RefreshCw, AlertCircle } from "lucide-react";
+import { apiRequest } from "../../utils/api";
+import { formatTimestamp } from "../../utils/timestamp";
+import { useAuth } from "../../contexts/AuthContext";
+import { AcademicSettingsPanels } from "../../components/common/AcademicSettingsPanels";
 
 export const SystemSettings: React.FC = () => {
+  const { user } = useAuth();
+  const isAdmin = (user?.role || "").toLowerCase() === "admin" || (user as any)?.is_platform_admin;
   const [maxBorrowDays, setMaxBorrowDays] = useState(14);
   const [maxItemsPerStudent, setMaxItemsPerStudent] = useState(3);
   const [autoApproveConsumables, setAutoApproveConsumables] = useState(true);
   const [emailAlerts, setEmailAlerts] = useState(true);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  const handleSaveSettings = (e: React.FormEvent) => {
+  const loadSettings = useCallback(async () => {
+    setIsLoading(true);
+    setLoadError(null);
+    try {
+      const data = await apiRequest("/api/system-settings");
+      if (data) {
+        setMaxBorrowDays(Number(data.max_borrow_days ?? 14));
+        setMaxItemsPerStudent(Number(data.max_items_per_student ?? 3));
+        setAutoApproveConsumables(Boolean(data.auto_approve_consumables ?? true));
+        setEmailAlerts(Boolean(data.email_alerts ?? true));
+        setUpdatedAt(data.updated_at || null);
+      }
+    } catch (err: any) {
+      setLoadError(err?.message || "Failed to load system settings from Cloudflare D1");
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSettings();
+  }, [loadSettings]);
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    toast.success("System laboratory settings updated successfully!");
+    if (isSaving) return;
+    setIsSaving(true);
+    try {
+      const saved = await apiRequest("/api/system-settings", {
+        method: "PUT",
+        body: JSON.stringify({
+          max_borrow_days: maxBorrowDays,
+          max_items_per_student: maxItemsPerStudent,
+          auto_approve_consumables: autoApproveConsumables,
+          email_alerts: emailAlerts,
+        }),
+      });
+      if (!saved) {
+        throw new Error("Database did not confirm settings update.");
+      }
+      setMaxBorrowDays(Number(saved.max_borrow_days ?? maxBorrowDays));
+      setMaxItemsPerStudent(Number(saved.max_items_per_student ?? maxItemsPerStudent));
+      setAutoApproveConsumables(Boolean(saved.auto_approve_consumables ?? autoApproveConsumables));
+      setEmailAlerts(Boolean(saved.email_alerts ?? emailAlerts));
+      setUpdatedAt(saved.updated_at || new Date().toISOString());
+      toast.success("System laboratory settings saved to database.");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to save system settings");
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
     <div className="max-w-4xl space-y-6">
-      <div>
-        <h1 className="text-2xl font-extrabold text-black tracking-tight">
-          System Settings
-        </h1>
-        <p className="text-xs text-gray-700 mt-0.5">
-          Configure institutional laboratory policies, auto-approvals, and D1
-          integration
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-extrabold text-black tracking-tight">
+            System Settings
+          </h1>
+          <p className="text-xs text-gray-700 mt-0.5">
+            Configure institutional laboratory policies stored persistently in Cloudflare D1
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void loadSettings()}
+          disabled={isLoading || isSaving}
+          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-[#111827]/12 hover:bg-[#ECEFF3] text-xs font-medium text-[#111827] transition-colors disabled:opacity-50 self-start sm:self-auto"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} aria-hidden="true" />
+          <span>{isLoading ? "Loading..." : "Reload Settings"}</span>
+        </button>
       </div>
+
+      {loadError && (
+        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-[#DC2626] flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            {loadError}
+          </span>
+          <button
+            type="button"
+            onClick={() => void loadSettings()}
+            className="font-semibold underline hover:no-underline shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       <form onSubmit={handleSaveSettings} className="space-y-6">
         {/* Borrowing Policies */}
@@ -35,28 +120,36 @@ export const SystemSettings: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div>
-              <label className="block text-black font-semibold mb-1">
+              <label htmlFor="max-borrow-days" className="block text-black font-semibold mb-1">
                 Max Borrow Duration (Days)
               </label>
               <input
+                id="max-borrow-days"
                 type="number"
+                min={1}
+                max={365}
+                disabled={isLoading || isSaving}
                 value={maxBorrowDays}
                 onChange={(e) =>
-                  setMaxBorrowDays(parseInt(e.target.value) || 14)
+                  setMaxBorrowDays(Math.max(1, parseInt(e.target.value, 10) || 14))
                 }
                 className="w-full px-3 py-2 rounded-xl glass-input text-black font-bold"
               />
             </div>
 
             <div>
-              <label className="block text-black font-semibold mb-1">
+              <label htmlFor="max-items-per-student" className="block text-black font-semibold mb-1">
                 Max Items per Student Request
               </label>
               <input
+                id="max-items-per-student"
                 type="number"
+                min={1}
+                max={50}
+                disabled={isLoading || isSaving}
                 value={maxItemsPerStudent}
                 onChange={(e) =>
-                  setMaxItemsPerStudent(parseInt(e.target.value) || 3)
+                  setMaxItemsPerStudent(Math.max(1, parseInt(e.target.value, 10) || 3))
                 }
                 className="w-full px-3 py-2 rounded-xl glass-input text-black font-bold"
               />
@@ -67,6 +160,7 @@ export const SystemSettings: React.FC = () => {
             <label className="flex items-center gap-3 cursor-pointer">
               <input
                 type="checkbox"
+                disabled={isLoading || isSaving}
                 checked={autoApproveConsumables}
                 onChange={(e) => setAutoApproveConsumables(e.target.checked)}
                 className="w-4 h-4 rounded text-blue-900 bg-white border-[#E5E7EB]"
@@ -79,6 +173,7 @@ export const SystemSettings: React.FC = () => {
             <label className="flex items-center gap-3 cursor-pointer">
               <input
                 type="checkbox"
+                disabled={isLoading || isSaving}
                 checked={emailAlerts}
                 onChange={(e) => setEmailAlerts(e.target.checked)}
                 className="w-4 h-4 rounded text-blue-900 bg-white border-[#E5E7EB]"
@@ -99,30 +194,34 @@ export const SystemSettings: React.FC = () => {
 
           <div className="p-4 rounded-2xl bg-white border border-white/5 space-y-2 text-xs">
             <div className="flex items-center justify-between">
-              <span className="text-gray-700">Connection Mode:</span>
+              <span className="text-gray-700">Authoritative Persistence:</span>
               <span className="font-bold text-emerald-900">
-                Live Mock Engine & D1 Dual Sync Ready
+                Cloudflare D1 (Backend API Confirmed)
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-gray-700">Cloudflare D1 Atomic Locking:</span>
-              <span className="font-bold text-indigo-900">
-                ACTIVE (Constraint Isolation)
+              <span className="text-gray-700">Last Saved to D1:</span>
+              <span className="font-mono font-semibold text-indigo-900 tabular-nums">
+                {updatedAt ? formatTimestamp(updatedAt) : "Default Policy"}
               </span>
             </div>
-
           </div>
         </div>
 
         <div className="flex justify-end">
           <button
             type="submit"
-            className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-xs sm:text-sm transition-colors"
+            disabled={isLoading || isSaving || !isAdmin}
+            title={!isAdmin ? "Only Admins can update laboratory borrowing policies" : undefined}
+            className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-xs sm:text-sm transition-colors disabled:opacity-50"
           >
-            <Save className="w-4 h-4" /> Save System Settings
+            <Save className="w-4 h-4" /> {isSaving ? "Saving..." : "Save System Settings"}
           </button>
         </div>
       </form>
+
+      {/* Centralized Department & Academic Year Management (Admin & Faculty) */}
+      <AcademicSettingsPanels />
     </div>
   );
 };

@@ -1,7 +1,68 @@
 export type UserRole = "student" | "faculty" | "admin";
 
 export type RequestStatus =
-  "pending" | "approved" | "rejected" | "returned" | "overdue";
+  | "pending"
+  | "approved"
+  | "partially-returned"
+  | "return-pending"
+  | "rejected"
+  | "returned"
+  | "overdue"
+  | "return-requested"
+  | "return_requested"
+  | "return-approved"
+  | "return-rejected";
+
+export interface RequestItem {
+  id: string;
+  request_id: string;
+  component_id: string;
+  component_name?: string;
+  component_category?: string;
+  component_image?: string | null;
+  available_stock?: number;
+  requested_qty: number;
+  approved_qty: number;
+  returned_qty: number;
+  pending_return_qty?: number;
+  outstanding_qty?: number;
+  status: string;
+  remarks?: string;
+  reviewed_by?: string;
+  reviewed_at?: string;
+}
+
+export interface ReturnRequestItem {
+  id: string;
+  return_request_id: string;
+  request_item_id: string;
+  component_id: string;
+  component_name?: string;
+  component_category?: string;
+  component_image?: string | null;
+  return_qty: number;
+  approved_qty?: number;
+  issued_qty?: number;
+  previously_returned_qty?: number;
+  outstanding_qty?: number;
+}
+
+export interface ReturnRequestRecord {
+  id: string;
+  return_code: string;
+  original_request_id: string;
+  original_request_code: string;
+  student_id: string;
+  status: string;
+  condition?: string;
+  student_remarks?: string;
+  faculty_remarks?: string;
+  reviewed_by?: string;
+  reviewed_by_name?: string | null;
+  reviewed_at?: string;
+  submitted_at: string;
+  items?: ReturnRequestItem[];
+}
 
 export type ComponentCategory = string;
 
@@ -75,12 +136,31 @@ export interface BorrowRequest {
   expected_return_at: string;
   return_requested_at?: string;
   returned_at?: string;
+  return_reviewed_by?: string;
+  return_reviewed_by_name?: string;
+  return_status?: string;
   return_condition?: string;
   return_description?: string;
   return_missing_details?: string;
   return_damaged_details?: string;
   return_remarks?: string;
   created_at: string;
+  items?: RequestItem[];
+  return_history?: ReturnRequestRecord[];
+  total_items?: number;
+  is_multi_item?: boolean;
+  total_requested_qty?: number;
+  total_approved_qty?: number;
+  total_returned_qty?: number;
+  total_outstanding_qty?: number;
+  total_pending_return_qty?: number;
+  is_partial_return_record?: boolean;
+  return_code?: string;
+  original_request_id?: string;
+  original_request_code?: string;
+  return_record_id?: string;
+  return_record_status?: string;
+  return_items?: ReturnRequestItem[];
 }
 
 export interface PurchaseOrder {

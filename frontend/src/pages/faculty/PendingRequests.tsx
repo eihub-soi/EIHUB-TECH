@@ -9,8 +9,9 @@ import {
 } from "../../utils/timestamp";
 import { BorrowRequest } from "../../types";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
+import { RequestDetailsModal } from "../../components/common/RequestDetailsModal";
 import { toast } from "sonner";
-import { Search, Check, X, Clock, CheckCircle2 } from "lucide-react";
+import { Search, Check, X, Clock, CheckCircle2, Eye } from "lucide-react";
 
 const parsePurpose = (purposeStr: string) => {
   if (!purposeStr)
@@ -78,9 +79,19 @@ export const PendingRequests: React.FC = () => {
   const [requests, setRequests] = useState<BorrowRequest[]>(
     mockEngine.getRequests(),
   );
+
+  React.useEffect(() => {
+    setRequests(mockEngine.getRequests());
+    mockEngine.syncWithD1(true);
+    const unsub = mockEngine.subscribe(() => {
+      setRequests(mockEngine.getRequests());
+    });
+    return unsub;
+  }, []);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedReqForReject, setSelectedReqForReject] =
     useState<BorrowRequest | null>(null);
+  const [detailReq, setDetailReq] = useState<BorrowRequest | null>(null);
   const [rejectionReason, setRejectionReason] = useState(
     "Stock allocated for advanced research lab session",
   );
@@ -101,7 +112,12 @@ export const PendingRequests: React.FC = () => {
         (r.student_name &&
           r.student_name.toLowerCase().includes(searchQuery.toLowerCase())) ||
         (r.component_name &&
-          r.component_name.toLowerCase().includes(searchQuery.toLowerCase()))),
+          r.component_name.toLowerCase().includes(searchQuery.toLowerCase())) ||
+        Boolean(
+          r.items?.some((it) =>
+            (it.component_name || "").toLowerCase().includes(searchQuery.toLowerCase()),
+          ),
+        )),
   );
 
   const [approvalDialog, setApprovalDialog] = useState<{
@@ -154,17 +170,22 @@ export const PendingRequests: React.FC = () => {
         );
       } else {
         let approvedCount = 0;
-        await Promise.all(
-          pendingRequests.map(async (req) => {
-            try {
-              await mockEngine.approveBorrowRequest(req.id, user?.id || "usr-faculty-1", note);
-              approvedCount++;
-            } catch {
-              // Skip failed individual items
-            }
-          }),
-        );
-        toast.success(`Approved ${approvedCount} of ${pendingRequests.length} pending requests.`);
+        let failedCount = 0;
+        for (const req of pendingRequests) {
+          try {
+            await mockEngine.approveBorrowRequest(req.id, user?.id || "usr-faculty-1", note);
+            approvedCount++;
+          } catch {
+            failedCount++;
+          }
+        }
+        if (approvedCount > 0 && failedCount === 0) {
+          toast.success(`Approved ${approvedCount} of ${pendingRequests.length} pending requests.`);
+        } else if (approvedCount > 0) {
+          toast.warning(`Approved ${approvedCount} requests; ${failedCount} failed (insufficient stock or already processed).`);
+        } else {
+          toast.error("Failed to approve pending requests in database.");
+        }
       }
       setRequests(mockEngine.getRequests());
       setApprovalDialog(null);
@@ -272,16 +293,20 @@ export const PendingRequests: React.FC = () => {
                           )}
                           <div>
                             <p className="font-semibold text-black">
-                              {req.component_name}
+                              {req.items && req.items.length > 1
+                                ? `${req.items[0].component_name || req.component_name} (+${req.items.length - 1} more)`
+                                : req.component_name}
                             </p>
                             <p className="text-[10px] text-gray-700">
-                              {req.component_category}
+                              {req.items && req.items.length > 1
+                                ? `${req.items.length} components`
+                                : req.component_category}
                             </p>
                           </div>
                         </div>
                       </td>
                       <td className="py-4 px-6 font-extrabold text-indigo-900">
-                        {req.quantity}
+                        {req.total_requested_qty ?? req.quantity}
                       </td>
                       <td className="py-4 px-6 text-black max-w-xs">
                         {rowDetails.purpose || req.purpose}
@@ -297,6 +322,13 @@ export const PendingRequests: React.FC = () => {
                       </td>
                       <td className="py-4 px-6 text-center">
                         <div className="flex items-center justify-center gap-2">
+                          <button
+                            onClick={() => setDetailReq(req)}
+                            disabled={isProcessing}
+                            className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#ECEFF3] text-[#0B1F4A] font-bold text-xs flex items-center gap-1 border border-[#0B1F4A]/20 transition-all disabled:opacity-50"
+                          >
+                            <Eye className="w-3.5 h-3.5" /> View Details
+                          </button>
                           <button
                             onClick={() => handleApprove(req)}
                             disabled={isProcessing}
@@ -388,6 +420,14 @@ export const PendingRequests: React.FC = () => {
         isSubmitting={isProcessing}
         onCancel={() => setApprovalDialog(null)}
         onConfirm={handleConfirmApprovalDialog}
+      />
+
+      <RequestDetailsModal
+        request={detailReq}
+        onClose={() => setDetailReq(null)}
+        canReview={true}
+        reviewerId={user?.id || "usr-faculty-1"}
+        onActionCompleted={() => setRequests(mockEngine.getRequests())}
       />
     </div>
   );

@@ -42,71 +42,60 @@ export const VerifyReceipt: React.FC = () => {
       setError(null);
 
       try {
-        // 1. Look up locally first in mockEngine
-        let req = mockEngine
-          .getRequests()
-          .find(
-            (r) => r.request_code.toLowerCase() === requestCode.toLowerCase(),
-          );
+        let req: BorrowRequest | undefined;
 
-        // Helper to check if a string is a UUID
-        const isUUID = (str: string): boolean => {
-          const uuidPattern =
-            /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
-          return uuidPattern.test(str);
-        };
-
-        let lookupCode = requestCode;
-        let isShortCode = false;
-        if (requestCode.toLowerCase().startsWith("req-")) {
-          lookupCode = requestCode.slice(4);
-          isShortCode = true;
+        // 1. Always query live backend verification API first (database is the source of truth)
+        try {
+          const headers: Record<string, string> = {};
+          if (firebaseAuth?.currentUser) {
+            const authHeaders = await getAuthHeaders();
+            if (authHeaders.Authorization) {
+              headers.Authorization = authHeaders.Authorization;
+            }
+          }
+          const response = await fetch(buildApiUrl(`/api/requests/verify/${encodeURIComponent(requestCode)}`), {
+            headers,
+          });
+          if (response.ok) {
+            const rawData = await response.json();
+            req = {
+              id: rawData.id,
+              request_code: rawData.request_code,
+              verification_token: rawData.verification_token,
+              student_id: rawData.student_id || "",
+              student_name: rawData.student_name || "Protected (Sign in to view)",
+              student_register_no: rawData.student_register_no || "Protected",
+              student_email: rawData.student_email || "Protected",
+              component_id: rawData.component_id || "",
+              component_name: rawData.component_name,
+              component_category: rawData.component_category,
+              component_image: rawData.component_image,
+              quantity: rawData.quantity,
+              purpose: rawData.purpose || "Protected (Sign in to view)",
+              status: rawData.status,
+              approved_by: rawData.approved_by,
+              approved_by_name: rawData.approved_by_name,
+              rejection_reason: rawData.rejection_reason,
+              requested_at: rawData.requested_at,
+              approved_at: rawData.approved_at,
+              expected_return_at: rawData.expected_return_at || rawData.requested_at,
+              returned_at: rawData.returned_at,
+              return_condition: "Good / Fully Functional",
+              created_at: rawData.created_at || rawData.requested_at,
+              items: rawData.items,
+            };
+          }
+        } catch (fetchErr) {
+          console.error("Failed to query public verification endpoint:", fetchErr);
         }
 
-        // 2. If not found, try querying public API (include auth header if signed in for full details)
-        if (!req) {
-          try {
-            const headers: Record<string, string> = {};
-            if (firebaseAuth?.currentUser) {
-              const authHeaders = await getAuthHeaders();
-              if (authHeaders.Authorization) {
-                headers.Authorization = authHeaders.Authorization;
-              }
-            }
-            const response = await fetch(buildApiUrl(`/api/requests/verify/${encodeURIComponent(requestCode)}`), {
-              headers,
-            });
-            if (response.ok) {
-              const rawData = await response.json();
-              req = {
-                id: rawData.id,
-                request_code: rawData.request_code,
-                verification_token: rawData.verification_token,
-                student_id: rawData.student_id || "",
-                student_name: rawData.student_name || "Protected (Sign in to view)",
-                student_register_no: rawData.student_register_no || "Protected",
-                student_email: rawData.student_email || "Protected",
-                component_id: rawData.component_id || "",
-                component_name: rawData.component_name,
-                component_category: rawData.component_category,
-                component_image: rawData.component_image,
-                quantity: rawData.quantity,
-                purpose: rawData.purpose || "Protected (Sign in to view)",
-                status: rawData.status,
-                approved_by: rawData.approved_by,
-                approved_by_name: rawData.approved_by_name,
-                rejection_reason: rawData.rejection_reason,
-                requested_at: rawData.requested_at,
-                approved_at: rawData.approved_at,
-                expected_return_at: rawData.expected_return_at || rawData.requested_at,
-                returned_at: rawData.returned_at,
-                return_condition: "Good / Fully Functional",
-                created_at: rawData.created_at || rawData.requested_at,
-              };
-            }
-          } catch (fetchErr) {
-            console.error("Failed to query public verification endpoint:", fetchErr);
-          }
+        // 2. Dev-only mock fallback when VITE_ENABLE_MOCK_ENGINE === "true"
+        if (!req && mockEngine.isMockEnabled()) {
+          req = mockEngine
+            .getRequests()
+            .find(
+              (r) => r.request_code.toLowerCase() === requestCode.toLowerCase(),
+            );
         }
 
         if (req) {

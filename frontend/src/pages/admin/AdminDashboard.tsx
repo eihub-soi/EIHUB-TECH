@@ -5,6 +5,7 @@ import { formatTimeOnly } from "../../utils/timestamp";
 import { mockEngine } from "../../services/mockEngine";
 import { normalizeSystemOverviewResponse } from "../../utils/apiResponse";
 import { StatCard } from "../../components/common/StatCard";
+import { ReturnRequestsPanel } from "../../components/common/ReturnRequestsPanel";
 import {
   LineChart,
   Line,
@@ -30,12 +31,19 @@ import {
 } from "lucide-react";
 
 import { apiRequest } from "../../utils/api";
+import { getCachedAdminProfiles } from "../../services/adminProfilesCache";
 
 export const AdminDashboard: React.FC = () => {
   const { user, isLoading: isAuthLoading } = useAuth();
   const navigate = useNavigate();
 
   const [systemOverviewData, setSystemOverviewData] = React.useState<{ day: string; users: number; requests: number }[]>([]);
+  const [overviewUserCounts, setOverviewUserCounts] = React.useState<{
+    totalUsers: number;
+    totalStudents: number;
+    totalFaculty: number;
+    totalAdmins: number;
+  } | null>(null);
   const [isLoading, setIsLoading] = React.useState<boolean>(true);
   const [isReconnecting, setIsReconnecting] = React.useState<boolean>(false);
 
@@ -50,6 +58,14 @@ export const AdminDashboard: React.FC = () => {
         setSystemOverviewData(formatted);
         setIsReconnecting(false);
       }
+      if (response && typeof response.totalUsers === "number") {
+        setOverviewUserCounts({
+          totalUsers: response.totalUsers,
+          totalStudents: Number(response.totalStudents ?? 0),
+          totalFaculty: Number(response.totalFaculty ?? 0),
+          totalAdmins: Number(response.totalAdmins ?? 0),
+        });
+      }
     } catch {
       setIsReconnecting(true);
     } finally {
@@ -59,19 +75,44 @@ export const AdminDashboard: React.FC = () => {
     }
   }, []);
 
+  const [, setSyncTick] = React.useState(0);
+
   React.useEffect(() => {
     if (!isAuthLoading && user) {
       fetchOverview(true);
+      mockEngine.syncWithD1(false);
+
+      const unsubscribe = mockEngine.subscribe(() => {
+        setSyncTick((t) => t + 1);
+      });
 
       const interval = setInterval(() => {
         fetchOverview(false);
       }, 30000);
 
-      return () => clearInterval(interval);
+      return () => {
+        unsubscribe();
+        clearInterval(interval);
+      };
     }
   }, [fetchOverview, isAuthLoading, user]);
 
   const stats = mockEngine.getSystemStats();
+  const syncState = mockEngine.getSyncState();
+  const cachedProfiles = getCachedAdminProfiles((user as any)?.tenant_id || "default")?.items ?? null;
+  const resolvedUsers = overviewUserCounts ?? (cachedProfiles && cachedProfiles.length > 0
+    ? {
+        totalUsers: cachedProfiles.length,
+        totalStudents: cachedProfiles.filter((p) => p.role === "student").length,
+        totalFaculty: cachedProfiles.filter((p) => p.role === "faculty").length,
+        totalAdmins: cachedProfiles.filter((p) => p.role === "admin").length,
+      }
+    : {
+        totalUsers: stats.totalUsers,
+        totalStudents: stats.totalStudents,
+        totalFaculty: stats.totalFaculty,
+        totalAdmins: stats.totalAdmins,
+      });
 
   const components = mockEngine.getComponents();
   const totalCategories = new Set(components.map((c) => c.category)).size;
@@ -164,32 +205,49 @@ export const AdminDashboard: React.FC = () => {
         </div>
       </div>
 
+      {/* Sync error banner with retry */}
+      {(isReconnecting || syncState.lastSyncError) && (
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-3 text-xs text-rose-800">
+          <span>{syncState.lastSyncError || "Unable to refresh live overview metrics from the database."}</span>
+          <button
+            type="button"
+            onClick={() => {
+              fetchOverview(true);
+              mockEngine.syncWithD1(true);
+            }}
+            className="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-semibold shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* KPI Cards Grid matching reference UI preview */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           title="Total Users"
-          value={stats.totalUsers}
+          value={resolvedUsers.totalUsers}
           subtitle="Registered accounts"
           icon={Users}
           roleTheme="admin"
         />
         <StatCard
           title="Students"
-          value={stats.totalStudents}
+          value={resolvedUsers.totalStudents}
           subtitle="Active student access"
           icon={GraduationCap}
           roleTheme="admin"
         />
         <StatCard
           title="Faculty"
-          value={stats.totalFaculty}
+          value={resolvedUsers.totalFaculty}
           subtitle="Approved lab supervisors"
           icon={Briefcase}
           roleTheme="admin"
         />
         <StatCard
           title="Admins"
-          value={stats.totalAdmins}
+          value={resolvedUsers.totalAdmins}
           subtitle="Full access administrators"
           icon={Shield}
           roleTheme="admin"
@@ -363,6 +421,14 @@ export const AdminDashboard: React.FC = () => {
 
         </div>
       </div>
+
+      {/* Live Student Return Requests Queue */}
+      <ReturnRequestsPanel
+        mode="admin"
+        title="Student Return Requests"
+        subtitle="View all student-submitted return requests across the institution, filter by status, review remarks, and verify restocking"
+        compactHeader
+      />
     </div>
   );
 };

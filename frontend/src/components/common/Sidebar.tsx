@@ -30,7 +30,7 @@ interface NavItem {
   to: string;
   label: string;
   icon: LucideIcon;
-  badgeKey?: "unreadNotifs" | "pendingRequests";
+  badgeKey?: "unreadNotifs" | "pendingRequests" | "pendingReturns";
 }
 
 const NAV_BY_ROLE: Record<"student" | "faculty" | "admin", NavItem[]> = {
@@ -47,11 +47,12 @@ const NAV_BY_ROLE: Record<"student" | "faculty" | "admin", NavItem[]> = {
   faculty: [
     { to: "/faculty/dashboard", label: "Dashboard", icon: LayoutDashboard },
     { to: "/faculty/pending-requests", label: "Pending Requests", icon: ClipboardList, badgeKey: "pendingRequests" },
-    { to: "/faculty/return-approvals", label: "Return Approvals", icon: RotateCcw },
+    { to: "/faculty/return-approvals", label: "Return Approvals", icon: RotateCcw, badgeKey: "pendingReturns" },
     { to: "/faculty/approval-history", label: "Approval History", icon: History },
     { to: "/faculty/inventory", label: "Inventory", icon: Boxes },
     { to: "/faculty/purchases", label: "Stock Purchases", icon: ShoppingBag },
     { to: "/faculty/reports", label: "Reports", icon: FileText },
+    { to: "/faculty/settings", label: "Settings", icon: Settings },
     { to: "/faculty/profile", label: "Profile", icon: User },
   ],
   admin: [
@@ -60,7 +61,7 @@ const NAV_BY_ROLE: Record<"student" | "faculty" | "admin", NavItem[]> = {
     { to: "/admin/inventory", label: "Inventory Management", icon: Boxes },
     { to: "/admin/purchases", label: "Stock Purchases", icon: ShoppingBag },
     { to: "/admin/pending-requests", label: "Pending Requests", icon: ClipboardList, badgeKey: "pendingRequests" },
-    { to: "/admin/return-approvals", label: "Return Approvals", icon: RotateCcw },
+    { to: "/admin/return-approvals", label: "Return Approvals", icon: RotateCcw, badgeKey: "pendingReturns" },
     { to: "/admin/approval-history", label: "Approval History", icon: History },
     { to: "/admin/reports", label: "Reports & Analytics", icon: FileText },
     { to: "/admin/settings", label: "System Settings", icon: Settings },
@@ -81,6 +82,17 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
 
   const requests = mockEngine.getRequests();
   const pendingRequestsCount = requests.filter((r) => r.status === "pending").length;
+  const pendingReturnsCount = requests.filter(
+    (r) =>
+      r.status === "return-requested" ||
+      r.status === "return_requested" ||
+      (Boolean(r.return_requested_at) &&
+        !r.returned_at &&
+        r.status !== "returned" &&
+        r.status !== "return-approved" &&
+        r.status !== "return-rejected" &&
+        r.status !== "rejected"),
+  ).length;
   const notifications = user ? mockEngine.getNotifications(user.id) : [];
   const unreadNotifsCount = notifications.filter((n) => !n.is_read).length;
 
@@ -90,6 +102,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   const badges = {
     unreadNotifs: unreadNotifsCount,
     pendingRequests: pendingRequestsCount,
+    pendingReturns: pendingReturnsCount,
   };
 
   const getNavLinkClass = (isActive: boolean) =>
@@ -139,7 +152,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                 {badgeCount > 0 && (
                   <span
                     className={`px-1.5 py-0.5 rounded-md text-[11px] font-mono font-semibold tabular-nums shrink-0 ${
-                      item.badgeKey === "pendingRequests"
+                      item.badgeKey === "pendingRequests" || item.badgeKey === "pendingReturns"
                         ? "bg-amber-100 text-[#B45309]"
                         : "bg-[#EFF6FF] text-[#1D4ED8]"
                     }`}

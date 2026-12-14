@@ -28,6 +28,15 @@ export const InventoryManagement: React.FC = () => {
   const [components, setComponents] = useState<ComponentItem[]>(
     mockEngine.getComponents(),
   );
+
+  React.useEffect(() => {
+    setComponents(mockEngine.getComponents());
+    mockEngine.syncWithD1(true);
+    const unsub = mockEngine.subscribe(() => {
+      setComponents(mockEngine.getComponents());
+    });
+    return unsub;
+  }, []);
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
   const [locationFilter, setLocationFilter] = useState<string>("All");
@@ -262,7 +271,14 @@ export const InventoryManagement: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5 text-xs">
-              {filteredComponents.map((comp) => (
+              {filteredComponents.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-gray-600">
+                    No inventory components found matching your filter.
+                  </td>
+                </tr>
+              ) : (
+              filteredComponents.map((comp) => (
                 <tr key={comp.id} className="hover:bg-white transition-colors">
                   <td className="py-4 px-6">
                     <div className="flex items-center gap-3">
@@ -334,7 +350,8 @@ export const InventoryManagement: React.FC = () => {
                     </div>
                   </td>
                 </tr>
-              ))}
+              ))
+              )}
             </tbody>
           </table>
         </div>

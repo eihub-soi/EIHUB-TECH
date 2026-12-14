@@ -156,6 +156,7 @@ export const AppRoutes: React.FC = () => {
           <Route path="reports" element={<ReportsAnalytics />} />
           <Route path="reports/email" element={<EmailSendingPage />} />
           <Route path="imports" element={<ImportManager />} />
+          <Route path="settings" element={<SystemSettings />} />
           <Route path="profile" element={<StudentProfile />} />
         </Route>
 
@@ -182,6 +183,7 @@ export const AppRoutes: React.FC = () => {
           <Route path="settings" element={<SystemSettings />} />
           <Route path="website" element={<TenantWebsiteManager />} />
           <Route path="imports" element={<ImportManager />} />
+          <Route path="settings" element={<SystemSettings />} />
           <Route path="profile" element={<StudentProfile />} />
         </Route>
 

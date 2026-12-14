@@ -19,6 +19,16 @@ export const StudentNotifications: React.FC = () => {
   const [notifications, setNotifications] = useState<NotificationItem[]>(
     user ? mockEngine.getNotifications(user.id) : [],
   );
+
+  React.useEffect(() => {
+    if (!user) return;
+    setNotifications(mockEngine.getNotifications(user.id));
+    mockEngine.syncWithD1(true);
+    const unsub = mockEngine.subscribe(() => {
+      setNotifications(mockEngine.getNotifications(user.id));
+    });
+    return unsub;
+  }, [user?.id]);
   const [filter, setFilter] = useState<"All" | "Unread">("All");
 
   const sortedNotifs = [...notifications].sort((a, b) => {
@@ -32,20 +42,28 @@ export const StudentNotifications: React.FC = () => {
     (n) => filter === "All" || !n.is_read,
   );
 
-  const handleMarkAsRead = (id: string) => {
-    mockEngine.markNotificationAsRead(id);
-    if (user) {
-      setNotifications(mockEngine.getNotifications(user.id));
+  const handleMarkAsRead = async (id: string) => {
+    try {
+      await mockEngine.markNotificationAsRead(id);
+      if (user) {
+        setNotifications(mockEngine.getNotifications(user.id));
+      }
+      toast.success("Notification marked as read");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to update notification in database");
     }
-    toast.success("Notification marked as read");
   };
 
-  const handleMarkAllRead = () => {
-    notifications.forEach((n) => mockEngine.markNotificationAsRead(n.id));
-    if (user) {
-      setNotifications(mockEngine.getNotifications(user.id));
+  const handleMarkAllRead = async () => {
+    try {
+      await mockEngine.markAllNotificationsAsRead();
+      if (user) {
+        setNotifications(mockEngine.getNotifications(user.id));
+      }
+      toast.success("All notifications marked as read");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to mark all notifications as read");
     }
-    toast.success("All notifications marked as read");
   };
 
   return (

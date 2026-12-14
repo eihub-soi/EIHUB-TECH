@@ -94,7 +94,7 @@ export const ReportsAnalytics: React.FC = () => {
     setRawComponents(mockEngine.getComponents());
     setRawRequests(mockEngine.getRequests());
 
-    mockEngine.syncWithD1();
+    mockEngine.syncWithD1(true);
 
     const unsubscribe = mockEngine.subscribe(() => {
       setRawComponents(mockEngine.getComponents());
@@ -129,19 +129,42 @@ export const ReportsAnalytics: React.FC = () => {
   const requests = filterByDate(rawRequests, "requested_at");
 
   const components = filteredComps.map((c) => {
+    const total = Number(c.total_stock ?? 0);
+    if (typeof c.available_stock === "number" && Number.isFinite(c.available_stock)) {
+      const avail = Math.max(0, Math.min(total, c.available_stock));
+      const borrowed =
+        typeof c.borrowed_stock === "number" && Number.isFinite(c.borrowed_stock)
+          ? Math.max(0, c.borrowed_stock)
+          : Math.max(0, total - avail);
+      return {
+        ...c,
+        total_stock: total,
+        borrowed_stock: borrowed,
+        available_stock: avail,
+      };
+    }
+
     const activeBorrowedQty = requests
       .filter(
         (r) =>
           r.component_id === c.id &&
-          r.status === "approved" &&
+          (r.status === "approved" ||
+            r.status === "overdue" ||
+            r.status === "partially-returned" ||
+            r.status === "return-pending" ||
+            r.status === "return-requested" ||
+            r.status === "return_requested" ||
+            r.status === "return-approved" ||
+            r.status === "return-rejected") &&
           !r.returned_at,
       )
       .reduce((acc, r) => acc + r.quantity, 0);
 
     return {
       ...c,
+      total_stock: total,
       borrowed_stock: activeBorrowedQty,
-      available_stock: Math.max(0, c.total_stock - activeBorrowedQty),
+      available_stock: Math.max(0, total - activeBorrowedQty),
     };
   });
 

@@ -46,6 +46,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  ChevronDown,
 } from "lucide-react";
 
 export const UserManagement: React.FC = () => {
@@ -112,11 +113,33 @@ export const UserManagement: React.FC = () => {
   });
   const [emailError, setEmailError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [deptOptions, setDeptOptions] = useState<Array<{ id: string; name: string }>>([]);
+  const [deptDropdownOpen, setDeptDropdownOpen] = useState(false);
+  const [deptDropdownSearch, setDeptDropdownSearch] = useState("");
 
   useEffect(() => {
     if (!showAddModal) {
       setShowPassword(false);
+      setDeptDropdownOpen(false);
+      setDeptDropdownSearch("");
     }
+  }, [showAddModal]);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest("/api/departments?active_only=true")
+      .then((res) => {
+        if (!active) return;
+        if (Array.isArray(res)) {
+          setDeptOptions(res.map((d: any) => ({ id: d.id, name: d.name })));
+        }
+      })
+      .catch(() => {
+        // Leave empty if unreachable
+      });
+    return () => {
+      active = false;
+    };
   }, [showAddModal]);
 
   const loadProfiles = React.useCallback(
@@ -142,7 +165,6 @@ export const UserManagement: React.FC = () => {
           fetcher: (query = "") => apiRequest(`/api/admin/profiles${query}`),
         });
         setProfiles(data);
-        localStorage.setItem("ei_hub_profiles_v2", JSON.stringify(data));
       } catch (e: any) {
         console.error("Error loading profiles from D1:", e);
         const msg = e?.message || "Failed to load user profiles";
@@ -261,6 +283,10 @@ export const UserManagement: React.FC = () => {
       return;
     }
     if (formData.role === "student") {
+      if (!formData.department.trim()) {
+        toast.error("Department selection is required for students");
+        return;
+      }
       if (!formData.roll_number.trim()) {
         toast.error("Student roll number is required");
         return;
@@ -270,9 +296,15 @@ export const UserManagement: React.FC = () => {
         return;
       }
     }
-    if (formData.role === "faculty" && !formData.faculty_id.trim()) {
-      toast.error("Faculty ID is required");
-      return;
+    if (formData.role === "faculty") {
+      if (!formData.department.trim()) {
+        toast.error("Department selection is required for faculty");
+        return;
+      }
+      if (!formData.faculty_id.trim()) {
+        toast.error("Faculty ID is required");
+        return;
+      }
     }
 
     try {
@@ -285,6 +317,7 @@ export const UserManagement: React.FC = () => {
           full_name: formData.full_name.trim(),
           role: formData.role,
           department: formData.department,
+          department_id: deptOptions.find((d) => d.name === formData.department)?.id || null,
           phone: formData.phone.trim(),
           mobile_number: formData.phone.trim(),
           register_number: formData.register_number || null,
@@ -317,31 +350,30 @@ export const UserManagement: React.FC = () => {
             is_active: result.user.is_active,
             username: result.user.username || "",
             avatar_url: editingUser.avatar_url,
-            created_at: editingUser.created_at,
-            updated_at: new Date().toISOString()
+            created_at: result.user.created_at || editingUser.created_at,
+            updated_at: result.user.updated_at || new Date().toISOString(),
           };
 
-          // 1. Update shared cache & localStorage profiles list
           const nextCached = upsertCachedAdminProfile(adminScope, updatedUser);
-          const currentProfiles = nextCached ?? mockEngine.getProfiles();
+          const currentProfiles = nextCached ?? profiles;
           if (!nextCached) {
             const idx = currentProfiles.findIndex((p) => p.id === updatedUser.id);
+            const updatedList = [...currentProfiles];
             if (idx !== -1) {
-              currentProfiles[idx] = updatedUser;
+              updatedList[idx] = updatedUser;
             } else {
-              currentProfiles.push(updatedUser);
+              updatedList.push(updatedUser);
             }
+            setProfiles(updatedList);
+          } else {
+            setProfiles(currentProfiles);
           }
-          setProfiles(currentProfiles);
-          localStorage.setItem("ei_hub_profiles_v2", JSON.stringify(currentProfiles));
 
-          // 2. If the edited user is the currently logged-in user, update AuthContext
           if (currentUser && currentUser.id === updatedUser.id) {
             setCurrentUser(updatedUser);
             localStorage.setItem("ei_hub_active_user_profile", JSON.stringify(updatedUser));
           }
 
-          // 3. Notify mockEngine subscribers (reloads users table and other active components)
           mockEngine.notify();
 
           toast.success(`Updated profile for ${updatedUser.full_name}`);
@@ -354,84 +386,82 @@ export const UserManagement: React.FC = () => {
         let firebaseUid = undefined;
 
         // 1. Provision user in Firebase Authentication using secondary isolated app connection
+        let createdTempUser: { delete: () => Promise<void> } | null = null;
+        let tempAppRef: any = null;
+        let tempAuthRef: any = null;
+
         if (isFirebaseConfigured) {
           const tempAppName = `temp-auth-create-${Date.now()}`;
-          let tempApp = null;
           try {
-            tempApp = initializeApp(firebaseConfig, tempAppName);
-            const tempAuth = getAuth(tempApp);
+            tempAppRef = initializeApp(firebaseConfig, tempAppName);
+            tempAuthRef = getAuth(tempAppRef);
 
             const finalCheck = validateEmail(formData.email);
             if (!finalCheck.isValid) {
               throw new Error(finalCheck.error);
             }
             const userCredential = await createUserWithEmailAndPassword(
-              tempAuth,
+              tempAuthRef,
               formData.email,
               formData.password,
             );
             if (userCredential.user) {
+              createdTempUser = userCredential.user;
               firebaseUid = userCredential.user.uid;
               profileId = firebaseUid; // Keep IDs consistent across Firebase & D1 database
-              console.log(
-                "[UserManagement] Created permanent user in Firebase Auth:",
-                firebaseUid,
-              );
-
-              // Sign out from the secondary connection to leave active Admin session untouched
-              await signOut(tempAuth);
             }
           } catch (firebaseErr: any) {
+            if (tempAppRef) {
+              try {
+                await deleteApp(tempAppRef);
+              } catch { }
+            }
             console.error(
               "[UserManagement] Firebase user creation failed:",
               firebaseErr,
             );
             throw new Error(`Firebase Auth Error: ${firebaseErr.message}`);
-          } finally {
-            if (tempApp) {
-              try {
-                await deleteApp(tempApp);
-              } catch (e) { }
-            }
           }
         }
 
-        // 2. If D1 Database is configured, insert credentials into the local credentials store
-        if (isD1Configured) {
-          try {
-            const { error: signUpError } = await d1.auth.signUp({
-              email: formData.email,
-              password: formData.password,
-            });
-            if (
-              signUpError &&
-              signUpError.message !== "User already exists" &&
-              !signUpError.message.includes("Please use Firebase Authentication")
-            ) {
-              console.error(
-                "[UserManagement] D1 auth creation warning:",
-                signUpError.message,
-              );
+        try {
+          // 2. Create the user profile row via backend /api/profiles/sync
+          await mockEngine.addProfile(
+            {
+              ...formData,
+              id: profileId,
+              firebase_uid: firebaseUid,
+              department_id: deptOptions.find((d) => d.name === formData.department)?.id,
+              avatar_url: getAvatarUrl({ role: formData.role }),
+              username: targetUsername,
+            } as any,
+            formData.password,
+          );
+          toast.success(
+            `Created new ${formData.role} user: ${formData.full_name}`,
+          );
+        } catch (syncErr) {
+          // Roll back Firebase Auth user if D1 profile persistence fails
+          if (createdTempUser) {
+            try {
+              await createdTempUser.delete();
+            } catch (rollbackErr) {
+              console.warn("[UserManagement] Firebase rollback failed:", rollbackErr);
             }
-          } catch (err) {
-            console.warn("[UserManagement] D1 auth signUp failed:", err);
+          }
+          throw syncErr;
+        } finally {
+          if (tempAuthRef) {
+            try {
+              await signOut(tempAuthRef);
+            } catch { }
+          }
+          if (tempAppRef) {
+            try {
+              await deleteApp(tempAppRef);
+            } catch { }
           }
         }
-
-        // 3. Create the user profile row via backend /api/profiles/sync
-        await mockEngine.addProfile(
-          {
-            ...formData,
-            id: profileId,
-            firebase_uid: firebaseUid,
-            avatar_url: getAvatarUrl({ role: formData.role }),
-            username: targetUsername,
-          },
-          formData.password,
-        );
-        toast.success(
-          `Created new ${formData.role} user: ${formData.full_name}`,
-        );
       }
 
       // Reload profiles from D1 database to reflect changes instantly on the UI
@@ -877,19 +907,77 @@ export const UserManagement: React.FC = () => {
                     <option value="admin">Admin</option>
                   </select>
                 </div>
-                <div>
+                <div className="relative">
                   <label className="block text-black font-semibold mb-1">
-                    Department
+                    Department{(formData.role === "student" || formData.role === "faculty") ? " *" : ""}
                   </label>
-                  <input
-                    type="text"
-                    value={formData.department || ""}
-                    onChange={(e) =>
-                      setFormData({ ...formData, department: e.target.value })
-                    }
-                    placeholder="Department"
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black"
-                  />
+                  <button
+                    type="button"
+                    onClick={() => setDeptDropdownOpen((prev) => !prev)}
+                    className="w-full px-3 py-2 rounded-xl glass-input text-black flex items-center justify-between gap-2 text-left"
+                  >
+                    <span className={formData.department ? "text-black truncate" : "text-gray-500"}>
+                      {formData.department || "Select Department"}
+                    </span>
+                    <ChevronDown className={`w-4 h-4 text-gray-600 shrink-0 transition-transform ${deptDropdownOpen ? "rotate-180" : ""}`} />
+                  </button>
+                  {deptDropdownOpen && (
+                    <div className="absolute z-50 mt-1 w-full rounded-xl bg-white border border-[#D1D5DB] shadow-lg overflow-hidden">
+                      <div className="p-2 border-b border-[#E5E7EB]">
+                        <input
+                          type="text"
+                          value={deptDropdownSearch}
+                          onChange={(e) => setDeptDropdownSearch(e.target.value)}
+                          placeholder="Search departments..."
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-[#D1D5DB] text-xs text-black focus:outline-none focus:border-[#0B1F4A]"
+                        />
+                      </div>
+                      <div className="max-h-48 overflow-y-auto divide-y divide-[#F3F4F6]">
+                        {formData.role === "admin" && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFormData({ ...formData, department: "" });
+                              setDeptDropdownOpen(false);
+                              setDeptDropdownSearch("");
+                            }}
+                            className="w-full text-left px-3 py-2 text-xs text-gray-500 hover:bg-[#F3F4F6]"
+                          >
+                            -- None / Administration --
+                          </button>
+                        )}
+                        {deptOptions
+                          .filter((d) =>
+                            d.name.toLowerCase().includes(deptDropdownSearch.trim().toLowerCase()),
+                          )
+                          .map((dept) => (
+                            <button
+                              key={dept.id}
+                              type="button"
+                              onClick={() => {
+                                setFormData({ ...formData, department: dept.name });
+                                setDeptDropdownOpen(false);
+                                setDeptDropdownSearch("");
+                              }}
+                              className={`w-full text-left px-3 py-2 text-xs hover:bg-[#EFF6FF] transition-colors ${
+                                formData.department === dept.name
+                                  ? "bg-[#EFF6FF] font-semibold text-[#0B1F4A]"
+                                  : "text-black"
+                              }`}
+                            >
+                              {dept.name}
+                            </button>
+                          ))}
+                        {deptOptions.filter((d) =>
+                          d.name.toLowerCase().includes(deptDropdownSearch.trim().toLowerCase()),
+                        ).length === 0 && (
+                          <div className="px-3 py-3 text-xs text-gray-500 text-center">
+                            No matching departments
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
 

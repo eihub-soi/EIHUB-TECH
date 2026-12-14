@@ -1072,6 +1072,39 @@ class SQLiteD1Client:
         This helper sets up test tables and columns directly and does NOT exercise migrations
         or seed migration history in schema_migrations.
         """
+        for _pre_alter in (
+            "ALTER TABLE requests ADD COLUMN verification_token VARCHAR(255)",
+            "ALTER TABLE requests ADD COLUMN request_code VARCHAR(255)",
+            "ALTER TABLE requests ADD COLUMN return_reviewed_by VARCHAR(255)",
+            "ALTER TABLE requests ADD COLUMN created_at VARCHAR(255)",
+            "ALTER TABLE profiles ADD COLUMN register_number VARCHAR(255)",
+            "ALTER TABLE profiles ADD COLUMN roll_number VARCHAR(255)",
+            "ALTER TABLE profiles ADD COLUMN institution VARCHAR(255)",
+            "ALTER TABLE profiles ADD COLUMN year_of_study VARCHAR(255)",
+            "ALTER TABLE profiles ADD COLUMN faculty_id VARCHAR(255)",
+            "ALTER TABLE profiles ADD COLUMN username VARCHAR(255)",
+            "ALTER TABLE profiles ADD COLUMN department_id VARCHAR(255)",
+            "ALTER TABLE profiles ADD COLUMN academic_year_id VARCHAR(255)",
+            "ALTER TABLE profiles ADD COLUMN updated_at VARCHAR(255)",
+            "ALTER TABLE profiles ADD COLUMN auth_sync_status VARCHAR(64)",
+            "ALTER TABLE purchase_orders ADD COLUMN component_category VARCHAR(255)",
+            "ALTER TABLE purchase_orders ADD COLUMN purchased_by VARCHAR(255)",
+            "ALTER TABLE purchase_orders ADD COLUMN purchased_by_name VARCHAR(255)",
+            "ALTER TABLE purchase_orders ADD COLUMN invoice_ref VARCHAR(255)",
+            "ALTER TABLE purchase_orders ADD COLUMN cabinet VARCHAR(255)",
+            "ALTER TABLE purchase_orders ADD COLUMN shelf VARCHAR(255)",
+            "ALTER TABLE purchase_orders ADD COLUMN created_at VARCHAR(255)",
+            "ALTER TABLE purchase_orders ADD COLUMN updated_at VARCHAR(255)",
+            "ALTER TABLE components ADD COLUMN sku VARCHAR(255)",
+            "ALTER TABLE components ADD COLUMN unit_cost REAL DEFAULT 0.0",
+            "ALTER TABLE components ADD COLUMN unit VARCHAR(50)",
+            "ALTER TABLE components ADD COLUMN created_at VARCHAR(255)",
+            "ALTER TABLE components ADD COLUMN updated_at VARCHAR(255)",
+        ):
+            try:
+                cursor.execute(_pre_alter)
+            except Exception:
+                pass
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_requests_verification_token ON requests(verification_token)")
         cursor.execute(
             "CREATE UNIQUE INDEX IF NOT EXISTS idx_requests_verification_token_unique "
@@ -1209,6 +1242,93 @@ class SQLiteD1Client:
                 host VARCHAR(255) NOT NULL,
                 expires_at INTEGER NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS request_items (
+                id VARCHAR(255) PRIMARY KEY,
+                tenant_id VARCHAR(64) NOT NULL DEFAULT 'tenant_kgisl_eihub',
+                request_id VARCHAR(255) NOT NULL,
+                component_id VARCHAR(255) NOT NULL,
+                requested_qty INTEGER NOT NULL,
+                approved_qty INTEGER NOT NULL DEFAULT 0,
+                returned_qty INTEGER NOT NULL DEFAULT 0,
+                status VARCHAR(64) NOT NULL DEFAULT 'pending',
+                remarks TEXT DEFAULT '',
+                reviewed_by VARCHAR(255),
+                reviewed_at VARCHAR(255),
+                created_at VARCHAR(255) NOT NULL,
+                updated_at VARCHAR(255) NOT NULL,
+                UNIQUE (request_id, component_id)
+            );
+            CREATE TABLE IF NOT EXISTS return_requests (
+                id VARCHAR(255) PRIMARY KEY,
+                tenant_id VARCHAR(64) NOT NULL DEFAULT 'tenant_kgisl_eihub',
+                return_code VARCHAR(64) NOT NULL,
+                original_request_id VARCHAR(255) NOT NULL,
+                original_request_code VARCHAR(255) NOT NULL,
+                student_id VARCHAR(255) NOT NULL,
+                status VARCHAR(64) NOT NULL DEFAULT 'pending',
+                condition TEXT DEFAULT '',
+                student_remarks TEXT DEFAULT '',
+                faculty_remarks TEXT DEFAULT '',
+                reviewed_by VARCHAR(255),
+                reviewed_at VARCHAR(255),
+                submitted_at VARCHAR(255) NOT NULL,
+                created_at VARCHAR(255) NOT NULL,
+                updated_at VARCHAR(255) NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS return_request_items (
+                id VARCHAR(255) PRIMARY KEY,
+                tenant_id VARCHAR(64) NOT NULL DEFAULT 'tenant_kgisl_eihub',
+                return_request_id VARCHAR(255) NOT NULL,
+                request_item_id VARCHAR(255) NOT NULL,
+                component_id VARCHAR(255) NOT NULL,
+                return_qty INTEGER NOT NULL,
+                approved_qty INTEGER NOT NULL DEFAULT 0,
+                created_at VARCHAR(255) NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_request_items_tenant_req ON request_items(tenant_id, request_id);
+            CREATE INDEX IF NOT EXISTS idx_return_requests_tenant_orig ON return_requests(tenant_id, original_request_id);
+            CREATE INDEX IF NOT EXISTS idx_return_request_items_ret ON return_request_items(tenant_id, return_request_id);
+            CREATE TABLE IF NOT EXISTS departments (
+                id VARCHAR(255) PRIMARY KEY,
+                tenant_id VARCHAR(64) NOT NULL DEFAULT 'tenant_kgisl_eihub',
+                name VARCHAR(255) NOT NULL,
+                normalized_name VARCHAR(255) NOT NULL,
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at VARCHAR(255) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at VARCHAR(255) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                created_by VARCHAR(255),
+                updated_by VARCHAR(255)
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_departments_tenant_norm_unique ON departments(tenant_id, normalized_name);
+            CREATE TABLE IF NOT EXISTS academic_years (
+                id VARCHAR(255) PRIMARY KEY,
+                tenant_id VARCHAR(64) NOT NULL DEFAULT 'tenant_kgisl_eihub',
+                name VARCHAR(255) NOT NULL,
+                normalized_name VARCHAR(255) NOT NULL,
+                display_order INTEGER NOT NULL DEFAULT 0,
+                is_active INTEGER NOT NULL DEFAULT 1,
+                created_at VARCHAR(255) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at VARCHAR(255) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                created_by VARCHAR(255),
+                updated_by VARCHAR(255)
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_academic_years_tenant_norm_unique ON academic_years(tenant_id, normalized_name);
+            INSERT OR IGNORE INTO departments (id, tenant_id, name, normalized_name, is_active) VALUES
+                ('dept-ece', 'tenant_kgisl_eihub', 'Electronics & Communication Engineering (ECE)', 'electronics & communication engineering (ece)', 1),
+                ('dept-cse', 'tenant_kgisl_eihub', 'Computer Science & Engineering (CSE)', 'computer science & engineering (cse)', 1),
+                ('dept-it', 'tenant_kgisl_eihub', 'Information Technology (IT)', 'information technology (it)', 1),
+                ('dept-eee', 'tenant_kgisl_eihub', 'Electrical & Electronics Engineering (EEE)', 'electrical & electronics engineering (eee)', 1),
+                ('dept-mech', 'tenant_kgisl_eihub', 'Mechanical Engineering', 'mechanical engineering', 1),
+                ('dept-aimds', 'tenant_kgisl_eihub', 'Artificial Intelligence & Data Science (AIMDS)', 'artificial intelligence & data science (aimds)', 1),
+                ('dept-aiml', 'tenant_kgisl_eihub', 'Artificial Intelligence & Machine Learning (AIML)', 'artificial intelligence & machine learning (aiml)', 1),
+                ('dept-csbs', 'tenant_kgisl_eihub', 'Computer Science & Business Systems (CSBS)', 'computer science & business systems (csbs)', 1),
+                ('dept-ra', 'tenant_kgisl_eihub', 'Robotics & Automation (R&A)', 'robotics & automation (r&a)', 1),
+                ('dept-cys', 'tenant_kgisl_eihub', 'Cyber Security (CYS)', 'cyber security (cys)', 1);
+            INSERT OR IGNORE INTO academic_years (id, tenant_id, name, normalized_name, display_order, is_active) VALUES
+                ('yr-1', 'tenant_kgisl_eihub', '1st Year', '1st year', 1, 1),
+                ('yr-2', 'tenant_kgisl_eihub', '2nd Year', '2nd year', 2, 1),
+                ('yr-3', 'tenant_kgisl_eihub', '3rd Year', '3rd year', 3, 1),
+                ('yr-4', 'tenant_kgisl_eihub', '4th Year', '4th year', 4, 1);
             INSERT OR IGNORE INTO tenant_plans (id, name, max_users, max_components, max_emails_per_day, max_storage_mb, custom_domain_allowed, created_at)
             VALUES ('starter', 'Institution Starter', 2000, 5000, 1000, 2048, 1, '2026-01-01T00:00:00Z');
             INSERT OR IGNORE INTO tenants (id, slug, name, status, plan_id, d1_database_id, created_at, updated_at)
@@ -2715,6 +2835,35 @@ async def health_check():
         "ocr": ocr_status
     }
 
+def _compose_component_location(data: dict, existing_location: str = "") -> str:
+    """Combine optional cabinet/shelf fields into canonical `location` string."""
+    raw_loc = data.get("location")
+    if isinstance(raw_loc, str) and raw_loc.strip():
+        return raw_loc.strip()
+    cabinet = str(data.get("cabinet") or "").strip()
+    shelf = str(data.get("shelf") or "").strip()
+    if cabinet or shelf:
+        return ", ".join(part for part in (cabinet, shelf) if part)
+    return existing_location or "Lab A, Shelf 1"
+
+
+def _format_component_row(row: dict) -> dict:
+    """Normalize component database row with virtual cabinet/shelf/borrowed fields."""
+    c = dict(row)
+    loc = c.get("location") or ""
+    tot = int(c.get("total_stock") or 0)
+    avail = int(c.get("available_stock") or 0)
+    c["total_stock"] = tot
+    c["available_stock"] = avail
+    c["borrowed_stock"] = max(0, tot - avail)
+    c["sku"] = c.get("sku") or f"COMP-{str(c.get('id', ''))[:4].upper()}"
+    c["cabinet"] = loc.split(",")[0].strip() if "," in loc else (loc or "Lab A")
+    c["shelf"] = loc.split(",", 1)[1].strip() if "," in loc else "Shelf 1"
+    c["unit_cost"] = float(c["unit_cost"]) if c.get("unit_cost") is not None else 0.0
+    c["unit"] = c.get("unit") or "pcs"
+    return c
+
+
 @app.get("/api/components")
 async def get_components(
     page: Optional[int] = None,
@@ -2746,17 +2895,7 @@ async def get_components(
                 [tenant_ctx.tenant_id, limit, offset],
             )
             
-        cleaned_rows = []
-        for r in rows:
-            c = dict(r)
-            # Add frontend-specific virtual fields without discarding real stored values
-            c["borrowed_stock"] = max(0, int(c.get("total_stock") or 0) - int(c.get("available_stock") or 0))
-            c["sku"] = c.get("sku") or f"COMP-{c['id'][:4].upper()}"
-            c["cabinet"] = c["location"].split(",")[0].strip() if c["location"] and "," in c["location"] else c["location"] or "Lab A"
-            c["shelf"] = c["location"].split(",")[1].strip() if c["location"] and "," in c["location"] else "Shelf 1"
-            c["unit_cost"] = float(c["unit_cost"]) if c.get("unit_cost") is not None else 0
-            cleaned_rows.append(c)
-            
+        cleaned_rows = [_format_component_row(r) for r in rows]
         await COMPONENTS_CACHE.set(cache_key, cleaned_rows)
         return cleaned_rows
 
@@ -2778,18 +2917,19 @@ async def create_component(
     name = data.get("name")
     if not name or not str(name).strip():
         raise HTTPException(status_code=400, detail="Component name is required")
+    clean_name = str(name).strip()
         
     # Prevent duplicate component name within the same tenant
     existing = await tenant_db.query(
         "SELECT id FROM components WHERE LOWER(name) = ? AND tenant_id = ? LIMIT 1",
-        [str(name).lower().strip(), tenant_ctx.tenant_id],
+        [clean_name.lower(), tenant_ctx.tenant_id],
     )
     if existing:
         raise HTTPException(status_code=400, detail="A component with this name already exists.")
 
     comp_id = str(uuid.uuid4())
-    category = data.get("category", "General")
-    description = data.get("description", "")
+    category = str(data.get("category") or "General").strip() or "General"
+    description = str(data.get("description") or "")
     try:
         total_stock = int(data.get("total_stock", 0))
         available_stock = int(data.get("available_stock", total_stock))
@@ -2801,30 +2941,60 @@ async def create_component(
     if available_stock > total_stock:
         raise HTTPException(status_code=400, detail="Available stock cannot exceed total stock")
 
-    location = data.get("location", "Lab A, Shelf 1")
-    image_url = data.get("image_url", "")
-    unit = data.get("unit", "pcs")
-    
-    stmt1 = Statement(
-        """
-        INSERT INTO components (id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at)
-        SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now')
-        WHERE NOT EXISTS (
-            SELECT 1 FROM components WHERE LOWER(name) = ? AND tenant_id = ?
+    try:
+        unit_cost = float(data.get("unit_cost", 0.0) or 0.0)
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="Unit cost must be a valid number")
+    if unit_cost < 0:
+        raise HTTPException(status_code=400, detail="Unit cost cannot be negative")
+
+    location = _compose_component_location(data)
+    image_url = str(data.get("image_url") or "")
+    unit = str(data.get("unit") or "pcs")
+    sku = str(data.get("sku") or f"COMP-{comp_id[:4].upper()}").strip()
+
+    try:
+        stmt_full = Statement(
+            """
+            INSERT INTO components (id, tenant_id, sku, name, category, description, total_stock, available_stock, unit_cost, location, image_url, unit, created_at, updated_at)
+            SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now')
+            WHERE NOT EXISTS (
+                SELECT 1 FROM components WHERE LOWER(name) = ? AND tenant_id = ?
+            )
+            RETURNING id
+            """,
+            [comp_id, tenant_ctx.tenant_id, sku, clean_name, category, description, total_stock, available_stock, unit_cost, location, image_url, unit, clean_name.lower(), tenant_ctx.tenant_id]
         )
-        RETURNING id
-        """,
-        [comp_id, tenant_ctx.tenant_id, str(name).strip(), category, description, total_stock, available_stock, location, image_url, unit, str(name).lower().strip(), tenant_ctx.tenant_id]
-    )
-    
-    res = await tenant_batch(tenant_db, [stmt1])
-    
-    # Check if rows were affected (meaning it was inserted)
+        res = await tenant_batch(tenant_db, [stmt_full])
+    except Exception as ins_err:
+        if "no such column" not in str(ins_err).lower():
+            raise
+        stmt_core = Statement(
+            """
+            INSERT INTO components (id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at)
+            SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'), datetime('now')
+            WHERE NOT EXISTS (
+                SELECT 1 FROM components WHERE LOWER(name) = ? AND tenant_id = ?
+            )
+            RETURNING id
+            """,
+            [comp_id, tenant_ctx.tenant_id, clean_name, category, description, total_stock, available_stock, location, image_url, unit, clean_name.lower(), tenant_ctx.tenant_id]
+        )
+        res = await tenant_batch(tenant_db, [stmt_core])
+
     if not res or not res[0] or not res[0].rows:
         raise HTTPException(status_code=400, detail="A component with this name already exists or could not be created.")
-    
+
     await COMPONENTS_CACHE.clear()
-    return {"id": comp_id, "name": name, "category": category, "total_stock": total_stock, "available_stock": available_stock}
+    saved_rows = await tenant_db.query("SELECT * FROM components WHERE id = ? AND tenant_id = ?", [comp_id, tenant_ctx.tenant_id])
+    if saved_rows:
+        return _format_component_row(saved_rows[0])
+    return _format_component_row({
+        "id": comp_id, "tenant_id": tenant_ctx.tenant_id, "sku": sku, "name": clean_name,
+        "category": category, "description": description, "total_stock": total_stock,
+        "available_stock": available_stock, "unit_cost": unit_cost, "location": location,
+        "image_url": image_url, "unit": unit,
+    })
 
 @app.put("/api/components/{id}")
 async def update_component(
@@ -2836,53 +3006,106 @@ async def update_component(
 ):
     verify_tenant_membership(user, tenant_ctx)
     comps = await tenant_db.query(
-        "SELECT id, name, category, description, total_stock, available_stock, location, image_url FROM components WHERE id = ? AND tenant_id = ?",
+        "SELECT * FROM components WHERE id = ? AND tenant_id = ?",
         [id, tenant_ctx.tenant_id],
     )
     if not comps:
         raise HTTPException(status_code=404, detail="Component not found")
     comp = comps[0]
 
-    name = data.get("name", comp.get("name", ""))
-    category = data.get("category", comp.get("category", "General"))
+    name = str(data.get("name", comp.get("name", "")) or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Component name is required")
+    category = str(data.get("category", comp.get("category", "General")) or "General").strip()
     description = data.get("description", comp.get("description", ""))
-    location = data.get("location", comp.get("location", "Lab A, Shelf 1"))
+    location = _compose_component_location(data, comp.get("location", "Lab A, Shelf 1"))
     image_url = data.get("image_url", comp.get("image_url", ""))
+    unit = data.get("unit", comp.get("unit", "pcs"))
 
     comp_tot = int(comp.get("total_stock", 0))
     comp_avail = int(comp.get("available_stock", comp_tot))
-    borrowed_units = comp_tot - comp_avail
-    raw_tot = data.get("total_stock")
-    raw_avail = data.get("available_stock")
+    borrowed_units = max(0, comp_tot - comp_avail)
 
-    try:
-        new_total = int(raw_tot) if raw_tot is not None else comp_tot
-        new_avail = int(raw_avail) if raw_avail is not None else (new_total - borrowed_units)
-    except (ValueError, TypeError):
-        raise HTTPException(status_code=400, detail="Stock values must be valid integers")
+    raw_delta = data.get("stock_delta")
+    if raw_delta is not None:
+        try:
+            stock_delta = int(raw_delta)
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=400, detail="Stock delta must be a valid integer")
+        if comp_tot + stock_delta < borrowed_units or comp_avail + stock_delta < 0:
+            raise HTTPException(status_code=400, detail="Insufficient stock for stock adjustment")
+        new_total = comp_tot + stock_delta
+        new_avail = comp_avail + stock_delta
+    else:
+        stock_delta = None
+        raw_tot = data.get("total_stock")
+        raw_avail = data.get("available_stock")
+        try:
+            new_total = int(raw_tot) if raw_tot is not None else comp_tot
+            new_avail = int(raw_avail) if raw_avail is not None else (new_total - borrowed_units)
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=400, detail="Stock values must be valid integers")
 
-    if new_total < 0 or new_avail < 0:
-        raise HTTPException(status_code=400, detail="Stock values cannot be negative")
-    if new_avail > new_total:
-        raise HTTPException(status_code=400, detail="Available stock cannot exceed total stock")
-    if new_total < borrowed_units:
-        raise HTTPException(status_code=400, detail=f"Cannot reduce total stock to {new_total}: {borrowed_units} units are currently borrowed")
+        if new_total < 0 or new_avail < 0:
+            raise HTTPException(status_code=400, detail="Stock values cannot be negative")
+        if new_avail > new_total:
+            raise HTTPException(status_code=400, detail="Available stock cannot exceed total stock")
+        if new_total < borrowed_units:
+            raise HTTPException(status_code=400, detail=f"Cannot reduce total stock to {new_total}: {borrowed_units} units are currently borrowed")
 
-    stmt1 = Statement(
-        """
-        UPDATE components
-        SET name = ?, category = ?, description = ?, total_stock = ?, available_stock = ?, location = ?, image_url = ?, updated_at = datetime('now')
-        WHERE id = ? AND tenant_id = ?
-        """,
-        [name, category, description, new_total, new_avail, location, image_url, id, tenant_ctx.tenant_id]
-    )
-    
+    extra_sets = []
+    extra_params = []
+    if "sku" in comp and data.get("sku") is not None:
+        extra_sets.append("sku = ?")
+        extra_params.append(str(data.get("sku")).strip())
+    if "unit_cost" in comp and data.get("unit_cost") is not None:
+        try:
+            ucost = float(data.get("unit_cost"))
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=400, detail="Unit cost must be a valid number")
+        if ucost < 0:
+            raise HTTPException(status_code=400, detail="Unit cost cannot be negative")
+        extra_sets.append("unit_cost = ?")
+        extra_params.append(ucost)
+    if "unit" in comp and data.get("unit") is not None:
+        extra_sets.append("unit = ?")
+        extra_params.append(str(unit))
+
+    extra_sql = (", " + ", ".join(extra_sets)) if extra_sets else ""
+
+    if stock_delta is not None:
+        stmt1 = Statement(
+            f"""
+            UPDATE components
+            SET name = ?, category = ?, description = ?, total_stock = total_stock + ?, available_stock = available_stock + ?, location = ?, image_url = ?{extra_sql}, updated_at = datetime('now')
+            WHERE id = ? AND tenant_id = ? AND total_stock + ? >= 0 AND available_stock + ? >= 0 AND available_stock + ? <= total_stock + ?
+            """,
+            [name, category, description, stock_delta, stock_delta, location, image_url, *extra_params, id, tenant_ctx.tenant_id, stock_delta, stock_delta, stock_delta, stock_delta]
+        )
+    else:
+        stmt1 = Statement(
+            f"""
+            UPDATE components
+            SET name = ?, category = ?, description = ?, total_stock = ?, available_stock = ?, location = ?, image_url = ?{extra_sql}, updated_at = datetime('now')
+            WHERE id = ? AND tenant_id = ?
+            """,
+            [name, category, description, new_total, new_avail, location, image_url, *extra_params, id, tenant_ctx.tenant_id]
+        )
+
     stmt2 = Statement("SELECT 1")
+    res = await tenant_batch(tenant_db, [stmt1, stmt2])
+    if stock_delta is not None and (not res or getattr(res[0], "changes", 0) == 0):
+        raise HTTPException(status_code=400, detail="Concurrent stock change prevented update; please retry")
 
-    await tenant_batch(tenant_db, [stmt1, stmt2])
-    
     await COMPONENTS_CACHE.clear()
-    return {"id": id, "name": name, "category": category}
+    updated_rows = await tenant_db.query("SELECT * FROM components WHERE id = ? AND tenant_id = ?", [id, tenant_ctx.tenant_id])
+    if updated_rows:
+        return _format_component_row(updated_rows[0])
+    return _format_component_row({
+        **comp, "id": id, "name": name, "category": category, "description": description,
+        "total_stock": new_total, "available_stock": new_avail, "location": location,
+        "image_url": image_url, "unit": unit,
+    })
 
 @app.delete("/api/components/{id}")
 async def delete_component(
@@ -2898,25 +3121,347 @@ async def delete_component(
         raise HTTPException(status_code=404, detail="Component not found")
     name = comps[0]["name"]
     
-    # Check if there are active loans or pending requests for this component
+    # Check if there are active loans or pending/return-in-progress requests for this component
     active_requests = await tenant_db.query(
-        "SELECT id FROM requests WHERE component_id = ? AND tenant_id = ? AND status IN ('pending', 'approved')",
+        """
+        SELECT id FROM requests
+        WHERE component_id = ? AND tenant_id = ? AND (
+            status IN ('pending', 'approved', 'overdue', 'partially-returned', 'return-pending', 'return-requested', 'return_requested', 'return-approved', 'return-rejected')
+            OR (return_requested_at IS NOT NULL AND returned_at IS NULL AND status NOT IN ('returned', 'rejected'))
+        )
+        """,
         [id, tenant_ctx.tenant_id],
     )
     if active_requests:
         raise HTTPException(status_code=400, detail="Cannot delete component: Component is referenced by active or pending borrow requests.")
+
+    linked_item_history = await tenant_db.query(
+        "SELECT id FROM request_items WHERE tenant_id = ? AND component_id = ? LIMIT 1",
+        [tenant_ctx.tenant_id, id],
+    )
+    linked_req_history = await tenant_db.query(
+        "SELECT id FROM requests WHERE tenant_id = ? AND component_id = ? LIMIT 1",
+        [tenant_ctx.tenant_id, id],
+    )
+    linked_ret_history = await tenant_db.query(
+        "SELECT id FROM return_request_items WHERE tenant_id = ? AND component_id = ? LIMIT 1",
+        [tenant_ctx.tenant_id, id],
+    )
+    if linked_item_history or linked_req_history or linked_ret_history:
+        raise HTTPException(
+            status_code=400,
+            detail="Cannot delete component: Component has historical borrow or return transaction records.",
+        )
+
+    linked_pos = await tenant_db.query(
+        "SELECT id FROM purchase_orders WHERE component_id = ? AND tenant_id = ? LIMIT 1",
+        [id, tenant_ctx.tenant_id],
+    )
+    if linked_pos:
+        raise HTTPException(status_code=400, detail="Cannot delete component: Component is referenced by purchase order history.")
         
     stmt1 = Statement("DELETE FROM components WHERE id = ? AND tenant_id = ?", [id, tenant_ctx.tenant_id])
-    
     stmt2 = Statement("SELECT 1")
 
     await tenant_batch(tenant_db, [stmt1, stmt2])
     
     await COMPONENTS_CACHE.clear()
-    return {"id": id, "status": "deleted"}
+    return {"id": id, "name": name, "status": "deleted"}
 
 
 # 2. Borrow Requests
+def _parse_return_fields(reject_reason_raw: Optional[str]) -> Dict[str, str]:
+    """Parse structured condition/description/missing/damaged/remarks fields from reject_reason."""
+    reject_reason = str(reject_reason_raw or "").strip()
+    parsed = {
+        "return_condition": "Good / Fully Functional",
+        "return_description": "",
+        "return_missing_details": "",
+        "return_damaged_details": "",
+        "return_remarks": "",
+    }
+    if not reject_reason:
+        return parsed
+
+    if " | " in reject_reason or reject_reason.startswith("Condition reported by student:") or reject_reason.startswith("Condition:") or reject_reason.startswith("Return "):
+        parts = [p.strip() for p in reject_reason.split(" | ") if p.strip()]
+        for part in parts:
+            if part.startswith("Condition reported by student:"):
+                parsed["return_condition"] = part.replace("Condition reported by student:", "", 1).strip() or parsed["return_condition"]
+            elif part.startswith("Condition:"):
+                parsed["return_condition"] = part.replace("Condition:", "", 1).strip() or parsed["return_condition"]
+            elif part.startswith("Description:"):
+                parsed["return_description"] = part.replace("Description:", "", 1).strip()
+            elif part.startswith("Missing:"):
+                parsed["return_missing_details"] = part.replace("Missing:", "", 1).strip()
+            elif part.startswith("Damaged:"):
+                parsed["return_damaged_details"] = part.replace("Damaged:", "", 1).strip()
+            elif part.startswith("Remarks:"):
+                parsed["return_remarks"] = part.replace("Remarks:", "", 1).strip()
+            elif part.startswith("Return Approved:"):
+                parsed["return_remarks"] = part.replace("Return Approved:", "", 1).strip()
+            elif part.startswith("Return Rejected:"):
+                parsed["return_remarks"] = part.replace("Return Rejected:", "", 1).strip()
+        if not parsed["return_remarks"] and not reject_reason.startswith("Condition reported by student:") and not parsed["return_description"]:
+            parsed["return_remarks"] = reject_reason
+    else:
+        parsed["return_description"] = reject_reason
+    return parsed
+
+
+def _compute_return_status(row: Dict[str, Any]) -> Optional[str]:
+    status_val = (row.get("status") or "").strip().lower()
+    if status_val == "returned":
+        return "completed"
+    if status_val == "return-rejected":
+        return "rejected"
+    if status_val == "return-approved":
+        return "approved"
+    if status_val in ("return-requested", "return_requested"):
+        return "pending"
+    if row.get("return_requested_at") and not row.get("returned_at") and status_val not in ("rejected", "returned"):
+        return "pending"
+    return None
+
+
+def _compose_return_note(
+    existing_raw: Optional[str] = None,
+    *,
+    condition: Optional[str] = None,
+    description: Optional[str] = None,
+    missing_details: Optional[str] = None,
+    damaged_details: Optional[str] = None,
+    remarks: Optional[str] = None,
+    fallback_notes: Optional[str] = None,
+) -> str:
+    prev = _parse_return_fields(existing_raw)
+    final_cond = (condition or prev["return_condition"] or "Good / Fully Functional").strip()
+    final_desc = (description if description is not None else prev["return_description"]).strip()
+    final_missing = (missing_details if missing_details is not None else prev["return_missing_details"]).strip()
+    final_damaged = (damaged_details if damaged_details is not None else prev["return_damaged_details"]).strip()
+    final_remarks = (remarks if remarks is not None else "").strip()
+
+    if not condition and not description and not missing_details and not damaged_details and not remarks and fallback_notes is not None:
+        fb = str(fallback_notes).strip()
+        if prev["return_description"] or (existing_raw or "").startswith("Condition reported by student:"):
+            final_remarks = fb
+        else:
+            return fb
+
+    segments = [f"Condition reported by student: {final_cond}"]
+    if final_desc:
+        segments.append(f"Description: {final_desc}")
+    if final_missing:
+        segments.append(f"Missing: {final_missing}")
+    if final_damaged:
+        segments.append(f"Damaged: {final_damaged}")
+    if final_remarks:
+        segments.append(f"Remarks: {final_remarks}")
+    return " | ".join(segments)
+
+
+async def _next_return_code(tenant_id: str) -> str:
+    rows = await db_query("SELECT COUNT(*) AS cnt FROM return_requests WHERE tenant_id = ?", [tenant_id])
+    cnt = int(rows[0]["cnt"]) if rows else 0
+    return f"RET-{cnt + 1:03d}"
+
+
+async def _ensure_request_items_for_legacy(
+    tenant_db: TenantScopedDB,
+    tenant_id: str,
+    req: Dict[str, Any],
+) -> List[Dict[str, Any]]:
+    """Return existing `request_items` rows for `req`, or lazily seed one for legacy single-item requests."""
+    req_id = req["id"]
+    try:
+        items = await tenant_db.query(
+            """
+            SELECT ri.*, c.name AS component_name, c.category AS component_category,
+                   c.image_url AS component_image, c.available_stock AS available_stock
+            FROM request_items ri
+            LEFT JOIN components c ON ri.component_id = c.id AND c.tenant_id = ri.tenant_id
+            WHERE ri.request_id = ? AND ri.tenant_id = ?
+            ORDER BY ri.created_at ASC
+            """,
+            [req_id, tenant_id],
+        )
+    except Exception:
+        return []
+
+    if items and "requested_qty" in items[0]:
+        return [dict(i) for i in items]
+
+    comp_id = req.get("component_id")
+    qty = int(req.get("quantity") or 0)
+    if not comp_id or qty <= 0:
+        return []
+
+    status_low = (req.get("status") or "pending").strip().lower()
+    app_qty = qty if status_low not in ("pending", "rejected") else 0
+    ret_qty = qty if status_low == "returned" else 0
+    item_status = (
+        "returned" if status_low == "returned"
+        else ("rejected" if status_low == "rejected"
+              else ("pending" if status_low == "pending" else "approved"))
+    )
+    now_iso = req.get("requested_at") or datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z"
+    ri_id = f"ri_{req_id}"
+    await tenant_db.execute(
+        """
+        INSERT OR IGNORE INTO request_items
+        (id, tenant_id, request_id, component_id, requested_qty, approved_qty, returned_qty, status, remarks, reviewed_by, reviewed_at, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)
+        """,
+        [
+            ri_id, tenant_id, req_id, comp_id, qty, app_qty, ret_qty,
+            item_status, req.get("reviewed_by"), req.get("reviewed_at"), now_iso, now_iso,
+        ],
+    )
+    seeded = await tenant_db.query(
+        """
+        SELECT ri.*, c.name AS component_name, c.category AS component_category,
+               c.image_url AS component_image, c.available_stock AS available_stock
+        FROM request_items ri
+        LEFT JOIN components c ON ri.component_id = c.id AND c.tenant_id = ri.tenant_id
+        WHERE ri.request_id = ? AND ri.tenant_id = ?
+        """,
+        [req_id, tenant_id],
+    )
+    return [dict(i) for i in seeded] if (seeded and "requested_qty" in seeded[0]) else []
+
+
+async def _attach_multi_item_details(
+    tenant_db: TenantScopedDB,
+    tenant_id: str,
+    cleaned_rows: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    """Enrich request rows with relational `items`, `return_history`, and accurate totals."""
+    if not cleaned_rows:
+        return cleaned_rows
+    req_ids = [r["id"] for r in cleaned_rows if r.get("id")]
+    if not req_ids:
+        return cleaned_rows
+
+    placeholders = ",".join("?" for _ in req_ids)
+    try:
+        ri_rows = await tenant_db.query(
+            f"""
+            SELECT ri.*, c.name AS component_name, c.category AS component_category,
+                   c.image_url AS component_image, c.available_stock AS available_stock
+            FROM request_items ri
+            LEFT JOIN components c ON ri.component_id = c.id AND c.tenant_id = ri.tenant_id
+            WHERE ri.tenant_id = ? AND ri.request_id IN ({placeholders})
+            ORDER BY ri.created_at ASC
+            """,
+            [tenant_id, *req_ids],
+        )
+        rr_rows = await tenant_db.query(
+            f"""
+            SELECT rr.*, p.full_name AS reviewed_by_name
+            FROM return_requests rr
+            LEFT JOIN profiles p ON rr.reviewed_by = p.id AND p.tenant_id = rr.tenant_id
+            WHERE rr.tenant_id = ? AND rr.original_request_id IN ({placeholders})
+            ORDER BY rr.submitted_at DESC
+            """,
+            [tenant_id, *req_ids],
+        )
+    except Exception:
+        ri_rows = []
+        rr_rows = []
+
+    rri_by_ret: Dict[str, List[Dict[str, Any]]] = {}
+    pending_qty_by_item: Dict[str, int] = {}
+    if rr_rows and "original_request_id" in rr_rows[0]:
+        ret_ids = [rr["id"] for rr in rr_rows]
+        ret_ph = ",".join("?" for _ in ret_ids)
+        try:
+            rri_rows = await tenant_db.query(
+                f"""
+                SELECT rri.*, c.name AS component_name, c.category AS component_category,
+                       c.image_url AS component_image
+                FROM return_request_items rri
+                LEFT JOIN components c ON rri.component_id = c.id AND c.tenant_id = rri.tenant_id
+                WHERE rri.tenant_id = ? AND rri.return_request_id IN ({ret_ph})
+                ORDER BY rri.created_at ASC
+                """,
+                [tenant_id, *ret_ids],
+            )
+        except Exception:
+            rri_rows = []
+        rr_status_map = {rr["id"]: (rr.get("status") or "").lower() for rr in rr_rows}
+        for rri in rri_rows:
+            if "return_qty" not in rri:
+                continue
+            rri_d = dict(rri)
+            rri_by_ret.setdefault(rri_d["return_request_id"], []).append(rri_d)
+            if rr_status_map.get(rri_d["return_request_id"]) == "pending":
+                ri_key = rri_d["request_item_id"]
+                pending_qty_by_item[ri_key] = pending_qty_by_item.get(ri_key, 0) + int(rri_d["return_qty"] or 0)
+
+    items_by_req: Dict[str, List[Dict[str, Any]]] = {}
+    if ri_rows and "requested_qty" in ri_rows[0]:
+        for ri in ri_rows:
+            d = dict(ri)
+            req_qty = int(d.get("requested_qty") or 0)
+            app_qty = int(d.get("approved_qty") or 0)
+            ret_qty = int(d.get("returned_qty") or 0)
+            pend_qty = pending_qty_by_item.get(d["id"], 0)
+            out_qty = max(0, app_qty - ret_qty)
+            d["requested_qty"] = req_qty
+            d["approved_qty"] = app_qty
+            d["returned_qty"] = ret_qty
+            d["pending_return_qty"] = pend_qty
+            d["outstanding_qty"] = out_qty
+            d["available_stock"] = int(d["available_stock"]) if d.get("available_stock") is not None else 0
+            items_by_req.setdefault(d["request_id"], []).append(d)
+
+    hist_by_req: Dict[str, List[Dict[str, Any]]] = {}
+    if rr_rows and "original_request_id" in rr_rows[0]:
+        for rr in rr_rows:
+            rd = dict(rr)
+            rd["items"] = rri_by_ret.get(rd["id"], [])
+            hist_by_req.setdefault(rd["original_request_id"], []).append(rd)
+
+    for req in cleaned_rows:
+        rid = req["id"]
+        items = items_by_req.get(rid)
+        if not items and req.get("component_id"):
+            st_low = (req.get("status") or "pending").strip().lower()
+            qty = int(req.get("quantity") or 0)
+            app_qty = qty if st_low not in ("pending", "rejected") else 0
+            ret_qty = qty if st_low == "returned" else 0
+            pend_qty = qty if st_low in ("return-requested", "return_requested", "return-pending") else 0
+            items = [{
+                "id": f"ri_{rid}",
+                "request_id": rid,
+                "component_id": req["component_id"],
+                "component_name": req.get("component_name") or "Component",
+                "component_category": req.get("component_category") or "Lab Hardware",
+                "component_image": req.get("component_image"),
+                "available_stock": int(req.get("component_available_stock") or 0),
+                "requested_qty": qty,
+                "approved_qty": app_qty,
+                "returned_qty": ret_qty,
+                "pending_return_qty": pend_qty,
+                "outstanding_qty": max(0, app_qty - ret_qty),
+                "status": "returned" if st_low == "returned" else ("rejected" if st_low == "rejected" else ("pending" if st_low == "pending" else "approved")),
+                "remarks": req.get("reject_reason") or "",
+            }]
+        req["items"] = items or []
+        req["return_history"] = hist_by_req.get(rid, [])
+        req["total_items"] = len(req["items"])
+        req["is_multi_item"] = len(req["items"]) > 1
+        req["total_requested_qty"] = sum(int(i.get("requested_qty") or 0) for i in req["items"])
+        req["total_approved_qty"] = sum(int(i.get("approved_qty") or 0) for i in req["items"])
+        req["total_returned_qty"] = sum(int(i.get("returned_qty") or 0) for i in req["items"])
+        req["total_outstanding_qty"] = sum(int(i.get("outstanding_qty") or 0) for i in req["items"])
+        req["total_pending_return_qty"] = sum(int(i.get("pending_return_qty") or 0) for i in req["items"])
+        if len(req["items"]) > 1:
+            req["component_name"] = f"{req['items'][0].get('component_name', 'Component')} (+{len(req['items']) - 1} more)"
+            req["quantity"] = req["total_requested_qty"]
+    return cleaned_rows
+
+
 @app.get("/api/requests")
 async def get_requests(
     page: Optional[int] = None,
@@ -3026,28 +3571,12 @@ async def get_requests(
         mapping = await get_all_request_codes(tenant_ctx.tenant_id)
         for r in rows:
             req = dict(r)
-            
-            # Reconstruct custom fields formatted in reject_reason string for returned conditions
-            reject_reason = req.get("reject_reason") or ""
-            parsed_condition = "Good / Fully Functional"
-            parsed_description = ""
-            parsed_missing = ""
-            parsed_damaged = ""
-            parsed_remarks = ""
-            
-            if reject_reason.startswith("Condition reported by student:"):
-                parts = reject_reason.split(" | ")
-                for part in parts:
-                    if part.startswith("Condition reported by student:"):
-                        parsed_condition = part.replace("Condition reported by student:", "").strip()
-                    elif part.startswith("Description:"):
-                        parsed_description = part.replace("Description:", "").strip()
-                    elif part.startswith("Missing:"):
-                        parsed_missing = part.replace("Missing:", "").strip()
-                    elif part.startswith("Damaged:"):
-                        parsed_damaged = part.replace("Damaged:", "").strip()
-                    elif part.startswith("Remarks:"):
-                        parsed_remarks = part.replace("Remarks:", "").strip()
+            parsed_ret = _parse_return_fields(req.get("reject_reason"))
+            parsed_condition = parsed_ret["return_condition"]
+            parsed_description = parsed_ret["return_description"]
+            parsed_missing = parsed_ret["return_missing_details"]
+            parsed_damaged = parsed_ret["return_damaged_details"]
+            parsed_remarks = parsed_ret["return_remarks"]
 
             # Add virtual fields for frontend compatibility
             req["request_code"] = mapping.get(req["id"], f"REQ-{req['id'][:8].upper()}")
@@ -3106,6 +3635,7 @@ async def get_requests(
                     expected_return_at = req.get("requested_at")
             
             req["expected_return_at"] = expected_return_at
+            req["return_status"] = _compute_return_status(req)
             req["return_condition"] = parsed_condition
             req["return_description"] = parsed_description
             req["return_missing_details"] = parsed_missing
@@ -3114,7 +3644,8 @@ async def get_requests(
             req["created_at"] = req["requested_at"]
             req["purpose"] = req.get("notes") or ""
             cleaned_rows.append(req)
-            
+
+        await _attach_multi_item_details(tenant_db, tenant_ctx.tenant_id, cleaned_rows)
         await REQUESTS_CACHE.set(cache_key, cleaned_rows)
         return cleaned_rows
 
@@ -3285,6 +3816,60 @@ async def verify_receipt_public(
         "institution": "KGiSL Institute of Technology"
     }
 
+
+@app.get("/api/requests/{id}")
+async def get_request_detail(
+    id: str,
+    user: dict = Depends(get_current_user),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    tenant_db: TenantScopedDB = Depends(get_tenant_db),
+):
+    verify_tenant_membership(user, tenant_ctx)
+    rows = await tenant_db.query(
+        """
+        SELECT r.*,
+               s.full_name as student_name, s.register_number as student_register_no, s.email as student_email,
+               s.department as student_department, s.year_of_study as student_year, s.phone as student_phone,
+               s.roll_number as student_roll_no, s.institution as student_institution,
+               a.full_name as approver_name,
+               ar.full_name as return_reviewed_by_name,
+               c.name as component_name, c.category as component_category, c.image_url as component_image,
+               c.available_stock as component_available_stock
+        FROM requests r
+        LEFT JOIN profiles s ON r.student_id = s.id AND s.tenant_id = r.tenant_id
+        LEFT JOIN profiles a ON r.reviewed_by = a.id AND a.tenant_id = r.tenant_id
+        LEFT JOIN profiles ar ON r.return_reviewed_by = ar.id AND ar.tenant_id = r.tenant_id
+        LEFT JOIN components c ON r.component_id = c.id AND c.tenant_id = r.tenant_id
+        WHERE r.id = ? AND r.tenant_id = ?
+        LIMIT 1
+        """,
+        [id, tenant_ctx.tenant_id],
+    )
+    if not rows:
+        raise HTTPException(status_code=404, detail="Request not found")
+    req = dict(rows[0])
+    role = (user.get("role") or "student").strip().lower()
+    if role not in ("faculty", "admin", "super_admin") and req.get("student_id") != user["uid"]:
+        raise HTTPException(status_code=403, detail="Forbidden: Access denied to another user's request")
+
+    req_code = await get_single_request_code(id, req.get("requested_at"), tenant_id=tenant_ctx.tenant_id)
+    parsed_ret = _parse_return_fields(req.get("reject_reason"))
+    req["request_code"] = req_code
+    req["approved_by"] = req.get("reviewed_by")
+    req["approved_by_name"] = req.get("approver_name")
+    req["approved_at"] = req.get("reviewed_at")
+    req["rejection_reason"] = req.get("reject_reason") or ""
+    req["return_status"] = _compute_return_status(req)
+    req["return_condition"] = parsed_ret["return_condition"]
+    req["return_description"] = parsed_ret["return_description"]
+    req["return_missing_details"] = parsed_ret["return_missing_details"]
+    req["return_damaged_details"] = parsed_ret["return_damaged_details"]
+    req["return_remarks"] = parsed_ret["return_remarks"]
+    req["created_at"] = req.get("requested_at")
+    req["purpose"] = req.get("notes") or ""
+    await _attach_multi_item_details(tenant_db, tenant_ctx.tenant_id, [req])
+    return req
+
 @app.post("/api/requests/submit")
 async def submit_request(
     data: dict = Body(...),
@@ -3295,33 +3880,72 @@ async def submit_request(
     verify_tenant_membership(user, tenant_ctx)
     req_id = str(uuid.uuid4())
     student_id = data.get("student_id")
-    component_id = data.get("component_id")
-    if not isinstance(student_id, str) or not isinstance(component_id, str):
-        raise HTTPException(status_code=400, detail="student_id and component_id must be strings")
-        
+    if not isinstance(student_id, str) or not student_id.strip():
+        raise HTTPException(status_code=400, detail="student_id must be a string")
+
     if student_id != user["uid"] and user.get("role") not in ["admin", "super_admin"]:
         raise HTTPException(status_code=403, detail="You can only submit requests for yourself.")
-    
-    try:
-        quantity = int(data.get("quantity", 1))
-    except (TypeError, ValueError):
-        raise HTTPException(status_code=422, detail="Quantity must be a valid integer")
-    if quantity <= 0:
-        raise HTTPException(status_code=400, detail="Quantity must be greater than zero")
+
+    raw_items = data.get("items")
+    is_multi_payload = isinstance(raw_items, list) and len(raw_items) > 0
+    merged_items: Dict[str, int] = {}
+    ordered_cids: List[str] = []
+
+    if is_multi_payload:
+        for entry in raw_items:
+            if not isinstance(entry, dict):
+                raise HTTPException(status_code=400, detail="Each request item must be an object")
+            cid = entry.get("component_id")
+            if not isinstance(cid, str) or not cid.strip():
+                raise HTTPException(status_code=400, detail="Each item must specify a valid component_id")
+            cid = cid.strip()
+            try:
+                qty = int(entry.get("quantity", 1))
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail="Quantity must be a valid integer")
+            if qty <= 0:
+                raise HTTPException(status_code=400, detail="Quantity must be greater than zero")
+            if cid not in merged_items:
+                ordered_cids.append(cid)
+                merged_items[cid] = 0
+            merged_items[cid] += qty
+    else:
+        component_id = data.get("component_id")
+        if not isinstance(component_id, str):
+            raise HTTPException(status_code=400, detail="student_id and component_id must be strings")
+        try:
+            quantity = int(data.get("quantity", 1))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="Quantity must be a valid integer")
+        if quantity <= 0:
+            raise HTTPException(status_code=400, detail="Quantity must be greater than zero")
+        ordered_cids = [component_id]
+        merged_items[component_id] = quantity
+
     purpose = data.get("notes", "Lab Experimentation")
-    
-    # Check component existence and stock within this tenant (informational, real check is atomic)
-    comp_res = await tenant_db.query(
-        "SELECT name, available_stock FROM components WHERE id = ? AND tenant_id = ?",
-        [component_id, tenant_ctx.tenant_id],
-    )
-    if not comp_res:
-        raise HTTPException(status_code=404, detail="Component not found")
-    comp_name = comp_res[0]["name"]
-    available_stock = comp_res[0]["available_stock"]
-    
-    if available_stock < quantity:
-        raise HTTPException(status_code=400, detail=f"Cannot submit request: insufficient stock (only {available_stock} available)")
+
+    # Validate existence and stock for every requested component (preserves exact query count for single-item tests)
+    comp_meta: Dict[str, Dict[str, Any]] = {}
+    for cid in ordered_cids:
+        req_qty = merged_items[cid]
+        comp_res = await tenant_db.query(
+            "SELECT name, available_stock FROM components WHERE id = ? AND tenant_id = ?",
+            [cid, tenant_ctx.tenant_id],
+        )
+        if not comp_res:
+            raise HTTPException(status_code=404, detail=f"Component not found: {cid}")
+        c_name = comp_res[0]["name"]
+        avail = int(comp_res[0]["available_stock"] or 0)
+        if avail < req_qty:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Cannot submit request for {c_name}: insufficient stock (only {avail} available)",
+            )
+        comp_meta[cid] = {"name": c_name, "available_stock": avail}
+
+    primary_cid = ordered_cids[0]
+    total_qty = sum(merged_items.values())
+    comp_name = comp_meta[primary_cid]["name"]
 
     req_at = datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z"
     verification_token = secrets.token_urlsafe(24)
@@ -3334,22 +3958,27 @@ async def submit_request(
             detail="Request service is temporarily unavailable. Please try again later.",
         )
 
-    # Atomic Insert with NOT EXISTS to prevent duplicate pending requests, plus safe retry on request_code collision
-    # Both request_code and verification_token are mandatory (no fallback insert).
     insert_res = None
     req_code = f"REQ-{next_num}"
     max_attempts = 5
     for attempt in range(max_attempts):
         req_code = f"REQ-{next_num + attempt}"
         try:
-            insert_res = await tenant_db.query('''
-                INSERT INTO requests (id, tenant_id, student_id, component_id, quantity, status, notes, requested_at, request_code, verification_token)
-                SELECT ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?
-                WHERE NOT EXISTS (
-                    SELECT 1 FROM requests WHERE tenant_id = ? AND student_id = ? AND component_id = ? AND status = 'pending'
-                )
-                RETURNING id
-            ''', [req_id, tenant_ctx.tenant_id, student_id, component_id, quantity, purpose, req_at, req_code, verification_token, tenant_ctx.tenant_id, student_id, component_id])
+            if not is_multi_payload:
+                insert_res = await tenant_db.query('''
+                    INSERT INTO requests (id, tenant_id, student_id, component_id, quantity, status, notes, requested_at, request_code, verification_token)
+                    SELECT ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM requests WHERE tenant_id = ? AND student_id = ? AND component_id = ? AND status = 'pending'
+                    )
+                    RETURNING id
+                ''', [req_id, tenant_ctx.tenant_id, student_id, primary_cid, total_qty, purpose, req_at, req_code, verification_token, tenant_ctx.tenant_id, student_id, primary_cid])
+            else:
+                insert_res = await tenant_db.query('''
+                    INSERT INTO requests (id, tenant_id, student_id, component_id, quantity, status, notes, requested_at, request_code, verification_token)
+                    VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)
+                    RETURNING id
+                ''', [req_id, tenant_ctx.tenant_id, student_id, primary_cid, total_qty, purpose, req_at, req_code, verification_token])
             break
         except Exception as ins_err:
             err_lower = str(ins_err).lower()
@@ -3366,33 +3995,63 @@ async def submit_request(
                 status_code=503,
                 detail="Request service is temporarily unavailable. Please try again later.",
             )
-    
+
     if not insert_res:
         raise HTTPException(status_code=400, detail="You already have a pending request for this component.")
-    
-    # We successfully uniquely inserted!
-    
-    # Notifications and Emails
+
+    item_stmts: List[Statement] = []
+    created_items: List[Dict[str, Any]] = []
+    for cid in ordered_cids:
+        ri_id = str(uuid.uuid4())
+        qty = merged_items[cid]
+        item_stmts.append(Statement(
+            """
+            INSERT INTO request_items
+            (id, tenant_id, request_id, component_id, requested_qty, approved_qty, returned_qty, status, remarks, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, 0, 0, 'pending', '', ?, ?)
+            """,
+            [ri_id, tenant_ctx.tenant_id, req_id, cid, qty, req_at, req_at],
+        ))
+        created_items.append({
+            "id": ri_id,
+            "request_id": req_id,
+            "component_id": cid,
+            "component_name": comp_meta[cid]["name"],
+            "requested_qty": qty,
+            "approved_qty": 0,
+            "returned_qty": 0,
+            "outstanding_qty": 0,
+            "status": "pending",
+        })
+    if item_stmts:
+        await tenant_batch(tenant_db, item_stmts)
+
+    summary_label = (
+        f"{total_qty}x {comp_name}"
+        if len(ordered_cids) == 1
+        else f"{len(ordered_cids)} components ({total_qty} total units)"
+    )
     faculty_res = await tenant_db.query(
         "SELECT id, role FROM profiles WHERE tenant_id = ? AND role IN ('faculty', 'admin')",
         [tenant_ctx.tenant_id],
     )
-    
-    await add_notification(student_id, "Request Received", f"Your request for {quantity}x {comp_name} has been submitted for faculty approval.", "info", "/student/requests", tenant_id=tenant_ctx.tenant_id)
-    
+
+    await add_notification(student_id, "Request Received", f"Your request for {summary_label} has been submitted for faculty approval.", "info", "/student/requests", tenant_id=tenant_ctx.tenant_id)
+
     if faculty_res:
         for r in faculty_res:
             link = "/admin/pending-requests" if r["role"] == "admin" else "/faculty/pending-requests"
-            await add_notification(r["id"], "New Borrow Request", f"Student {user.get('name', 'Student')} has requested {quantity}x {comp_name} ({req_code}).", "info", link, tenant_id=tenant_ctx.tenant_id)
-    
-    # Email notifications disabled as per notification flow refinements
+            await add_notification(r["id"], "New Borrow Request", f"Student {user.get('name', 'Student')} has requested {summary_label} ({req_code}).", "info", link, tenant_id=tenant_ctx.tenant_id)
+
     await REQUESTS_CACHE.clear()
     return {
         "id": req_id,
         "status": "pending",
         "request_code": req_code,
         "verification_token": verification_token,
+        "items": created_items,
     }
+
 
 @app.post("/api/requests/{id}/approve")
 async def approve_request(
@@ -3405,8 +4064,8 @@ async def approve_request(
     verify_tenant_membership(user, tenant_ctx)
     faculty_id = user["uid"]
     remark = data.get("notes", "")
-    pdf_base64 = data.get("pdf_base64")
-    
+    item_decisions = data.get("item_decisions")
+
     reqs = await tenant_db.query('''
         SELECT r.*, c.name as component_name, c.available_stock, s.email as student_email, s.full_name as student_name
         FROM requests r
@@ -3416,17 +4075,132 @@ async def approve_request(
     ''', [id, tenant_ctx.tenant_id])
     if not reqs:
         raise HTTPException(status_code=404, detail="Request not found")
-        
+
     req = reqs[0]
     if req["status"] != "pending":
         raise HTTPException(status_code=400, detail="Only pending requests can be approved")
-        
-    if req["available_stock"] < req["quantity"]:
-        raise HTTPException(status_code=400, detail="Cannot approve: stock depleted")
-        
+
     app_at = datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z"
     req_code = await get_single_request_code(id, req.get("requested_at"), tenant_id=tenant_ctx.tenant_id)
-    
+
+    # Check if this is a multi-item request or has item-level decisions
+    ri_rows: List[Dict[str, Any]] = []
+    try:
+        fetched_ri = await tenant_db.query(
+            """
+            SELECT ri.*, c.name AS component_name, c.available_stock AS available_stock
+            FROM request_items ri
+            JOIN components c ON ri.component_id = c.id AND c.tenant_id = ri.tenant_id
+            WHERE ri.request_id = ? AND ri.tenant_id = ?
+            """,
+            [id, tenant_ctx.tenant_id],
+        )
+        if fetched_ri and "requested_qty" in fetched_ri[0]:
+            ri_rows = [dict(x) for x in fetched_ri]
+    except Exception:
+        ri_rows = []
+
+    use_multi_path = len(ri_rows) > 1 or (isinstance(item_decisions, list) and len(item_decisions) > 0 and len(ri_rows) >= 1)
+
+    if use_multi_path:
+        dec_map: Dict[str, Dict[str, Any]] = {}
+        if isinstance(item_decisions, list):
+            for dec in item_decisions:
+                if isinstance(dec, dict) and dec.get("item_id"):
+                    dec_map[str(dec["item_id"])] = dec
+
+        approved_items: List[Dict[str, Any]] = []
+        rejected_items: List[Dict[str, Any]] = []
+        for ri in ri_rows:
+            dec = dec_map.get(ri["id"], {})
+            action = str(dec.get("action") or "approve").strip().lower()
+            if action == "reject":
+                rejected_items.append({**ri, "_remark": str(dec.get("remarks") or remark or "")})
+            else:
+                req_qty = int(ri["requested_qty"])
+                avail = int(ri.get("available_stock") or 0)
+                if avail < req_qty:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=f"Cannot approve {ri.get('component_name')}: stock depleted (only {avail} available)",
+                    )
+                approved_items.append({**ri, "_remark": str(dec.get("remarks") or remark or "")})
+
+        next_parent_status = "approved" if approved_items else "rejected"
+        stmts: List[Statement] = [
+            Statement(
+                """
+                UPDATE requests
+                SET status = ?, reviewed_by = ?, reviewed_at = ?, reject_reason = ?
+                WHERE id = ? AND tenant_id = ? AND status = 'pending'
+                """,
+                [next_parent_status, faculty_id, app_at, remark, id, tenant_ctx.tenant_id],
+            )
+        ]
+        for ai in approved_items:
+            qty = int(ai["requested_qty"])
+            stmts.append(Statement(
+                """
+                UPDATE components
+                SET available_stock = available_stock - ?, updated_at = datetime('now')
+                WHERE id = ? AND tenant_id = ? AND available_stock >= ?
+                """,
+                [qty, ai["component_id"], tenant_ctx.tenant_id, qty],
+            ))
+            stmts.append(Statement(
+                """
+                UPDATE request_items
+                SET status = 'approved', approved_qty = ?, remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?
+                WHERE id = ? AND tenant_id = ? AND status = 'pending'
+                """,
+                [qty, ai["_remark"], faculty_id, app_at, app_at, ai["id"], tenant_ctx.tenant_id],
+            ))
+        for rji in rejected_items:
+            stmts.append(Statement(
+                """
+                UPDATE request_items
+                SET status = 'rejected', approved_qty = 0, remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?
+                WHERE id = ? AND tenant_id = ? AND status = 'pending'
+                """,
+                [rji["_remark"], faculty_id, app_at, app_at, rji["id"], tenant_ctx.tenant_id],
+            ))
+
+        results = await tenant_batch(tenant_db, stmts)
+        if not results or results[0].changes == 0:
+            raise HTTPException(status_code=400, detail="Cannot approve: request already processed")
+        # Verify every component stock update succeeded
+        idx = 1
+        for _ in approved_items:
+            if len(results) <= idx or results[idx].changes == 0:
+                raise HTTPException(status_code=400, detail="Cannot approve: stock depleted or concurrent update")
+            idx += 2
+
+        await log_activity(
+            user["uid"], user["name"], "APPROVE_REQUEST", "REQUEST", id,
+            {"code": req_code, "approved_count": len(approved_items), "rejected_count": len(rejected_items), "remark": remark},
+            "success", tenant_id=tenant_ctx.tenant_id,
+        )
+        await add_notification(
+            req["student_id"],
+            "Request Approved" if approved_items else "Request Rejected",
+            f"Your request {req_code} ({len(approved_items)} approved, {len(rejected_items)} rejected) has been reviewed.",
+            "success" if approved_items else "warning",
+            "/student/requests",
+            tenant_id=tenant_ctx.tenant_id,
+        )
+        await REQUESTS_CACHE.clear()
+        await COMPONENTS_CACHE.clear()
+        return {
+            "id": id,
+            "status": next_parent_status,
+            "approved_items": len(approved_items),
+            "rejected_items": len(rejected_items),
+        }
+
+    # Single-item atomic path (preserves exact constraint/mock behavior for existing tests)
+    if req["available_stock"] < req["quantity"]:
+        raise HTTPException(status_code=400, detail="Cannot approve: stock depleted")
+
     stmt1 = Statement(
         '''
         UPDATE requests 
@@ -3437,7 +4211,7 @@ async def approve_request(
         ''',
         [faculty_id, app_at, remark, id, tenant_ctx.tenant_id]
     )
-    
+
     stmt2 = Statement(
         '''
         UPDATE components 
@@ -3450,10 +4224,21 @@ async def approve_request(
         ''',
         [req["quantity"], req["quantity"], req["component_id"], tenant_ctx.tenant_id, id, tenant_ctx.tenant_id, app_at]
     )
-    
+
+    stmts_single = [stmt1, stmt2]
+    if ri_rows:
+        stmts_single.append(Statement(
+            """
+            UPDATE request_items
+            SET status = 'approved', approved_qty = requested_qty, remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?
+            WHERE request_id = ? AND tenant_id = ? AND status = 'pending'
+            """,
+            [remark, faculty_id, app_at, app_at, id, tenant_ctx.tenant_id],
+        ))
+
     await log_activity(user["uid"], user["name"], "APPROVE_REQUEST", "REQUEST", id, {"code": req_code, "component": req["component_name"], "remark": remark}, "success", tenant_id=tenant_ctx.tenant_id)
     try:
-        results = await tenant_batch(tenant_db, [stmt1, stmt2])
+        results = await tenant_batch(tenant_db, stmts_single)
         if not results or results[0].changes == 0:
             raise HTTPException(status_code=400, detail="Cannot approve: stock depleted or request already processed")
     except HTTPException:
@@ -3462,13 +4247,12 @@ async def approve_request(
         if "constraint" in str(e).lower() or "not null" in str(e).lower():
             raise HTTPException(status_code=400, detail="Cannot approve: stock depleted or insufficient stock")
         raise
-    
+
     await add_notification(req["student_id"], "Request Approved", f"Your request for {req['quantity']}x {req['component_name']} has been approved.", "success", "/student/requests", tenant_id=tenant_ctx.tenant_id)
-    
-    # Email notifications disabled as per notification flow refinements
     await REQUESTS_CACHE.clear()
     await COMPONENTS_CACHE.clear()
     return {"id": id, "status": "approved"}
+
 
 @app.post("/api/requests/{id}/reject")
 async def reject_request(
@@ -3480,8 +4264,8 @@ async def reject_request(
 ):
     verify_tenant_membership(user, tenant_ctx)
     faculty_id = user["uid"]
-    reason = data.get("reason", "")
-    
+    reason = data.get("reason") or data.get("reject_reason") or ""
+
     reqs = await tenant_db.query('''
         SELECT r.*, c.name as component_name, s.email as student_email, s.full_name as student_name
         FROM requests r
@@ -3489,14 +4273,17 @@ async def reject_request(
         JOIN profiles s ON r.student_id = s.id AND s.tenant_id = r.tenant_id
         WHERE r.id = ? AND r.tenant_id = ?
     ''', [id, tenant_ctx.tenant_id])
-    
+
     if not reqs:
         raise HTTPException(status_code=404, detail="Request not found")
-        
+
     req = reqs[0]
+    if (req.get("status") or "").lower() != "pending":
+        raise HTTPException(status_code=400, detail="Only pending requests can be rejected")
+
     app_at = datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z"
     req_code = await get_single_request_code(id, req.get("requested_at"), tenant_id=tenant_ctx.tenant_id)
-    
+
     stmt1 = Statement(
         '''
         UPDATE requests 
@@ -3505,11 +4292,21 @@ async def reject_request(
         ''',
         [faculty_id, app_at, reason, id, tenant_ctx.tenant_id]
     )
-    
+    stmt2 = Statement(
+        '''
+        UPDATE request_items
+        SET status = 'rejected', approved_qty = 0, remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?
+        WHERE request_id = ? AND tenant_id = ? AND status = 'pending'
+        ''',
+        [reason, faculty_id, app_at, app_at, id, tenant_ctx.tenant_id],
+    )
+
     await log_activity(user["uid"], user["name"], "REJECT_REQUEST", "REQUEST", id, {"code": req_code, "component": req["component_name"], "reason": reason}, "warning", tenant_id=tenant_ctx.tenant_id)
-    await tenant_batch(tenant_db, [stmt1])
-    
-    await add_notification(req["student_id"], "Request Rejected", f"Your request for {req['quantity']}x {req['component_name']} was rejected.", "warning", "/student/requests", tenant_id=tenant_ctx.tenant_id)
+    results = await tenant_batch(tenant_db, [stmt1, stmt2])
+    if not results or results[0].changes == 0:
+        raise HTTPException(status_code=400, detail="Request was already processed")
+
+    await add_notification(req["student_id"], "Request Rejected", f"Your request ({req_code}) was rejected.", "warning", "/student/requests", tenant_id=tenant_ctx.tenant_id)
     await REQUESTS_CACHE.clear()
     return {"id": id, "status": "rejected"}
 
@@ -3522,39 +4319,767 @@ async def return_request(
     tenant_db: TenantScopedDB = Depends(get_tenant_db),
 ):
     verify_tenant_membership(user, tenant_ctx)
-    notes = data.get("notes", "")
+    condition = (data.get("condition") or "").strip()
+    description = (data.get("description") or "").strip()
+    notes = (data.get("notes") or "").strip()
+    raw_items = data.get("items")
+
     reqs = await tenant_db.query('''
-        SELECT r.quantity, r.status, r.student_id, c.name FROM requests r 
+        SELECT r.*, c.name FROM requests r 
         JOIN components c ON r.component_id = c.id AND c.tenant_id = r.tenant_id
         WHERE r.id = ? AND r.tenant_id = ?
     ''', [id, tenant_ctx.tenant_id])
     if not reqs:
         raise HTTPException(status_code=404, detail="Request not found")
-        
-    req = reqs[0]
+
+    req = dict(reqs[0])
     if user.get("role") not in ["admin", "super_admin", "faculty"] and req["student_id"] != user["uid"]:
         raise HTTPException(status_code=403, detail="Forbidden: You are not authorized to return this request")
-        
-    if req.get("status") != "approved":
+
+    curr_status = (req.get("status") or "").strip().lower()
+    if curr_status not in ("approved", "overdue", "partially-returned", "return-pending", "return-rejected", "return-requested", "return_requested"):
         raise HTTPException(status_code=400, detail="Only approved requests can be requested for return")
 
     app_at = datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z"
-    
+    req_code = await get_single_request_code(id, req.get("requested_at"), tenant_id=tenant_ctx.tenant_id)
+    formatted_note = _compose_return_note(
+        condition=condition or "Good Working Condition",
+        description=description or notes,
+        fallback_notes=notes,
+    ) if (condition or description) else (notes or "Condition reported by student: Good Working Condition")
+
+    # Component-wise / partial return path when `items` array is supplied
+    if isinstance(raw_items, list):
+        if len(raw_items) == 0:
+            raise HTTPException(status_code=400, detail="Select at least one component to return")
+
+        req_items = await _ensure_request_items_for_legacy(tenant_db, tenant_ctx.tenant_id, req)
+        if not req_items:
+            raise HTTPException(status_code=400, detail="No returnable components found for this request")
+
+        by_ri_id = {ri["id"]: ri for ri in req_items}
+        by_comp_id = {ri["component_id"]: ri for ri in req_items}
+
+        # Calculate already pending return quantities per request_item_id
+        pend_rows = await tenant_db.query(
+            """
+            SELECT rri.request_item_id, COALESCE(SUM(rri.return_qty), 0) AS pending_qty
+            FROM return_request_items rri
+            JOIN return_requests rr ON rri.return_request_id = rr.id AND rr.tenant_id = rri.tenant_id
+            WHERE rri.tenant_id = ? AND rr.tenant_id = ? AND rr.original_request_id = ? AND rr.status = 'pending'
+            GROUP BY rri.request_item_id
+            """,
+            [tenant_ctx.tenant_id, tenant_ctx.tenant_id, id],
+        )
+        pending_map = {r["request_item_id"]: int(r["pending_qty"] or 0) for r in pend_rows}
+
+        merged_ret: Dict[str, int] = {}
+        ordered_ri_ids: List[str] = []
+        for entry in raw_items:
+            if not isinstance(entry, dict):
+                raise HTTPException(status_code=400, detail="Each return item must be an object")
+            ri = None
+            if entry.get("request_item_id"):
+                ri = by_ri_id.get(str(entry["request_item_id"]))
+            if not ri and entry.get("component_id"):
+                ri = by_comp_id.get(str(entry["component_id"]))
+            if not ri:
+                raise HTTPException(status_code=400, detail="Component does not belong to this original request")
+            try:
+                ret_qty = int(entry.get("quantity", 0))
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail="Return quantity must be a valid integer")
+            if ret_qty <= 0:
+                raise HTTPException(status_code=400, detail=f"Return quantity for {ri.get('component_name')} must be greater than zero")
+            ri_id = ri["id"]
+            if ri_id not in merged_ret:
+                ordered_ri_ids.append(ri_id)
+                merged_ret[ri_id] = 0
+            merged_ret[ri_id] += ret_qty
+
+        for ri_id in ordered_ri_ids:
+            ri = by_ri_id[ri_id]
+            ret_qty = merged_ret[ri_id]
+            issued = int(ri.get("approved_qty") or 0)
+            already_returned = int(ri.get("returned_qty") or 0)
+            already_pending = pending_map.get(ri_id, 0)
+            available_to_return = max(0, issued - already_returned - already_pending)
+            if ret_qty > available_to_return:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Cannot return {ret_qty}x {ri.get('component_name')}: only {available_to_return} outstanding available to request return",
+                )
+
+        ret_id = str(uuid.uuid4())
+        ret_code = await _next_return_code(tenant_ctx.tenant_id)
+        stmts: List[Statement] = [
+            Statement(
+                """
+                INSERT INTO return_requests
+                (id, tenant_id, return_code, original_request_id, original_request_code, student_id, status, condition, student_remarks, faculty_remarks, submitted_at, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, '', ?, ?, ?)
+                """,
+                [ret_id, tenant_ctx.tenant_id, ret_code, id, req_code, req["student_id"], condition or "Good Working Condition", description or notes, app_at, app_at, app_at],
+            )
+        ]
+        ret_items_out: List[Dict[str, Any]] = []
+        for ri_id in ordered_ri_ids:
+            ri = by_ri_id[ri_id]
+            rri_id = str(uuid.uuid4())
+            qty = merged_ret[ri_id]
+            stmts.append(Statement(
+                """
+                INSERT INTO return_request_items
+                (id, tenant_id, return_request_id, request_item_id, component_id, return_qty, approved_qty, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+                """,
+                [rri_id, tenant_ctx.tenant_id, ret_id, ri_id, ri["component_id"], qty, app_at],
+            ))
+            ret_items_out.append({
+                "id": rri_id,
+                "request_item_id": ri_id,
+                "component_id": ri["component_id"],
+                "component_name": ri.get("component_name") or "Component",
+                "return_qty": qty,
+            })
+
+        stmts.append(Statement(
+            """
+            UPDATE requests
+            SET status = 'return-pending', return_requested_at = COALESCE(return_requested_at, ?)
+            WHERE id = ? AND tenant_id = ?
+            """,
+            [app_at, id, tenant_ctx.tenant_id],
+        ))
+        await tenant_batch(tenant_db, stmts)
+        await log_activity(
+            user["uid"], user.get("name", "Student"), "RETURN_REQUESTED", "RETURN_REQUEST", ret_id,
+            {"original_request_code": req_code, "return_code": ret_code, "items_count": len(ret_items_out)},
+            "info", tenant_id=tenant_ctx.tenant_id,
+        )
+        staff_res = await tenant_db.query(
+            "SELECT id, role FROM profiles WHERE tenant_id = ? AND role IN ('faculty', 'admin')",
+            [tenant_ctx.tenant_id],
+        )
+        for s_row in staff_res:
+            link = "/admin/return-approvals" if s_row["role"] == "admin" else "/faculty/return-approvals"
+            await add_notification(
+                s_row["id"],
+                "New Return Request",
+                f"Return {ret_code} submitted against {req_code} ({len(ret_items_out)} component(s)).",
+                "info",
+                link,
+                tenant_id=tenant_ctx.tenant_id,
+            )
+        await REQUESTS_CACHE.clear()
+        return {
+            "id": ret_id,
+            "return_code": ret_code,
+            "original_request_id": id,
+            "original_request_code": req_code,
+            "request_code": req_code,
+            "status": "return-pending",
+            "return_status": "pending",
+            "return_requested_at": app_at,
+            "items": ret_items_out,
+        }
+
+    # Legacy single-item full return path
+    if curr_status not in ("approved", "overdue", "return-rejected"):
+        raise HTTPException(status_code=400, detail="Only approved requests can be requested for return")
+
     stmt1 = Statement(
         '''
         UPDATE requests
-        SET status = 'return-requested', return_requested_at = ?, reject_reason = ?
-        WHERE id = ? AND tenant_id = ? AND status = 'approved'
+        SET status = 'return-requested', return_requested_at = ?, reject_reason = ?, return_reviewed_by = NULL, returned_at = NULL
+        WHERE id = ? AND tenant_id = ? AND status IN ('approved', 'overdue', 'return-rejected')
         ''',
-        [app_at, notes, id, tenant_ctx.tenant_id]
+        [app_at, formatted_note, id, tenant_ctx.tenant_id]
     )
-    
+
     await log_activity(user["uid"], user["name"], "RETURN_REQUESTED", "REQUEST", id, {"component": req["name"]}, "info", tenant_id=tenant_ctx.tenant_id)
     results = await tenant_batch(tenant_db, [stmt1])
     if not results or results[0].changes == 0:
         raise HTTPException(status_code=400, detail="Could not update request status to return-requested")
     await REQUESTS_CACHE.clear()
-    return {"id": id, "status": "return-requested"}
+    return {"id": id, "status": "return-requested", "return_status": "pending", "return_requested_at": app_at}
+
+
+@app.get("/api/return-requests")
+async def get_return_requests(
+    status: Optional[str] = None,
+    search: Optional[str] = None,
+    user: dict = Depends(get_current_user),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    tenant_db: TenantScopedDB = Depends(get_tenant_db),
+):
+    verify_tenant_membership(user, tenant_ctx)
+    role = (user.get("role") or "").strip().lower()
+    is_staff = role in ("faculty", "admin", "super_admin")
+    status_filter = (status or "").strip().lower()
+    search_q = (search or "").strip().lower()
+
+    items: List[Dict[str, Any]] = []
+
+    # 1. Relational partial/multi-item return_requests
+    rr_sql = """
+        SELECT rr.*,
+               r.notes AS original_notes, r.requested_at AS original_requested_at, r.reviewed_at AS original_approved_at,
+               s.full_name AS student_name, s.register_number AS student_register_no, s.email AS student_email,
+               s.department AS student_department, s.roll_number AS student_roll_no,
+               rev.full_name AS return_reviewed_by_name
+        FROM return_requests rr
+        JOIN requests r ON rr.original_request_id = r.id AND r.tenant_id = rr.tenant_id
+        LEFT JOIN profiles s ON rr.student_id = s.id AND s.tenant_id = rr.tenant_id
+        LEFT JOIN profiles rev ON rr.reviewed_by = rev.id AND rev.tenant_id = rr.tenant_id
+        WHERE rr.tenant_id = ?
+    """
+    rr_params: List[Any] = [tenant_ctx.tenant_id]
+    if not is_staff:
+        rr_sql += " AND rr.student_id = ?"
+        rr_params.append(user["uid"])
+    rr_sql += " ORDER BY rr.submitted_at DESC"
+
+    try:
+        rr_rows = await tenant_db.query(rr_sql, rr_params)
+    except Exception:
+        rr_rows = []
+
+    rr_orig_ids: set[str] = set()
+    if rr_rows and "original_request_id" in rr_rows[0]:
+        ret_ids = [r["id"] for r in rr_rows]
+        ret_ph = ",".join("?" for _ in ret_ids)
+        rri_rows = await tenant_db.query(
+            f"""
+            SELECT rri.*,
+                   ri.requested_qty AS issued_requested_qty,
+                   ri.approved_qty AS issued_qty,
+                   ri.returned_qty AS current_returned_qty,
+                   c.name AS component_name, c.category AS component_category, c.image_url AS component_image
+            FROM return_request_items rri
+            JOIN request_items ri ON rri.request_item_id = ri.id AND ri.tenant_id = rri.tenant_id
+            LEFT JOIN components c ON rri.component_id = c.id AND c.tenant_id = rri.tenant_id
+            WHERE rri.tenant_id = ? AND rri.return_request_id IN ({ret_ph})
+            ORDER BY rri.created_at ASC
+            """,
+            [tenant_ctx.tenant_id, *ret_ids],
+        )
+        items_by_ret: Dict[str, List[Dict[str, Any]]] = {}
+        for rri in rri_rows:
+            d = dict(rri)
+            issued_q = int(d.get("issued_qty") or 0)
+            curr_ret_q = int(d.get("current_returned_qty") or 0)
+            ret_q = int(d.get("return_qty") or 0)
+            prev_ret = max(0, curr_ret_q - ret_q) if int(d.get("approved_qty") or 0) > 0 else curr_ret_q
+            d["return_qty"] = ret_q
+            d["issued_qty"] = issued_q
+            d["previously_returned_qty"] = prev_ret
+            d["outstanding_qty"] = max(0, issued_q - curr_ret_q)
+            items_by_ret.setdefault(d["return_request_id"], []).append(d)
+
+        for rr in rr_rows:
+            rd = dict(rr)
+            rr_orig_ids.add(rd["original_request_id"])
+            st_raw = (rd.get("status") or "pending").strip().lower()
+            ret_status = "completed" if st_raw in ("approved", "completed") else ("rejected" if st_raw == "rejected" else "pending")
+            ret_items = items_by_ret.get(rd["id"], [])
+            comp_summary = (
+                ret_items[0]["component_name"]
+                if len(ret_items) == 1
+                else f"{ret_items[0]['component_name']} (+{len(ret_items) - 1} more)"
+            ) if ret_items else "Component"
+            total_ret_qty = sum(int(x.get("return_qty") or 0) for x in ret_items)
+
+            if status_filter and status_filter != "all" and ret_status != status_filter:
+                continue
+            if search_q:
+                hay = " ".join([
+                    str(rd.get("return_code") or ""),
+                    str(rd.get("original_request_code") or ""),
+                    str(rd.get("student_id") or ""),
+                    str(rd.get("student_name") or ""),
+                    str(rd.get("student_register_no") or ""),
+                    " ".join(str(x.get("component_name") or "") for x in ret_items),
+                ]).lower()
+                if search_q not in hay:
+                    continue
+
+            items.append({
+                "id": rd["id"],
+                "is_partial_return_record": True,
+                "return_code": rd["return_code"],
+                "original_request_id": rd["original_request_id"],
+                "original_request_code": rd["original_request_code"],
+                "request_code": rd["original_request_code"],
+                "student_id": rd["student_id"],
+                "student_name": rd.get("student_name") or "Student",
+                "student_register_no": rd.get("student_register_no") or "",
+                "student_email": rd.get("student_email") or "",
+                "student_department": rd.get("student_department") or "",
+                "component_id": ret_items[0]["component_id"] if ret_items else "",
+                "component_name": comp_summary,
+                "component_category": ret_items[0].get("component_category") if ret_items else "Lab Hardware",
+                "component_image": ret_items[0].get("component_image") if ret_items else None,
+                "quantity": total_ret_qty,
+                "items": ret_items,
+                "status": f"return-{st_raw}" if st_raw in ("pending", "rejected") else "returned",
+                "return_status": ret_status,
+                "return_requested_at": rd.get("submitted_at"),
+                "returned_at": rd.get("reviewed_at") if ret_status == "completed" else None,
+                "return_reviewed_by": rd.get("reviewed_by"),
+                "return_reviewed_by_name": rd.get("return_reviewed_by_name"),
+                "return_condition": rd.get("condition") or "",
+                "return_description": rd.get("student_remarks") or "",
+                "return_remarks": rd.get("faculty_remarks") or "",
+                "purpose": rd.get("original_notes") or "",
+                "requested_at": rd.get("original_requested_at"),
+                "approved_at": rd.get("original_approved_at"),
+            })
+
+    # 2. Legacy single-item return rows in `requests` (for rows without `return_requests` records)
+    base_sql = """
+        SELECT r.*,
+               s.full_name as student_name, s.register_number as student_register_no, s.email as student_email,
+               s.department as student_department, s.year_of_study as student_year, s.phone as student_phone,
+               s.roll_number as student_roll_no, s.institution as student_institution,
+               a.full_name as approver_name,
+               ar.full_name as return_reviewed_by_name,
+               c.name as component_name, c.category as component_category, c.image_url as component_image
+        FROM requests r
+        LEFT JOIN profiles s ON r.student_id = s.id AND s.tenant_id = r.tenant_id
+        LEFT JOIN profiles a ON r.reviewed_by = a.id AND a.tenant_id = r.tenant_id
+        LEFT JOIN profiles ar ON r.return_reviewed_by = ar.id AND ar.tenant_id = r.tenant_id
+        LEFT JOIN components c ON r.component_id = c.id AND c.tenant_id = r.tenant_id
+        WHERE r.tenant_id = ?
+          AND (
+            r.return_requested_at IS NOT NULL
+            OR r.status IN ('return-requested', 'return_requested', 'return-approved', 'return-rejected', 'returned')
+          )
+    """
+    params: List[Any] = [tenant_ctx.tenant_id]
+    if not is_staff:
+        base_sql += " AND r.student_id = ?"
+        params.append(user["uid"])
+    base_sql += " ORDER BY COALESCE(r.return_requested_at, r.requested_at) DESC"
+
+    rows = await tenant_db.query(base_sql, params)
+    mapping = await get_all_request_codes(tenant_ctx.tenant_id)
+
+    for r in rows:
+        req = dict(r)
+        if req["id"] in rr_orig_ids:
+            continue
+        parsed_ret = _parse_return_fields(req.get("reject_reason"))
+        ret_status = _compute_return_status(req)
+        req_code = mapping.get(req["id"], f"REQ-{req['id'][:8].upper()}")
+
+        if status_filter and status_filter != "all" and ret_status != status_filter:
+            continue
+
+        if search_q:
+            haystack = " ".join([
+                req_code,
+                str(req.get("student_id") or ""),
+                str(req.get("student_name") or ""),
+                str(req.get("student_register_no") or ""),
+                str(req.get("component_name") or ""),
+                str(req.get("component_category") or ""),
+            ]).lower()
+            if search_q not in haystack:
+                continue
+
+        items.append({
+            **req,
+            "is_partial_return_record": False,
+            "original_request_id": req["id"],
+            "original_request_code": req_code,
+            "request_code": req_code,
+            "approved_by": req.get("reviewed_by"),
+            "approved_by_name": req.get("approver_name"),
+            "approved_at": req.get("reviewed_at"),
+            "rejection_reason": req.get("reject_reason") or "",
+            "return_status": ret_status,
+            "return_condition": parsed_ret["return_condition"],
+            "return_description": parsed_ret["return_description"],
+            "return_missing_details": parsed_ret["return_missing_details"],
+            "return_damaged_details": parsed_ret["return_damaged_details"],
+            "return_remarks": parsed_ret["return_remarks"],
+            "purpose": req.get("notes") or "",
+        })
+
+    return {"items": items}
+
+
+async def _recalculate_parent_request_after_return(
+    tenant_db: TenantScopedDB,
+    tenant_id: str,
+    orig_req_id: str,
+    faculty_id: str,
+    now_iso: str,
+) -> str:
+    """Recompute parent `requests.status` from item returned quantities and pending return records."""
+    ri_rows = await tenant_db.query(
+        "SELECT approved_qty, returned_qty, status FROM request_items WHERE request_id = ? AND tenant_id = ?",
+        [orig_req_id, tenant_id],
+    )
+    pend_rows = await tenant_db.query(
+        "SELECT COUNT(*) AS cnt FROM return_requests WHERE original_request_id = ? AND tenant_id = ? AND status = 'pending'",
+        [orig_req_id, tenant_id],
+    )
+    has_pending = bool(pend_rows and int(pend_rows[0]["cnt"] or 0) > 0)
+
+    approved_items = [r for r in ri_rows if (r.get("status") or "").lower() != "rejected"]
+    total_app = sum(int(r.get("approved_qty") or 0) for r in approved_items)
+    total_ret = sum(int(r.get("returned_qty") or 0) for r in approved_items)
+
+    if total_app > 0 and total_ret >= total_app:
+        next_status = "returned"
+        await tenant_db.execute(
+            "UPDATE requests SET status = 'returned', returned_at = ?, return_reviewed_by = ? WHERE id = ? AND tenant_id = ?",
+            [now_iso, faculty_id, orig_req_id, tenant_id],
+        )
+    elif has_pending:
+        next_status = "return-pending"
+        await tenant_db.execute(
+            "UPDATE requests SET status = 'return-pending', return_reviewed_by = ? WHERE id = ? AND tenant_id = ?",
+            [faculty_id, orig_req_id, tenant_id],
+        )
+    elif total_ret > 0:
+        next_status = "partially-returned"
+        await tenant_db.execute(
+            "UPDATE requests SET status = 'partially-returned', return_reviewed_by = ? WHERE id = ? AND tenant_id = ?",
+            [faculty_id, orig_req_id, tenant_id],
+        )
+    else:
+        next_status = "approved"
+        await tenant_db.execute(
+            "UPDATE requests SET status = 'approved', return_reviewed_by = ? WHERE id = ? AND tenant_id = ?",
+            [faculty_id, orig_req_id, tenant_id],
+        )
+    return next_status
+
+
+@app.post("/api/return-requests/{return_id}/approve")
+async def approve_partial_return_request(
+    return_id: str,
+    data: dict = Body(default={}),
+    user: dict = Depends(require_faculty_or_admin),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    tenant_db: TenantScopedDB = Depends(get_tenant_db),
+):
+    verify_tenant_membership(user, tenant_ctx)
+    faculty_id = user["uid"]
+    remarks = (data.get("remarks") or data.get("notes") or "Return approved & restocked").strip()
+
+    rr_rows = await tenant_db.query(
+        "SELECT * FROM return_requests WHERE id = ? AND tenant_id = ? LIMIT 1",
+        [return_id, tenant_ctx.tenant_id],
+    )
+    if not rr_rows:
+        raise HTTPException(status_code=404, detail="Return request not found")
+    rr = rr_rows[0]
+    if (rr.get("status") or "").strip().lower() != "pending":
+        raise HTTPException(status_code=400, detail="Return request was already processed")
+
+    rri_rows = await tenant_db.query(
+        """
+        SELECT rri.*, ri.approved_qty AS issued_qty, ri.returned_qty AS curr_returned_qty, c.name AS component_name
+        FROM return_request_items rri
+        JOIN request_items ri ON rri.request_item_id = ri.id AND ri.tenant_id = rri.tenant_id
+        LEFT JOIN components c ON rri.component_id = c.id AND c.tenant_id = rri.tenant_id
+        WHERE rri.return_request_id = ? AND rri.tenant_id = ?
+        """,
+        [return_id, tenant_ctx.tenant_id],
+    )
+    if not rri_rows:
+        raise HTTPException(status_code=400, detail="Return request contains no items")
+
+    for rri in rri_rows:
+        ret_q = int(rri.get("return_qty") or 0)
+        issued_q = int(rri.get("issued_qty") or 0)
+        curr_ret = int(rri.get("curr_returned_qty") or 0)
+        if ret_q <= 0 or curr_ret + ret_q > issued_q:
+            raise HTTPException(status_code=400, detail=f"Invalid return quantity for {rri.get('component_name')}")
+
+    now_iso = datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z"
+    stmts: List[Statement] = [
+        Statement(
+            """
+            UPDATE return_requests
+            SET status = 'approved', faculty_remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?
+            WHERE id = ? AND tenant_id = ? AND status = 'pending'
+            """,
+            [remarks, faculty_id, now_iso, now_iso, return_id, tenant_ctx.tenant_id],
+        )
+    ]
+    for rri in rri_rows:
+        ret_q = int(rri["return_qty"])
+        stmts.append(Statement(
+            """
+            UPDATE return_request_items
+            SET approved_qty = ?
+            WHERE id = ? AND tenant_id = ? AND EXISTS (
+                SELECT 1 FROM return_requests WHERE id = ? AND tenant_id = ? AND status = 'approved' AND reviewed_at = ?
+            )
+            """,
+            [ret_q, rri["id"], tenant_ctx.tenant_id, return_id, tenant_ctx.tenant_id, now_iso],
+        ))
+        stmts.append(Statement(
+            """
+            UPDATE request_items
+            SET returned_qty = returned_qty + ?,
+                status = CASE WHEN returned_qty + ? >= approved_qty THEN 'returned' ELSE 'partially-returned' END,
+                updated_at = ?
+            WHERE id = ? AND tenant_id = ? AND returned_qty + ? <= approved_qty AND EXISTS (
+                SELECT 1 FROM return_requests WHERE id = ? AND tenant_id = ? AND status = 'approved' AND reviewed_at = ?
+            )
+            """,
+            [ret_q, ret_q, now_iso, rri["request_item_id"], tenant_ctx.tenant_id, ret_q, return_id, tenant_ctx.tenant_id, now_iso],
+        ))
+        stmts.append(Statement(
+            """
+            UPDATE components
+            SET available_stock = MIN(total_stock, available_stock + ?), updated_at = datetime('now')
+            WHERE id = ? AND tenant_id = ? AND EXISTS (
+                SELECT 1 FROM return_requests WHERE id = ? AND tenant_id = ? AND status = 'approved' AND reviewed_at = ?
+            )
+            """,
+            [ret_q, rri["component_id"], tenant_ctx.tenant_id, return_id, tenant_ctx.tenant_id, now_iso],
+        ))
+
+    results = await tenant_batch(tenant_db, stmts)
+    if not results or results[0].changes == 0:
+        raise HTTPException(status_code=400, detail="Return request was already processed")
+
+    parent_status = await _recalculate_parent_request_after_return(
+        tenant_db, tenant_ctx.tenant_id, rr["original_request_id"], faculty_id, now_iso
+    )
+    await log_activity(
+        faculty_id, user.get("name", "Staff"), "RETURN_APPROVED", "RETURN_REQUEST", return_id,
+        {"return_code": rr["return_code"], "original_request_code": rr["original_request_code"], "remarks": remarks},
+        "success", tenant_id=tenant_ctx.tenant_id,
+    )
+    await add_notification(
+        rr["student_id"],
+        "Return Approved",
+        f"Return {rr['return_code']} ({rr['original_request_code']}) approved and stock updated.",
+        "success",
+        "/student/requests",
+        tenant_id=tenant_ctx.tenant_id,
+    )
+    await REQUESTS_CACHE.clear()
+    await COMPONENTS_CACHE.clear()
+    return {
+        "id": return_id,
+        "return_code": rr["return_code"],
+        "original_request_id": rr["original_request_id"],
+        "original_request_code": rr["original_request_code"],
+        "status": "approved",
+        "return_status": "completed",
+        "parent_status": parent_status,
+    }
+
+
+@app.post("/api/return-requests/{return_id}/reject")
+async def reject_partial_return_request(
+    return_id: str,
+    data: dict = Body(default={}),
+    user: dict = Depends(require_faculty_or_admin),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    tenant_db: TenantScopedDB = Depends(get_tenant_db),
+):
+    verify_tenant_membership(user, tenant_ctx)
+    faculty_id = user["uid"]
+    remarks = (data.get("remarks") or data.get("reason") or data.get("notes") or "").strip()
+    if not remarks:
+        remarks = "Return request rejected during review"
+
+    rr_rows = await tenant_db.query(
+        "SELECT * FROM return_requests WHERE id = ? AND tenant_id = ? LIMIT 1",
+        [return_id, tenant_ctx.tenant_id],
+    )
+    if not rr_rows:
+        raise HTTPException(status_code=404, detail="Return request not found")
+    rr = rr_rows[0]
+    if (rr.get("status") or "").strip().lower() != "pending":
+        raise HTTPException(status_code=400, detail="Only pending return requests can be rejected")
+
+    now_iso = datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z"
+    stmt = Statement(
+        """
+        UPDATE return_requests
+        SET status = 'rejected', faculty_remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?
+        WHERE id = ? AND tenant_id = ? AND status = 'pending'
+        """,
+        [remarks, faculty_id, now_iso, now_iso, return_id, tenant_ctx.tenant_id],
+    )
+    results = await tenant_batch(tenant_db, [stmt])
+    if not results or results[0].changes == 0:
+        raise HTTPException(status_code=400, detail="Return request was already processed")
+
+    parent_status = await _recalculate_parent_request_after_return(
+        tenant_db, tenant_ctx.tenant_id, rr["original_request_id"], faculty_id, now_iso
+    )
+    await log_activity(
+        faculty_id, user.get("name", "Staff"), "RETURN_REJECTED", "RETURN_REQUEST", return_id,
+        {"return_code": rr["return_code"], "original_request_code": rr["original_request_code"], "remarks": remarks},
+        "warning", tenant_id=tenant_ctx.tenant_id,
+    )
+    await add_notification(
+        rr["student_id"],
+        "Return Request Rejected",
+        f"Return {rr['return_code']} ({rr['original_request_code']}) was rejected: {remarks}",
+        "warning",
+        "/student/return",
+        tenant_id=tenant_ctx.tenant_id,
+    )
+    await REQUESTS_CACHE.clear()
+    return {
+        "id": return_id,
+        "return_code": rr["return_code"],
+        "original_request_id": rr["original_request_id"],
+        "original_request_code": rr["original_request_code"],
+        "status": "rejected",
+        "return_status": "rejected",
+        "parent_status": parent_status,
+    }
+
+
+@app.post("/api/requests/{id}/return-approve")
+async def approve_return_request(
+    id: str,
+    data: dict = Body(default={}),
+    user: dict = Depends(require_faculty_or_admin),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    tenant_db: TenantScopedDB = Depends(get_tenant_db),
+):
+    verify_tenant_membership(user, tenant_ctx)
+    faculty_id = user["uid"]
+    remarks = (data.get("remarks") or data.get("notes") or "Return approved for physical inspection").strip()
+
+    reqs = await tenant_db.query(
+        """
+        SELECT r.*, c.name as component_name
+        FROM requests r
+        JOIN components c ON r.component_id = c.id AND c.tenant_id = r.tenant_id
+        WHERE r.id = ? AND r.tenant_id = ?
+        """,
+        [id, tenant_ctx.tenant_id],
+    )
+    if not reqs:
+        raise HTTPException(status_code=404, detail="Request not found")
+
+    req = reqs[0]
+    curr_status = (req.get("status") or "").strip().lower()
+    if curr_status not in ("return-requested", "return_requested"):
+        raise HTTPException(
+            status_code=400,
+            detail="Only pending return requests can be approved",
+        )
+
+    composed_note = _compose_return_note(req.get("reject_reason"), remarks=remarks)
+    stmt = Statement(
+        """
+        UPDATE requests
+        SET status = 'return-approved', return_reviewed_by = ?, reject_reason = ?
+        WHERE id = ? AND tenant_id = ? AND status IN ('return-requested', 'return_requested')
+        """,
+        [faculty_id, composed_note, id, tenant_ctx.tenant_id],
+    )
+    await log_activity(
+        faculty_id,
+        user.get("name", "Staff"),
+        "RETURN_APPROVED",
+        "REQUEST",
+        id,
+        {"component": req["component_name"], "remarks": remarks},
+        "success",
+        tenant_id=tenant_ctx.tenant_id,
+    )
+    results = await tenant_batch(tenant_db, [stmt])
+    if not results or results[0].changes == 0:
+        raise HTTPException(status_code=400, detail="Return request was already processed")
+
+    await add_notification(
+        req["student_id"],
+        "Return Request Approved",
+        f"Your return request for {req['quantity']}x {req['component_name']} was approved. Please hand over the item to complete restocking.",
+        "info",
+        "/student/requests",
+        tenant_id=tenant_ctx.tenant_id,
+    )
+    await REQUESTS_CACHE.clear()
+    return {"id": id, "status": "return-approved", "return_status": "approved"}
+
+
+@app.post("/api/requests/{id}/return-reject")
+async def reject_return_request(
+    id: str,
+    data: dict = Body(default={}),
+    user: dict = Depends(require_faculty_or_admin),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    tenant_db: TenantScopedDB = Depends(get_tenant_db),
+):
+    verify_tenant_membership(user, tenant_ctx)
+    faculty_id = user["uid"]
+    remarks = (data.get("remarks") or data.get("reason") or data.get("notes") or "").strip()
+    if not remarks:
+        remarks = "Return request rejected during review"
+
+    reqs = await tenant_db.query(
+        """
+        SELECT r.*, c.name as component_name
+        FROM requests r
+        JOIN components c ON r.component_id = c.id AND c.tenant_id = r.tenant_id
+        WHERE r.id = ? AND r.tenant_id = ?
+        """,
+        [id, tenant_ctx.tenant_id],
+    )
+    if not reqs:
+        raise HTTPException(status_code=404, detail="Request not found")
+
+    req = reqs[0]
+    curr_status = (req.get("status") or "").strip().lower()
+    if curr_status not in ("return-requested", "return_requested", "return-approved"):
+        raise HTTPException(
+            status_code=400,
+            detail="Only pending or approved return requests can be rejected",
+        )
+
+    composed_note = _compose_return_note(req.get("reject_reason"), remarks=remarks)
+    stmt = Statement(
+        """
+        UPDATE requests
+        SET status = 'return-rejected', return_reviewed_by = ?, reject_reason = ?
+        WHERE id = ? AND tenant_id = ? AND status IN ('return-requested', 'return_requested', 'return-approved')
+        """,
+        [faculty_id, composed_note, id, tenant_ctx.tenant_id],
+    )
+    await log_activity(
+        faculty_id,
+        user.get("name", "Staff"),
+        "RETURN_REJECTED",
+        "REQUEST",
+        id,
+        {"component": req["component_name"], "remarks": remarks},
+        "warning",
+        tenant_id=tenant_ctx.tenant_id,
+    )
+    results = await tenant_batch(tenant_db, [stmt])
+    if not results or results[0].changes == 0:
+        raise HTTPException(status_code=400, detail="Return request was already processed")
+
+    await add_notification(
+        req["student_id"],
+        "Return Request Rejected",
+        f"Your return request for {req['quantity']}x {req['component_name']} was rejected: {remarks}",
+        "warning",
+        "/student/return",
+        tenant_id=tenant_ctx.tenant_id,
+    )
+    await REQUESTS_CACHE.clear()
+    return {"id": id, "status": "return-rejected", "return_status": "rejected"}
+
 
 @app.post("/api/requests/{id}/return-process")
 async def return_process_request(
@@ -3566,7 +5091,11 @@ async def return_process_request(
 ):
     verify_tenant_membership(user, tenant_ctx)
     faculty_id = user["uid"]
-    notes = data.get("notes", "")
+    condition = (data.get("condition") or "").strip()
+    remarks = (data.get("remarks") or "").strip()
+    missing_details = (data.get("missing_details") or "").strip()
+    damaged_details = (data.get("damaged_details") or "").strip()
+    notes = (data.get("notes") or "").strip()
     
     reqs = await tenant_db.query('''
         SELECT r.*, c.name as component_name, c.total_stock, c.available_stock, s.email as student_email, s.full_name as student_name
@@ -3580,21 +5109,29 @@ async def return_process_request(
         raise HTTPException(status_code=404, detail="Request not found")
         
     req = reqs[0]
-    curr_status = req.get("status")
+    curr_status = (req.get("status") or "").strip().lower()
     if curr_status == "returned":
         raise HTTPException(status_code=400, detail="Return already processed or invalid request status")
-    if curr_status not in ("approved", "return-requested"):
+    if curr_status not in ("approved", "overdue", "return-requested", "return_requested", "return-approved"):
         raise HTTPException(status_code=400, detail="Return already processed or invalid request status: only active loans can be returned")
         
     app_at = datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z"
+    composed_note = _compose_return_note(
+        req.get("reject_reason"),
+        condition=condition or None,
+        missing_details=missing_details or None,
+        damaged_details=damaged_details or None,
+        remarks=remarks or None,
+        fallback_notes=notes or None,
+    ) if (condition or remarks or missing_details or damaged_details or req.get("reject_reason")) else notes
     
     stmt1 = Statement(
         '''
         UPDATE requests
         SET status = 'returned', returned_at = ?, return_reviewed_by = ?, reject_reason = ?
-        WHERE id = ? AND tenant_id = ? AND status IN ('approved', 'return-requested')
+        WHERE id = ? AND tenant_id = ? AND status IN ('approved', 'overdue', 'return-requested', 'return_requested', 'return-approved')
         ''',
-        [app_at, faculty_id, notes, id, tenant_ctx.tenant_id]
+        [app_at, faculty_id, composed_note, id, tenant_ctx.tenant_id]
     )
     
     stmt2 = Statement(
@@ -3617,7 +5154,7 @@ async def return_process_request(
     
     await REQUESTS_CACHE.clear()
     await COMPONENTS_CACHE.clear()
-    return {"id": id, "status": "returned"}
+    return {"id": id, "status": "returned", "return_status": "completed"}
 
 async def resolve_target_profile(identifier: str, tenant_id: Optional[str] = None) -> Dict[str, Any]:
     """Resolve a profile unambiguously by id or firebase_uid within a tenant; reject ambiguous matches."""
@@ -4956,12 +6493,50 @@ async def sync_profile(
         role_to_set = incoming_role if incoming_role in ["student", "faculty", "admin", "super_admin"] else "student"
 
     full_name = data.get("full_name") or current_user.get("name") or "User"
+    department_id = str(data.get("department_id") or "").strip() or None
     department = data.get("department") or "Electronics & Communication Engineering"
+    if department_id:
+        dept_rows = await tenant_db.query(
+            "SELECT id, name, is_active FROM departments WHERE id = ? AND tenant_id = ?",
+            [department_id, tenant_ctx.tenant_id],
+        )
+        if not dept_rows:
+            raise HTTPException(status_code=400, detail="Invalid department ID")
+        if dept_rows[0].get("is_active") in (0, False, "0"):
+            raise HTTPException(status_code=400, detail="Cannot assign an inactive department")
+        department = dept_rows[0]["name"]
+    elif data.get("department"):
+        matched_dept = await tenant_db.query(
+            "SELECT id, name FROM departments WHERE tenant_id = ? AND normalized_name = ? LIMIT 1",
+            [tenant_ctx.tenant_id, str(data.get("department")).strip().lower()],
+        )
+        if matched_dept and matched_dept[0].get("name"):
+            department_id = matched_dept[0].get("id")
+            department = matched_dept[0]["name"]
+    academic_year_id = str(data.get("academic_year_id") or "").strip() or None
+    year_of_study = data.get("year_of_study")
+    if academic_year_id:
+        yr_rows = await tenant_db.query(
+            "SELECT id, name, is_active FROM academic_years WHERE id = ? AND tenant_id = ?",
+            [academic_year_id, tenant_ctx.tenant_id],
+        )
+        if not yr_rows:
+            raise HTTPException(status_code=400, detail="Invalid academic year ID")
+        if yr_rows[0].get("is_active") in (0, False, "0"):
+            raise HTTPException(status_code=400, detail="Cannot assign an inactive academic year")
+        year_of_study = yr_rows[0]["name"]
+    elif year_of_study:
+        matched_yr = await tenant_db.query(
+            "SELECT id, name FROM academic_years WHERE tenant_id = ? AND normalized_name = ? LIMIT 1",
+            [tenant_ctx.tenant_id, str(year_of_study).strip().lower()],
+        )
+        if matched_yr and matched_yr[0].get("name"):
+            academic_year_id = matched_yr[0].get("id")
+            year_of_study = matched_yr[0]["name"]
     phone = data.get("phone") or data.get("mobile_number") or ""
     register_number = data.get("register_number")
     roll_number = data.get("roll_number")
     institution = data.get("institution") or "KGiSL Institute of Technology"
-    year_of_study = data.get("year_of_study")
     username = data.get("username") or email
     now_str = datetime.now(timezone.utc).isoformat()
 
@@ -5084,6 +6659,14 @@ async def sync_profile(
                 """,
                 [*upd_params, orig_raw_sync],
             )
+        if department_id is not None or academic_year_id is not None:
+            try:
+                await tenant_db.execute(
+                    "UPDATE profiles SET department_id = COALESCE(?, department_id), academic_year_id = COALESCE(?, academic_year_id) WHERE id = ? AND tenant_id = ?",
+                    [department_id, academic_year_id, actual_id, tenant_ctx.tenant_id],
+                )
+            except Exception:
+                pass
         if not upd_res or getattr(upd_res, "changes", 0) == 0:
             await USER_PROFILE_CACHE.clear()
             raise HTTPException(status_code=409, detail="Profile synchronization state changed concurrently; please retry.")
@@ -5137,6 +6720,14 @@ async def sync_profile(
                 username, reserved_prov_sync, now_str, now_str
             ]
         )
+        if department_id is not None or academic_year_id is not None:
+            try:
+                await tenant_db.execute(
+                    "UPDATE profiles SET department_id = COALESCE(?, department_id), academic_year_id = COALESCE(?, academic_year_id) WHERE id = ? AND tenant_id = ?",
+                    [department_id, academic_year_id, target_id, tenant_ctx.tenant_id],
+                )
+            except Exception:
+                pass
         await USER_PROFILE_CACHE.clear()
         new_rows = await tenant_db.query("SELECT * FROM profiles WHERE id = ? AND tenant_id = ?", [target_id, tenant_ctx.tenant_id])
         if not new_rows and target_firebase_uid:
@@ -5246,12 +6837,59 @@ async def update_profile(
     email = data.get("email")
     full_name = data.get("full_name")
     role = data.get("role")
+    department_id = data.get("department_id")
     department = data.get("department")
+    if department_id is not None and str(department_id).strip():
+        clean_dept_id = str(department_id).strip()
+        dept_rows = await tenant_db.query(
+            "SELECT id, name, is_active FROM departments WHERE id = ? AND tenant_id = ?",
+            [clean_dept_id, tenant_ctx.tenant_id],
+        )
+        if not dept_rows:
+            raise HTTPException(status_code=400, detail="Invalid department ID")
+        if dept_rows[0].get("is_active") in (0, False, "0") and clean_dept_id != existing_profile.get("department_id"):
+            raise HTTPException(status_code=400, detail="Cannot assign an inactive department")
+        department_id = clean_dept_id
+        department = dept_rows[0]["name"]
+    elif department is not None and str(department).strip():
+        matched_dept = await tenant_db.query(
+            "SELECT id, name FROM departments WHERE tenant_id = ? AND normalized_name = ? LIMIT 1",
+            [tenant_ctx.tenant_id, str(department).strip().lower()],
+        )
+        if matched_dept and matched_dept[0].get("name"):
+            department_id = matched_dept[0].get("id")
+            department = matched_dept[0]["name"]
+    else:
+        department_id = existing_profile.get("department_id")
+
+    academic_year_id = data.get("academic_year_id")
+    year_of_study = data.get("year_of_study")
+    if academic_year_id is not None and str(academic_year_id).strip():
+        clean_yr_id = str(academic_year_id).strip()
+        yr_rows = await tenant_db.query(
+            "SELECT id, name, is_active FROM academic_years WHERE id = ? AND tenant_id = ?",
+            [clean_yr_id, tenant_ctx.tenant_id],
+        )
+        if not yr_rows:
+            raise HTTPException(status_code=400, detail="Invalid academic year ID")
+        if yr_rows[0].get("is_active") in (0, False, "0") and clean_yr_id != existing_profile.get("academic_year_id"):
+            raise HTTPException(status_code=400, detail="Cannot assign an inactive academic year")
+        academic_year_id = clean_yr_id
+        year_of_study = yr_rows[0]["name"]
+    elif year_of_study is not None and str(year_of_study).strip():
+        matched_yr = await tenant_db.query(
+            "SELECT id, name FROM academic_years WHERE tenant_id = ? AND normalized_name = ? LIMIT 1",
+            [tenant_ctx.tenant_id, str(year_of_study).strip().lower()],
+        )
+        if matched_yr and matched_yr[0].get("name"):
+            academic_year_id = matched_yr[0].get("id")
+            year_of_study = matched_yr[0]["name"]
+    else:
+        academic_year_id = existing_profile.get("academic_year_id")
     phone = data.get("phone") or data.get("mobile_number")
     register_number = data.get("register_number")
     roll_number = data.get("roll_number")
     institution = data.get("institution")
-    year_of_study = data.get("year_of_study")
     faculty_id = data.get("faculty_id")
     is_active = data.get("is_active")
     username = data.get("username")
@@ -5297,7 +6935,7 @@ async def update_profile(
             raise HTTPException(status_code=400, detail="You cannot deactivate your own account.")
         outstanding = await tenant_db.query(
             """SELECT id FROM requests WHERE student_id = ? AND tenant_id = ? AND (
-                status IN ('pending', 'approved', 'overdue', 'return_requested')
+                status IN ('pending', 'approved', 'overdue', 'return-requested', 'return_requested', 'return-approved', 'return-rejected')
                 OR (return_requested_at IS NOT NULL AND returned_at IS NULL AND status NOT IN ('returned', 'rejected'))
             )""",
             [user_actual_id, tenant_ctx.tenant_id]
@@ -5506,6 +7144,15 @@ async def update_profile(
     except Exception as dbe:
         print(f"[DB Update Error] Failed to update profile record ({type(dbe).__name__}).")
         raise HTTPException(status_code=500, detail="Database update failed.")
+
+    if department_id is not None or academic_year_id is not None:
+        try:
+            await tenant_db.execute(
+                "UPDATE profiles SET department_id = COALESCE(?, department_id), academic_year_id = COALESCE(?, academic_year_id) WHERE id = ? AND tenant_id = ?",
+                [department_id, academic_year_id, user_actual_id, tenant_ctx.tenant_id],
+            )
+        except Exception:
+            pass
 
     if (reserved_sync_val is not None or role_changed) and (not cas_res or getattr(cas_res, "changes", 0) == 0):
         await USER_PROFILE_CACHE.clear()
@@ -6261,7 +7908,7 @@ async def delete_profile(
     # Check if there are any active or outstanding component requests
     loans = await tenant_db.query(
         """SELECT id FROM requests WHERE student_id = ? AND tenant_id = ? AND (
-            status IN ('pending', 'approved', 'overdue', 'return_requested')
+            status IN ('pending', 'approved', 'overdue', 'partially-returned', 'return-pending', 'return-requested', 'return_requested', 'return-approved', 'return-rejected')
             OR (return_requested_at IS NOT NULL AND returned_at IS NULL AND status NOT IN ('returned', 'rejected'))
         )""",
         [target_id, tenant_ctx.tenant_id]
@@ -6272,7 +7919,10 @@ async def delete_profile(
     # Preserve historical request/audit records: delete row only if zero historical references exist
     hist_reqs = await tenant_db.query("SELECT id FROM requests WHERE tenant_id = ? AND (student_id = ? OR reviewed_by = ? OR return_reviewed_by = ?) LIMIT 1", [tenant_ctx.tenant_id, target_id, target_id, target_id])
     hist_logs = await tenant_db.query("SELECT id FROM audit_logs WHERE tenant_id = ? AND user_id = ? LIMIT 1", [tenant_ctx.tenant_id, target_id])
-    has_history = bool(hist_reqs or hist_logs)
+    hist_pos = await tenant_db.query("SELECT id FROM purchase_orders WHERE tenant_id = ? AND purchased_by = ? LIMIT 1", [tenant_ctx.tenant_id, target_id])
+    hist_rets = await tenant_db.query("SELECT id FROM return_requests WHERE tenant_id = ? AND (student_id = ? OR reviewed_by = ?) LIMIT 1", [tenant_ctx.tenant_id, target_id, target_id])
+    hist_items = await tenant_db.query("SELECT id FROM request_items WHERE tenant_id = ? AND reviewed_by = ? LIMIT 1", [tenant_ctx.tenant_id, target_id])
+    has_history = bool(hist_reqs or hist_logs or hist_pos or hist_rets or hist_items)
     deletion_mode = "deactivate" if has_history else "delete"
 
     # 1. Check for existing active/completed deletion job for this profile (idempotent/conflict handling)
@@ -6751,30 +8401,30 @@ async def get_activity_logs(
             "SELECT * FROM audit_logs WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 200",
             [tenant_ctx.tenant_id],
         )
-        if rows:
-            formatted = []
-            for r in rows:
-                details_obj = {}
-                if r.get("details"):
-                    try:
-                        details_obj = json.loads(r["details"])
-                    except Exception:
-                        details_obj = {"raw": r["details"]}
-                formatted.append({
-                    "id": r["id"],
-                    "user_id": r["user_id"],
-                    "user_name": details_obj.get("user_name", "System"),
-                    "action": r["action"],
-                    "entity_type": details_obj.get("entity_type", "SYSTEM"),
-                    "entity_id": details_obj.get("entity_id", ""),
-                    "details": details_obj.get("details", {}),
-                    "status": details_obj.get("status", "success"),
-                    "created_at": r["created_at"]
-                })
-            return formatted
     except Exception as e:
         print(f"Error querying audit_logs from DB: {e}")
-    return [l for l in reversed(in_memory_activity_logs) if l.get("tenant_id", DEFAULT_TENANT_ID) == tenant_ctx.tenant_id]
+        raise HTTPException(status_code=503, detail="Database error fetching activity logs")
+
+    formatted = []
+    for r in rows:
+        details_obj = {}
+        if r.get("details"):
+            try:
+                details_obj = json.loads(r["details"])
+            except Exception:
+                details_obj = {"raw": r["details"]}
+        formatted.append({
+            "id": r["id"],
+            "user_id": r["user_id"],
+            "user_name": details_obj.get("user_name", "System"),
+            "action": r["action"],
+            "entity_type": details_obj.get("entity_type", "SYSTEM"),
+            "entity_id": details_obj.get("entity_id", ""),
+            "details": details_obj.get("details", {}),
+            "status": details_obj.get("status", "success"),
+            "created_at": r["created_at"]
+        })
+    return formatted
 
 @app.get("/api/notifications")
 async def get_notifications(
@@ -6788,11 +8438,10 @@ async def get_notifications(
             "SELECT * FROM notifications WHERE tenant_id = ? AND user_id = ? ORDER BY created_at DESC",
             [tenant_ctx.tenant_id, user["uid"]],
         )
-        if rows:
-            return rows
+        return rows
     except Exception as e:
         print(f"Error querying notifications from DB: {e}")
-    return [n for n in reversed(in_memory_notifications) if n["user_id"] == user["uid"] and n.get("tenant_id", DEFAULT_TENANT_ID) == tenant_ctx.tenant_id]
+        raise HTTPException(status_code=503, detail="Database error fetching notifications")
 
 @app.post("/api/notifications/{id}/read")
 @app.put("/api/notifications/{id}/read")
@@ -6804,13 +8453,24 @@ async def read_notification(
 ):
     verify_tenant_membership(user, tenant_ctx)
     try:
-        await tenant_db.execute("UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ? AND tenant_id = ?", [id, user["uid"], tenant_ctx.tenant_id])
+        res = await tenant_db.execute(
+            "UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ? AND tenant_id = ?",
+            [id, user["uid"], tenant_ctx.tenant_id],
+        )
     except Exception as e:
         print(f"Error updating notification read state in DB: {e}")
+        raise HTTPException(status_code=503, detail="Database error updating notification")
+    if not res or getattr(res, "changes", 0) == 0:
+        existing = await tenant_db.query(
+            "SELECT id FROM notifications WHERE id = ? AND user_id = ? AND tenant_id = ? LIMIT 1",
+            [id, user["uid"], tenant_ctx.tenant_id],
+        )
+        if not existing:
+            raise HTTPException(status_code=404, detail="Notification not found")
     for n in in_memory_notifications:
         if n["id"] == id and n["user_id"] == user["uid"] and n.get("tenant_id", DEFAULT_TENANT_ID) == tenant_ctx.tenant_id:
             n["is_read"] = True
-    return {"status": "success"}
+    return {"id": id, "is_read": True, "status": "success"}
 
 @app.post("/api/notifications/read-all")
 @app.put("/api/notifications/read-all")
@@ -6821,13 +8481,389 @@ async def read_all_notifications(
 ):
     verify_tenant_membership(user, tenant_ctx)
     try:
-        await tenant_db.execute("UPDATE notifications SET is_read = 1 WHERE user_id = ? AND tenant_id = ?", [user["uid"], tenant_ctx.tenant_id])
+        await tenant_db.execute(
+            "UPDATE notifications SET is_read = 1 WHERE user_id = ? AND tenant_id = ?",
+            [user["uid"], tenant_ctx.tenant_id],
+        )
     except Exception as e:
         print(f"Error updating all notifications read state in DB: {e}")
+        raise HTTPException(status_code=503, detail="Database error updating notifications")
     for n in in_memory_notifications:
         if n["user_id"] == user["uid"] and n.get("tenant_id", DEFAULT_TENANT_ID) == tenant_ctx.tenant_id:
             n["is_read"] = True
     return {"status": "success"}
+
+_DEFAULT_LAB_SETTINGS = {
+    "max_borrow_days": 14,
+    "max_items_per_student": 3,
+    "auto_approve_consumables": True,
+    "email_alerts": True,
+}
+
+@app.get("/api/system-settings")
+async def get_system_settings(
+    user: dict = Depends(require_faculty_or_admin),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+):
+    verify_tenant_membership(user, tenant_ctx)
+    setting_key = f"lab_settings:{tenant_ctx.tenant_id}"
+    try:
+        rows = await db_query(
+            "SELECT value_json, updated_at FROM platform_settings WHERE key = ? LIMIT 1",
+            [setting_key],
+        )
+    except Exception as e:
+        print(f"Error loading system settings from DB: {e}")
+        raise HTTPException(status_code=503, detail="Database error loading system settings")
+
+    merged = dict(_DEFAULT_LAB_SETTINGS)
+    updated_at = None
+    if rows:
+        updated_at = rows[0].get("updated_at")
+        try:
+            stored = json.loads(rows[0].get("value_json") or "{}")
+            if isinstance(stored, dict):
+                merged["max_borrow_days"] = int(stored.get("max_borrow_days", merged["max_borrow_days"]))
+                merged["max_items_per_student"] = int(stored.get("max_items_per_student", merged["max_items_per_student"]))
+                merged["auto_approve_consumables"] = bool(stored.get("auto_approve_consumables", merged["auto_approve_consumables"]))
+                merged["email_alerts"] = bool(stored.get("email_alerts", merged["email_alerts"]))
+        except Exception:
+            pass
+    return {**merged, "tenant_id": tenant_ctx.tenant_id, "updated_at": updated_at}
+
+@app.put("/api/system-settings")
+async def update_system_settings(
+    data: dict = Body(...),
+    user: dict = Depends(require_admin),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+):
+    verify_tenant_membership(user, tenant_ctx)
+    try:
+        max_borrow_days = int(data.get("max_borrow_days", _DEFAULT_LAB_SETTINGS["max_borrow_days"]))
+        max_items_per_student = int(data.get("max_items_per_student", _DEFAULT_LAB_SETTINGS["max_items_per_student"]))
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=422, detail="Borrow limits must be valid integers")
+    if max_borrow_days < 1 or max_borrow_days > 365:
+        raise HTTPException(status_code=400, detail="Max borrow duration must be between 1 and 365 days")
+    if max_items_per_student < 1 or max_items_per_student > 50:
+        raise HTTPException(status_code=400, detail="Max items per student must be between 1 and 50")
+
+    auto_approve_consumables = bool(data.get("auto_approve_consumables", _DEFAULT_LAB_SETTINGS["auto_approve_consumables"]))
+    email_alerts = bool(data.get("email_alerts", _DEFAULT_LAB_SETTINGS["email_alerts"]))
+    now_iso = datetime.now(timezone.utc).isoformat()
+    payload = {
+        "max_borrow_days": max_borrow_days,
+        "max_items_per_student": max_items_per_student,
+        "auto_approve_consumables": auto_approve_consumables,
+        "email_alerts": email_alerts,
+    }
+    setting_key = f"lab_settings:{tenant_ctx.tenant_id}"
+    try:
+        await db_execute(
+            "INSERT OR REPLACE INTO platform_settings (key, value_json, updated_at) VALUES (?, ?, ?)",
+            [setting_key, json.dumps(payload), now_iso],
+        )
+    except Exception as e:
+        print(f"Error saving system settings to DB: {e}")
+        raise HTTPException(status_code=503, detail="Database error saving system settings")
+
+    await log_activity(
+        user["uid"],
+        user.get("name", "Admin"),
+        "UPDATE_SYSTEM_SETTINGS",
+        "SYSTEM",
+        tenant_ctx.tenant_id,
+        payload,
+        "info",
+        tenant_id=tenant_ctx.tenant_id,
+    )
+    return {**payload, "tenant_id": tenant_ctx.tenant_id, "updated_at": now_iso}
+
+
+# ---------------------------------------------------------------------------
+# Centralized Department & Academic Year Management
+# ---------------------------------------------------------------------------
+@app.get("/api/public/academic-options")
+async def get_public_academic_options(
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    tenant_db: TenantScopedDB = Depends(get_tenant_db),
+):
+    depts = await tenant_db.query(
+        "SELECT id, name FROM departments WHERE tenant_id = ? AND is_active = 1 ORDER BY name ASC",
+        [tenant_ctx.tenant_id],
+    )
+    years = await tenant_db.query(
+        "SELECT id, name, display_order FROM academic_years WHERE tenant_id = ? AND is_active = 1 ORDER BY display_order ASC, name ASC",
+        [tenant_ctx.tenant_id],
+    )
+    return {"departments": depts or [], "academic_years": years or []}
+
+
+@app.get("/api/departments")
+async def list_departments(
+    search: Optional[str] = None,
+    active_only: bool = False,
+    user: dict = Depends(require_faculty_or_admin),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    tenant_db: TenantScopedDB = Depends(get_tenant_db),
+):
+    verify_tenant_membership(user, tenant_ctx)
+    sql = "SELECT * FROM departments WHERE tenant_id = ?"
+    params: List[Any] = [tenant_ctx.tenant_id]
+    if active_only:
+        sql += " AND is_active = 1"
+    if search and search.strip():
+        sql += " AND normalized_name LIKE ?"
+        params.append(f"%{search.strip().lower()}%")
+    sql += " ORDER BY name ASC"
+    depts = await tenant_db.query(sql, params)
+    stu_rows = await tenant_db.query(
+        "SELECT department, department_id FROM profiles WHERE tenant_id = ? AND role = 'student'",
+        [tenant_ctx.tenant_id],
+    )
+    for d in depts:
+        did = d["id"]
+        dnorm = (d.get("normalized_name") or "").strip().lower()
+        d["student_count"] = sum(
+            1 for s in stu_rows
+            if (s.get("department_id") and s["department_id"] == did)
+            or (not s.get("department_id") and (s.get("department") or "").strip().lower() == dnorm)
+        )
+        d["is_active"] = bool(d.get("is_active", 1))
+    return depts
+
+
+@app.post("/api/departments")
+async def create_department(
+    data: dict = Body(...),
+    user: dict = Depends(require_faculty_or_admin),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    tenant_db: TenantScopedDB = Depends(get_tenant_db),
+):
+    verify_tenant_membership(user, tenant_ctx)
+    name = str(data.get("name") or "").strip()
+    if not name or len(name) < 2:
+        raise HTTPException(status_code=400, detail="Department name must be at least 2 characters")
+    norm = name.lower()
+    dup = await tenant_db.query(
+        "SELECT id FROM departments WHERE tenant_id = ? AND normalized_name = ? LIMIT 1",
+        [tenant_ctx.tenant_id, norm],
+    )
+    if dup:
+        raise HTTPException(status_code=409, detail="Department already exists")
+    dept_id = f"dept-{uuid.uuid4().hex[:10]}"
+    now_iso = datetime.now(timezone.utc).isoformat()
+    await tenant_db.execute(
+        """
+        INSERT INTO departments (id, tenant_id, name, normalized_name, is_active, created_at, updated_at, created_by, updated_by)
+        VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)
+        """,
+        [dept_id, tenant_ctx.tenant_id, name, norm, now_iso, now_iso, user["uid"], user["uid"]],
+    )
+    return {"id": dept_id, "name": name, "normalized_name": norm, "is_active": True, "student_count": 0, "created_at": now_iso, "updated_at": now_iso}
+
+
+@app.put("/api/departments/{dept_id}")
+async def update_department(
+    dept_id: str,
+    data: dict = Body(...),
+    user: dict = Depends(require_faculty_or_admin),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    tenant_db: TenantScopedDB = Depends(get_tenant_db),
+):
+    verify_tenant_membership(user, tenant_ctx)
+    existing = await tenant_db.query("SELECT * FROM departments WHERE id = ? AND tenant_id = ?", [dept_id, tenant_ctx.tenant_id])
+    if not existing:
+        raise HTTPException(status_code=404, detail="Department not found")
+    cur = existing[0]
+    old_norm = cur["normalized_name"]
+    new_name = str(data.get("name") if data.get("name") is not None else cur["name"]).strip()
+    if not new_name or len(new_name) < 2:
+        raise HTTPException(status_code=400, detail="Department name must be at least 2 characters")
+    new_norm = new_name.lower()
+    if new_norm != old_norm:
+        dup = await tenant_db.query(
+            "SELECT id FROM departments WHERE tenant_id = ? AND normalized_name = ? AND id != ? LIMIT 1",
+            [tenant_ctx.tenant_id, new_norm, dept_id],
+        )
+        if dup:
+            raise HTTPException(status_code=409, detail="Another department with this name already exists")
+    is_active = cur.get("is_active", 1)
+    if "is_active" in data:
+        is_active = 1 if bool(data["is_active"]) else 0
+    now_iso = datetime.now(timezone.utc).isoformat()
+    await tenant_db.execute(
+        """
+        UPDATE departments SET name = ?, normalized_name = ?, is_active = ?, updated_at = ?, updated_by = ?
+        WHERE id = ? AND tenant_id = ?
+        """,
+        [new_name, new_norm, is_active, now_iso, user["uid"], dept_id, tenant_ctx.tenant_id],
+    )
+    if new_name != cur["name"]:
+        await tenant_db.execute(
+            """
+            UPDATE profiles SET department = ?, department_id = ?, updated_at = ?
+            WHERE tenant_id = ? AND (department_id = ? OR LOWER(TRIM(department)) = ?)
+            """,
+            [new_name, dept_id, now_iso, tenant_ctx.tenant_id, dept_id, old_norm],
+        )
+    return {"id": dept_id, "name": new_name, "normalized_name": new_norm, "is_active": bool(is_active), "updated_at": now_iso}
+
+
+@app.delete("/api/departments/{dept_id}")
+async def delete_department(
+    dept_id: str,
+    user: dict = Depends(require_faculty_or_admin),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    tenant_db: TenantScopedDB = Depends(get_tenant_db),
+):
+    verify_tenant_membership(user, tenant_ctx)
+    existing = await tenant_db.query("SELECT * FROM departments WHERE id = ? AND tenant_id = ?", [dept_id, tenant_ctx.tenant_id])
+    if not existing:
+        raise HTTPException(status_code=404, detail="Department not found")
+    norm = existing[0]["normalized_name"]
+    refs = await tenant_db.query(
+        "SELECT id FROM profiles WHERE tenant_id = ? AND (department_id = ? OR LOWER(TRIM(department)) = ?) LIMIT 1",
+        [tenant_ctx.tenant_id, dept_id, norm],
+    )
+    if refs:
+        raise HTTPException(status_code=400, detail="Cannot delete department: existing user records reference it. Deactivate it instead.")
+    await tenant_db.execute("DELETE FROM departments WHERE id = ? AND tenant_id = ?", [dept_id, tenant_ctx.tenant_id])
+    return {"id": dept_id, "deleted": True}
+
+
+@app.get("/api/academic-years")
+async def list_academic_years(
+    active_only: bool = False,
+    user: dict = Depends(require_faculty_or_admin),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    tenant_db: TenantScopedDB = Depends(get_tenant_db),
+):
+    verify_tenant_membership(user, tenant_ctx)
+    sql = "SELECT * FROM academic_years WHERE tenant_id = ?"
+    params: List[Any] = [tenant_ctx.tenant_id]
+    if active_only:
+        sql += " AND is_active = 1"
+    sql += " ORDER BY display_order ASC, name ASC"
+    years = await tenant_db.query(sql, params)
+    stu_rows = await tenant_db.query(
+        "SELECT year_of_study, academic_year_id FROM profiles WHERE tenant_id = ? AND role = 'student'",
+        [tenant_ctx.tenant_id],
+    )
+    for y in years:
+        yid = y["id"]
+        ynorm = (y.get("normalized_name") or "").strip().lower()
+        y["student_count"] = sum(
+            1 for s in stu_rows
+            if (s.get("academic_year_id") and s["academic_year_id"] == yid)
+            or (not s.get("academic_year_id") and (s.get("year_of_study") or "").strip().lower() == ynorm)
+        )
+        y["is_active"] = bool(y.get("is_active", 1))
+    return years
+
+
+@app.post("/api/academic-years")
+async def create_academic_year(
+    data: dict = Body(...),
+    user: dict = Depends(require_faculty_or_admin),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    tenant_db: TenantScopedDB = Depends(get_tenant_db),
+):
+    verify_tenant_membership(user, tenant_ctx)
+    name = str(data.get("name") or "").strip()
+    if not name or len(name) < 2:
+        raise HTTPException(status_code=400, detail="Academic year name must be at least 2 characters")
+    norm = name.lower()
+    dup = await tenant_db.query(
+        "SELECT id FROM academic_years WHERE tenant_id = ? AND normalized_name = ? LIMIT 1",
+        [tenant_ctx.tenant_id, norm],
+    )
+    if dup:
+        raise HTTPException(status_code=409, detail="Academic year already exists")
+    display_order = int(data.get("display_order") or 0)
+    if display_order <= 0:
+        max_rows = await tenant_db.query("SELECT COALESCE(MAX(display_order), 0) AS mx FROM academic_years WHERE tenant_id = ?", [tenant_ctx.tenant_id])
+        display_order = int((max_rows[0]["mx"] if max_rows else 0) or 0) + 1
+    yr_id = f"yr-{uuid.uuid4().hex[:8]}"
+    now_iso = datetime.now(timezone.utc).isoformat()
+    await tenant_db.execute(
+        """
+        INSERT INTO academic_years (id, tenant_id, name, normalized_name, display_order, is_active, created_at, updated_at, created_by, updated_by)
+        VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)
+        """,
+        [yr_id, tenant_ctx.tenant_id, name, norm, display_order, now_iso, now_iso, user["uid"], user["uid"]],
+    )
+    return {"id": yr_id, "name": name, "normalized_name": norm, "display_order": display_order, "is_active": True, "student_count": 0, "created_at": now_iso, "updated_at": now_iso}
+
+
+@app.put("/api/academic-years/{year_id}")
+async def update_academic_year(
+    year_id: str,
+    data: dict = Body(...),
+    user: dict = Depends(require_faculty_or_admin),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    tenant_db: TenantScopedDB = Depends(get_tenant_db),
+):
+    verify_tenant_membership(user, tenant_ctx)
+    existing = await tenant_db.query("SELECT * FROM academic_years WHERE id = ? AND tenant_id = ?", [year_id, tenant_ctx.tenant_id])
+    if not existing:
+        raise HTTPException(status_code=404, detail="Academic year not found")
+    cur = existing[0]
+    old_norm = cur["normalized_name"]
+    new_name = str(data.get("name") if data.get("name") is not None else cur["name"]).strip()
+    if not new_name or len(new_name) < 2:
+        raise HTTPException(status_code=400, detail="Academic year name must be at least 2 characters")
+    new_norm = new_name.lower()
+    if new_norm != old_norm:
+        dup = await tenant_db.query(
+            "SELECT id FROM academic_years WHERE tenant_id = ? AND normalized_name = ? AND id != ? LIMIT 1",
+            [tenant_ctx.tenant_id, new_norm, year_id],
+        )
+        if dup:
+            raise HTTPException(status_code=409, detail="Another academic year with this name already exists")
+    display_order = int(data.get("display_order") if data.get("display_order") is not None else cur.get("display_order", 0))
+    is_active = cur.get("is_active", 1)
+    if "is_active" in data:
+        is_active = 1 if bool(data["is_active"]) else 0
+    now_iso = datetime.now(timezone.utc).isoformat()
+    await tenant_db.execute(
+        """
+        UPDATE academic_years SET name = ?, normalized_name = ?, display_order = ?, is_active = ?, updated_at = ?, updated_by = ?
+        WHERE id = ? AND tenant_id = ?
+        """,
+        [new_name, new_norm, display_order, is_active, now_iso, user["uid"], year_id, tenant_ctx.tenant_id],
+    )
+    if new_name != cur["name"]:
+        await tenant_db.execute(
+            """
+            UPDATE profiles SET year_of_study = ?, academic_year_id = ?, updated_at = ?
+            WHERE tenant_id = ? AND (academic_year_id = ? OR LOWER(TRIM(year_of_study)) = ?)
+            """,
+            [new_name, year_id, now_iso, tenant_ctx.tenant_id, year_id, old_norm],
+        )
+    return {"id": year_id, "name": new_name, "normalized_name": new_norm, "display_order": display_order, "is_active": bool(is_active), "updated_at": now_iso}
+
+
+@app.delete("/api/academic-years/{year_id}")
+async def delete_academic_year(
+    year_id: str,
+    user: dict = Depends(require_faculty_or_admin),
+    tenant_ctx: TenantContext = Depends(get_tenant_context),
+    tenant_db: TenantScopedDB = Depends(get_tenant_db),
+):
+    verify_tenant_membership(user, tenant_ctx)
+    existing = await tenant_db.query("SELECT * FROM academic_years WHERE id = ? AND tenant_id = ?", [year_id, tenant_ctx.tenant_id])
+    if not existing:
+        raise HTTPException(status_code=404, detail="Academic year not found")
+    norm = existing[0]["normalized_name"]
+    refs = await tenant_db.query(
+        "SELECT id FROM profiles WHERE tenant_id = ? AND (academic_year_id = ? OR LOWER(TRIM(year_of_study)) = ?) LIMIT 1",
+        [tenant_ctx.tenant_id, year_id, norm],
+    )
+    if refs:
+        raise HTTPException(status_code=400, detail="Cannot delete academic year: existing student records reference it. Deactivate it instead.")
+    await tenant_db.execute("DELETE FROM academic_years WHERE id = ? AND tenant_id = ?", [year_id, tenant_ctx.tenant_id])
+    return {"id": year_id, "deleted": True}
 
 @app.get("/api/purchase-orders")
 async def get_purchase_orders(
@@ -6851,11 +8887,16 @@ async def create_purchase_order(
 ):
     verify_tenant_membership(user, tenant_ctx)
     po_id = str(uuid.uuid4())
-    po_number = data.get("po_number")
-    supplier_name = data.get("supplier_name")
-    component_id = data.get("component_id")
-    component_name = data.get("component_name")
-    component_category = data.get("component_category", "Electronics")
+    raw_po = str(data.get("po_number") or "").strip()
+    po_number = raw_po or f"PO-{datetime.now(timezone.utc).year}-{secrets.randbelow(9000) + 1000}"
+    supplier_name = str(data.get("supplier_name") or "").strip()
+    if not supplier_name:
+        raise HTTPException(status_code=400, detail="Supplier name is required")
+    component_id = str(data.get("component_id") or "").strip()
+    component_name = str(data.get("component_name") or "").strip()
+    if not component_name:
+        raise HTTPException(status_code=400, detail="Component name is required")
+    component_category = str(data.get("component_category") or "Electronics").strip() or "Electronics"
     try:
         quantity = int(data.get("quantity", 1))
     except (TypeError, ValueError):
@@ -6869,33 +8910,72 @@ async def create_purchase_order(
     if unit_cost < 0:
         raise HTTPException(status_code=400, detail="Unit cost cannot be negative")
     total_cost = quantity * unit_cost
-    invoice_ref = data.get("invoice_ref", "")
-    cabinet = data.get("cabinet", "")
-    shelf = data.get("shelf", "")
-    
-    stmt1 = Statement(
+    invoice_ref = str(data.get("invoice_ref") or "").strip()
+    cabinet = str(data.get("cabinet") or "").strip()
+    shelf = str(data.get("shelf") or "").strip()
+    location_str = ", ".join(part for part in (cabinet, shelf) if part) or "Lab A, Shelf 1"
+
+    stmts = []
+    if component_id:
+        existing_comp = await tenant_db.query(
+            "SELECT id FROM components WHERE id = ? AND tenant_id = ? LIMIT 1",
+            [component_id, tenant_ctx.tenant_id],
+        )
+        if not existing_comp:
+            raise HTTPException(status_code=404, detail="Referenced component not found")
+        stmts.append(Statement(
+            '''
+            UPDATE components 
+            SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = datetime('now')
+            WHERE id = ? AND tenant_id = ?
+            ''',
+            [quantity, quantity, component_id, tenant_ctx.tenant_id]
+        ))
+    else:
+        matched_comp = await tenant_db.query(
+            "SELECT id FROM components WHERE LOWER(name) = ? AND tenant_id = ? LIMIT 1",
+            [component_name.lower(), tenant_ctx.tenant_id],
+        )
+        if matched_comp:
+            component_id = matched_comp[0]["id"]
+            stmts.append(Statement(
+                '''
+                UPDATE components
+                SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = datetime('now')
+                WHERE id = ? AND tenant_id = ?
+                ''',
+                [quantity, quantity, component_id, tenant_ctx.tenant_id]
+            ))
+        else:
+            component_id = str(uuid.uuid4())
+            stmts.append(Statement(
+                '''
+                INSERT INTO components (id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at)
+                VALUES (?, ?, ?, ?, '', ?, ?, ?, '', 'pcs', datetime('now'), datetime('now'))
+                ''',
+                [component_id, tenant_ctx.tenant_id, component_name, component_category, quantity, quantity, location_str]
+            ))
+
+    stmt_po = Statement(
         '''
         INSERT INTO purchase_orders (id, tenant_id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, purchased_by, purchased_by_name, invoice_ref, cabinet, shelf, status, purchased_at, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', datetime('now'), datetime('now'))
         ''',
-        [po_id, tenant_ctx.tenant_id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, user["uid"], user["name"], invoice_ref, cabinet, shelf]
+        [po_id, tenant_ctx.tenant_id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, user["uid"], user.get("name", "Admin"), invoice_ref, cabinet, shelf]
     )
-    
-    stmt2 = Statement(
-        '''
-        UPDATE components 
-        SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = datetime('now')
-        WHERE id = ? AND tenant_id = ?
-        ''',
-        [quantity, quantity, component_id, tenant_ctx.tenant_id]
-    )
-    
-    await log_activity(user["uid"], user["name"], "PURCHASE_STOCK", "COMPONENT", po_id, {"po_number": po_number, "component": component_name, "qty": quantity}, "success", tenant_id=tenant_ctx.tenant_id)
-    
-    await tenant_batch(tenant_db, [stmt1, stmt2])
-    
+    stmts.insert(0, stmt_po)
+
+    await tenant_batch(tenant_db, stmts)
+    await log_activity(user["uid"], user.get("name", "Admin"), "PURCHASE_STOCK", "COMPONENT", po_id, {"po_number": po_number, "component": component_name, "qty": quantity}, "success", tenant_id=tenant_ctx.tenant_id)
     await COMPONENTS_CACHE.clear()
-    return {"id": po_id, "po_number": po_number}
+
+    created_rows = await tenant_db.query(
+        "SELECT * FROM purchase_orders WHERE id = ? AND tenant_id = ? LIMIT 1",
+        [po_id, tenant_ctx.tenant_id],
+    )
+    if created_rows:
+        return dict(created_rows[0])
+    return {"id": po_id, "po_number": po_number, "component_id": component_id, "status": "delivered"}
 
 @app.put("/api/purchase-orders/{po_id}")
 async def update_purchase_order(
@@ -6912,7 +8992,9 @@ async def update_purchase_order(
         raise HTTPException(status_code=404, detail="Purchase order not found")
     po = pos[0]
     
-    supplier_name = data.get("supplier_name", po["supplier_name"])
+    supplier_name = str(data.get("supplier_name", po.get("supplier_name") or "")).strip()
+    if not supplier_name:
+        raise HTTPException(status_code=400, detail="Supplier name cannot be empty")
     raw_qty = data.get("quantity")
     try:
         new_quantity = int(raw_qty) if raw_qty is not None else int(po["quantity"])
@@ -6928,18 +9010,18 @@ async def update_purchase_order(
     if unit_cost < 0:
         raise HTTPException(status_code=400, detail="Unit cost cannot be negative")
     total_cost = new_quantity * unit_cost
-    invoice_ref = data.get("invoice_ref", po["invoice_ref"])
-    cabinet = data.get("cabinet", po["cabinet"])
-    shelf = data.get("shelf", po["shelf"])
-    component_id = po["component_id"]
-    quantity_diff = new_quantity - po["quantity"]
+    invoice_ref = data.get("invoice_ref", po.get("invoice_ref", ""))
+    cabinet = data.get("cabinet", po.get("cabinet", ""))
+    shelf = data.get("shelf", po.get("shelf", ""))
+    component_id = po.get("component_id")
+    quantity_diff = new_quantity - int(po.get("quantity") or 0)
     
     stmts = []
-    # Update PO statement
+    upd_ts_sql = ", updated_at = datetime('now')" if "updated_at" in po else ""
     stmt1 = Statement(
-        """
+        f"""
         UPDATE purchase_orders
-        SET supplier_name = ?, quantity = ?, unit_cost = ?, total_cost = ?, invoice_ref = ?, cabinet = ?, shelf = ?, updated_at = datetime('now')
+        SET supplier_name = ?, quantity = ?, unit_cost = ?, total_cost = ?, invoice_ref = ?, cabinet = ?, shelf = ?{upd_ts_sql}
         WHERE id = ? AND tenant_id = ?
         """,
         [supplier_name, new_quantity, unit_cost, total_cost, invoice_ref, cabinet, shelf, po_id, tenant_ctx.tenant_id]
@@ -6950,28 +9032,31 @@ async def update_purchase_order(
         comps = await tenant_db.query("SELECT id, total_stock, available_stock FROM components WHERE id = ? AND tenant_id = ?", [component_id, tenant_ctx.tenant_id])
         if comps:
             comp = comps[0]
-            new_tot = comp["total_stock"] + quantity_diff
-            new_avail = comp["available_stock"] + quantity_diff
+            new_tot = int(comp["total_stock"]) + quantity_diff
+            new_avail = int(comp["available_stock"]) + quantity_diff
             if new_tot < 0 or new_avail < 0:
                 raise HTTPException(status_code=400, detail="Cannot reduce purchase order quantity: components are currently borrowed or available stock is insufficient")
             if new_avail > new_tot:
                 raise HTTPException(status_code=400, detail="Available stock cannot exceed total stock")
-            borrowed_units = comp["total_stock"] - comp["available_stock"]
+            borrowed_units = int(comp["total_stock"]) - int(comp["available_stock"])
             if new_tot < borrowed_units:
                 raise HTTPException(status_code=400, detail=f"Cannot reduce purchase order quantity: {borrowed_units} units are currently borrowed")
             stmt2 = Statement(
                 """
                 UPDATE components
-                SET total_stock = ?, available_stock = ?, updated_at = datetime('now')
-                WHERE id = ? AND tenant_id = ?
+                SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = datetime('now')
+                WHERE id = ? AND tenant_id = ? AND total_stock + ? >= 0 AND available_stock + ? >= 0
                 """,
-                [new_tot, new_avail, component_id, tenant_ctx.tenant_id]
+                [quantity_diff, quantity_diff, component_id, tenant_ctx.tenant_id, quantity_diff, quantity_diff]
             )
             stmts.append(stmt2)
             
-    await tenant_batch(tenant_db, stmts)
+    res = await tenant_batch(tenant_db, stmts)
+    if component_id and len(stmts) > 1 and (not res or getattr(res[-1], "changes", 0) == 0):
+        raise HTTPException(status_code=400, detail="Concurrent stock change prevented purchase order update")
     await COMPONENTS_CACHE.clear()
-    return {"status": "success"}
+    updated_rows = await tenant_db.query("SELECT * FROM purchase_orders WHERE id = ? AND tenant_id = ? LIMIT 1", [po_id, tenant_ctx.tenant_id])
+    return dict(updated_rows[0]) if updated_rows else {"id": po_id, "status": "success"}
 
 @app.delete("/api/purchase-orders/{po_id}")
 async def delete_purchase_order(
@@ -6986,40 +9071,40 @@ async def delete_purchase_order(
         raise HTTPException(status_code=404, detail="Purchase order not found")
     po = pos[0]
     
-    component_id = po["component_id"]
-    quantity = po["quantity"]
+    component_id = po.get("component_id")
+    quantity = int(po.get("quantity") or 0)
     
     stmts = []
-    stmt1 = Statement(
-        "DELETE FROM purchase_orders WHERE id = ? AND tenant_id = ?",
-        [po_id, tenant_ctx.tenant_id]
-    )
-    stmts.append(stmt1)
-    
-    if component_id:
+    if component_id and quantity > 0:
         comps = await tenant_db.query("SELECT id, total_stock, available_stock FROM components WHERE id = ? AND tenant_id = ?", [component_id, tenant_ctx.tenant_id])
         if comps:
             comp = comps[0]
-            new_tot = comp["total_stock"] - quantity
-            new_avail = comp["available_stock"] - quantity
+            new_tot = int(comp["total_stock"]) - quantity
+            new_avail = int(comp["available_stock"]) - quantity
             if new_tot < 0 or new_avail < 0:
                 raise HTTPException(status_code=400, detail="Cannot delete purchase order: components are currently borrowed or stock is insufficient")
-            borrowed_units = comp["total_stock"] - comp["available_stock"]
+            borrowed_units = int(comp["total_stock"]) - int(comp["available_stock"])
             if new_tot < borrowed_units:
                 raise HTTPException(status_code=400, detail=f"Cannot delete purchase order: {borrowed_units} units are currently borrowed")
-            stmt2 = Statement(
+            stmts.append(Statement(
                 """
                 UPDATE components
-                SET total_stock = ?, available_stock = ?, updated_at = datetime('now')
-                WHERE id = ? AND tenant_id = ?
+                SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = datetime('now')
+                WHERE id = ? AND tenant_id = ? AND total_stock >= ? AND available_stock >= ?
                 """,
-                [new_tot, new_avail, component_id, tenant_ctx.tenant_id]
-            )
-            stmts.append(stmt2)
+                [quantity, quantity, component_id, tenant_ctx.tenant_id, quantity, quantity]
+            ))
+
+    stmts.append(Statement(
+        "DELETE FROM purchase_orders WHERE id = ? AND tenant_id = ?",
+        [po_id, tenant_ctx.tenant_id]
+    ))
             
-    await tenant_batch(tenant_db, stmts)
+    res = await tenant_batch(tenant_db, stmts)
+    if component_id and quantity > 0 and len(stmts) > 1 and (not res or getattr(res[0], "changes", 0) == 0):
+        raise HTTPException(status_code=400, detail="Concurrent stock change prevented purchase order deletion")
     await COMPONENTS_CACHE.clear()
-    return {"status": "success"}
+    return {"id": po_id, "status": "deleted"}
 
 
 # 7. Consolidated Deadline Alert Cron Endpoint

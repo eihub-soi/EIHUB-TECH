@@ -4,6 +4,7 @@ import { useAuth } from "../../contexts/AuthContext";
 import { mockEngine } from "../../services/mockEngine";
 import { StatCard } from "../../components/common/StatCard";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
+import { ReturnRequestsPanel } from "../../components/common/ReturnRequestsPanel";
 import { BorrowRequest } from "../../types";
 import { toast } from "sonner";
 import {
@@ -48,7 +49,16 @@ const getRequestsOverviewData = (requests: BorrowRequest[]) => {
     });
     
     const pending = dailyReqs.filter((r) => r.status === "pending").length;
-    const approved = dailyReqs.filter((r) => r.status === "approved").length;
+    const approved = dailyReqs.filter(
+      (r) =>
+        r.status === "approved" ||
+        r.status === "partially-returned" ||
+        r.status === "return-pending" ||
+        r.status === "returned" ||
+        r.status === "overdue" ||
+        r.status === "return-requested" ||
+        r.status === "return_requested",
+    ).length;
     const rejected = dailyReqs.filter((r) => r.status === "rejected").length;
     
     data.push({
@@ -67,7 +77,16 @@ const getTopComponentsData = (requests: BorrowRequest[]) => {
   let total = 0;
   
   requests.forEach((r) => {
-    if (r.component_name) {
+    if (r.items && r.items.length > 0) {
+      r.items.forEach((it) => {
+        const name = it.component_name || r.component_name;
+        const qty = Number(it.requested_qty ?? 0);
+        if (name && qty > 0) {
+          counts[name] = (counts[name] || 0) + qty;
+          total += qty;
+        }
+      });
+    } else if (r.component_name) {
       counts[r.component_name] = (counts[r.component_name] || 0) + r.quantity;
       total += r.quantity;
     }
@@ -114,12 +133,16 @@ export const FacultyDashboard: React.FC = () => {
   const navigate = useNavigate();
 
   const [requests, setRequests] = useState<BorrowRequest[]>([]);
+  const [syncState, setSyncState] = useState(() => mockEngine.getSyncState());
 
   useEffect(() => {
-    mockEngine.syncWithD1();
+    setRequests(mockEngine.getRequests());
+    setSyncState(mockEngine.getSyncState());
+    mockEngine.syncWithD1(false);
 
     const unsubscribe = mockEngine.subscribe(() => {
       setRequests(mockEngine.getRequests());
+      setSyncState(mockEngine.getSyncState());
     });
     return unsubscribe;
   }, []);
@@ -193,6 +216,19 @@ export const FacultyDashboard: React.FC = () => {
           </p>
         </div>
       </div>
+
+      {syncState.lastSyncError && (
+        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-3 text-xs text-rose-800">
+          <span>{syncState.lastSyncError}</span>
+          <button
+            type="button"
+            onClick={() => mockEngine.syncWithD1(true)}
+            className="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-semibold shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* Stock Metrics Panel */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -396,6 +432,15 @@ export const FacultyDashboard: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Live Student Return Requests Queue */}
+      <ReturnRequestsPanel
+        mode="faculty"
+        title="Student Return Requests"
+        subtitle="Review student hardware return submissions, inspect condition, and restore stock"
+        compactHeader
+      />
+
       <ConfirmDialog
         isOpen={confirmAction !== null}
         title={confirmAction?.type === "approve" ? "Approve Borrow Request" : "Reject Borrow Request"}

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { mockEngine } from "../../services/mockEngine";
 import { BorrowRequest } from "../../types";
+import { RequestDetailsModal } from "../../components/common/RequestDetailsModal";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import {
   formatTimestamp,
@@ -142,11 +143,21 @@ const getEffectiveStatus = (req: BorrowRequest): string => {
 };
 
 export const ApprovalHistory: React.FC = () => {
-  const [requests] = useState<BorrowRequest[]>(mockEngine.getRequests());
+  const [requests, setRequests] = useState<BorrowRequest[]>(mockEngine.getRequests());
+
+  React.useEffect(() => {
+    setRequests(mockEngine.getRequests());
+    mockEngine.syncWithD1(true);
+    const unsub = mockEngine.subscribe(() => {
+      setRequests(mockEngine.getRequests());
+    });
+    return unsub;
+  }, []);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [selectedGuide, setSelectedGuide] = useState("all");
   const [selectedReq, setSelectedReq] = useState<BorrowRequest | null>(null);
+  const [detailReq, setDetailReq] = useState<BorrowRequest | null>(null);
 
   useEscapeKey(() => setSelectedReq(null), !!selectedReq);
 
@@ -271,6 +282,8 @@ export const ApprovalHistory: React.FC = () => {
           >
             <option value="all">All Statuses</option>
             <option value="approved">Approved</option>
+            <option value="partially-returned">Partially Returned</option>
+            <option value="return-pending">Return Pending</option>
             <option value="rejected">Rejected</option>
             <option value="returned">Returned</option>
             <option value="overdue">Overdue</option>
@@ -363,10 +376,12 @@ export const ApprovalHistory: React.FC = () => {
                         </p>
                       </td>
                       <td className="py-4 px-6 font-semibold text-black">
-                        {req.component_name}
+                        {req.items && req.items.length > 1
+                          ? `${req.items[0].component_name || req.component_name} (+${req.items.length - 1} more)`
+                          : req.component_name}
                       </td>
                       <td className="py-4 px-6 font-extrabold text-indigo-900">
-                        {req.quantity}
+                        {req.total_requested_qty ?? req.quantity}
                       </td>
                       <td className="py-4 px-6 text-black max-w-xs truncate">
                         {rowDetails.purpose || req.purpose}
@@ -403,10 +418,20 @@ export const ApprovalHistory: React.FC = () => {
                             Overdue
                           </span>
                         )}
+                        {effectiveStatus === "partially-returned" && (
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-indigo-50 border border-indigo-200 text-indigo-800">
+                            Partially Returned
+                          </span>
+                        )}
+                        {(effectiveStatus === "return-pending" || effectiveStatus === "return-requested") && (
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-50 border border-amber-200 text-amber-800">
+                            Return Pending
+                          </span>
+                        )}
                       </td>
                       <td className="py-4 px-6 text-center">
                         <button
-                          onClick={() => setSelectedReq(req)}
+                          onClick={() => setDetailReq(req)}
                           className="p-2 rounded-xl bg-white border border-[#E5E7EB] hover:border-slate-500 text-slate-450 hover:text-black transition-all"
                           title="View workflow history"
                         >
@@ -663,6 +688,12 @@ export const ApprovalHistory: React.FC = () => {
           </div>
         </div>
       )}
+
+      <RequestDetailsModal
+        request={detailReq}
+        onClose={() => setDetailReq(null)}
+        canReview={false}
+      />
     </div>
   );
 };

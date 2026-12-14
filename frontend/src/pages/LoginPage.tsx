@@ -4,7 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { mockEngine } from '../services/mockEngine';
 import { UserRole } from '../types';
 import { toast } from 'sonner';
-import { apiRequest } from '../utils/api';
+import { apiRequest, buildApiUrl } from '../utils/api';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 
 import { auth as firebaseAuth, isFirebaseConfigured, firebaseConfig } from '../firebase/client';
@@ -60,6 +60,30 @@ export const LoginPage: React.FC = () => {
   const [regInstitution, setRegInstitution] = useState('KGISL Institute of Technology');
   const [regDepartment, setRegDepartment] = useState('');
   const [regYear, setRegYear] = useState('');
+  const [deptOptions, setDeptOptions] = useState<Array<{ id: string; name: string }>>([]);
+  const [yearOptions, setYearOptions] = useState<Array<{ id: string; name: string; display_order?: number }>>([]);
+  const [optionsLoading, setOptionsLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setOptionsLoading(true);
+    fetch(buildApiUrl('/api/public/academic-options'))
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('Failed to load academic options'))))
+      .then((data) => {
+        if (!active) return;
+        setDeptOptions(Array.isArray(data?.departments) ? data.departments : []);
+        setYearOptions(Array.isArray(data?.academic_years) ? data.academic_years : []);
+      })
+      .catch(() => {
+        // Leave empty if API unavailable; UI shows empty state without hardcoded fallbacks
+      })
+      .finally(() => {
+        if (active) setOptionsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [authMode]);
   const [regEmail, setRegEmail] = useState('');
   const isRegEmailInvalid = !validateEmail(regEmail).isValid;
   const [regPassword, setRegPassword] = useState('');
@@ -292,11 +316,13 @@ export const LoginPage: React.FC = () => {
                 full_name: regFullName,
                 role: 'student',
                 department: regDepartment,
+                department_id: deptOptions.find((d) => d.name === regDepartment)?.id,
                 phone: regPhone,
                 register_number: regRegisterNumber,
                 roll_number: regRollNumber,
                 institution: regInstitution,
                 year_of_study: regYear,
+                academic_year_id: yearOptions.find((y) => y.name === regYear)?.id,
                 username: regUsername
               }),
               headers: {
@@ -486,7 +512,7 @@ export const LoginPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleTabChange('student')}
-                      className={`flex flex-col items-center p-3 rounded-xl border transition-colors ${activeTab === 'student'
+                      className={`flex flex-col items-center justify-center p-3 rounded-xl border transition-colors ${activeTab === 'student'
                           ? 'border-[#2563EB] bg-[#E6F0FF] scale-105 shadow-md shadow-[#2563EB]/10 ring-1 ring-[#2563EB]/20'
                           : 'border-[#E2E8F0] bg-white hover:scale-102 hover:border-[#2563EB]/50'
                         }`}
@@ -498,20 +524,13 @@ export const LoginPage: React.FC = () => {
                         }`}>
                         Student
                       </span>
-                      <div className={`text-[10px] px-2 py-0.5 rounded-md font-semibold border transition-colors ${activeTab === 'student'
-                          ? 'bg-[#E6F0FF] text-[#2563EB] border-[#2563EB]/20'
-                          : 'bg-[#F8FAFC] text-[#475569] border-[#E2E8F0]'
-                        }`}>
-                        <GraduationCap className="w-2.5 h-2.5 shrink-0" />
-                        <span>Student</span>
-                      </div>
                     </button>
 
                     {/* Faculty Card */}
                     <button
                       type="button"
                       onClick={() => handleTabChange('faculty')}
-                      className={`flex flex-col items-center p-3 rounded-xl border transition-colors ${activeTab === 'faculty'
+                      className={`flex flex-col items-center justify-center p-3 rounded-xl border transition-colors ${activeTab === 'faculty'
                           ? 'border-[#10B981] bg-[#E8F8F3] scale-105 shadow-md shadow-[#10B981]/10 ring-1 ring-[#10B981]/20'
                           : 'border-[#E2E8F0] bg-white hover:scale-102 hover:border-[#10B981]/50'
                         }`}
@@ -523,20 +542,13 @@ export const LoginPage: React.FC = () => {
                         }`}>
                         Faculty
                       </span>
-                      <div className={`text-[10px] px-2 py-0.5 rounded-md font-semibold border transition-colors ${activeTab === 'faculty'
-                          ? 'bg-[#E8F8F3] text-[#10B981] border-[#10B981]/20'
-                          : 'bg-[#F8FAFC] text-[#475569] border-[#E2E8F0]'
-                        }`}>
-                        <Briefcase className="w-2.5 h-2.5 shrink-0" />
-                        <span>Faculty</span>
-                      </div>
                     </button>
 
                     {/* Admin Card */}
                     <button
                       type="button"
                       onClick={() => handleTabChange('admin')}
-                      className={`flex flex-col items-center p-3 rounded-xl border transition-colors ${activeTab === 'admin'
+                      className={`flex flex-col items-center justify-center p-3 rounded-xl border transition-colors ${activeTab === 'admin'
                           ? 'border-[#7C3AED] bg-[#F1EEFF] scale-105 shadow-md shadow-[#7C3AED]/10 ring-1 ring-[#7C3AED]/20'
                           : 'border-[#E2E8F0] bg-white hover:scale-102 hover:border-[#7C3AED]/50'
                         }`}
@@ -548,13 +560,6 @@ export const LoginPage: React.FC = () => {
                         }`}>
                         Admin
                       </span>
-                      <div className={`text-[10px] px-2 py-0.5 rounded-md font-semibold border transition-colors ${activeTab === 'admin'
-                          ? 'bg-[#F1EEFF] text-[#7C3AED] border-[#7C3AED]/20'
-                          : 'bg-[#F8FAFC] text-[#475569] border-[#E2E8F0]'
-                        }`}>
-                        <Shield className="w-2.5 h-2.5 shrink-0" />
-                        <span>Admin</span>
-                      </div>
                     </button>
                   </div>
 
@@ -790,19 +795,17 @@ export const LoginPage: React.FC = () => {
                         <select
                           value={regDepartment}
                           onChange={(e) => setRegDepartment(e.target.value)}
-                          className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all"
+                          disabled={optionsLoading}
+                          className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all disabled:opacity-60"
                         >
-                          <option value="">-- Select Department --</option>
-                          <option value="Electronics & Communication Engineering (ECE)">Electronics & Communication (ECE)</option>
-                          <option value="Computer Science Engineering (CSE)">Computer Science (CSE)</option>
-                          <option value="Information Technology (IT)">Information Technology (IT)</option>
-                          <option value="Electrical & Electronics Engineering (EEE)">Electrical & Electronics (EEE)</option>
-                          <option value="Mechanical Engineering">Mechanical Engineering</option>
-                          <option value="Artificial Intelligence & Data Science (AIMDS)">Artificial Intelligence & Data Science (AIMDS)</option>
-                          <option value="Artificial Intelligence & Machine Learning (AIML)">Artificial Intelligence & Machine Learning (AIML)</option>
-                          <option value="Computer Science & Business Systems (CSBS)">Computer Science & Business Systems (CSBS)</option>
-                          <option value="Robotics & Automation (R&A)">Robotics & Automation (R&A)</option>
-                          <option value="Cyber Security (CYS)">Cyber Security (CYS)</option>
+                          <option value="">
+                            {optionsLoading ? "Loading departments..." : "-- Select Department --"}
+                          </option>
+                          {deptOptions.map((d) => (
+                            <option key={d.id} value={d.name}>
+                              {d.name}
+                            </option>
+                          ))}
                         </select>
                       </div>
 
@@ -811,13 +814,17 @@ export const LoginPage: React.FC = () => {
                         <select
                           value={regYear}
                           onChange={(e) => setRegYear(e.target.value)}
-                          className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all"
+                          disabled={optionsLoading}
+                          className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all disabled:opacity-60"
                         >
-                          <option value="">-- Select Year --</option>
-                          <option value="1st Year">1st Year</option>
-                          <option value="2nd Year">2nd Year</option>
-                          <option value="3rd Year">3rd Year</option>
-                          <option value="4th Year">4th Year</option>
+                          <option value="">
+                            {optionsLoading ? "Loading years..." : "-- Select Year --"}
+                          </option>
+                          {yearOptions.map((y) => (
+                            <option key={y.id} value={y.name}>
+                              {y.name}
+                            </option>
+                          ))}
                         </select>
                       </div>
                     </div>

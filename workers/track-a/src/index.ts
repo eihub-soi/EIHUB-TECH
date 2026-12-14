@@ -195,6 +195,20 @@ export default {
         return jsonResponse({ website: site }, 200, cors);
       }
 
+      if (path === "/api/public/academic-options" && request.method === "GET") {
+        const [depts, years] = await Promise.all([
+          tdb.all<{ id: string; name: string }>(
+            "SELECT id, name FROM departments WHERE tenant_id = ? AND is_active = 1 ORDER BY name ASC",
+            [tenantCtx.tenantId],
+          ),
+          tdb.all<{ id: string; name: string; display_order: number }>(
+            "SELECT id, name, display_order FROM academic_years WHERE tenant_id = ? AND is_active = 1 ORDER BY display_order ASC, name ASC",
+            [tenantCtx.tenantId],
+          ),
+        ]);
+        return jsonResponse({ departments: depts, academic_years: years }, 200, cors);
+      }
+
       if (path.startsWith("/api/requests/verify/") && request.method === "GET") {
         const code = path.slice("/api/requests/verify/".length);
         const row = await tdb.first(
@@ -371,19 +385,46 @@ function sanitizeImageUrl(val: unknown): string {
   return raw;
 }
 
+      function composeComponentLocation(body: { location?: string; cabinet?: string; shelf?: string }, fallback = "Lab A, Shelf 1"): string {
+        const rawLoc = typeof body.location === "string" ? body.location.trim() : "";
+        if (rawLoc) return sanitizeText(rawLoc, 120);
+        const cab = body.cabinet ? sanitizeText(body.cabinet, 60) : "";
+        const shf = body.shelf ? sanitizeText(body.shelf, 60) : "";
+        if (cab || shf) return [cab, shf].filter(Boolean).join(", ");
+        return fallback;
+      }
+
+      function formatComponentRow(row: Record<string, unknown>): Record<string, unknown> {
+        const loc = String(row.location ?? "");
+        const tot = Number(row.total_stock ?? 0);
+        const avail = Number(row.available_stock ?? 0);
+        const parts = loc.split(",");
+        return {
+          ...row,
+          total_stock: tot,
+          available_stock: avail,
+          borrowed_stock: Math.max(0, tot - avail),
+          sku: String(row.sku || `COMP-${String(row.id || "").slice(0, 4).toUpperCase()}`),
+          cabinet: loc.includes(",") ? parts[0].trim() : loc || "Lab A",
+          shelf: loc.includes(",") ? parts.slice(1).join(",").trim() : "Shelf 1",
+          unit: String(row.unit || "pcs"),
+          unit_cost: Number(row.unit_cost ?? 0),
+        };
+      }
+
       // Components
       if (path === "/api/components" && request.method === "GET") {
         const search = (url.searchParams.get("search") || "").trim();
         const rows = search
-          ? await tdb.all(
-              "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url FROM components WHERE tenant_id = ? AND name LIKE ? ORDER BY name ASC",
+          ? await tdb.all<Record<string, unknown>>(
+              "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at FROM components WHERE tenant_id = ? AND name LIKE ? ORDER BY name ASC",
               [tenantCtx.tenantId, `%${search}%`],
             )
-          : await tdb.all(
-              "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url FROM components WHERE tenant_id = ? ORDER BY name ASC",
+          : await tdb.all<Record<string, unknown>>(
+              "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at FROM components WHERE tenant_id = ? ORDER BY name ASC",
               [tenantCtx.tenantId],
             );
-        return jsonResponse({ items: rows }, 200, cors);
+        return jsonResponse({ items: rows.map(formatComponentRow) }, 200, cors);
       }
 
       if (path === "/api/components" && request.method === "POST") {
@@ -393,35 +434,53 @@ function sanitizeImageUrl(val: unknown): string {
           category?: string;
           description?: string;
           total_stock?: number;
+          available_stock?: number;
           location?: string;
+          cabinet?: string;
+          shelf?: string;
+          unit?: string;
           image_url?: string;
         };
         const name = sanitizeText(body.name, 120);
-        const category = sanitizeText(body.category, 80);
+        const category = sanitizeText(body.category || "General", 80);
         if (!name || !category) throw new HttpError(400, "name and category are required.");
-        const stock = Math.max(0, Number(body.total_stock ?? 0));
+        const dup = await tdb.first<{ id: string }>(
+          "SELECT id FROM components WHERE LOWER(name) = LOWER(?) AND tenant_id = ? LIMIT 1",
+          [name, tenantCtx.tenantId],
+        );
+        if (dup) throw new HttpError(400, "A component with this name already exists.");
+        const stock = Number(body.total_stock ?? 0);
+        const avail = body.available_stock !== undefined ? Number(body.available_stock) : stock;
+        if (!Number.isInteger(stock) || !Number.isInteger(avail) || stock < 0 || avail < 0) {
+          throw new HttpError(400, "Stock values must be non-negative integers.");
+        }
+        if (avail > stock) throw new HttpError(400, "Available stock cannot exceed total stock.");
         const description = sanitizeText(body.description, 1000);
-        const location = sanitizeText(body.location, 120);
+        const location = composeComponentLocation(body);
+        const unit = sanitizeText(body.unit || "pcs", 40) || "pcs";
         const imageUrl = sanitizeImageUrl(body.image_url);
         const id = `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
         const now = new Date().toISOString();
         await tdb.run(
-          "INSERT INTO components (id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-          [id, tenantCtx.tenantId, name, category, description, stock, stock, location, imageUrl, now, now],
+          "INSERT INTO components (id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          [id, tenantCtx.tenantId, name, category, description, stock, avail, location, imageUrl, unit, now, now],
         );
         await writeAuditLog(tdb, user.id, "component.create", "component", id);
         return jsonResponse(
-          {
+          formatComponentRow({
             id,
             tenant_id: tenantCtx.tenantId,
             name,
             category,
             description,
             total_stock: stock,
-            available_stock: stock,
+            available_stock: avail,
             location,
             image_url: imageUrl,
-          },
+            unit,
+            created_at: now,
+            updated_at: now,
+          }),
           201,
           cors,
         );
@@ -430,54 +489,121 @@ function sanitizeImageUrl(val: unknown): string {
       if (path.startsWith("/api/components/") && request.method === "PUT") {
         if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
         const compId = path.slice("/api/components/".length);
+        const existingComp = await tdb.first<Record<string, unknown>>(
+          "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at FROM components WHERE id = ? AND tenant_id = ?",
+          [compId, tenantCtx.tenantId],
+        );
+        if (!existingComp) throw new HttpError(404, "Component not found.");
+
         const body = (await request.json()) as {
           name?: string;
           category?: string;
           description?: string;
           total_stock?: number;
           available_stock?: number;
+          stock_delta?: number;
           location?: string;
+          cabinet?: string;
+          shelf?: string;
+          unit?: string;
           image_url?: string | null;
         };
-        const hasImageUrl = body.image_url !== undefined;
-        const imageUrlParam = hasImageUrl ? sanitizeImageUrl(body.image_url) : null;
+        const curTot = Number(existingComp.total_stock ?? 0);
+        const curAvail = Number(existingComp.available_stock ?? curTot);
+        const borrowedUnits = Math.max(0, curTot - curAvail);
+
+        let nextTot = curTot;
+        let nextAvail = curAvail;
+        let stockDelta: number | null = null;
+        if (body.stock_delta !== undefined) {
+          stockDelta = Number(body.stock_delta);
+          if (!Number.isInteger(stockDelta)) throw new HttpError(400, "stock_delta must be an integer.");
+          nextTot = curTot + stockDelta;
+          nextAvail = curAvail + stockDelta;
+          if (nextTot < borrowedUnits || nextAvail < 0) {
+            throw new HttpError(400, "Insufficient stock for stock adjustment.");
+          }
+        } else if (body.total_stock !== undefined || body.available_stock !== undefined) {
+          nextTot = body.total_stock !== undefined ? Number(body.total_stock) : curTot;
+          nextAvail = body.available_stock !== undefined ? Number(body.available_stock) : nextTot - borrowedUnits;
+          if (!Number.isInteger(nextTot) || !Number.isInteger(nextAvail) || nextTot < 0 || nextAvail < 0) {
+            throw new HttpError(400, "Stock values must be non-negative integers.");
+          }
+          if (nextAvail > nextTot) throw new HttpError(400, "Available stock cannot exceed total stock.");
+          if (nextTot < borrowedUnits) {
+            throw new HttpError(400, `Cannot reduce total stock to ${nextTot}: ${borrowedUnits} units are currently borrowed.`);
+          }
+        }
+
+        const hasImageUrl = body.image_url !== undefined && body.image_url !== null;
+        const imageUrlParam = hasImageUrl ? sanitizeImageUrl(body.image_url) : String(existingComp.image_url ?? "");
+        const nextName = body.name !== undefined ? sanitizeText(body.name, 120) : String(existingComp.name ?? "");
+        if (!nextName) throw new HttpError(400, "Component name cannot be empty.");
+        const nextCat = body.category !== undefined ? sanitizeText(body.category, 80) : String(existingComp.category ?? "General");
+        const nextDesc = body.description !== undefined ? sanitizeText(body.description, 1000) : String(existingComp.description ?? "");
+        const nextLoc = composeComponentLocation(body, String(existingComp.location ?? "Lab A, Shelf 1"));
+        const nextUnit = body.unit !== undefined ? sanitizeText(body.unit, 40) || "pcs" : String(existingComp.unit ?? "pcs");
         const now = new Date().toISOString();
-        const changes = await tdb.run(
-          `UPDATE components SET
-            name = COALESCE(?, name),
-            category = COALESCE(?, category),
-            description = COALESCE(?, description),
-            total_stock = COALESCE(?, total_stock),
-            available_stock = COALESCE(?, available_stock),
-            location = COALESCE(?, location),
-            image_url = COALESCE(?, image_url),
-            updated_at = ?
-          WHERE id = ? AND tenant_id = ?`,
-          [
-            body.name !== undefined ? sanitizeText(body.name, 120) : null,
-            body.category !== undefined ? sanitizeText(body.category, 80) : null,
-            body.description !== undefined ? sanitizeText(body.description, 1000) : null,
-            body.total_stock !== undefined ? Math.max(0, Number(body.total_stock)) : null,
-            body.available_stock !== undefined ? Math.max(0, Number(body.available_stock)) : null,
-            body.location !== undefined ? sanitizeText(body.location, 120) : null,
-            imageUrlParam,
-            now,
-            compId,
-            tenantCtx.tenantId,
-          ],
-        );
-        if (changes === 0) throw new HttpError(404, "Component not found.");
+
+        const changes = stockDelta !== null
+          ? await tdb.run(
+              `UPDATE components SET
+                name = ?, category = ?, description = ?, total_stock = total_stock + ?, available_stock = available_stock + ?,
+                location = ?, image_url = ?, unit = ?, updated_at = ?
+              WHERE id = ? AND tenant_id = ? AND total_stock + ? >= 0 AND available_stock + ? >= 0`,
+              [nextName, nextCat, nextDesc, stockDelta, stockDelta, nextLoc, imageUrlParam, nextUnit, now, compId, tenantCtx.tenantId, stockDelta, stockDelta],
+            )
+          : await tdb.run(
+              `UPDATE components SET
+                name = ?, category = ?, description = ?, total_stock = ?, available_stock = ?,
+                location = ?, image_url = ?, unit = ?, updated_at = ?
+              WHERE id = ? AND tenant_id = ?`,
+              [nextName, nextCat, nextDesc, nextTot, nextAvail, nextLoc, imageUrlParam, nextUnit, now, compId, tenantCtx.tenantId],
+            );
+        if (changes === 0) throw new HttpError(400, "Component update rejected due to concurrent stock change.");
         await writeAuditLog(tdb, user.id, "component.update", "component", compId);
         const updated = await tdb.first<Record<string, unknown>>(
-          "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url FROM components WHERE id = ? AND tenant_id = ?",
+          "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at FROM components WHERE id = ? AND tenant_id = ?",
           [compId, tenantCtx.tenantId],
         );
-        return jsonResponse({ ...(updated ?? { id: compId }), updated: true }, 200, cors);
+        return jsonResponse({ ...formatComponentRow(updated ?? { id: compId }), updated: true }, 200, cors);
       }
 
       if (path.startsWith("/api/components/") && request.method === "DELETE") {
         if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
         const compId = path.slice("/api/components/".length);
+        const activeReq = await tdb.first<{ id: string }>(
+          `SELECT id FROM requests WHERE component_id = ? AND tenant_id = ? AND (
+            status IN ('pending', 'approved', 'overdue', 'partially-returned', 'return-pending', 'return-requested', 'return_requested', 'return-approved', 'return-rejected')
+            OR (return_requested_at IS NOT NULL AND returned_at IS NULL AND status NOT IN ('returned', 'rejected'))
+          ) LIMIT 1`,
+          [compId, tenantCtx.tenantId],
+        );
+        if (activeReq) {
+          throw new HttpError(400, "Cannot delete component: Component is referenced by active or pending borrow requests.");
+        }
+        const linkedItem = await tdb.first<{ id: string }>(
+          "SELECT id FROM request_items WHERE component_id = ? AND tenant_id = ? LIMIT 1",
+          [compId, tenantCtx.tenantId],
+        );
+        const linkedReq = await tdb.first<{ id: string }>(
+          "SELECT id FROM requests WHERE component_id = ? AND tenant_id = ? LIMIT 1",
+          [compId, tenantCtx.tenantId],
+        );
+        const linkedRet = await tdb.first<{ id: string }>(
+          "SELECT id FROM return_request_items WHERE component_id = ? AND tenant_id = ? LIMIT 1",
+          [compId, tenantCtx.tenantId],
+        );
+        if (linkedItem || linkedReq || linkedRet) {
+          throw new HttpError(400, "Cannot delete component: Component has historical borrow or return transaction records.");
+        }
+        const linkedPo = await tdb.first<{ id: string }>(
+          "SELECT id FROM purchase_orders WHERE component_id = ? AND tenant_id = ? LIMIT 1",
+          [compId, tenantCtx.tenantId],
+        );
+        if (linkedPo) {
+          throw new HttpError(400, "Cannot delete component: Component is referenced by purchase order history.");
+        }
         const changes = await tdb.deleteById("components", compId);
         if (changes === 0) throw new HttpError(404, "Component not found.");
         await writeAuditLog(tdb, user.id, "component.delete", "component", compId);
@@ -502,18 +628,115 @@ function sanitizeImageUrl(val: unknown): string {
             "SELECT id, full_name, register_number, email, department, year_of_study, phone, roll_number, institution FROM profiles WHERE tenant_id = ?",
             [tenantCtx.tenantId],
           ),
-          tdb.all<{ id: string; name?: string; category?: string; image_url?: string }>(
-            "SELECT id, name, category, image_url FROM components WHERE tenant_id = ?",
+          tdb.all<{ id: string; name?: string; category?: string; image_url?: string; available_stock?: number }>(
+            "SELECT id, name, category, image_url, available_stock FROM components WHERE tenant_id = ?",
             [tenantCtx.tenantId],
           ),
         ]);
         const profMap = new Map(profRows.map((p) => [p.id, p]));
         const compMap = new Map(compRows.map((c) => [c.id, c]));
+
+        let riByReq = new Map<string, Record<string, unknown>[]>();
+        let rrByReq = new Map<string, Record<string, unknown>[]>();
+        try {
+          const [riRows, rrRows, rriRows] = await Promise.all([
+            tdb.all<Record<string, unknown>>(
+              "SELECT * FROM request_items WHERE tenant_id = ? ORDER BY created_at ASC",
+              [tenantCtx.tenantId],
+            ),
+            tdb.all<Record<string, unknown>>(
+              "SELECT * FROM return_requests WHERE tenant_id = ? ORDER BY submitted_at DESC",
+              [tenantCtx.tenantId],
+            ),
+            tdb.all<Record<string, unknown>>(
+              "SELECT * FROM return_request_items WHERE tenant_id = ? ORDER BY created_at ASC",
+              [tenantCtx.tenantId],
+            ),
+          ]);
+          const rriByRet = new Map<string, Record<string, unknown>[]>();
+          const pendByItem = new Map<string, number>();
+          const rrStatus = new Map(rrRows.map((rr) => [String(rr.id), String(rr.status || "").toLowerCase()]));
+          for (const rri of rriRows) {
+            const retId = String(rri.return_request_id || "");
+            const c = compMap.get(String(rri.component_id || ""));
+            const enrichedRri = {
+              ...rri,
+              component_name: c?.name ?? "Component",
+              component_category: c?.category ?? "Lab Hardware",
+              component_image: c?.image_url ?? null,
+            };
+            const arr = rriByRet.get(retId) ?? [];
+            arr.push(enrichedRri);
+            rriByRet.set(retId, arr);
+            if (rrStatus.get(retId) === "pending") {
+              const riKey = String(rri.request_item_id || "");
+              pendByItem.set(riKey, (pendByItem.get(riKey) ?? 0) + Number(rri.return_qty ?? 0));
+            }
+          }
+          for (const rr of rrRows) {
+            const origId = String(rr.original_request_id || "");
+            const rev = profMap.get(String(rr.reviewed_by || ""));
+            const arr = rrByReq.get(origId) ?? [];
+            arr.push({
+              ...rr,
+              reviewed_by_name: rev?.full_name ?? null,
+              items: rriByRet.get(String(rr.id)) ?? [],
+            });
+            rrByReq.set(origId, arr);
+          }
+          for (const ri of riRows) {
+            const rid = String(ri.request_id || "");
+            const c = compMap.get(String(ri.component_id || ""));
+            const appQty = Number(ri.approved_qty ?? 0);
+            const retQty = Number(ri.returned_qty ?? 0);
+            const arr = riByReq.get(rid) ?? [];
+            arr.push({
+              ...ri,
+              component_name: c?.name ?? "Component",
+              component_category: c?.category ?? "Lab Hardware",
+              component_image: c?.image_url ?? null,
+              available_stock: Number(c?.available_stock ?? 0),
+              pending_return_qty: pendByItem.get(String(ri.id)) ?? 0,
+              outstanding_qty: Math.max(0, appQty - retQty),
+            });
+            riByReq.set(rid, arr);
+          }
+        } catch {
+          // Graceful fallback if migration 0004 tables are not yet applied in an older local DB
+        }
+
         return rows.map((r) => {
+          const rid = String(r.id || "");
           const stu = profMap.get(String(r.student_id || ""));
           const app = profMap.get(String(r.reviewed_by || ""));
           const retApp = profMap.get(String(r.return_reviewed_by || ""));
           const comp = compMap.get(String(r.component_id || ""));
+          const items = riByReq.get(rid) ?? (
+            r.component_id
+              ? [{
+                  id: `ri_${rid}`,
+                  request_id: rid,
+                  component_id: r.component_id,
+                  component_name: comp?.name ?? "Component",
+                  component_category: comp?.category ?? "Lab Hardware",
+                  component_image: comp?.image_url ?? null,
+                  available_stock: Number(comp?.available_stock ?? 0),
+                  requested_qty: Number(r.quantity ?? 0),
+                  approved_qty: ["pending", "rejected"].includes(String(r.status || "").toLowerCase()) ? 0 : Number(r.quantity ?? 0),
+                  returned_qty: String(r.status || "").toLowerCase() === "returned" ? Number(r.quantity ?? 0) : 0,
+                  pending_return_qty: 0,
+                  outstanding_qty: String(r.status || "").toLowerCase() === "returned" ? 0 : (["pending", "rejected"].includes(String(r.status || "").toLowerCase()) ? 0 : Number(r.quantity ?? 0)),
+                  status: String(r.status || "pending"),
+                }]
+              : []
+          );
+          const totalReqQty = items.reduce((acc, i) => acc + Number(i.requested_qty ?? 0), 0);
+          const totalAppQty = items.reduce((acc, i) => acc + Number(i.approved_qty ?? 0), 0);
+          const totalRetQty = items.reduce((acc, i) => acc + Number(i.returned_qty ?? 0), 0);
+          const totalOutQty = items.reduce((acc, i) => acc + Number(i.outstanding_qty ?? 0), 0);
+          const compDisplay = items.length > 1
+            ? `${String(items[0].component_name || "Component")} (+${items.length - 1} more)`
+            : (comp?.name ?? r.component_name ?? null);
           return {
             ...r,
             student_name: stu?.full_name ?? r.student_name ?? null,
@@ -526,7 +749,7 @@ function sanitizeImageUrl(val: unknown): string {
             student_institution: stu?.institution ?? r.student_institution ?? null,
             approver_name: app?.full_name ?? r.approver_name ?? null,
             return_reviewed_by_name: retApp?.full_name ?? r.return_reviewed_by_name ?? null,
-            component_name: comp?.name ?? r.component_name ?? null,
+            component_name: compDisplay,
             component_category: comp?.category ?? r.component_category ?? null,
             component_image: comp?.image_url ?? r.component_image ?? null,
             notes: r.notes ?? "",
@@ -536,6 +759,14 @@ function sanitizeImageUrl(val: unknown): string {
             approved_by: r.approved_by ?? r.reviewed_by ?? null,
             approved_at: r.approved_at ?? r.reviewed_at ?? null,
             approved_by_name: r.approved_by_name ?? app?.full_name ?? "",
+            items,
+            return_history: rrByReq.get(rid) ?? [],
+            total_items: items.length,
+            is_multi_item: items.length > 1,
+            total_requested_qty: totalReqQty,
+            total_approved_qty: totalAppQty,
+            total_returned_qty: totalRetQty,
+            total_outstanding_qty: totalOutQty,
           };
         });
       };
@@ -559,19 +790,31 @@ function sanitizeImageUrl(val: unknown): string {
           purpose?: string;
           items?: Array<{ component_id?: string; quantity?: number }>;
         };
-        const items = Array.isArray(body.items) ? body.items : [];
-        const rawCompId =
-          items.length > 0 ? String(items[0]?.component_id ?? "").trim() : String(body.component_id ?? "").trim();
-        if (!rawCompId || rawCompId === "none") {
-          throw new HttpError(400, "component_id is required.");
+        const rawItems = Array.isArray(body.items) && body.items.length > 0
+          ? body.items
+          : [{ component_id: body.component_id, quantity: body.quantity }];
+
+        const merged = new Map<string, number>();
+        const orderedCids: string[] = [];
+        for (const it of rawItems) {
+          const cid = String(it?.component_id ?? "").trim();
+          const qty = Number(it?.quantity ?? 1);
+          if (!cid || cid === "none") throw new HttpError(400, "component_id is required.");
+          if (!Number.isInteger(qty) || qty < 1) throw new HttpError(400, "quantity must be a positive integer.");
+          if (!merged.has(cid)) {
+            orderedCids.push(cid);
+            merged.set(cid, 0);
+          }
+          merged.set(cid, (merged.get(cid) ?? 0) + qty);
         }
-        const comp = await tdb.getById<{ id: string }>("components", rawCompId);
-        if (!comp) {
-          throw new HttpError(400, "Component not found in this tenant.");
-        }
-        const rawQty = items.length > 0 ? Number(items[0]?.quantity) : Number(body.quantity);
-        if (!Number.isInteger(rawQty) || rawQty < 1) {
-          throw new HttpError(400, "quantity must be a positive integer.");
+
+        for (const cid of orderedCids) {
+          const comp = await tdb.getById<{ id: string; name?: string; available_stock?: number }>("components", cid);
+          if (!comp) throw new HttpError(400, "Component not found in this tenant.");
+          const need = merged.get(cid) ?? 0;
+          if (Number(comp.available_stock ?? 0) < need) {
+            throw new HttpError(400, `Insufficient stock for ${comp.name || cid}.`);
+          }
         }
 
         const id = `req_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
@@ -579,23 +822,119 @@ function sanitizeImageUrl(val: unknown): string {
         const now = new Date().toISOString();
         const rawNotes = body.notes !== undefined ? body.notes : body.purpose;
         const notesText = sanitizeText(rawNotes, 4000);
-        const notesValue = items.length > 1 ? JSON.stringify({ purpose: notesText, items }) : notesText;
-        await tdb.run(
-          "INSERT INTO requests (id, tenant_id, request_code, verification_token, student_id, component_id, quantity, status, notes, requested_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
-          [id, tenantCtx.tenantId, code, crypto.randomUUID(), user.id, comp.id, rawQty, notesValue, now, now],
-        );
+        const primaryCid = orderedCids[0];
+        const totalQty = Array.from(merged.values()).reduce((a, b) => a + b, 0);
+
+        const stmts: D1PreparedStatement[] = [
+          env.DB.prepare(
+            "INSERT INTO requests (id, tenant_id, request_code, verification_token, student_id, component_id, quantity, status, notes, requested_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
+          ).bind(id, tenantCtx.tenantId, code, crypto.randomUUID(), user.id, primaryCid, totalQty, notesText, now, now),
+        ];
+        const createdItems: Array<Record<string, unknown>> = [];
+        for (const cid of orderedCids) {
+          const riId = `ri_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+          const qty = merged.get(cid) ?? 1;
+          stmts.push(
+            env.DB.prepare(
+              "INSERT INTO request_items (id, tenant_id, request_id, component_id, requested_qty, approved_qty, returned_qty, status, remarks, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, 0, 'pending', '', ?, ?)",
+            ).bind(riId, tenantCtx.tenantId, id, cid, qty, now, now),
+          );
+          createdItems.push({ id: riId, request_id: id, component_id: cid, requested_qty: qty, status: "pending" });
+        }
+        await env.DB.batch(stmts);
         await writeAuditLog(tdb, user.id, "request.submit", "request", id);
-        return jsonResponse({ id, request_code: code, status: "pending", component_id: comp.id, quantity: rawQty, notes: notesValue }, 201, cors);
+        return jsonResponse({ id, request_code: code, status: "pending", component_id: primaryCid, quantity: totalQty, notes: notesText, items: createdItems }, 201, cors);
       }
 
       if (path.startsWith("/api/requests/") && path.endsWith("/approve") && request.method === "POST") {
         if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
         const reqId = path.slice("/api/requests/".length, -"/approve".length);
-        const changes = await tdb.run(
-          "UPDATE requests SET status = 'approved', reviewed_by = ?, reviewed_at = ? WHERE id = ? AND tenant_id = ?",
-          [user.id, new Date().toISOString(), reqId, tenantCtx.tenantId],
+        const body = (await request.json().catch(() => ({}))) as {
+          notes?: string;
+          item_decisions?: Array<{ item_id?: string; action?: string; remarks?: string }>;
+        };
+        const remark = sanitizeText(body.notes || "", 500);
+        const reqRow = await tdb.first<{ id: string; component_id: string; quantity: number; status: string }>(
+          "SELECT id, component_id, quantity, status FROM requests WHERE id = ? AND tenant_id = ? LIMIT 1",
+          [reqId, tenantCtx.tenantId],
         );
-        if (changes === 0) throw new HttpError(404, "Request not found.");
+        if (!reqRow) throw new HttpError(404, "Request not found.");
+        if ((reqRow.status || "").toLowerCase() !== "pending") {
+          throw new HttpError(400, "Only pending requests can be approved.");
+        }
+        const nowIso = new Date().toISOString();
+        const riRows = await tdb.all<{ id: string; component_id: string; requested_qty: number }>(
+          "SELECT id, component_id, requested_qty FROM request_items WHERE request_id = ? AND tenant_id = ?",
+          [reqId, tenantCtx.tenantId],
+        ).catch(() => []);
+
+        if (riRows.length > 0) {
+          const decMap = new Map(
+            (Array.isArray(body.item_decisions) ? body.item_decisions : [])
+              .filter((d) => d && d.item_id)
+              .map((d) => [String(d.item_id), d]),
+          );
+          const approvedItems: Array<{ id: string; component_id: string; requested_qty: number; remarks: string }> = [];
+          const rejectedItems: Array<{ id: string; remarks: string }> = [];
+          for (const ri of riRows) {
+            const d = decMap.get(ri.id);
+            const act = String(d?.action || "approve").toLowerCase();
+            if (act === "reject") {
+              rejectedItems.push({ id: ri.id, remarks: sanitizeText(d?.remarks || remark, 300) });
+            } else {
+              const comp = await tdb.getById<{ available_stock: number; name?: string }>("components", ri.component_id);
+              if (!comp || Number(comp.available_stock) < Number(ri.requested_qty)) {
+                throw new HttpError(400, `Cannot approve ${comp?.name || ri.component_id}: stock depleted.`);
+              }
+              approvedItems.push({ id: ri.id, component_id: ri.component_id, requested_qty: Number(ri.requested_qty), remarks: sanitizeText(d?.remarks || remark, 300) });
+            }
+          }
+          const nextParentStatus = approvedItems.length > 0 ? "approved" : "rejected";
+          const stmts: D1PreparedStatement[] = [
+            env.DB.prepare("UPDATE requests SET status = ?, reviewed_by = ?, reviewed_at = ?, reject_reason = ? WHERE id = ? AND tenant_id = ? AND status = 'pending'")
+              .bind(nextParentStatus, user.id, nowIso, remark, reqId, tenantCtx.tenantId),
+          ];
+          for (const ai of approvedItems) {
+            stmts.push(
+              env.DB.prepare("UPDATE components SET available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND available_stock >= ?")
+                .bind(ai.requested_qty, nowIso, ai.component_id, tenantCtx.tenantId, ai.requested_qty),
+              env.DB.prepare("UPDATE request_items SET status = 'approved', approved_qty = ?, remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND status = 'pending'")
+                .bind(ai.requested_qty, ai.remarks, user.id, nowIso, nowIso, ai.id, tenantCtx.tenantId),
+            );
+          }
+          for (const rji of rejectedItems) {
+            stmts.push(
+              env.DB.prepare("UPDATE request_items SET status = 'rejected', approved_qty = 0, remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND status = 'pending'")
+                .bind(rji.remarks, user.id, nowIso, nowIso, rji.id, tenantCtx.tenantId),
+            );
+          }
+          const batchRes = await env.DB.batch(stmts);
+          if ((batchRes?.[0]?.meta?.changes ?? 0) === 0) {
+            throw new HttpError(400, "Cannot approve: request already processed.");
+          }
+          await writeAuditLog(tdb, user.id, "request.approve", "request", reqId);
+          return jsonResponse({ id: reqId, status: nextParentStatus }, 200, cors);
+        }
+
+        const batchRes = await env.DB.batch([
+          env.DB.prepare(
+            `UPDATE requests
+             SET status = 'approved', reviewed_by = ?, reviewed_at = ?, reject_reason = ?
+             WHERE id = ? AND tenant_id = ? AND status = 'pending' AND (
+               SELECT available_stock FROM components WHERE id = requests.component_id AND tenant_id = requests.tenant_id
+             ) >= quantity`,
+          ).bind(user.id, nowIso, remark, reqId, tenantCtx.tenantId),
+          env.DB.prepare(
+            `UPDATE components
+             SET available_stock = available_stock - ?, updated_at = ?
+             WHERE id = ? AND tenant_id = ? AND available_stock >= ? AND EXISTS (
+               SELECT 1 FROM requests WHERE id = ? AND tenant_id = ? AND status = 'approved' AND reviewed_at = ?
+             )`,
+          ).bind(reqRow.quantity, nowIso, reqRow.component_id, tenantCtx.tenantId, reqRow.quantity, reqId, tenantCtx.tenantId, nowIso),
+        ]);
+        if ((batchRes?.[0]?.meta?.changes ?? 0) === 0) {
+          throw new HttpError(400, "Cannot approve: stock depleted or request already processed.");
+        }
         await writeAuditLog(tdb, user.id, "request.approve", "request", reqId);
         return jsonResponse({ id: reqId, status: "approved" }, 200, cors);
       }
@@ -605,16 +944,21 @@ function sanitizeImageUrl(val: unknown): string {
         const reqId = path.slice("/api/requests/".length, -"/reject".length);
         let reason = "";
         try {
-          const body = (await request.json()) as { reject_reason?: string; rejection_reason?: string };
-          reason = sanitizeText(body.reject_reason ?? body.rejection_reason, 1000);
+          const body = (await request.json()) as { reason?: string; reject_reason?: string; rejection_reason?: string };
+          reason = sanitizeText(body.reason ?? body.reject_reason ?? body.rejection_reason, 1000);
         } catch {
           reason = "";
         }
+        const nowIso = new Date().toISOString();
         const changes = await tdb.run(
-          "UPDATE requests SET status = 'rejected', reject_reason = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ? AND tenant_id = ?",
-          [reason, user.id, new Date().toISOString(), reqId, tenantCtx.tenantId],
+          "UPDATE requests SET status = 'rejected', reject_reason = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ? AND tenant_id = ? AND status = 'pending'",
+          [reason, user.id, nowIso, reqId, tenantCtx.tenantId],
         );
-        if (changes === 0) throw new HttpError(404, "Request not found.");
+        if (changes === 0) throw new HttpError(400, "Request not found or already processed.");
+        await tdb.run(
+          "UPDATE request_items SET status = 'rejected', approved_qty = 0, remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE request_id = ? AND tenant_id = ? AND status = 'pending'",
+          [reason, user.id, nowIso, nowIso, reqId, tenantCtx.tenantId],
+        ).catch(() => 0);
         await writeAuditLog(tdb, user.id, "request.reject", "request", reqId);
         return jsonResponse({ id: reqId, status: "rejected", reject_reason: reason, rejection_reason: reason }, 200, cors);
       }
@@ -632,25 +976,76 @@ function sanitizeImageUrl(val: unknown): string {
 
       // Purchase Orders
       if (path === "/api/purchase-orders" && request.method === "GET") {
-        if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+        if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
         const pos = await tdb.listByTenant("purchase_orders");
         return jsonResponse({ items: pos }, 200, cors);
       }
 
       if (path === "/api/purchase-orders" && request.method === "POST") {
-        if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
-        const body = (await request.json()) as { po_number?: string; supplier_name?: string; total_amount?: number };
-        const poNum = sanitizeText(body.po_number, 64);
+        if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
+        const body = (await request.json()) as {
+          po_number?: string;
+          supplier_name?: string;
+          component_id?: string;
+          component_name?: string;
+          component_category?: string;
+          quantity?: number;
+          unit_cost?: number;
+          total_cost?: number;
+          total_amount?: number;
+          cabinet?: string;
+          shelf?: string;
+        };
         const supplier = sanitizeText(body.supplier_name, 120);
-        if (!poNum || !supplier) throw new HttpError(400, "po_number and supplier_name are required.");
-        const id = `po_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+        const compName = sanitizeText(body.component_name, 120);
+        if (!supplier || !compName) throw new HttpError(400, "supplier_name and component_name are required.");
+        const quantity = Number(body.quantity ?? 1);
+        const unitCost = Number(body.unit_cost ?? 0);
+        if (!Number.isInteger(quantity) || quantity <= 0) throw new HttpError(400, "quantity must be a positive integer.");
+        if (!Number.isFinite(unitCost) || unitCost < 0) throw new HttpError(400, "unit_cost cannot be negative.");
+
+        const poNum = sanitizeText(body.po_number, 64) || `PO-${new Date().getUTCFullYear()}-${String(Date.now()).slice(-4)}`;
+        const category = sanitizeText(body.component_category || "Electronics", 80) || "Electronics";
+        const totalCost = Number.isFinite(Number(body.total_cost)) ? Number(body.total_cost) : quantity * unitCost;
+        const loc = composeComponentLocation({ cabinet: body.cabinet, shelf: body.shelf });
         const now = new Date().toISOString();
-        await tdb.run(
-          "INSERT INTO purchase_orders (id, tenant_id, po_number, supplier_name, status, total_cost, purchased_by, purchased_by_name, purchased_at, created_at) VALUES (?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?)",
-          [id, tenantCtx.tenantId, poNum, supplier, Number(body.total_amount ?? 0), user.id, user.full_name, now, now],
-        );
+
+        let targetCompId = sanitizeText(body.component_id || "", 80);
+        let createComponent = false;
+        if (targetCompId) {
+          const existing = await tdb.getById<{ id: string }>("components", targetCompId);
+          if (!existing) throw new HttpError(404, "Referenced component not found.");
+        } else {
+          const byName = await tdb.first<{ id: string }>(
+            "SELECT id FROM components WHERE LOWER(name) = LOWER(?) AND tenant_id = ? LIMIT 1",
+            [compName, tenantCtx.tenantId],
+          );
+          if (byName) {
+            targetCompId = byName.id;
+          } else {
+            targetCompId = `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+            createComponent = true;
+          }
+        }
+
+        const id = `po_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+        const compStmt = createComponent
+          ? env.DB.prepare(
+              "INSERT INTO components (id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at) VALUES (?, ?, ?, ?, '', ?, ?, ?, '', 'pcs', ?, ?)",
+            ).bind(targetCompId, tenantCtx.tenantId, compName, category, quantity, quantity, loc, now, now)
+          : env.DB.prepare(
+              "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ? AND tenant_id = ?",
+            ).bind(quantity, quantity, now, targetCompId, tenantCtx.tenantId);
+
+        await env.DB.batch([
+          env.DB.prepare(
+            "INSERT INTO purchase_orders (id, tenant_id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, purchased_by, purchased_by_name, status, total_amount, created_by, purchased_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?, ?, ?, ?)",
+          ).bind(id, tenantCtx.tenantId, poNum, supplier, targetCompId, compName, category, quantity, unitCost, totalCost, user.id, user.full_name, totalCost, user.id, now, now, now),
+          compStmt,
+        ]);
         await writeAuditLog(tdb, user.id, "po.create", "purchase_order", id);
-        return jsonResponse({ id, po_number: poNum, status: "draft" }, 201, cors);
+        const created = await tdb.getById<Record<string, unknown>>("purchase_orders", id);
+        return jsonResponse(created ?? { id, po_number: poNum, component_id: targetCompId, status: "delivered" }, 201, cors);
       }
 
       // Notifications & Audit Logs

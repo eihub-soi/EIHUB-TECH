@@ -1,27 +1,42 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { useCart } from "../../contexts/CartContext";
 import { mockEngine } from "../../services/mockEngine";
+import { ComponentItem } from "../../types";
 import { toast } from "sonner";
 import {
   ShoppingBag,
   Trash2,
-  Calendar,
-  User,
   FileText,
-  Sparkles,
   ArrowLeft,
-  ArrowRight,
   Boxes,
+  Plus,
+  Search,
+  Calendar,
   Clock,
+  User,
 } from "lucide-react";
 
 export const CartPage: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const { cart, removeFromCart, updateCartQuantity, clearCart, totalItems } =
+  const { cart, addToCart, removeFromCart, updateCartQuantity, clearCart, totalItems } =
     useCart();
+
+  const [inventory, setInventory] = useState<ComponentItem[]>(mockEngine.getComponents());
+  const [showAddPicker, setShowAddPicker] = useState(false);
+  const [pickerSearch, setPickerSearch] = useState("");
+  const [selectedCompId, setSelectedCompId] = useState("");
+  const [selectedQty, setSelectedQty] = useState(1);
+
+  useEffect(() => {
+    setInventory(mockEngine.getComponents());
+    mockEngine.syncWithD1(true);
+    return mockEngine.subscribe(() => {
+      setInventory(mockEngine.getComponents());
+    });
+  }, []);
 
   // Requirements Form Fields
   const [purpose, setPurpose] = useState("");
@@ -31,6 +46,45 @@ export const CartPage: React.FC = () => {
   const [projectGuide, setProjectGuide] = useState("");
   const [projectDescription, setProjectDescription] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const filteredInventory = inventory.filter((c) => {
+    if (c.available_stock <= 0) return false;
+    const q = pickerSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      c.name.toLowerCase().includes(q) ||
+      c.category.toLowerCase().includes(q) ||
+      (c.sku || "").toLowerCase().includes(q)
+    );
+  });
+
+  const handleAddComponentRow = () => {
+    const comp = inventory.find((c) => c.id === selectedCompId);
+    if (!comp) {
+      toast.error("Please select a component from inventory");
+      return;
+    }
+    if (comp.available_stock <= 0) {
+      toast.error(`${comp.name} is out of stock`);
+      return;
+    }
+    const existing = cart.find((i) => i.component.id === comp.id);
+    const totalDesired = (existing?.quantity || 0) + selectedQty;
+    if (totalDesired > comp.available_stock) {
+      toast.error(`Only ${comp.available_stock} unit(s) of ${comp.name} available`);
+      return;
+    }
+    addToCart(comp, selectedQty);
+    toast.success(
+      existing
+        ? `Combined ${comp.name} quantity to ${totalDesired}`
+        : `Added ${selectedQty}x ${comp.name}`,
+    );
+    setSelectedCompId("");
+    setSelectedQty(1);
+    setPickerSearch("");
+    setShowAddPicker(false);
+  };
 
   const handleSubmitRequest = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -79,21 +133,19 @@ export const CartPage: React.FC = () => {
         return `${hoursFormatted}:${minutesFormatted} ${ampm}`;
       };
 
-      let submittedCount = 0;
-      for (const item of cart) {
-        const fullPurpose = `Project Purpose: ${purpose}\nFrom Date: ${fromDate}\nTo Date: ${toDate}\nTo Time: ${formatTimeTo12Hour(toTime)}\nProject Guide: ${projectGuide}\nDescription: ${projectDescription}`;
-        await mockEngine.submitBorrowRequest(
-          user.id,
-          item.component.id,
-          item.quantity,
-          fullPurpose,
-          days,
-        );
-        submittedCount++;
-      }
+      const fullPurpose = `Project Purpose: ${purpose}\nFrom Date: ${fromDate}\nTo Date: ${toDate}\nTo Time: ${formatTimeTo12Hour(toTime)}\nProject Guide: ${projectGuide}\nDescription: ${projectDescription}`;
+      const created = await mockEngine.submitMultiBorrowRequest(
+        user.id,
+        cart.map((item) => ({
+          component_id: item.component.id,
+          quantity: item.quantity,
+        })),
+        fullPurpose,
+        days,
+      );
 
       toast.success(
-        `Successfully submitted borrowing requests for ${submittedCount} components to ${projectGuide}!`,
+        `Submitted request ${created.request_code} with ${cart.length} component(s) (${totalItems} units) to ${projectGuide}!`,
       );
       clearCart();
       navigate("/student/requests");
@@ -107,23 +159,87 @@ export const CartPage: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center gap-3">
-        <button
-          onClick={() => navigate("/student/browse")}
-          className="p-2 rounded-xl bg-white border border-[#E5E7EB] hover:border-[#60A5FA] text-gray-700 hover:text-black transition-all"
-        >
-          <ArrowLeft className="w-4 h-4" />
-        </button>
-        <div>
-          <h1 className="text-2xl font-extrabold text-black tracking-tight flex items-center gap-2.5">
-            <ShoppingBag className="w-5 h-5 text-[#1D4ED8]" aria-hidden="true" />{" "}
-            Requirements Cart
-          </h1>
-          <p className="text-xs text-gray-700 mt-0.5">
-            Submit borrowing requests for selected components
-          </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <button
+            onClick={() => navigate("/student/browse")}
+            className="p-2 rounded-xl bg-white border border-[#E5E7EB] hover:border-[#60A5FA] text-gray-700 hover:text-black transition-all"
+          >
+            <ArrowLeft className="w-4 h-4" />
+          </button>
+          <div>
+            <h1 className="text-2xl font-extrabold text-black tracking-tight flex items-center gap-2.5">
+              <ShoppingBag className="w-5 h-5 text-[#1D4ED8]" aria-hidden="true" />{" "}
+              Requirements Cart
+            </h1>
+            <p className="text-xs text-gray-700 mt-0.5">
+              Add multiple components and submit them under one request code
+            </p>
+          </div>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setShowAddPicker((prev) => !prev)}
+          className="px-4 py-2 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white text-xs font-bold inline-flex items-center gap-1.5 self-start sm:self-auto"
+        >
+          <Plus className="w-4 h-4" /> Add Component
+        </button>
       </div>
+
+      {showAddPicker && (
+        <div className="p-4 rounded-2xl bg-white border border-[#1D4ED8]/25 shadow-card space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end text-xs">
+            <div className="md:col-span-4">
+              <label className="block text-black font-semibold mb-1">Search Inventory</label>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={pickerSearch}
+                  onChange={(e) => setPickerSearch(e.target.value)}
+                  placeholder="Filter by name, category, SKU..."
+                  className="w-full pl-8 pr-3 py-2 rounded-xl glass-input text-black"
+                />
+              </div>
+            </div>
+            <div className="md:col-span-5">
+              <label className="block text-black font-semibold mb-1">Select Component</label>
+              <select
+                value={selectedCompId}
+                onChange={(e) => setSelectedCompId(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl glass-input text-black"
+              >
+                <option value="">-- Choose Component --</option>
+                {filteredInventory.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.category}) — Avail: {c.available_stock}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="md:col-span-1">
+              <label className="block text-black font-semibold mb-1">Qty</label>
+              <input
+                type="number"
+                min={1}
+                value={selectedQty}
+                onChange={(e) => setSelectedQty(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                className="w-full px-2.5 py-2 rounded-xl glass-input text-black font-bold"
+              />
+            </div>
+            <div className="md:col-span-2">
+              <button
+                type="button"
+                onClick={handleAddComponentRow}
+                className="w-full py-2 rounded-xl bg-[#16A34A] hover:bg-emerald-700 text-white font-bold"
+              >
+                Add Row
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {cart.length === 0 ? (
         <div className="p-12 rounded-2xl border border-dashed border-[#111827]/15 bg-white text-center space-y-4 max-w-lg mx-auto mt-8">
@@ -222,7 +338,7 @@ export const CartPage: React.FC = () => {
               </button>
               <div className="text-right">
                 <span className="text-xs text-blue-900 font-bold">
-                  Total items in cart: {totalItems}
+                  {cart.length} distinct component(s) • {totalItems} total units
                 </span>
               </div>
             </div>

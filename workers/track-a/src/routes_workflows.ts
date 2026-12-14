@@ -769,19 +769,139 @@ export async function handleWorkflowRoute(
   }
 
   if (path === "/api/profiles/sync" && method === "POST") {
-    const body = (await request.json()) as { full_name?: string; department?: string; roll_number?: string };
-    await tdb.run(
-      "UPDATE profiles SET full_name = COALESCE(?, full_name), department = COALESCE(?, department), roll_number = COALESCE(?, roll_number), updated_at = ? WHERE id = ? AND tenant_id = ?",
-      [
-        body.full_name ? sanitizeText(body.full_name, 120) : null,
-        body.department ? sanitizeText(body.department, 64) : null,
-        body.roll_number ? sanitizeText(body.roll_number, 64) : null,
-        new Date().toISOString(),
-        user.id,
-        tenantCtx.tenantId,
-      ],
-    );
-    const updated = await tdb.getById<Record<string, unknown>>("profiles", user.id);
+    const body = (await request.json()) as {
+      id?: string;
+      user_id?: string;
+      firebase_uid?: string;
+      email?: string;
+      full_name?: string;
+      role?: string;
+      department?: string;
+      department_id?: string;
+      phone?: string;
+      mobile_number?: string;
+      register_number?: string;
+      roll_number?: string;
+      institution?: string;
+      year_of_study?: string;
+      academic_year_id?: string;
+      username?: string;
+    };
+    const requestedId = body.id ? sanitizeText(body.id, 128) : (body.user_id ? sanitizeText(body.user_id, 128) : "");
+    const targetId = isAdmin && requestedId ? requestedId : user.id;
+    const targetFbUid = isAdmin && body.firebase_uid ? sanitizeText(body.firebase_uid, 128) : user.firebase_uid;
+    const roleToSet =
+      isAdmin && (body.role === "student" || body.role === "faculty" || body.role === "admin")
+        ? body.role
+        : "student";
+
+    let resolvedDept = body.department ? sanitizeText(body.department, 120) : null;
+    let resolvedDeptId = body.department_id ? sanitizeText(body.department_id, 120) : null;
+    if (resolvedDeptId) {
+      const deptRow = await tdb.first<{ id: string; name: string; is_active: number }>(
+        "SELECT id, name, is_active FROM departments WHERE id = ? AND tenant_id = ? LIMIT 1",
+        [resolvedDeptId, tenantCtx.tenantId],
+      );
+      if (!deptRow) throw new HttpError(400, "Invalid department ID.");
+      if (deptRow.is_active === 0) throw new HttpError(400, "Cannot assign an inactive department.");
+      resolvedDept = deptRow.name;
+    } else if (resolvedDept) {
+      const deptRow = await tdb.first<{ id: string; name: string }>(
+        "SELECT id, name FROM departments WHERE normalized_name = ? AND tenant_id = ? LIMIT 1",
+        [resolvedDept.toLowerCase(), tenantCtx.tenantId],
+      );
+      if (deptRow) {
+        resolvedDeptId = deptRow.id;
+        resolvedDept = deptRow.name;
+      }
+    }
+
+    let resolvedYear = body.year_of_study ? sanitizeText(body.year_of_study, 64) : null;
+    let resolvedYearId = body.academic_year_id ? sanitizeText(body.academic_year_id, 120) : null;
+    if (resolvedYearId) {
+      const yrRow = await tdb.first<{ id: string; name: string; is_active: number }>(
+        "SELECT id, name, is_active FROM academic_years WHERE id = ? AND tenant_id = ? LIMIT 1",
+        [resolvedYearId, tenantCtx.tenantId],
+      );
+      if (!yrRow) throw new HttpError(400, "Invalid academic year ID.");
+      if (yrRow.is_active === 0) throw new HttpError(400, "Cannot assign an inactive academic year.");
+      resolvedYear = yrRow.name;
+    } else if (resolvedYear) {
+      const yrRow = await tdb.first<{ id: string; name: string }>(
+        "SELECT id, name FROM academic_years WHERE normalized_name = ? AND tenant_id = ? LIMIT 1",
+        [resolvedYear.toLowerCase(), tenantCtx.tenantId],
+      );
+      if (yrRow) {
+        resolvedYearId = yrRow.id;
+        resolvedYear = yrRow.name;
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    const existingProf = await tdb.getById<Record<string, unknown>>("profiles", targetId);
+    const rawPhone = body.phone !== undefined ? body.phone : body.mobile_number;
+    if (existingProf) {
+      await tdb.run(
+        `UPDATE profiles SET
+          full_name = COALESCE(?, full_name),
+          department = COALESCE(?, department),
+          department_id = COALESCE(?, department_id),
+          phone = COALESCE(?, phone),
+          register_number = COALESCE(?, register_number),
+          roll_number = COALESCE(?, roll_number),
+          institution = COALESCE(?, institution),
+          year_of_study = COALESCE(?, year_of_study),
+          academic_year_id = COALESCE(?, academic_year_id),
+          username = COALESCE(?, username),
+          updated_at = ?
+        WHERE id = ? AND tenant_id = ?`,
+        [
+          body.full_name ? sanitizeText(body.full_name, 120) : null,
+          resolvedDept,
+          resolvedDeptId,
+          rawPhone ? sanitizeText(rawPhone, 32) : null,
+          body.register_number ? sanitizeText(body.register_number, 64) : null,
+          body.roll_number ? sanitizeText(body.roll_number, 64) : null,
+          body.institution ? sanitizeText(body.institution, 160) : null,
+          resolvedYear,
+          resolvedYearId,
+          body.username ? sanitizeText(body.username, 120) : null,
+          nowIso,
+          targetId,
+          tenantCtx.tenantId,
+        ],
+      );
+    } else {
+      const emailVal = body.email ? sanitizeText(body.email, 160).toLowerCase() : (user.email || "");
+      await db.prepare(
+        `INSERT INTO profiles (
+          id, tenant_id, firebase_uid, email, full_name, role, department, department_id, phone,
+          register_number, roll_number, institution, year_of_study, academic_year_id,
+          username, is_active, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+      )
+        .bind(
+          targetId,
+          tenantCtx.tenantId,
+          targetFbUid || null,
+          emailVal,
+          body.full_name ? sanitizeText(body.full_name, 120) : "User",
+          roleToSet,
+          resolvedDept || "Electronics & Communication Engineering",
+          resolvedDeptId,
+          rawPhone ? sanitizeText(rawPhone, 32) : "",
+          body.register_number ? sanitizeText(body.register_number, 64) : null,
+          body.roll_number ? sanitizeText(body.roll_number, 64) : null,
+          body.institution ? sanitizeText(body.institution, 160) : "KGISL Institute of Technology",
+          resolvedYear,
+          resolvedYearId,
+          body.username ? sanitizeText(body.username, 120) : emailVal,
+          nowIso,
+          nowIso,
+        )
+        .run();
+    }
+    const updated = await tdb.getById<Record<string, unknown>>("profiles", targetId);
     if (!updated) throw new HttpError(404, "Profile not found.");
     return json(
       {
@@ -821,15 +941,66 @@ export async function handleWorkflowRoute(
       role?: string;
       is_active?: number | boolean;
       department?: string;
+      department_id?: string | null;
       phone?: string;
       mobile_number?: string;
       register_number?: string | null;
       roll_number?: string | null;
       institution?: string;
       year_of_study?: string | null;
+      academic_year_id?: string | null;
       faculty_id?: string | null;
       username?: string;
     };
+    const currentProf = await tdb.getById<Record<string, unknown>>("profiles", pid);
+    if (!currentProf) throw new HttpError(404, "Profile not found.");
+
+    let resolvedDept = body.department !== undefined && body.department !== null ? sanitizeText(body.department, 120) : null;
+    let resolvedDeptId = body.department_id !== undefined && body.department_id !== null ? sanitizeText(body.department_id, 120) : null;
+    if (resolvedDeptId) {
+      const deptRow = await tdb.first<{ id: string; name: string; is_active: number }>(
+        "SELECT id, name, is_active FROM departments WHERE id = ? AND tenant_id = ? LIMIT 1",
+        [resolvedDeptId, tenantCtx.tenantId],
+      );
+      if (!deptRow) throw new HttpError(400, "Invalid department ID.");
+      if (deptRow.is_active === 0 && resolvedDeptId !== currentProf.department_id) {
+        throw new HttpError(400, "Cannot assign an inactive department.");
+      }
+      resolvedDept = deptRow.name;
+    } else if (resolvedDept) {
+      const deptRow = await tdb.first<{ id: string; name: string }>(
+        "SELECT id, name FROM departments WHERE normalized_name = ? AND tenant_id = ? LIMIT 1",
+        [resolvedDept.toLowerCase(), tenantCtx.tenantId],
+      );
+      if (deptRow) {
+        resolvedDeptId = deptRow.id;
+        resolvedDept = deptRow.name;
+      }
+    }
+
+    let resolvedYear = body.year_of_study !== undefined && body.year_of_study !== null ? sanitizeText(body.year_of_study, 64) : null;
+    let resolvedYearId = body.academic_year_id !== undefined && body.academic_year_id !== null ? sanitizeText(body.academic_year_id, 120) : null;
+    if (resolvedYearId) {
+      const yrRow = await tdb.first<{ id: string; name: string; is_active: number }>(
+        "SELECT id, name, is_active FROM academic_years WHERE id = ? AND tenant_id = ? LIMIT 1",
+        [resolvedYearId, tenantCtx.tenantId],
+      );
+      if (!yrRow) throw new HttpError(400, "Invalid academic year ID.");
+      if (yrRow.is_active === 0 && resolvedYearId !== currentProf.academic_year_id) {
+        throw new HttpError(400, "Cannot assign an inactive academic year.");
+      }
+      resolvedYear = yrRow.name;
+    } else if (resolvedYear) {
+      const yrRow = await tdb.first<{ id: string; name: string }>(
+        "SELECT id, name FROM academic_years WHERE normalized_name = ? AND tenant_id = ? LIMIT 1",
+        [resolvedYear.toLowerCase(), tenantCtx.tenantId],
+      );
+      if (yrRow) {
+        resolvedYearId = yrRow.id;
+        resolvedYear = yrRow.name;
+      }
+    }
+
     const safeRole = isAdmin && (body.role === "student" || body.role === "faculty" || body.role === "admin") ? body.role : null;
     let safeActive: number | null = null;
     if (isAdmin && body.is_active !== undefined && body.is_active !== null) {
@@ -843,11 +1014,13 @@ export async function handleWorkflowRoute(
         role = COALESCE(?, role),
         is_active = COALESCE(?, is_active),
         department = COALESCE(?, department),
+        department_id = COALESCE(?, department_id),
         phone = COALESCE(?, phone),
         register_number = COALESCE(?, register_number),
         roll_number = COALESCE(?, roll_number),
         institution = COALESCE(?, institution),
         year_of_study = COALESCE(?, year_of_study),
+        academic_year_id = COALESCE(?, academic_year_id),
         faculty_id = COALESCE(?, faculty_id),
         username = COALESCE(?, username),
         updated_at = ?
@@ -856,12 +1029,14 @@ export async function handleWorkflowRoute(
         body.full_name ? sanitizeText(body.full_name, 120) : null,
         safeRole,
         safeActive,
-        body.department !== undefined && body.department !== null ? sanitizeText(body.department, 120) : null,
+        resolvedDept,
+        resolvedDeptId,
         rawPhone !== undefined && rawPhone !== null ? sanitizeText(rawPhone, 32) : null,
         body.register_number !== undefined && body.register_number !== null ? sanitizeText(body.register_number, 64) : null,
         body.roll_number !== undefined && body.roll_number !== null ? sanitizeText(body.roll_number, 64) : null,
         body.institution !== undefined && body.institution !== null ? sanitizeText(body.institution, 160) : null,
-        body.year_of_study !== undefined && body.year_of_study !== null ? sanitizeText(body.year_of_study, 64) : null,
+        resolvedYear,
+        resolvedYearId,
         body.faculty_id !== undefined && body.faculty_id !== null ? sanitizeText(body.faculty_id, 64) : null,
         body.username !== undefined && body.username !== null ? sanitizeText(body.username, 120) : null,
         new Date().toISOString(),
@@ -892,8 +1067,27 @@ export async function handleWorkflowRoute(
   if (path.startsWith("/api/profiles/") && method === "DELETE") {
     if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
     const pid = path.slice("/api/profiles/".length);
+    if (pid === user.id) throw new HttpError(400, "You cannot delete your own profile.");
     const prof = await tdb.getById<{ id: string; firebase_uid: string }>("profiles", pid);
     if (!prof) throw new HttpError(404, "Profile not found.");
+    const activeLoans = await tdb.first<{ id: string }>(
+      `SELECT id FROM requests WHERE student_id = ? AND tenant_id = ? AND (
+        status IN ('pending', 'approved', 'overdue', 'partially-returned', 'return-pending', 'return-requested', 'return_requested', 'return-approved', 'return-rejected')
+        OR (return_requested_at IS NOT NULL AND returned_at IS NULL AND status NOT IN ('returned', 'rejected'))
+      ) LIMIT 1`,
+      [pid, tenantCtx.tenantId],
+    );
+    if (activeLoans) {
+      throw new HttpError(400, "Cannot delete profile: User has active borrowed components or pending requests.");
+    }
+    const [histReq, histLog, histPo, histRet] = await Promise.all([
+      tdb.first<{ id: string }>("SELECT id FROM requests WHERE tenant_id = ? AND (student_id = ? OR reviewed_by = ? OR return_reviewed_by = ?) LIMIT 1", [tenantCtx.tenantId, pid, pid, pid]),
+      tdb.first<{ id: string }>("SELECT id FROM audit_logs WHERE tenant_id = ? AND user_id = ? LIMIT 1", [tenantCtx.tenantId, pid]),
+      tdb.first<{ id: string }>("SELECT id FROM purchase_orders WHERE tenant_id = ? AND purchased_by = ? LIMIT 1", [tenantCtx.tenantId, pid]),
+      tdb.first<{ id: string }>("SELECT id FROM return_requests WHERE tenant_id = ? AND (student_id = ? OR reviewed_by = ?) LIMIT 1", [tenantCtx.tenantId, pid, pid]),
+    ]);
+    const hasHistory = Boolean(histReq || histLog || histPo || histRet);
+    const deletionMode = hasHistory ? "deactivate" : "delete";
     if (!isValidFirebaseUid(prof.firebase_uid)) {
       throw new HttpError(400, "Profile has invalid or missing firebase_uid for deletion.");
     }
@@ -908,21 +1102,21 @@ export async function handleWorkflowRoute(
     const opId = `op_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
     const audId = `aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
     await db.batch([
-      db
-        .prepare("UPDATE profiles SET is_active = 0, updated_at = ? WHERE id = ? AND tenant_id = ?")
-        .bind(now, pid, tenantCtx.tenantId),
+      hasHistory
+        ? db.prepare("UPDATE profiles SET is_active = 0, updated_at = ? WHERE id = ? AND tenant_id = ?").bind(now, pid, tenantCtx.tenantId)
+        : db.prepare("DELETE FROM profiles WHERE id = ? AND tenant_id = ?").bind(pid, tenantCtx.tenantId),
       db
         .prepare(
-          "INSERT INTO account_deletion_jobs (tenant_id, profile_id, op_id, firebase_uid, deletion_mode, requires_auth_cleanup, requires_firestore_cleanup, auth_done, firestore_done, status, attempts, max_attempts, created_at, updated_at) VALUES (?, ?, ?, ?, 'delete', 1, 1, 0, 0, 'pending', 0, 5, ?, ?)",
+          "INSERT INTO account_deletion_jobs (tenant_id, profile_id, op_id, firebase_uid, deletion_mode, requires_auth_cleanup, requires_firestore_cleanup, auth_done, firestore_done, status, attempts, max_attempts, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 1, 0, 0, 'pending', 0, 5, ?, ?)",
         )
-        .bind(tenantCtx.tenantId, pid, opId, prof.firebase_uid, now, now),
+        .bind(tenantCtx.tenantId, pid, opId, prof.firebase_uid, deletionMode, now, now),
       db
         .prepare(
           "INSERT INTO audit_logs (id, tenant_id, user_id, action, details, created_at) VALUES (?, ?, ?, 'profile.deletion_queued', ?, ?)",
         )
-        .bind(audId, tenantCtx.tenantId, user.id, JSON.stringify({ entity_type: "profile", entity_id: pid }), now),
+        .bind(audId, tenantCtx.tenantId, user.id, JSON.stringify({ entity_type: "profile", entity_id: pid, deletion_mode: deletionMode }), now),
     ]);
-    return json({ id: pid, op_id: opId, status: "pending", queued: true }, 202);
+    return json({ id: pid, op_id: opId, status: "pending", deletion_mode: deletionMode, queued: true }, 202);
   }
 
   if (path === "/api/account-deletions" && method === "GET") {
@@ -945,41 +1139,547 @@ export async function handleWorkflowRoute(
   }
 
   // Request Returns & POs & Logs & Notifications
+  if (path === "/api/return-requests" && method === "GET") {
+    const statusFilter = (new URL(request.url).searchParams.get("status") || "").trim().toLowerCase();
+    const rrRows = isFacultyOrAdmin
+      ? await tdb.all<Record<string, unknown>>(
+          "SELECT * FROM return_requests WHERE tenant_id = ? ORDER BY submitted_at DESC LIMIT 200",
+          [tenantCtx.tenantId],
+        ).catch(() => [])
+      : await tdb.all<Record<string, unknown>>(
+          "SELECT * FROM return_requests WHERE tenant_id = ? AND student_id = ? ORDER BY submitted_at DESC LIMIT 200",
+          [tenantCtx.tenantId, user.id],
+        ).catch(() => []);
+    const enriched = rrRows.map((rr) => {
+      const st = String(rr.status || "pending").toLowerCase();
+      const retStatus = st === "approved" || st === "completed" ? "completed" : st === "rejected" ? "rejected" : "pending";
+      return {
+        ...rr,
+        is_partial_return_record: true,
+        request_code: rr.original_request_code,
+        return_status: retStatus,
+        return_requested_at: rr.submitted_at,
+        return_condition: rr.condition ?? "",
+        return_description: rr.student_remarks ?? "",
+        return_remarks: rr.faculty_remarks ?? "",
+      };
+    }).filter((x) => !statusFilter || statusFilter === "all" || x.return_status === statusFilter);
+    return json({ items: enriched }, 200);
+  }
+
+  if (path.startsWith("/api/return-requests/") && path.endsWith("/approve") && method === "POST") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const retId = path.slice("/api/return-requests/".length, -"/approve".length);
+    const rr = await tdb.getById<{ id: string; original_request_id: string; original_request_code: string; return_code: string; status: string }>("return_requests", retId);
+    if (!rr) throw new HttpError(404, "Return request not found.");
+    if ((rr.status || "").toLowerCase() !== "pending") throw new HttpError(400, "Return request already processed.");
+    const body = (await request.json().catch(() => ({}))) as { remarks?: string; notes?: string };
+    const rem = sanitizeText(body.remarks || body.notes || "Return approved & restocked", 500);
+    const rriRows = await tdb.all<{ id: string; request_item_id: string; component_id: string; return_qty: number }>(
+      "SELECT id, request_item_id, component_id, return_qty FROM return_request_items WHERE return_request_id = ? AND tenant_id = ?",
+      [retId, tenantCtx.tenantId],
+    );
+    const nowIso = new Date().toISOString();
+    const ch = await tdb.run(
+      "UPDATE return_requests SET status = 'approved', faculty_remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND status = 'pending'",
+      [rem, user.id, nowIso, nowIso, retId, tenantCtx.tenantId],
+    );
+    if (ch === 0) throw new HttpError(400, "Return request already processed.");
+    for (const rri of rriRows) {
+      await tdb.run("UPDATE return_request_items SET approved_qty = ? WHERE id = ? AND tenant_id = ?", [rri.return_qty, rri.id, tenantCtx.tenantId]);
+      await tdb.run(
+        "UPDATE request_items SET returned_qty = returned_qty + ?, status = CASE WHEN returned_qty + ? >= approved_qty THEN 'returned' ELSE 'partially-returned' END, updated_at = ? WHERE id = ? AND tenant_id = ?",
+        [rri.return_qty, rri.return_qty, nowIso, rri.request_item_id, tenantCtx.tenantId],
+      );
+      await tdb.run(
+        "UPDATE components SET available_stock = MIN(total_stock, available_stock + ?), updated_at = ? WHERE id = ? AND tenant_id = ?",
+        [rri.return_qty, nowIso, rri.component_id, tenantCtx.tenantId],
+      );
+    }
+    const items = await tdb.all<{ approved_qty: number; returned_qty: number }>(
+      "SELECT approved_qty, returned_qty FROM request_items WHERE request_id = ? AND tenant_id = ? AND status != 'rejected'",
+      [rr.original_request_id, tenantCtx.tenantId],
+    );
+    const totApp = items.reduce((a, b) => a + Number(b.approved_qty ?? 0), 0);
+    const totRet = items.reduce((a, b) => a + Number(b.returned_qty ?? 0), 0);
+    const nextParent = totApp > 0 && totRet >= totApp ? "returned" : totRet > 0 ? "partially-returned" : "approved";
+    await tdb.run(
+      "UPDATE requests SET status = ?, returned_at = CASE WHEN ? = 'returned' THEN ? ELSE returned_at END, return_reviewed_by = ? WHERE id = ? AND tenant_id = ?",
+      [nextParent, nextParent, nowIso, user.id, rr.original_request_id, tenantCtx.tenantId],
+    );
+    return json({ id: retId, status: "approved", return_status: "completed", parent_status: nextParent }, 200);
+  }
+
+  if (path.startsWith("/api/return-requests/") && path.endsWith("/reject") && method === "POST") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const retId = path.slice("/api/return-requests/".length, -"/reject".length);
+    const rr = await tdb.getById<{ id: string; original_request_id: string; status: string }>("return_requests", retId);
+    if (!rr) throw new HttpError(404, "Return request not found.");
+    if ((rr.status || "").toLowerCase() !== "pending") throw new HttpError(400, "Return request already processed.");
+    const body = (await request.json().catch(() => ({}))) as { remarks?: string; reason?: string; notes?: string };
+    const rem = sanitizeText(body.remarks || body.reason || body.notes || "Return request rejected", 500);
+    const nowIso = new Date().toISOString();
+    const ch = await tdb.run(
+      "UPDATE return_requests SET status = 'rejected', faculty_remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND status = 'pending'",
+      [rem, user.id, nowIso, nowIso, retId, tenantCtx.tenantId],
+    );
+    if (ch === 0) throw new HttpError(400, "Return request already processed.");
+    return json({ id: retId, status: "rejected", return_status: "rejected" }, 200);
+  }
+
   if (path.startsWith("/api/requests/") && path.endsWith("/return-request") && method === "POST") {
     const reqId = path.slice("/api/requests/".length, -"/return-request".length);
-    const row = await tdb.getById<{ id: string; student_id: string }>("requests", reqId);
+    const row = await tdb.getById<{ id: string; student_id: string; status: string; request_code?: string }>("requests", reqId);
     if (!row) throw new HttpError(404, "Request not found.");
     if (!isFacultyOrAdmin && row.student_id !== user.id) throw new HttpError(403, "Access denied.");
-    await tdb.run("UPDATE requests SET status = 'return_requested', return_requested_at = ? WHERE id = ? AND tenant_id = ?", [new Date().toISOString(), reqId, tenantCtx.tenantId]);
-    return json({ id: reqId, status: "return_requested" }, 200);
+    if (!["approved", "overdue", "partially-returned", "return-pending", "return-rejected", "return-requested", "return_requested"].includes((row.status || "").toLowerCase())) {
+      throw new HttpError(400, "Only approved requests can be requested for return.");
+    }
+    const body = (await request.json().catch(() => ({}))) as {
+      condition?: string;
+      description?: string;
+      notes?: string;
+      items?: Array<{ request_item_id?: string; component_id?: string; quantity?: number }>;
+    };
+    const nowIso = new Date().toISOString();
+    if (Array.isArray(body.items) && body.items.length > 0) {
+      const riRows = await tdb.all<{ id: string; component_id: string; approved_qty: number; returned_qty: number }>(
+        "SELECT id, component_id, approved_qty, returned_qty FROM request_items WHERE request_id = ? AND tenant_id = ?",
+        [reqId, tenantCtx.tenantId],
+      );
+      const byRi = new Map(riRows.map((x) => [x.id, x]));
+      const byComp = new Map(riRows.map((x) => [x.component_id, x]));
+      const retId = `ret_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+      const retCode = `RET-${Date.now().toString().slice(-4)}`;
+      await tdb.run(
+        "INSERT INTO return_requests (id, tenant_id, return_code, original_request_id, original_request_code, student_id, status, condition, student_remarks, faculty_remarks, submitted_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, '', ?, ?, ?)",
+        [retId, tenantCtx.tenantId, retCode, reqId, row.request_code || reqId, row.student_id, sanitizeText(body.condition || "Good Working Condition", 120), sanitizeText(body.description || body.notes || "", 500), nowIso, nowIso, nowIso],
+      );
+      for (const it of body.items) {
+        const ri = (it.request_item_id ? byRi.get(it.request_item_id) : undefined) || (it.component_id ? byComp.get(it.component_id) : undefined);
+        if (!ri) throw new HttpError(400, "Component does not belong to this original request.");
+        const q = Number(it.quantity ?? 0);
+        const maxOut = Math.max(0, Number(ri.approved_qty) - Number(ri.returned_qty));
+        if (!Number.isInteger(q) || q <= 0 || q > maxOut) {
+          throw new HttpError(400, "Invalid return quantity.");
+        }
+        await tdb.run(
+          "INSERT INTO return_request_items (id, tenant_id, return_request_id, request_item_id, component_id, return_qty, approved_qty, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)",
+          [`rri_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, tenantCtx.tenantId, retId, ri.id, ri.component_id, q, nowIso],
+        );
+      }
+      await tdb.run("UPDATE requests SET status = 'return-pending', return_requested_at = COALESCE(return_requested_at, ?) WHERE id = ? AND tenant_id = ?", [nowIso, reqId, tenantCtx.tenantId]);
+      return json({ id: retId, return_code: retCode, original_request_id: reqId, original_request_code: row.request_code || reqId, status: "return-pending", return_status: "pending" }, 200);
+    }
+
+    const cond = sanitizeText(body.condition || "Good Working Condition", 120);
+    const desc = sanitizeText(body.description || body.notes || "", 500);
+    const note = desc ? `Condition reported by student: ${cond} | Description: ${desc}` : `Condition reported by student: ${cond}`;
+    const ch = await tdb.run(
+      "UPDATE requests SET status = 'return-requested', return_requested_at = ?, reject_reason = ?, return_reviewed_by = NULL, returned_at = NULL WHERE id = ? AND tenant_id = ? AND status IN ('approved', 'overdue', 'return-rejected')",
+      [nowIso, note, reqId, tenantCtx.tenantId],
+    );
+    if (ch === 0) throw new HttpError(400, "Could not update request status to return-requested.");
+    return json({ id: reqId, status: "return-requested", return_requested_at: nowIso }, 200);
+  }
+
+  if (path.startsWith("/api/requests/") && path.endsWith("/return-approve") && method === "POST") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const reqId = path.slice("/api/requests/".length, -"/return-approve".length);
+    const row = await tdb.getById<{ id: string; status: string; reject_reason?: string }>("requests", reqId);
+    if (!row) throw new HttpError(404, "Request not found.");
+    if (!["return-requested", "return_requested"].includes((row.status || "").toLowerCase())) {
+      throw new HttpError(400, "Only pending return requests can be approved.");
+    }
+    const body = (await request.json().catch(() => ({}))) as { remarks?: string; notes?: string };
+    const rem = sanitizeText(body.remarks || body.notes || "Return approved for physical inspection", 500);
+    const base = row.reject_reason ? `${row.reject_reason} | Remarks: ${rem}` : `Remarks: ${rem}`;
+    await tdb.run(
+      "UPDATE requests SET status = 'return-approved', return_reviewed_by = ?, reject_reason = ? WHERE id = ? AND tenant_id = ? AND status IN ('return-requested', 'return_requested')",
+      [user.id, base, reqId, tenantCtx.tenantId],
+    );
+    return json({ id: reqId, status: "return-approved" }, 200);
+  }
+
+  if (path.startsWith("/api/requests/") && path.endsWith("/return-reject") && method === "POST") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const reqId = path.slice("/api/requests/".length, -"/return-reject".length);
+    const row = await tdb.getById<{ id: string; status: string; reject_reason?: string }>("requests", reqId);
+    if (!row) throw new HttpError(404, "Request not found.");
+    if (!["return-requested", "return_requested", "return-approved"].includes((row.status || "").toLowerCase())) {
+      throw new HttpError(400, "Only pending or approved return requests can be rejected.");
+    }
+    const body = (await request.json().catch(() => ({}))) as { remarks?: string; reason?: string; notes?: string };
+    const rem = sanitizeText(body.remarks || body.reason || body.notes || "Return request rejected during review", 500);
+    const base = row.reject_reason ? `${row.reject_reason} | Remarks: ${rem}` : `Remarks: ${rem}`;
+    await tdb.run(
+      "UPDATE requests SET status = 'return-rejected', return_reviewed_by = ?, reject_reason = ? WHERE id = ? AND tenant_id = ? AND status IN ('return-requested', 'return_requested', 'return-approved')",
+      [user.id, base, reqId, tenantCtx.tenantId],
+    );
+    return json({ id: reqId, status: "return-rejected" }, 200);
   }
 
   if (path.startsWith("/api/requests/") && path.endsWith("/return-process") && method === "POST") {
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
     const reqId = path.slice("/api/requests/".length, -"/return-process".length);
-    const ch = await tdb.run("UPDATE requests SET status = 'returned', returned_at = ?, return_reviewed_by = ? WHERE id = ? AND tenant_id = ?", [new Date().toISOString(), user.id, reqId, tenantCtx.tenantId]);
-    if (ch === 0) throw new HttpError(404, "Request not found.");
+    const row = await tdb.getById<{ id: string; component_id: string; quantity: number; status: string; reject_reason?: string }>("requests", reqId);
+    if (!row) throw new HttpError(404, "Request not found.");
+    const st = (row.status || "").toLowerCase();
+    if (st === "returned") throw new HttpError(400, "Return already processed or invalid request status.");
+    if (!["approved", "overdue", "return-requested", "return_requested", "return-approved"].includes(st)) {
+      throw new HttpError(400, "Return already processed or invalid request status: only active loans can be returned.");
+    }
+    const nowIso = new Date().toISOString();
+    const ch = await tdb.run(
+      "UPDATE requests SET status = 'returned', returned_at = ?, return_reviewed_by = ? WHERE id = ? AND tenant_id = ? AND status IN ('approved', 'overdue', 'return-requested', 'return_requested', 'return-approved')",
+      [nowIso, user.id, reqId, tenantCtx.tenantId],
+    );
+    if (ch === 0) throw new HttpError(400, "Return already processed or invalid request status.");
+    await tdb.run(
+      "UPDATE components SET available_stock = MIN(total_stock, available_stock + ?), updated_at = ? WHERE id = ? AND tenant_id = ?",
+      [row.quantity, nowIso, row.component_id, tenantCtx.tenantId],
+    );
     return json({ id: reqId, status: "returned" }, 200);
   }
 
   if (path.startsWith("/api/purchase-orders/") && method === "PUT") {
-    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
     const poId = path.slice("/api/purchase-orders/".length);
-    const body = (await request.json()) as { status?: string; supplier_name?: string };
-    const ch = await tdb.run(
-      "UPDATE purchase_orders SET status = COALESCE(?, status), supplier_name = COALESCE(?, supplier_name) WHERE id = ? AND tenant_id = ?",
-      [body.status ? sanitizeText(body.status, 32) : null, body.supplier_name ? sanitizeText(body.supplier_name, 120) : null, poId, tenantCtx.tenantId],
+    const po = await tdb.getById<{ id: string; component_id?: string; quantity?: number; supplier_name?: string; unit_cost?: number; status?: string }>(
+      "purchase_orders",
+      poId,
     );
-    if (ch === 0) throw new HttpError(404, "Purchase order not found.");
-    return json({ id: poId, updated: true }, 200);
+    if (!po) throw new HttpError(404, "Purchase order not found.");
+
+    const body = (await request.json()) as { status?: string; supplier_name?: string; quantity?: number; unit_cost?: number };
+    const newQty = body.quantity !== undefined ? Number(body.quantity) : Number(po.quantity ?? 1);
+    const newUnitCost = body.unit_cost !== undefined ? Number(body.unit_cost) : Number(po.unit_cost ?? 0);
+    if (!Number.isInteger(newQty) || newQty <= 0) throw new HttpError(400, "Quantity must be a positive integer.");
+    if (!Number.isFinite(newUnitCost) || newUnitCost < 0) throw new HttpError(400, "Unit cost cannot be negative.");
+    const qtyDiff = newQty - Number(po.quantity ?? 0);
+    const newTotalCost = newQty * newUnitCost;
+    const nowIso = new Date().toISOString();
+
+    if (po.component_id && qtyDiff !== 0) {
+      const comp = await tdb.getById<{ id: string; total_stock: number; available_stock: number }>("components", po.component_id);
+      if (comp) {
+        const borrowedUnits = Number(comp.total_stock) - Number(comp.available_stock);
+        if (Number(comp.total_stock) + qtyDiff < borrowedUnits || Number(comp.available_stock) + qtyDiff < 0) {
+          throw new HttpError(400, "Cannot reduce purchase order quantity: components are currently borrowed or available stock is insufficient.");
+        }
+        const stCh = await tdb.run(
+          "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND total_stock + ? >= 0 AND available_stock + ? >= 0",
+          [qtyDiff, qtyDiff, nowIso, po.component_id, tenantCtx.tenantId, qtyDiff, qtyDiff],
+        );
+        if (stCh === 0) throw new HttpError(400, "Concurrent stock change prevented purchase order update.");
+      }
+    }
+
+    await tdb.run(
+      "UPDATE purchase_orders SET status = COALESCE(?, status), supplier_name = COALESCE(?, supplier_name), quantity = ?, unit_cost = ?, total_cost = ?, updated_at = ? WHERE id = ? AND tenant_id = ?",
+      [
+        body.status ? sanitizeText(body.status, 32) : null,
+        body.supplier_name ? sanitizeText(body.supplier_name, 120) : null,
+        newQty,
+        newUnitCost,
+        newTotalCost,
+        nowIso,
+        poId,
+        tenantCtx.tenantId,
+      ],
+    );
+    const updated = await tdb.getById<Record<string, unknown>>("purchase_orders", poId);
+    return json({ ...(updated ?? { id: poId }), updated: true }, 200);
   }
 
   if (path.startsWith("/api/purchase-orders/") && method === "DELETE") {
     if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
     const poId = path.slice("/api/purchase-orders/".length);
+    const po = await tdb.getById<{ id: string; component_id?: string; quantity?: number }>("purchase_orders", poId);
+    if (!po) throw new HttpError(404, "Purchase order not found.");
+    const qty = Number(po.quantity ?? 0);
+    if (po.component_id && qty > 0) {
+      const comp = await tdb.getById<{ id: string; total_stock: number; available_stock: number }>("components", po.component_id);
+      if (comp) {
+        const borrowedUnits = Number(comp.total_stock) - Number(comp.available_stock);
+        if (Number(comp.total_stock) - qty < borrowedUnits || Number(comp.available_stock) - qty < 0) {
+          throw new HttpError(400, "Cannot delete purchase order: components are currently borrowed or stock is insufficient.");
+        }
+        const stCh = await tdb.run(
+          "UPDATE components SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND total_stock >= ? AND available_stock >= ?",
+          [qty, qty, new Date().toISOString(), po.component_id, tenantCtx.tenantId, qty, qty],
+        );
+        if (stCh === 0) throw new HttpError(400, "Concurrent stock change prevented purchase order deletion.");
+      }
+    }
     const ch = await tdb.deleteById("purchase_orders", poId);
     if (ch === 0) throw new HttpError(404, "Purchase order not found.");
     return json({ id: poId, deleted: true }, 200);
+  }
+
+  if (path === "/api/system-settings" && method === "GET") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const key = `lab_settings:${tenantCtx.tenantId}`;
+    const row = await db.prepare("SELECT value_json, updated_at FROM platform_settings WHERE key = ? LIMIT 1").bind(key).first<{ value_json?: string; updated_at?: string }>();
+    const defaults = { max_borrow_days: 14, max_items_per_student: 3, auto_approve_consumables: true, email_alerts: true };
+    if (row?.value_json) {
+      try {
+        const parsed = JSON.parse(row.value_json) as Record<string, unknown>;
+        return json({
+          max_borrow_days: Number(parsed.max_borrow_days ?? defaults.max_borrow_days),
+          max_items_per_student: Number(parsed.max_items_per_student ?? defaults.max_items_per_student),
+          auto_approve_consumables: Boolean(parsed.auto_approve_consumables ?? defaults.auto_approve_consumables),
+          email_alerts: Boolean(parsed.email_alerts ?? defaults.email_alerts),
+          tenant_id: tenantCtx.tenantId,
+          updated_at: row.updated_at ?? null,
+        }, 200);
+      } catch {
+        // Fallback to defaults if JSON is malformed
+      }
+    }
+    return json({ ...defaults, tenant_id: tenantCtx.tenantId, updated_at: row?.updated_at ?? null }, 200);
+  }
+
+  if (path === "/api/system-settings" && method === "PUT") {
+    if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
+    const body = (await request.json()) as {
+      max_borrow_days?: number;
+      max_items_per_student?: number;
+      auto_approve_consumables?: boolean;
+      email_alerts?: boolean;
+    };
+    const maxDays = Number(body.max_borrow_days ?? 14);
+    const maxItems = Number(body.max_items_per_student ?? 3);
+    if (!Number.isInteger(maxDays) || maxDays < 1 || maxDays > 365) throw new HttpError(400, "max_borrow_days must be between 1 and 365.");
+    if (!Number.isInteger(maxItems) || maxItems < 1 || maxItems > 50) throw new HttpError(400, "max_items_per_student must be between 1 and 50.");
+    const payload = {
+      max_borrow_days: maxDays,
+      max_items_per_student: maxItems,
+      auto_approve_consumables: Boolean(body.auto_approve_consumables ?? true),
+      email_alerts: Boolean(body.email_alerts ?? true),
+    };
+    const nowIso = new Date().toISOString();
+    await db.prepare("INSERT OR REPLACE INTO platform_settings (key, value_json, updated_at) VALUES (?, ?, ?)")
+      .bind(`lab_settings:${tenantCtx.tenantId}`, JSON.stringify(payload), nowIso)
+      .run();
+    return json({ ...payload, tenant_id: tenantCtx.tenantId, updated_at: nowIso }, 200);
+  }
+
+  if (path === "/api/departments" && method === "GET") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const reqUrl = new URL(request.url);
+    const search = (reqUrl.searchParams.get("search") || "").trim().toLowerCase();
+    const activeOnly = reqUrl.searchParams.get("active_only") === "true";
+    let sql = "SELECT * FROM departments WHERE tenant_id = ?";
+    const params: unknown[] = [tenantCtx.tenantId];
+    if (activeOnly) sql += " AND is_active = 1";
+    if (search) {
+      sql += " AND normalized_name LIKE ?";
+      params.push(`%${search}%`);
+    }
+    sql += " ORDER BY name ASC";
+    const [depts, stuRows] = await Promise.all([
+      tdb.all<Record<string, unknown>>(sql, params),
+      tdb.all<{ department?: string; department_id?: string }>(
+        "SELECT department, department_id FROM profiles WHERE tenant_id = ? AND role = 'student'",
+        [tenantCtx.tenantId],
+      ),
+    ]);
+    return json(
+      depts.map((d) => {
+        const did = String(d.id || "");
+        const dnorm = String(d.normalized_name || "").trim().toLowerCase();
+        const studentCount = stuRows.filter(
+          (s) =>
+            (s.department_id && s.department_id === did) ||
+            (!s.department_id && String(s.department || "").trim().toLowerCase() === dnorm),
+        ).length;
+        return { ...d, is_active: Boolean(d.is_active ?? 1), student_count: studentCount };
+      }),
+      200,
+    );
+  }
+
+  if (path === "/api/departments" && method === "POST") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const body = (await request.json()) as { name?: string };
+    const name = String(body.name || "").trim();
+    if (name.length < 2) throw new HttpError(400, "Department name must be at least 2 characters.");
+    const norm = name.toLowerCase();
+    const dup = await tdb.first<{ id: string }>(
+      "SELECT id FROM departments WHERE tenant_id = ? AND normalized_name = ? LIMIT 1",
+      [tenantCtx.tenantId, norm],
+    );
+    if (dup) throw new HttpError(409, "Department already exists.");
+    const deptId = `dept-${crypto.randomUUID().slice(0, 10)}`;
+    const nowIso = new Date().toISOString();
+    await db.prepare(
+      "INSERT INTO departments (id, tenant_id, name, normalized_name, is_active, created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)",
+    )
+      .bind(deptId, tenantCtx.tenantId, name, norm, nowIso, nowIso, user.id, user.id)
+      .run();
+    return json({ id: deptId, name, normalized_name: norm, is_active: true, student_count: 0, created_at: nowIso, updated_at: nowIso }, 200);
+  }
+
+  if (path.startsWith("/api/departments/") && method === "PUT") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const deptId = path.slice("/api/departments/".length);
+    const cur = await tdb.first<Record<string, unknown>>(
+      "SELECT * FROM departments WHERE id = ? AND tenant_id = ? LIMIT 1",
+      [deptId, tenantCtx.tenantId],
+    );
+    if (!cur) throw new HttpError(404, "Department not found.");
+    const body = (await request.json()) as { name?: string; is_active?: boolean };
+    const oldNorm = String(cur.normalized_name || "");
+    const newName = String(body.name !== undefined ? body.name : cur.name).trim();
+    if (newName.length < 2) throw new HttpError(400, "Department name must be at least 2 characters.");
+    const newNorm = newName.toLowerCase();
+    if (newNorm !== oldNorm) {
+      const dup = await tdb.first<{ id: string }>(
+        "SELECT id FROM departments WHERE tenant_id = ? AND normalized_name = ? AND id != ? LIMIT 1",
+        [tenantCtx.tenantId, newNorm, deptId],
+      );
+      if (dup) throw new HttpError(409, "Another department with this name already exists.");
+    }
+    const isActive = body.is_active !== undefined ? (body.is_active ? 1 : 0) : Number(cur.is_active ?? 1);
+    const nowIso = new Date().toISOString();
+    await db.prepare(
+      "UPDATE departments SET name = ?, normalized_name = ?, is_active = ?, updated_at = ?, updated_by = ? WHERE id = ? AND tenant_id = ?",
+    )
+      .bind(newName, newNorm, isActive, nowIso, user.id, deptId, tenantCtx.tenantId)
+      .run();
+    if (newName !== String(cur.name)) {
+      await db.prepare(
+        "UPDATE profiles SET department = ?, department_id = ?, updated_at = ? WHERE tenant_id = ? AND (department_id = ? OR LOWER(TRIM(department)) = ?)",
+      )
+        .bind(newName, deptId, nowIso, tenantCtx.tenantId, deptId, oldNorm)
+        .run();
+    }
+    return json({ id: deptId, name: newName, normalized_name: newNorm, is_active: Boolean(isActive), updated_at: nowIso }, 200);
+  }
+
+  if (path.startsWith("/api/departments/") && method === "DELETE") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const deptId = path.slice("/api/departments/".length);
+    const cur = await tdb.first<{ normalized_name: string }>(
+      "SELECT normalized_name FROM departments WHERE id = ? AND tenant_id = ? LIMIT 1",
+      [deptId, tenantCtx.tenantId],
+    );
+    if (!cur) throw new HttpError(404, "Department not found.");
+    const ref = await tdb.first<{ id: string }>(
+      "SELECT id FROM profiles WHERE tenant_id = ? AND (department_id = ? OR LOWER(TRIM(department)) = ?) LIMIT 1",
+      [tenantCtx.tenantId, deptId, cur.normalized_name],
+    );
+    if (ref) throw new HttpError(400, "Cannot delete department: existing user records reference it. Deactivate it instead.");
+    await db.prepare("DELETE FROM departments WHERE id = ? AND tenant_id = ?").bind(deptId, tenantCtx.tenantId).run();
+    return json({ id: deptId, deleted: true }, 200);
+  }
+
+  if (path === "/api/academic-years" && method === "GET") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const activeOnly = new URL(request.url).searchParams.get("active_only") === "true";
+    const sql = `SELECT * FROM academic_years WHERE tenant_id = ?${activeOnly ? " AND is_active = 1" : ""} ORDER BY display_order ASC, name ASC`;
+    const [years, stuRows] = await Promise.all([
+      tdb.all<Record<string, unknown>>(sql, [tenantCtx.tenantId]),
+      tdb.all<{ year_of_study?: string; academic_year_id?: string }>(
+        "SELECT year_of_study, academic_year_id FROM profiles WHERE tenant_id = ? AND role = 'student'",
+        [tenantCtx.tenantId],
+      ),
+    ]);
+    return json(
+      years.map((y) => {
+        const yid = String(y.id || "");
+        const ynorm = String(y.normalized_name || "").trim().toLowerCase();
+        const studentCount = stuRows.filter(
+          (s) =>
+            (s.academic_year_id && s.academic_year_id === yid) ||
+            (!s.academic_year_id && String(s.year_of_study || "").trim().toLowerCase() === ynorm),
+        ).length;
+        return { ...y, is_active: Boolean(y.is_active ?? 1), student_count: studentCount };
+      }),
+      200,
+    );
+  }
+
+  if (path === "/api/academic-years" && method === "POST") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const body = (await request.json()) as { name?: string; display_order?: number };
+    const name = String(body.name || "").trim();
+    if (name.length < 2) throw new HttpError(400, "Academic year name must be at least 2 characters.");
+    const norm = name.toLowerCase();
+    const dup = await tdb.first<{ id: string }>(
+      "SELECT id FROM academic_years WHERE tenant_id = ? AND normalized_name = ? LIMIT 1",
+      [tenantCtx.tenantId, norm],
+    );
+    if (dup) throw new HttpError(409, "Academic year already exists.");
+    let displayOrder = Number(body.display_order || 0);
+    if (!Number.isInteger(displayOrder) || displayOrder <= 0) {
+      const mx = await tdb.first<{ mx: number }>("SELECT COALESCE(MAX(display_order), 0) AS mx FROM academic_years WHERE tenant_id = ?", [tenantCtx.tenantId]);
+      displayOrder = Number(mx?.mx || 0) + 1;
+    }
+    const yrId = `yr-${crypto.randomUUID().slice(0, 8)}`;
+    const nowIso = new Date().toISOString();
+    await db.prepare(
+      "INSERT INTO academic_years (id, tenant_id, name, normalized_name, display_order, is_active, created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)",
+    )
+      .bind(yrId, tenantCtx.tenantId, name, norm, displayOrder, nowIso, nowIso, user.id, user.id)
+      .run();
+    return json({ id: yrId, name, normalized_name: norm, display_order: displayOrder, is_active: true, student_count: 0, created_at: nowIso, updated_at: nowIso }, 200);
+  }
+
+  if (path.startsWith("/api/academic-years/") && method === "PUT") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const yearId = path.slice("/api/academic-years/".length);
+    const cur = await tdb.first<Record<string, unknown>>(
+      "SELECT * FROM academic_years WHERE id = ? AND tenant_id = ? LIMIT 1",
+      [yearId, tenantCtx.tenantId],
+    );
+    if (!cur) throw new HttpError(404, "Academic year not found.");
+    const body = (await request.json()) as { name?: string; display_order?: number; is_active?: boolean };
+    const oldNorm = String(cur.normalized_name || "");
+    const newName = String(body.name !== undefined ? body.name : cur.name).trim();
+    if (newName.length < 2) throw new HttpError(400, "Academic year name must be at least 2 characters.");
+    const newNorm = newName.toLowerCase();
+    if (newNorm !== oldNorm) {
+      const dup = await tdb.first<{ id: string }>(
+        "SELECT id FROM academic_years WHERE tenant_id = ? AND normalized_name = ? AND id != ? LIMIT 1",
+        [tenantCtx.tenantId, newNorm, yearId],
+      );
+      if (dup) throw new HttpError(409, "Another academic year with this name already exists.");
+    }
+    const displayOrder = body.display_order !== undefined ? Number(body.display_order) : Number(cur.display_order ?? 0);
+    const isActive = body.is_active !== undefined ? (body.is_active ? 1 : 0) : Number(cur.is_active ?? 1);
+    const nowIso = new Date().toISOString();
+    await db.prepare(
+      "UPDATE academic_years SET name = ?, normalized_name = ?, display_order = ?, is_active = ?, updated_at = ?, updated_by = ? WHERE id = ? AND tenant_id = ?",
+    )
+      .bind(newName, newNorm, displayOrder, isActive, nowIso, user.id, yearId, tenantCtx.tenantId)
+      .run();
+    if (newName !== String(cur.name)) {
+      await db.prepare(
+        "UPDATE profiles SET year_of_study = ?, academic_year_id = ?, updated_at = ? WHERE tenant_id = ? AND (academic_year_id = ? OR LOWER(TRIM(year_of_study)) = ?)",
+      )
+        .bind(newName, yearId, nowIso, tenantCtx.tenantId, yearId, oldNorm)
+        .run();
+    }
+    return json({ id: yearId, name: newName, normalized_name: newNorm, display_order: displayOrder, is_active: Boolean(isActive), updated_at: nowIso }, 200);
+  }
+
+  if (path.startsWith("/api/academic-years/") && method === "DELETE") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const yearId = path.slice("/api/academic-years/".length);
+    const cur = await tdb.first<{ normalized_name: string }>(
+      "SELECT normalized_name FROM academic_years WHERE id = ? AND tenant_id = ? LIMIT 1",
+      [yearId, tenantCtx.tenantId],
+    );
+    if (!cur) throw new HttpError(404, "Academic year not found.");
+    const ref = await tdb.first<{ id: string }>(
+      "SELECT id FROM profiles WHERE tenant_id = ? AND (academic_year_id = ? OR LOWER(TRIM(year_of_study)) = ?) LIMIT 1",
+      [tenantCtx.tenantId, yearId, cur.normalized_name],
+    );
+    if (ref) throw new HttpError(400, "Cannot delete academic year: existing student records reference it. Deactivate it instead.");
+    await db.prepare("DELETE FROM academic_years WHERE id = ? AND tenant_id = ?").bind(yearId, tenantCtx.tenantId).run();
+    return json({ id: yearId, deleted: true }, 200);
   }
 
   if (path === "/api/activity-logs" && method === "POST") {

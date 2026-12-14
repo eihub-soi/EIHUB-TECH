@@ -29,7 +29,18 @@ export const PurchaseOrders: React.FC = () => {
   const [purchases, setPurchases] = useState<PurchaseOrder[]>(
     mockEngine.getPurchases(),
   );
-  const [components] = useState(mockEngine.getComponents());
+  const [components, setComponents] = useState(mockEngine.getComponents());
+
+  React.useEffect(() => {
+    setPurchases(mockEngine.getPurchases());
+    setComponents(mockEngine.getComponents());
+    mockEngine.syncWithD1(true);
+    const unsub = mockEngine.subscribe(() => {
+      setPurchases(mockEngine.getPurchases());
+      setComponents(mockEngine.getComponents());
+    });
+    return unsub;
+  }, []);
   const [searchQuery, setSearchQuery] = useState("");
   const [showCreateModal, setShowCreateModal] = useState(false);
 
@@ -281,7 +292,14 @@ export const PurchaseOrders: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5 text-xs">
-              {filteredPurchases.map((po) => (
+              {filteredPurchases.length === 0 ? (
+                <tr>
+                  <td colSpan={8} className="py-10 text-center text-gray-600">
+                    No purchase orders recorded yet.
+                  </td>
+                </tr>
+              ) : (
+              filteredPurchases.map((po) => (
                 <tr key={po.id} className="hover:bg-white transition-colors">
                   <td className="py-4 px-6 font-mono font-bold text-indigo-900">
                     {po.po_number}
@@ -349,7 +367,8 @@ export const PurchaseOrders: React.FC = () => {
                     </div>
                   </td>
                 </tr>
-              ))}
+              ))
+              )}
             </tbody>
           </table>
         </div>
