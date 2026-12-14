@@ -48,20 +48,18 @@ export const getAuthHeaders = async (forceRefresh = false): Promise<Record<strin
  * Trailing slashes are stripped.
  */
 export const getApiBaseUrl = (): string => {
-  // In production (Vercel), use same-origin relative /api/* so requests route through
-  // Vercel Edge Middleware unless explicitly built for staging Workers (*.workers.dev / mode=staging).
+  // In production or non-localhost origins (including eihub-tech-staging.eihubsoi.workers.dev),
+  // always use same-origin relative /api/* so requests route through the edge-signing proxy
+  // and cannot bypass tenant signature verification.
   const isProd = import.meta.env.PROD || import.meta.env.MODE === "production";
   const isLocalHost =
     typeof window !== "undefined" &&
     (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
-  const url = import.meta.env.VITE_API_BASE_URL;
-  const trimmed = url && typeof url === "string" ? url.trim().replace(/\/+$/, "") : "";
-  const isExplicitWorkerStaging =
-    import.meta.env.MODE === "staging" || trimmed.endsWith(".workers.dev");
-  if ((isProd || (typeof window !== "undefined" && !isLocalHost)) && !isExplicitWorkerStaging) {
+  if (isProd || (typeof window !== "undefined" && !isLocalHost)) {
     return "";
   }
-  return trimmed;
+  const url = import.meta.env.VITE_API_BASE_URL;
+  return url && typeof url === "string" ? url.trim().replace(/\/+$/, "") : "";
 };
 
 /**
