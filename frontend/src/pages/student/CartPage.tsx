@@ -102,6 +102,10 @@ export const CartPage: React.FC = () => {
       toast.error("Please select a To Date");
       return;
     }
+    if (new Date(toDate) < new Date(fromDate)) {
+      toast.error("To Date cannot be earlier than From Date");
+      return;
+    }
     if (!projectGuide.trim()) {
       toast.error("Please type your project guide name");
       return;
@@ -162,7 +166,9 @@ export const CartPage: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           <button
+            type="button"
             onClick={() => navigate("/student/browse")}
+            aria-label="Back to Browse Components"
             className="p-2 rounded-xl bg-white border border-[#E5E7EB] hover:border-[#60A5FA] text-gray-700 hover:text-black transition-all"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -366,7 +372,7 @@ export const CartPage: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-black font-semibold mb-1 flex items-center gap-1 text-[11px] whitespace-nowrap">
                     <Calendar className="w-3.5 h-3.5 text-blue-900" /> From Date

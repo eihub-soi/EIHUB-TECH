@@ -167,6 +167,7 @@ class MockEngine {
             }
           } else if (notifsRes.status === "rejected") {
             console.warn("[MockEngine] Failed to sync notifications:", notifsRes.reason);
+            coreErrors.push(notifsRes.reason?.message || "Failed to load notifications");
           }
         }
 

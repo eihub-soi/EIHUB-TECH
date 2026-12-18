@@ -95,77 +95,92 @@ export const apiRequest = async (
   };
 
   const hasExternalSignal = !!options.signal;
-  const controller = hasExternalSignal ? null : new AbortController();
-  const signal = options.signal || controller!.signal;
-  const id = controller ? setTimeout(() => controller.abort(), timeout) : null;
-  mergedOptions.signal = signal;
+  const method = (fetchOptions.method || "GET").toUpperCase();
+  const isIdempotentGet = method === "GET" && !hasExternalSignal;
+  const maxAttempts = isIdempotentGet ? 2 : 1;
 
-  try {
-    let response = await fetch(targetUrl, mergedOptions);
-    if (id) clearTimeout(id);
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = hasExternalSignal ? null : new AbortController();
+    const signal = options.signal || controller!.signal;
+    const id = controller ? setTimeout(() => controller.abort(), timeout) : null;
+    const attemptOptions = { ...mergedOptions, signal };
 
-    // If request failed with 401 and retryOn401 is enabled, attempt one force-refresh of Firebase ID token
-    if (response.status === 401 && retryOn401 && firebaseAuth?.currentUser) {
-      try {
-        const freshHeaders = await getAuthHeaders(true);
-        const retryOptions = {
-          ...mergedOptions,
-          headers: {
-            ...freshHeaders,
-            ...(fetchOptions.headers || {}),
-          },
-        };
-        const retryResponse = await fetch(targetUrl, retryOptions);
-        response = retryResponse;
-      } catch {
-        // Fall through to standard error handling
-      }
-    }
-
-    if (response.status === 401 && typeof window !== "undefined") {
-      window.dispatchEvent(new Event("ei_hub_auth_invalid"));
-    }
-
-    if (!response.ok) {
-      const errorText = await response.text();
-      let parsedError;
-      try {
-        parsedError = JSON.parse(errorText);
-      } catch {
-        parsedError = { detail: errorText };
-      }
-      
-      const detail = parsedError.detail || `HTTP Error ${response.status}`;
-      
-      let friendlyMessage = detail;
-      switch (response.status) {
-        case 401: friendlyMessage = `Unauthorized: ${detail}`; break;
-        case 403: friendlyMessage = `Forbidden: ${detail}`; break;
-        case 404: friendlyMessage = `Not Found: ${detail}`; break;
-        case 409: friendlyMessage = `Conflict: ${detail}`; break;
-        case 422: friendlyMessage = `Validation Error: ${detail}`; break;
-        case 429: friendlyMessage = `Too Many Requests: ${detail}`; break;
-        case 500: friendlyMessage = `Server Error: ${detail}`; break;
-      }
-
-      throw new Error(friendlyMessage);
-    }
-
-    // Attempt to parse JSON, if it fails return text or null
-    const text = await response.text();
     try {
-      return text ? JSON.parse(text) : null;
-    } catch {
-      return text;
-    }
-  } catch (error: any) {
-    if (id) clearTimeout(id);
-    if (error.name === 'AbortError') {
-      if (hasExternalSignal) {
-        throw error;
+      let response = await fetch(targetUrl, attemptOptions);
+      if (id) clearTimeout(id);
+
+      // If request failed with 401 and retryOn401 is enabled, attempt one force-refresh of Firebase ID token
+      if (response.status === 401 && retryOn401 && firebaseAuth?.currentUser) {
+        try {
+          const freshHeaders = await getAuthHeaders(true);
+          const retryOptions = {
+            ...attemptOptions,
+            headers: {
+              ...freshHeaders,
+              ...(fetchOptions.headers || {}),
+            },
+          };
+          const retryResponse = await fetch(targetUrl, retryOptions);
+          response = retryResponse;
+        } catch {
+          // Fall through to standard error handling
+        }
       }
-      throw new Error(`Request timed out after ${timeout}ms`);
+
+      if (response.status === 401 && typeof window !== "undefined") {
+        window.dispatchEvent(new Event("ei_hub_auth_invalid"));
+      }
+
+      if ((response.status === 502 || response.status === 503 || response.status === 504) && attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 350));
+        continue;
+      }
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        let parsedError;
+        try {
+          parsedError = JSON.parse(errorText);
+        } catch {
+          parsedError = { detail: errorText };
+        }
+        
+        const detail = parsedError.detail || `HTTP Error ${response.status}`;
+        
+        let friendlyMessage = detail;
+        switch (response.status) {
+          case 401: friendlyMessage = `Unauthorized: ${detail}`; break;
+          case 403: friendlyMessage = `Forbidden: ${detail}`; break;
+          case 404: friendlyMessage = `Not Found: ${detail}`; break;
+          case 409: friendlyMessage = `Conflict: ${detail}`; break;
+          case 422: friendlyMessage = `Validation Error: ${detail}`; break;
+          case 429: friendlyMessage = `Too Many Requests: ${detail}`; break;
+          case 500: friendlyMessage = `Server Error: ${detail}`; break;
+        }
+
+        throw new Error(friendlyMessage);
+      }
+
+      // Attempt to parse JSON, if it fails return text or null
+      const text = await response.text();
+      try {
+        return text ? JSON.parse(text) : null;
+      } catch {
+        return text;
+      }
+    } catch (error: any) {
+      if (id) clearTimeout(id);
+      if (error.name === 'AbortError') {
+        if (hasExternalSignal) {
+          throw error;
+        }
+        if (attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 350));
+          continue;
+        }
+        throw new Error(`Request timed out after ${timeout}ms`);
+      }
+      throw error;
     }
-    throw error;
   }
 };

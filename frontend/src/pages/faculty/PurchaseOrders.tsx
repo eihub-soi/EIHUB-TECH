@@ -82,9 +82,12 @@ export const PurchaseOrders: React.FC = () => {
     setShowEditModal(true);
   };
 
+  const [isSubmittingPO, setIsSubmittingPO] = useState(false);
+
   const handleEditPurchaseSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingPO) return;
+    if (!editingPO || isSubmittingPO) return;
+    setIsSubmittingPO(true);
     try {
       await mockEngine.updatePurchaseOrder(editingPO.id, {
         supplier_name: supplierName,
@@ -101,6 +104,8 @@ export const PurchaseOrders: React.FC = () => {
       setEditingPO(null);
     } catch (err: any) {
       toast.error(err.message || "Failed to update purchase order");
+    } finally {
+      setIsSubmittingPO(false);
     }
   };
 
@@ -157,6 +162,7 @@ export const PurchaseOrders: React.FC = () => {
 
   const handleCreatePurchaseSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingPO) return;
 
     let compName = customComponentName;
     if (selectedComponentId !== "custom") {
@@ -169,6 +175,7 @@ export const PurchaseOrders: React.FC = () => {
       return;
     }
 
+    setIsSubmittingPO(true);
     try {
       await mockEngine.addPurchaseOrder({
         component_id:
@@ -193,6 +200,8 @@ export const PurchaseOrders: React.FC = () => {
       setShowCreateModal(false);
     } catch (err: any) {
       toast.error(err.message || "Failed to create purchase order");
+    } finally {
+      setIsSubmittingPO(false);
     }
   };
 
@@ -294,7 +303,7 @@ export const PurchaseOrders: React.FC = () => {
             <tbody className="divide-y divide-white/5 text-xs">
               {filteredPurchases.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-gray-600">
+                  <td colSpan={9} className="py-10 text-center text-gray-600">
                     No purchase orders recorded yet.
                   </td>
                 </tr>
@@ -341,26 +350,32 @@ export const PurchaseOrders: React.FC = () => {
                   <td className="py-4 px-6 text-right">
                     <div className="flex items-center justify-end gap-2">
                       <button
+                        type="button"
                         onClick={() => {
                           setSelectedDetailsPO(po);
                           setShowDetailsModal(true);
                         }}
                         className="p-1.5 rounded-lg bg-[#E6F0FF] border border-[#E5E7EB] text-gray-700 hover:text-black hover:bg-[#E6F0FF] transition-colors"
                         title="View Details"
+                        aria-label={`View details for ${po.po_number}`}
                       >
                         <Eye className="w-3.5 h-3.5" />
                       </button>
                       <button
+                        type="button"
                         onClick={() => handleOpenEdit(po)}
                         className="p-1.5 rounded-lg bg-[#EFF6FF] border border-blue-200 text-[#0B1F4A] hover:text-white hover:bg-[#0B1F4A] transition-colors"
                         title="Edit PO"
+                        aria-label={`Edit ${po.po_number}`}
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
                       <button
+                        type="button"
                         onClick={() => handleDeletePO(po)}
                         className="p-1.5 rounded-lg bg-rose-600/10 border border-rose-500/20 text-rose-900 hover:text-black hover:bg-rose-600 transition-colors"
                         title="Delete PO"
+                        aria-label={`Delete ${po.po_number}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>

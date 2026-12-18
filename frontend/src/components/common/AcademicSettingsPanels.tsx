@@ -281,7 +281,7 @@ export const AcademicSettingsPanels: React.FC = () => {
           </button>
         </form>
 
-        <div className="rounded-xl border border-[#E5E7EB] overflow-hidden">
+        <div className="rounded-xl border border-[#E5E7EB] overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-[#F6F7F9] text-gray-700 font-semibold border-b border-[#E5E7EB]">
               <tr>
@@ -431,7 +431,7 @@ export const AcademicSettingsPanels: React.FC = () => {
           </button>
         </form>
 
-        <div className="rounded-xl border border-[#E5E7EB] overflow-hidden">
+        <div className="rounded-xl border border-[#E5E7EB] overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-[#F6F7F9] text-gray-700 font-semibold border-b border-[#E5E7EB]">
               <tr>

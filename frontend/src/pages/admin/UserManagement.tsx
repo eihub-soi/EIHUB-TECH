@@ -140,7 +140,7 @@ export const UserManagement: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [showAddModal]);
+  }, []);
 
   const loadProfiles = React.useCallback(
     async (force = false) => {

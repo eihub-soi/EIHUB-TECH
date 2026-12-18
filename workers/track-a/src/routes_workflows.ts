@@ -1724,7 +1724,12 @@ export async function handleWorkflowRoute(
     );
     return new Response(pdfBytes.buffer as ArrayBuffer, {
       status: 200,
-      headers: { "content-type": "application/pdf", "content-disposition": "inline; filename=preview.pdf", "x-content-type-options": "nosniff" },
+      headers: {
+        "content-type": "application/pdf",
+        "content-disposition": "inline; filename=preview.pdf",
+        "x-content-type-options": "nosniff",
+        "cache-control": "no-store, no-cache, must-revalidate, private",
+      },
     });
   }
 
@@ -1739,7 +1744,12 @@ export async function handleWorkflowRoute(
       : ["id,name,category,total_stock,available_stock", ...data.components.map((c) => `${c.id},"${c.name.replace(/"/g, '""')}",${c.category},${c.total_stock},${c.available_stock}`)];
     return new Response(lines.join("\n"), {
       status: 200,
-      headers: { "content-type": "text/csv; charset=utf-8", "content-disposition": "attachment; filename=report.csv", "x-content-type-options": "nosniff" },
+      headers: {
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": "attachment; filename=report.csv",
+        "x-content-type-options": "nosniff",
+        "cache-control": "no-store, no-cache, must-revalidate, private",
+      },
     });
   }
 
@@ -1762,7 +1772,12 @@ export async function handleWorkflowRoute(
     ];
     return new Response(lines.join("\n") + "\n", {
       status: 200,
-      headers: { "content-type": "application/sql; charset=utf-8", "content-disposition": "attachment; filename=report.sql", "x-content-type-options": "nosniff" },
+      headers: {
+        "content-type": "application/sql; charset=utf-8",
+        "content-disposition": "attachment; filename=report.sql",
+        "x-content-type-options": "nosniff",
+        "cache-control": "no-store, no-cache, must-revalidate, private",
+      },
     });
   }
 

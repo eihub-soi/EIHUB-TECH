@@ -81,11 +81,17 @@ export const TenantWebsiteManager: React.FC = () => {
     loadAll();
   }, [loadAll]);
 
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   useEffect(() => {
     if (tab === "roles") {
-      apiRequest("/api/tenant-admin/roles").then((d) => setRoles(d.items || [])).catch(() => {});
+      apiRequest("/api/tenant-admin/roles")
+        .then((d) => setRoles(d.items || []))
+        .catch((err: any) => toast.error(err?.message || "Failed to load custom roles"));
     } else if (tab === "storage") {
-      apiRequest("/api/storage/files").then((d) => setFiles(d.items || [])).catch(() => {});
+      apiRequest("/api/storage/files")
+        .then((d) => setFiles(d.items || []))
+        .catch((err: any) => toast.error(err?.message || "Failed to load storage files"));
     } else if (tab === "audit") {
       Promise.all([
         apiRequest("/api/tenant-admin/audit-logs?limit=50"),
@@ -95,12 +101,14 @@ export const TenantWebsiteManager: React.FC = () => {
           setAuditLogs(a.items || []);
           setEmailLogs(e.items || []);
         })
-        .catch(() => {});
+        .catch((err: any) => toast.error(err?.message || "Failed to load audit and email logs"));
     }
   }, [tab]);
 
   const saveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
       await apiRequest("/api/tenant-admin/settings", {
         method: "PUT",
@@ -121,11 +129,15 @@ export const TenantWebsiteManager: React.FC = () => {
       loadAll();
     } catch (err: any) {
       toast.error(err?.message || "Failed to save settings");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const saveWebsite = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
       await apiRequest("/api/tenant-admin/website", {
         method: "PUT",
@@ -135,6 +147,8 @@ export const TenantWebsiteManager: React.FC = () => {
       loadAll();
     } catch (err: any) {
       toast.error(err?.message || "Failed to save website");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -150,6 +164,8 @@ export const TenantWebsiteManager: React.FC = () => {
 
   const handleCreateRole = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
       await apiRequest("/api/tenant-admin/roles", {
         method: "POST",
@@ -167,7 +183,9 @@ export const TenantWebsiteManager: React.FC = () => {
       const d = await apiRequest("/api/tenant-admin/roles");
       setRoles(d.items || []);
     } catch (err: any) {
-      toast.error(err?.message || "Failed to save role");
+      toast.error(err?.message || "Failed to create role");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 

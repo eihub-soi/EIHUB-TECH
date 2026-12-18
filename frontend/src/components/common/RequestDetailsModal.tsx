@@ -269,7 +269,7 @@ export const RequestDetailsModal: React.FC<RequestDetailsModalProps> = ({
                 <Boxes className="w-3.5 h-3.5 text-[#1D4ED8]" /> Requested Components ({items.length})
               </h4>
             </div>
-            <div className="border border-[#111827]/10 rounded-xl overflow-hidden">
+            <div className="border border-[#111827]/10 rounded-xl overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-[#F6F7F9] border-b border-[#111827]/8 text-[11px] font-semibold uppercase tracking-wider text-[#4B5565]">

@@ -99,7 +99,10 @@ export const AdminDashboard: React.FC = () => {
 
   const stats = mockEngine.getSystemStats();
   const syncState = mockEngine.getSyncState();
-  const cachedProfiles = getCachedAdminProfiles((user as any)?.tenant_id || "default")?.items ?? null;
+  const cachedProfiles = getCachedAdminProfiles({
+    tenantId: (user as any)?.tenant_id || "default",
+    userId: user?.id || (user as any)?.uid || "",
+  })?.items ?? null;
   const resolvedUsers = overviewUserCounts ?? (cachedProfiles && cachedProfiles.length > 0
     ? {
         totalUsers: cachedProfiles.length,

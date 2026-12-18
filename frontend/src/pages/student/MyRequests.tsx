@@ -223,7 +223,7 @@ export const MyRequests: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {/* Status Filter Tabs */}
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
             {["All", "pending", "approved", "partially-returned", "return-pending", "returned", "rejected"].map(
@@ -285,7 +285,7 @@ export const MyRequests: React.FC = () => {
                         {req.request_code}
                       </td>
                       <td className="py-4 px-6">
-                        <div className="flex items-center gap-3">
+                        <div className="flex flex-wrap items-center gap-3">
                           <img
                             src={
                               req.component_image ||

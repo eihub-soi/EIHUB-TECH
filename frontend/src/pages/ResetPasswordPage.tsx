@@ -35,6 +35,15 @@ export const ResetPasswordPage: React.FC = () => {
   const [isResetting, setIsResetting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+  const redirectTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) {
+        clearTimeout(redirectTimerRef.current);
+      }
+    };
+  }, []);
 
   // 1. Verify Firebase OOB reset code on mount (no Admin session or /api/query required)
   useEffect(() => {
@@ -113,7 +122,7 @@ export const ResetPasswordPage: React.FC = () => {
       toast.success("Password reset successfully!");
 
       // Auto-redirect to login after 3.5 seconds
-      setTimeout(() => {
+      redirectTimerRef.current = setTimeout(() => {
         navigate("/");
       }, 3500);
     } catch (err: any) {

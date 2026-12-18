@@ -55,9 +55,9 @@ export const StudentProfile: React.FC = () => {
         <div className="p-3 rounded-2xl bg-indigo-950/20 border border-[#60A5FA] text-[10px] text-gray-700 flex items-start gap-2">
           <ShieldAlert className="w-4 h-4 text-blue-900 shrink-0 mt-0.5" />
           <p>
-            For security, core identification details (Name, Department, Role,
-            and ID) are synchronized with institutional directories and cannot
-            be modified. You may only manage your contact mobile number.
+            For security, core identification and contact details (Name,
+            Department, Role, Email, Mobile, and ID) are synchronized with
+            institutional directories and managed by your administrator.
           </p>
         </div>
 

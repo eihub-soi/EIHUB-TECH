@@ -196,17 +196,28 @@ export default {
       }
 
       if (path === "/api/public/academic-options" && request.method === "GET") {
-        const [depts, years] = await Promise.all([
-          tdb.all<{ id: string; name: string }>(
-            "SELECT id, name FROM departments WHERE tenant_id = ? AND is_active = 1 ORDER BY name ASC",
-            [tenantCtx.tenantId],
-          ),
-          tdb.all<{ id: string; name: string; display_order: number }>(
-            "SELECT id, name, display_order FROM academic_years WHERE tenant_id = ? AND is_active = 1 ORDER BY display_order ASC, name ASC",
-            [tenantCtx.tenantId],
-          ),
-        ]);
-        return jsonResponse({ departments: depts, academic_years: years }, 200, cors);
+        try {
+          const [depts, years] = await Promise.all([
+            tdb.all<{ id: string; name: string }>(
+              "SELECT id, name FROM departments WHERE tenant_id = ? AND is_active = 1 ORDER BY name ASC",
+              [tenantCtx.tenantId],
+            ),
+            tdb.all<{ id: string; name: string; display_order: number }>(
+              "SELECT id, name, display_order FROM academic_years WHERE tenant_id = ? AND is_active = 1 ORDER BY display_order ASC, name ASC",
+              [tenantCtx.tenantId],
+            ),
+          ]);
+          return jsonResponse(
+            { departments: depts, academic_years: years },
+            200,
+            {
+              ...cors,
+              "cache-control": "private, no-store",
+            },
+          );
+        } catch {
+          throw new HttpError(503, "Academic options database temporarily unavailable.");
+        }
       }
 
       if (path.startsWith("/api/requests/verify/") && request.method === "GET") {
@@ -611,165 +622,8 @@ function sanitizeImageUrl(val: unknown): string {
       }
 
       // Requests (IDOR protected)
-      const enrichRequestRows = async (rows: Record<string, unknown>[]) => {
-        if (rows.length === 0) return [];
-        const [profRows, compRows] = await Promise.all([
-          tdb.all<{
-            id: string;
-            full_name?: string;
-            register_number?: string;
-            email?: string;
-            department?: string;
-            year_of_study?: string;
-            phone?: string;
-            roll_number?: string;
-            institution?: string;
-          }>(
-            "SELECT id, full_name, register_number, email, department, year_of_study, phone, roll_number, institution FROM profiles WHERE tenant_id = ?",
-            [tenantCtx.tenantId],
-          ),
-          tdb.all<{ id: string; name?: string; category?: string; image_url?: string; available_stock?: number }>(
-            "SELECT id, name, category, image_url, available_stock FROM components WHERE tenant_id = ?",
-            [tenantCtx.tenantId],
-          ),
-        ]);
-        const profMap = new Map(profRows.map((p) => [p.id, p]));
-        const compMap = new Map(compRows.map((c) => [c.id, c]));
-
-        let riByReq = new Map<string, Record<string, unknown>[]>();
-        let rrByReq = new Map<string, Record<string, unknown>[]>();
-        try {
-          const [riRows, rrRows, rriRows] = await Promise.all([
-            tdb.all<Record<string, unknown>>(
-              "SELECT * FROM request_items WHERE tenant_id = ? ORDER BY created_at ASC",
-              [tenantCtx.tenantId],
-            ),
-            tdb.all<Record<string, unknown>>(
-              "SELECT * FROM return_requests WHERE tenant_id = ? ORDER BY submitted_at DESC",
-              [tenantCtx.tenantId],
-            ),
-            tdb.all<Record<string, unknown>>(
-              "SELECT * FROM return_request_items WHERE tenant_id = ? ORDER BY created_at ASC",
-              [tenantCtx.tenantId],
-            ),
-          ]);
-          const rriByRet = new Map<string, Record<string, unknown>[]>();
-          const pendByItem = new Map<string, number>();
-          const rrStatus = new Map(rrRows.map((rr) => [String(rr.id), String(rr.status || "").toLowerCase()]));
-          for (const rri of rriRows) {
-            const retId = String(rri.return_request_id || "");
-            const c = compMap.get(String(rri.component_id || ""));
-            const enrichedRri = {
-              ...rri,
-              component_name: c?.name ?? "Component",
-              component_category: c?.category ?? "Lab Hardware",
-              component_image: c?.image_url ?? null,
-            };
-            const arr = rriByRet.get(retId) ?? [];
-            arr.push(enrichedRri);
-            rriByRet.set(retId, arr);
-            if (rrStatus.get(retId) === "pending") {
-              const riKey = String(rri.request_item_id || "");
-              pendByItem.set(riKey, (pendByItem.get(riKey) ?? 0) + Number(rri.return_qty ?? 0));
-            }
-          }
-          for (const rr of rrRows) {
-            const origId = String(rr.original_request_id || "");
-            const rev = profMap.get(String(rr.reviewed_by || ""));
-            const arr = rrByReq.get(origId) ?? [];
-            arr.push({
-              ...rr,
-              reviewed_by_name: rev?.full_name ?? null,
-              items: rriByRet.get(String(rr.id)) ?? [],
-            });
-            rrByReq.set(origId, arr);
-          }
-          for (const ri of riRows) {
-            const rid = String(ri.request_id || "");
-            const c = compMap.get(String(ri.component_id || ""));
-            const appQty = Number(ri.approved_qty ?? 0);
-            const retQty = Number(ri.returned_qty ?? 0);
-            const arr = riByReq.get(rid) ?? [];
-            arr.push({
-              ...ri,
-              component_name: c?.name ?? "Component",
-              component_category: c?.category ?? "Lab Hardware",
-              component_image: c?.image_url ?? null,
-              available_stock: Number(c?.available_stock ?? 0),
-              pending_return_qty: pendByItem.get(String(ri.id)) ?? 0,
-              outstanding_qty: Math.max(0, appQty - retQty),
-            });
-            riByReq.set(rid, arr);
-          }
-        } catch {
-          // Graceful fallback if migration 0004 tables are not yet applied in an older local DB
-        }
-
-        return rows.map((r) => {
-          const rid = String(r.id || "");
-          const stu = profMap.get(String(r.student_id || ""));
-          const app = profMap.get(String(r.reviewed_by || ""));
-          const retApp = profMap.get(String(r.return_reviewed_by || ""));
-          const comp = compMap.get(String(r.component_id || ""));
-          const items = riByReq.get(rid) ?? (
-            r.component_id
-              ? [{
-                  id: `ri_${rid}`,
-                  request_id: rid,
-                  component_id: r.component_id,
-                  component_name: comp?.name ?? "Component",
-                  component_category: comp?.category ?? "Lab Hardware",
-                  component_image: comp?.image_url ?? null,
-                  available_stock: Number(comp?.available_stock ?? 0),
-                  requested_qty: Number(r.quantity ?? 0),
-                  approved_qty: ["pending", "rejected"].includes(String(r.status || "").toLowerCase()) ? 0 : Number(r.quantity ?? 0),
-                  returned_qty: String(r.status || "").toLowerCase() === "returned" ? Number(r.quantity ?? 0) : 0,
-                  pending_return_qty: 0,
-                  outstanding_qty: String(r.status || "").toLowerCase() === "returned" ? 0 : (["pending", "rejected"].includes(String(r.status || "").toLowerCase()) ? 0 : Number(r.quantity ?? 0)),
-                  status: String(r.status || "pending"),
-                }]
-              : []
-          );
-          const totalReqQty = items.reduce((acc, i) => acc + Number(i.requested_qty ?? 0), 0);
-          const totalAppQty = items.reduce((acc, i) => acc + Number(i.approved_qty ?? 0), 0);
-          const totalRetQty = items.reduce((acc, i) => acc + Number(i.returned_qty ?? 0), 0);
-          const totalOutQty = items.reduce((acc, i) => acc + Number(i.outstanding_qty ?? 0), 0);
-          const compDisplay = items.length > 1
-            ? `${String(items[0].component_name || "Component")} (+${items.length - 1} more)`
-            : (comp?.name ?? r.component_name ?? null);
-          return {
-            ...r,
-            student_name: stu?.full_name ?? r.student_name ?? null,
-            student_register_no: stu?.register_number ?? r.student_register_no ?? null,
-            student_email: stu?.email ?? r.student_email ?? null,
-            student_department: stu?.department ?? r.student_department ?? null,
-            student_year: stu?.year_of_study ?? r.student_year ?? null,
-            student_phone: stu?.phone ?? r.student_phone ?? null,
-            student_roll_no: stu?.roll_number ?? r.student_roll_no ?? null,
-            student_institution: stu?.institution ?? r.student_institution ?? null,
-            approver_name: app?.full_name ?? r.approver_name ?? null,
-            return_reviewed_by_name: retApp?.full_name ?? r.return_reviewed_by_name ?? null,
-            component_name: compDisplay,
-            component_category: comp?.category ?? r.component_category ?? null,
-            component_image: comp?.image_url ?? r.component_image ?? null,
-            notes: r.notes ?? "",
-            purpose: r.purpose ?? r.notes ?? "",
-            reject_reason: r.reject_reason ?? "",
-            rejection_reason: r.rejection_reason ?? r.reject_reason ?? "",
-            approved_by: r.approved_by ?? r.reviewed_by ?? null,
-            approved_at: r.approved_at ?? r.reviewed_at ?? null,
-            approved_by_name: r.approved_by_name ?? app?.full_name ?? "",
-            items,
-            return_history: rrByReq.get(rid) ?? [],
-            total_items: items.length,
-            is_multi_item: items.length > 1,
-            total_requested_qty: totalReqQty,
-            total_approved_qty: totalAppQty,
-            total_returned_qty: totalRetQty,
-            total_outstanding_qty: totalOutQty,
-          };
-        });
-      };
+      const enrichRequestRows = (rows: Record<string, unknown>[]) =>
+        enrichRequestRowsForTenant(env.DB, tdb, tenantCtx.tenantId, rows);
 
       if (path === "/api/requests" && request.method === "GET") {
         const rows = isFacultyOrAdmin
@@ -1155,3 +1009,279 @@ function sanitizeImageUrl(val: unknown): string {
     await processPendingAccountDeletions(env.DB, env as unknown as Record<string, string | undefined>);
   },
 };
+
+export async function enrichRequestRowsForTenant(
+  db: D1Database,
+  tdb: TenantScopedDB,
+  tenantId: string,
+  rows: Record<string, unknown>[],
+): Promise<Record<string, unknown>[]> {
+  if (rows.length === 0) return [];
+  const reqIds = Array.from(new Set(rows.map((r) => String(r.id || "")).filter(Boolean)));
+  const reqChunks: string[][] = [];
+  for (let i = 0; i < reqIds.length; i += 80) {
+    reqChunks.push(reqIds.slice(i, i + 80));
+  }
+
+  let riRows: Record<string, unknown>[] = [];
+  let rrRows: Record<string, unknown>[] = [];
+  let rriRows: Record<string, unknown>[] = [];
+  try {
+    const [riChunks, rrChunks] = await Promise.all([
+      Promise.all(
+        reqChunks.map((chunk) =>
+          tdb.all<Record<string, unknown>>(
+            `SELECT * FROM request_items WHERE tenant_id = ? AND request_id IN (${chunk.map(() => "?").join(",")}) ORDER BY created_at ASC`,
+            [tenantId, ...chunk],
+          ),
+        ),
+      ),
+      Promise.all(
+        reqChunks.map((chunk) =>
+          tdb.all<Record<string, unknown>>(
+            `SELECT * FROM return_requests WHERE tenant_id = ? AND original_request_id IN (${chunk.map(() => "?").join(",")}) ORDER BY submitted_at DESC`,
+            [tenantId, ...chunk],
+          ),
+        ),
+      ),
+    ]);
+    riRows = riChunks.flat();
+    rrRows = rrChunks.flat();
+    const rrIds = Array.from(new Set(rrRows.map((rr) => String(rr.id || "")).filter(Boolean)));
+    if (rrIds.length > 0) {
+      const rrChunksIds: string[][] = [];
+      for (let i = 0; i < rrIds.length; i += 80) {
+        rrChunksIds.push(rrIds.slice(i, i + 80));
+      }
+      const rriChunks = await Promise.all(
+        rrChunksIds.map((chunk) =>
+          tdb.all<Record<string, unknown>>(
+            `SELECT * FROM return_request_items WHERE tenant_id = ? AND return_request_id IN (${chunk.map(() => "?").join(",")}) ORDER BY created_at ASC`,
+            [tenantId, ...chunk],
+          ),
+        ),
+      );
+      rriRows = rriChunks.flat();
+    }
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : String(err || "");
+    const correlationId = crypto.randomUUID();
+    if (/no such table:\s*(request_items|return_requests|return_request_items)\b/i.test(errMsg)) {
+      let existingOptionalTables = 0;
+      try {
+        const tableCheck = await db
+          .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('request_items', 'return_requests', 'return_request_items')",
+          )
+          .all<{ name: string }>();
+        existingOptionalTables = (tableCheck.results || []).length;
+      } catch (probeErr) {
+        const probeMsg = probeErr instanceof Error ? probeErr.message : String(probeErr || "");
+        console.error("[enrichRequestRows] Schema check failed", {
+          correlationId,
+          requestCount: rows.length,
+          error: probeMsg.slice(0, 200),
+        });
+        throw new HttpError(503, "Database error while loading request details.");
+      }
+      if (existingOptionalTables === 0) {
+        // Valid legacy schema: all three migration 0004 tables are absent
+        riRows = [];
+        rrRows = [];
+        rriRows = [];
+      } else {
+        console.error("[enrichRequestRows] Partially migrated schema detected", {
+          correlationId,
+          requestCount: rows.length,
+          existingOptionalTables,
+        });
+        throw new HttpError(503, "Database schema partially migrated while loading request details.");
+      }
+    } else {
+      console.error("[enrichRequestRows] Unexpected D1 failure", {
+        correlationId,
+        requestCount: rows.length,
+        error: errMsg.slice(0, 200),
+      });
+      throw new HttpError(503, "Database error while loading request details.");
+    }
+  }
+
+  const neededProfileIds = Array.from(
+    new Set(
+      [
+        ...rows.flatMap((r) => [r.student_id, r.reviewed_by, r.return_reviewed_by]),
+        ...rrRows.map((rr) => rr.reviewed_by),
+      ]
+        .map((v) => String(v || "").trim())
+        .filter(Boolean),
+    ),
+  );
+  const neededCompIds = Array.from(
+    new Set(
+      [
+        ...rows.map((r) => r.component_id),
+        ...riRows.map((ri) => ri.component_id),
+        ...rriRows.map((rri) => rri.component_id),
+      ]
+        .map((v) => String(v || "").trim())
+        .filter(Boolean),
+    ),
+  );
+
+  const profChunks: string[][] = [];
+  for (let i = 0; i < neededProfileIds.length; i += 80) {
+    profChunks.push(neededProfileIds.slice(i, i + 80));
+  }
+  const compChunks: string[][] = [];
+  for (let i = 0; i < neededCompIds.length; i += 80) {
+    compChunks.push(neededCompIds.slice(i, i + 80));
+  }
+
+  const [profResults, compResults] = await Promise.all([
+    Promise.all(
+      profChunks.map((chunk) =>
+        tdb.all<{
+          id: string;
+          full_name?: string;
+          register_number?: string;
+          email?: string;
+          department?: string;
+          year_of_study?: string;
+          phone?: string;
+          roll_number?: string;
+          institution?: string;
+        }>(
+          `SELECT id, full_name, register_number, email, department, year_of_study, phone, roll_number, institution FROM profiles WHERE tenant_id = ? AND id IN (${chunk.map(() => "?").join(",")})`,
+          [tenantId, ...chunk],
+        ),
+      ),
+    ),
+    Promise.all(
+      compChunks.map((chunk) =>
+        tdb.all<{ id: string; name?: string; category?: string; image_url?: string; available_stock?: number }>(
+          `SELECT id, name, category, image_url, available_stock FROM components WHERE tenant_id = ? AND id IN (${chunk.map(() => "?").join(",")})`,
+          [tenantId, ...chunk],
+        ),
+      ),
+    ),
+  ]);
+  const profMap = new Map(profResults.flat().map((p) => [p.id, p]));
+  const compMap = new Map(compResults.flat().map((c) => [c.id, c]));
+
+  const riByReq = new Map<string, Record<string, unknown>[]>();
+  const rrByReq = new Map<string, Record<string, unknown>[]>();
+  const rriByRet = new Map<string, Record<string, unknown>[]>();
+  const pendByItem = new Map<string, number>();
+  const rrStatus = new Map(rrRows.map((rr) => [String(rr.id), String(rr.status || "").toLowerCase()]));
+  for (const rri of rriRows) {
+    const retId = String(rri.return_request_id || "");
+    const c = compMap.get(String(rri.component_id || ""));
+    const enrichedRri = {
+      ...rri,
+      component_name: c?.name ?? "Component",
+      component_category: c?.category ?? "Lab Hardware",
+      component_image: c?.image_url ?? null,
+    };
+    const arr = rriByRet.get(retId) ?? [];
+    arr.push(enrichedRri);
+    rriByRet.set(retId, arr);
+    if (rrStatus.get(retId) === "pending") {
+      const riKey = String(rri.request_item_id || "");
+      pendByItem.set(riKey, (pendByItem.get(riKey) ?? 0) + Number(rri.return_qty ?? 0));
+    }
+  }
+  for (const rr of rrRows) {
+    const origId = String(rr.original_request_id || "");
+    const rev = profMap.get(String(rr.reviewed_by || ""));
+    const arr = rrByReq.get(origId) ?? [];
+    arr.push({
+      ...rr,
+      reviewed_by_name: rev?.full_name ?? null,
+      items: rriByRet.get(String(rr.id)) ?? [],
+    });
+    rrByReq.set(origId, arr);
+  }
+  for (const ri of riRows) {
+    const rid = String(ri.request_id || "");
+    const c = compMap.get(String(ri.component_id || ""));
+    const appQty = Number(ri.approved_qty ?? 0);
+    const retQty = Number(ri.returned_qty ?? 0);
+    const arr = riByReq.get(rid) ?? [];
+    arr.push({
+      ...ri,
+      component_name: c?.name ?? "Component",
+      component_category: c?.category ?? "Lab Hardware",
+      component_image: c?.image_url ?? null,
+      available_stock: Number(c?.available_stock ?? 0),
+      pending_return_qty: pendByItem.get(String(ri.id)) ?? 0,
+      outstanding_qty: Math.max(0, appQty - retQty),
+    });
+    riByReq.set(rid, arr);
+  }
+
+  return rows.map((r) => {
+    const rid = String(r.id || "");
+    const stu = profMap.get(String(r.student_id || ""));
+    const app = profMap.get(String(r.reviewed_by || ""));
+    const retApp = profMap.get(String(r.return_reviewed_by || ""));
+    const comp = compMap.get(String(r.component_id || ""));
+    const items = riByReq.get(rid) ?? (
+      r.component_id
+        ? [{
+            id: `ri_${rid}`,
+            request_id: rid,
+            component_id: r.component_id,
+            component_name: comp?.name ?? "Component",
+            component_category: comp?.category ?? "Lab Hardware",
+            component_image: comp?.image_url ?? null,
+            available_stock: Number(comp?.available_stock ?? 0),
+            requested_qty: Number(r.quantity ?? 0),
+            approved_qty: ["pending", "rejected"].includes(String(r.status || "").toLowerCase()) ? 0 : Number(r.quantity ?? 0),
+            returned_qty: String(r.status || "").toLowerCase() === "returned" ? Number(r.quantity ?? 0) : 0,
+            pending_return_qty: 0,
+            outstanding_qty: String(r.status || "").toLowerCase() === "returned" ? 0 : (["pending", "rejected"].includes(String(r.status || "").toLowerCase()) ? 0 : Number(r.quantity ?? 0)),
+            status: String(r.status || "pending"),
+          }]
+        : []
+    );
+    const totalReqQty = items.reduce((acc, i) => acc + Number(i.requested_qty ?? 0), 0);
+    const totalAppQty = items.reduce((acc, i) => acc + Number(i.approved_qty ?? 0), 0);
+    const totalRetQty = items.reduce((acc, i) => acc + Number(i.returned_qty ?? 0), 0);
+    const totalOutQty = items.reduce((acc, i) => acc + Number(i.outstanding_qty ?? 0), 0);
+    const compDisplay = items.length > 1
+      ? `${String(items[0].component_name || "Component")} (+${items.length - 1} more)`
+      : (comp?.name ?? r.component_name ?? null);
+    return {
+      ...r,
+      student_name: stu?.full_name ?? r.student_name ?? null,
+      student_register_no: stu?.register_number ?? r.student_register_no ?? null,
+      student_email: stu?.email ?? r.student_email ?? null,
+      student_department: stu?.department ?? r.student_department ?? null,
+      student_year: stu?.year_of_study ?? r.student_year ?? null,
+      student_phone: stu?.phone ?? r.student_phone ?? null,
+      student_roll_no: stu?.roll_number ?? r.student_roll_no ?? null,
+      student_institution: stu?.institution ?? r.student_institution ?? null,
+      approver_name: app?.full_name ?? r.approver_name ?? null,
+      return_reviewed_by_name: retApp?.full_name ?? r.return_reviewed_by_name ?? null,
+      component_name: compDisplay,
+      component_category: comp?.category ?? r.component_category ?? null,
+      component_image: comp?.image_url ?? r.component_image ?? null,
+      notes: r.notes ?? "",
+      purpose: r.purpose ?? r.notes ?? "",
+      reject_reason: r.reject_reason ?? "",
+      rejection_reason: r.rejection_reason ?? r.reject_reason ?? "",
+      approved_by: r.approved_by ?? r.reviewed_by ?? null,
+      approved_at: r.approved_at ?? r.reviewed_at ?? null,
+      approved_by_name: r.approved_by_name ?? app?.full_name ?? "",
+      items,
+      return_history: rrByReq.get(rid) ?? [],
+      total_items: items.length,
+      is_multi_item: items.length > 1,
+      total_requested_qty: totalReqQty,
+      total_approved_qty: totalAppQty,
+      total_returned_qty: totalRetQty,
+      total_outstanding_qty: totalOutQty,
+    };
+  });
+}

@@ -208,6 +208,24 @@ export const BrowseComponents: React.FC = () => {
       </div>
 
       {/* Grid of 3D Component Cards */}
+      {filteredComponents.length === 0 ? (
+        <div className="rounded-xl bg-white p-10 border border-[#111827]/8 shadow-card text-center space-y-2">
+          <p className="text-sm font-bold text-[#111827]">No components found</p>
+          <p className="text-xs text-[#6B7280]">Try adjusting your search query or category filter.</p>
+          {(searchQuery || selectedCategory !== "All") && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery("");
+                setSelectedCategory("All");
+              }}
+              className="mt-2 px-3 py-1.5 rounded-lg bg-[#0B1F4A] text-white text-xs font-semibold hover:bg-[#163570]"
+            >
+              Clear Filters
+            </button>
+          )}
+        </div>
+      ) : (
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         {filteredComponents.map((comp) => {
           const isOutOfStock = comp.available_stock <= 0;
@@ -303,6 +321,7 @@ export const BrowseComponents: React.FC = () => {
           );
         })}
       </div>
+      )}
     </div>
   );
 };

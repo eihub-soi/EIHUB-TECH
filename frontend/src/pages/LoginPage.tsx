@@ -65,6 +65,9 @@ export const LoginPage: React.FC = () => {
   const [optionsLoading, setOptionsLoading] = useState(false);
 
   useEffect(() => {
+    if (authMode !== 'register' || (deptOptions.length > 0 && yearOptions.length > 0)) {
+      return;
+    }
     let active = true;
     setOptionsLoading(true);
     fetch(buildApiUrl('/api/public/academic-options'))
@@ -83,7 +86,7 @@ export const LoginPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [authMode]);
+  }, [authMode, deptOptions.length, yearOptions.length]);
   const [regEmail, setRegEmail] = useState('');
   const isRegEmailInvalid = !validateEmail(regEmail).isValid;
   const [regPassword, setRegPassword] = useState('');

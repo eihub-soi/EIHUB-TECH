@@ -119,7 +119,9 @@ export const PlatformDashboard: React.FC = () => {
   }, [loadOverview, loadTenants]);
 
   useEffect(() => {
-    loadTabExtras().catch(() => {});
+    loadTabExtras().catch((err: any) => {
+      toast.error(err?.message || "Failed to load platform details");
+    });
   }, [loadTabExtras]);
 
   const handleCreateTenant = async (e: React.FormEvent) => {

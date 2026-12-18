@@ -220,7 +220,7 @@ export const ReturnPortal: React.FC = () => {
                   </div>
 
                   {/* Component-level Issued / Returned / Pending / Outstanding */}
-                  <div className="rounded-xl border border-[#E5E7EB] bg-white overflow-hidden">
+                  <div className="rounded-xl border border-[#E5E7EB] bg-white overflow-x-auto">
                     <table className="w-full text-left text-[11px]">
                       <thead className="bg-[#F6F7F9] text-[#4B5565] font-semibold border-b border-[#E5E7EB]">
                         <tr>

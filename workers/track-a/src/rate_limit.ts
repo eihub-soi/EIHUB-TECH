@@ -23,6 +23,8 @@ const AUTH_SENSITIVE_PATHS = new Set([
   "/api/auth/forgot-password",
   "/api/auth/reset-password",
   "/api/auth/reset-link",
+  "/api/auth/otp",
+  "/api/auth/otp/verify",
   "/api/auth/verify-otp",
   "/api/profiles/sync",
 ]);
