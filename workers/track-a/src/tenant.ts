@@ -23,7 +23,15 @@ export interface TenantEnv {
   ENVIRONMENT?: string;
 }
 
-function timingSafeHexEqual(a: string, b: string): boolean {
+export function sanitizeText(val: unknown, maxLen = 200): string {
+  return String(val ?? "")
+    .replace(/<[^>]*>/g, "")
+    .replace(/(?:javascript|vbscript|data:text\/html)\s*:/gi, "")
+    .trim()
+    .slice(0, maxLen);
+}
+
+export function timingSafeHexEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) {
@@ -188,12 +196,33 @@ export function assertScopedSql(sql: string, tenantId: string, params: unknown[]
     }
     const whereClause = upper.slice(whereIdx);
     const joinCount = (upper.match(/\bJOIN\b/g) || []).length;
-    const tenantMatches = (whereClause.match(/\b(?:\w+\.)?TENANT_ID\s*=\s*\?/g) || []).length;
-    if (tenantMatches < 1 + joinCount) {
+    const tenantRegex = /\b(?:\w+\.)?TENANT_ID\s*=\s*\?/g;
+    const matches = Array.from(whereClause.matchAll(tenantRegex));
+    if (matches.length < 1 + joinCount) {
       throw new HttpError(403, "Every table/JOIN must enforce tenant_id = ?.");
     }
-  } else if (!/\(\s*[^)]*\bTENANT_ID\b[^)]*\)/.test(upper)) {
-    throw new HttpError(403, "INSERT must explicitly specify tenant_id column.");
+    for (const m of matches) {
+      const qEnd = whereIdx + (m.index ?? 0) + m[0].length;
+      const qIdx = (upper.slice(0, qEnd).match(/\?/g) || []).length - 1;
+      if (qIdx < 0 || qIdx >= params.length || params[qIdx] !== tenantId) {
+        throw new HttpError(403, "Placeholder parameter at tenant_id = ? must match active tenantId.");
+      }
+    }
+  } else {
+    const insMatch = upper.match(/^INSERT\s+INTO\s+\w+\s*\(([^)]+)\)\s*VALUES\s*\(([^)]+)\)/);
+    if (!insMatch) {
+      throw new HttpError(403, "Scoped INSERT must use explicit column list and VALUES clause.");
+    }
+    const cols = insMatch[1].split(",").map((c) => c.trim());
+    const vals = insMatch[2].split(",").map((v) => v.trim());
+    const tidColIdx = cols.indexOf("TENANT_ID");
+    if (tidColIdx === -1 || tidColIdx >= vals.length || vals[tidColIdx] !== "?") {
+      throw new HttpError(403, "INSERT must explicitly bind tenant_id = ?.");
+    }
+    const qIdx = vals.slice(0, tidColIdx).filter((v) => v === "?").length;
+    if (qIdx >= params.length || params[qIdx] !== tenantId) {
+      throw new HttpError(403, "Scoped INSERT tenant_id parameter must match active tenantId.");
+    }
   }
   if (!params.includes(tenantId)) {
     throw new HttpError(403, "Bound parameters must include active tenantId.");
@@ -223,6 +252,15 @@ export class TenantScopedDB {
     assertScopedSql(sql, this.tenantId, params);
     const res = await this.db.prepare(sql).bind(...params).run();
     return res.meta?.changes ?? 0;
+  }
+
+  async batch(statements: Array<{ sql: string; params: unknown[] }>): Promise<D1Result[]> {
+    if (statements.length === 0) return [];
+    const prepared = statements.map(({ sql, params }) => {
+      assertScopedSql(sql, this.tenantId, params);
+      return this.db.prepare(sql).bind(...params);
+    });
+    return await this.db.batch(prepared);
   }
 
   async getById<T = Record<string, unknown>>(table: string, id: string): Promise<T | null> {

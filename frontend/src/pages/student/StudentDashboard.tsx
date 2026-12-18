@@ -4,7 +4,6 @@ import { useAuth } from "../../contexts/AuthContext";
 import { formatTimeOnly, parseUTCDate } from "../../utils/timestamp";
 import { mockEngine } from "../../services/mockEngine";
 import { StatCard } from "../../components/common/StatCard";
-import { generateStudentReceiptPdf } from "../../utils/pdfGenerator";
 import { toast } from "sonner";
 import {
   AreaChart,
@@ -134,23 +133,6 @@ export const StudentDashboard: React.FC = () => {
         r.status !== "partially-returned" &&
         r.status !== "rejected"),
   ).length;
-
-  const handleDownloadLatestReceipt = async () => {
-    const approvedReq =
-      requests.find((r) => r.status === "approved") || requests[0];
-    if (approvedReq) {
-      toast.info("Generating official PDF receipt...");
-      try {
-        await generateStudentReceiptPdf(approvedReq);
-        toast.success("Receipt downloaded successfully.");
-      } catch (err) {
-        console.error(err);
-        toast.error("Failed to generate PDF receipt.");
-      }
-    } else {
-      toast.error("No borrow requests found to download receipt.");
-    }
-  };
 
   const chartData = getStudentChartData(requests);
 

@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import { mockEngine } from "../../services/mockEngine";
-import { CSVImportModal } from "../../components/inventory/CSVImportModal";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { useAuth } from "../../contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
@@ -43,7 +42,6 @@ export const InventoryManagement: React.FC = () => {
 
   // Modal states
   const [showAddModal, setShowAddModal] = useState(false);
-  const [showImportModal, setShowImportModal] = useState(false);
   const [editingComp, setEditingComp] = useState<ComponentItem | null>(null);
   const [restockComp, setRestockComp] = useState<ComponentItem | null>(null);
   const [restockQty, setRestockQty] = useState(5);
@@ -570,17 +568,6 @@ export const InventoryManagement: React.FC = () => {
             </form>
           </div>
         </div>
-      )}
-
-      {showImportModal && (
-        <CSVImportModal 
-          onClose={() => setShowImportModal(false)}
-          onSuccess={() => {
-            mockEngine.syncWithD1().then(() => {
-              setComponents(mockEngine.getComponents());
-            });
-          }}
-        />
       )}
 
       <ConfirmDialog

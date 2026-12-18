@@ -17,7 +17,7 @@ import {
   Upload,
 } from "lucide-react";
 import { toast } from "sonner";
-import { apiRequest, buildApiUrl, getAuthHeaders } from "../../utils/api";
+import { apiRequest, buildApiUrl, fetchAllPaginated, getAuthHeaders } from "../../utils/api";
 
 export const TenantWebsiteManager: React.FC = () => {
   const [tab, setTab] = useState<"branding" | "website" | "roles" | "storage" | "audit">("branding");
@@ -89,13 +89,13 @@ export const TenantWebsiteManager: React.FC = () => {
         .then((d) => setRoles(d.items || []))
         .catch((err: any) => toast.error(err?.message || "Failed to load custom roles"));
     } else if (tab === "storage") {
-      apiRequest("/api/storage/files")
+      fetchAllPaginated("/api/storage/files")
         .then((d) => setFiles(d.items || []))
         .catch((err: any) => toast.error(err?.message || "Failed to load storage files"));
     } else if (tab === "audit") {
       Promise.all([
-        apiRequest("/api/tenant-admin/audit-logs?limit=50"),
-        apiRequest("/api/tenant-admin/email-logs?limit=50"),
+        fetchAllPaginated("/api/tenant-admin/audit-logs"),
+        fetchAllPaginated("/api/tenant-admin/email-logs"),
       ])
         .then(([a, e]) => {
           setAuditLogs(a.items || []);
@@ -153,12 +153,16 @@ export const TenantWebsiteManager: React.FC = () => {
   };
 
   const handleWebsiteStatus = async (action: "publish" | "suspend" | "restore") => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
       await apiRequest(`/api/tenant-admin/website/${action}`, { method: "POST" });
       toast.success(`Website ${action}ed.`);
       loadAll();
     } catch (err: any) {
       toast.error(err?.message || `Failed to ${action} website`);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -208,7 +212,7 @@ export const TenantWebsiteManager: React.FC = () => {
         throw new Error(err.detail || "Upload failed");
       }
       toast.success("File uploaded to tenant storage.");
-      const d = await apiRequest("/api/storage/files");
+      const d = await fetchAllPaginated("/api/storage/files");
       setFiles(d.items || []);
     } catch (err: any) {
       toast.error(err?.message || "Upload failed");
@@ -216,16 +220,22 @@ export const TenantWebsiteManager: React.FC = () => {
   };
 
   const handleDeleteFile = async (fileId: string) => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
       await apiRequest(`/api/storage/files/${fileId}`, { method: "DELETE" });
       toast.success("File deleted.");
       setFiles((prev) => prev.filter((f) => f.id !== fileId));
     } catch (err: any) {
       toast.error(err?.message || "Delete failed");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleExportTenantData = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
       const data = await apiRequest("/api/tenant-admin/export");
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
@@ -238,6 +248,8 @@ export const TenantWebsiteManager: React.FC = () => {
       toast.success("Tenant export downloaded.");
     } catch (err: any) {
       toast.error(err?.message || "Export failed");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -262,7 +274,8 @@ export const TenantWebsiteManager: React.FC = () => {
           </a>
           <button
             onClick={handleExportTenantData}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1F4A] text-white text-xs font-semibold"
+            disabled={isSubmitting}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1F4A] text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Download className="w-3.5 h-3.5" /> Export Tenant Data
           </button>
@@ -386,8 +399,8 @@ export const TenantWebsiteManager: React.FC = () => {
               ))}
             </div>
           </div>
-          <button type="submit" className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B1F4A] text-white font-semibold">
-            <Save className="w-3.5 h-3.5" /> Save Branding & Email Settings
+          <button type="submit" disabled={isSubmitting} className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B1F4A] text-white font-semibold disabled:opacity-50 disabled:cursor-not-allowed">
+            <Save className="w-3.5 h-3.5" /> {isSubmitting ? "Saving..." : "Save Branding & Email Settings"}
           </button>
         </form>
       )}
@@ -400,22 +413,25 @@ export const TenantWebsiteManager: React.FC = () => {
             <div className="flex gap-2">
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => handleWebsiteStatus("publish")}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <PlayCircle className="w-3.5 h-3.5" /> Publish
               </button>
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => handleWebsiteStatus("suspend")}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-500 text-white font-semibold"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-500 text-white font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <PauseCircle className="w-3.5 h-3.5" /> Suspend
               </button>
               <button
                 type="button"
+                disabled={isSubmitting}
                 onClick={() => handleWebsiteStatus("restore")}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[#E5E7EB] font-semibold"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl border border-[#E5E7EB] font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 Restore
               </button>
@@ -509,8 +525,8 @@ export const TenantWebsiteManager: React.FC = () => {
             </div>
           </div>
 
-          <button type="submit" className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B1F4A] text-white font-semibold">
-            <Save className="w-3.5 h-3.5" /> Save Website Content
+          <button type="submit" disabled={isSubmitting} className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B1F4A] text-white font-semibold disabled:opacity-50 disabled:cursor-not-allowed">
+            <Save className="w-3.5 h-3.5" /> {isSubmitting ? "Saving..." : "Save Website Content"}
           </button>
         </form>
       )}
@@ -549,8 +565,8 @@ export const TenantWebsiteManager: React.FC = () => {
               placeholder="comma-separated permissions"
               className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB]"
             />
-            <button type="submit" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B1F4A] text-white font-semibold">
-              <Plus className="w-3.5 h-3.5" /> Save Role
+            <button type="submit" disabled={isSubmitting} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B1F4A] text-white font-semibold disabled:opacity-50 disabled:cursor-not-allowed">
+              <Plus className="w-3.5 h-3.5" /> {isSubmitting ? "Saving..." : "Save Role"}
             </button>
           </form>
         </div>
@@ -583,7 +599,8 @@ export const TenantWebsiteManager: React.FC = () => {
                 </div>
                 <button
                   onClick={() => handleDeleteFile(f.id)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-red-200 text-red-700"
+                  disabled={isSubmitting}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-red-200 text-red-700 disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Trash2 className="w-3.5 h-3.5" /> Delete
                 </button>

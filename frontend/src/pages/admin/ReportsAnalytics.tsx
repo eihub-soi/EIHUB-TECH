@@ -76,6 +76,7 @@ export const ReportsAnalytics: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [reportType, setReportType] = useState("Inventory Report");
+  const [exportingFormat, setExportingFormat] = useState<"pdf" | "csv" | "sql" | null>(null);
   
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [exportCsv, setExportCsv] = useState(true);
@@ -217,6 +218,8 @@ export const ReportsAnalytics: React.FC = () => {
   };
 
   const handleExportPdf = async () => {
+    if (exportingFormat) return;
+    setExportingFormat("pdf");
     toast.info("Generating PDF report...");
     try {
       const filters = {
@@ -237,6 +240,8 @@ export const ReportsAnalytics: React.FC = () => {
       toast.success(`Generated & downloaded ${reportType} PDF!`);
     } catch (err: any) {
       toast.error(err.message || "Failed to generate PDF report.");
+    } finally {
+      setExportingFormat(null);
     }
   };
 
@@ -294,6 +299,8 @@ export const ReportsAnalytics: React.FC = () => {
   );
 
   const handleExportCsv = async () => {
+    if (exportingFormat) return;
+    setExportingFormat("csv");
     toast.info("Generating CSV report...");
     try {
       const filters = {
@@ -315,10 +322,14 @@ export const ReportsAnalytics: React.FC = () => {
       toast.success(`Exported ${reportType} CSV successfully!`);
     } catch (err: any) {
       toast.error(err.message || "Failed to export CSV.");
+    } finally {
+      setExportingFormat(null);
     }
   };
 
   const handleExportSql = async () => {
+    if (exportingFormat) return;
+    setExportingFormat("sql");
     toast.info("Generating SQL report...");
     try {
       const filters = {
@@ -340,6 +351,8 @@ export const ReportsAnalytics: React.FC = () => {
       toast.success(`Exported ${reportType} SQL successfully!`);
     } catch (err: any) {
       toast.error(err.message || "Failed to export SQL.");
+    } finally {
+      setExportingFormat(null);
     }
   };
 
@@ -439,21 +452,24 @@ export const ReportsAnalytics: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2 w-full justify-end mt-4 md:mt-0 md:w-auto">
           <button
             onClick={handleExportPdf}
-            className="flex items-center gap-2 px-6 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs transition-all hover:scale-105 focus:outline-none"
+            disabled={exportingFormat !== null}
+            className="flex items-center gap-2 px-6 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-extrabold text-xs transition-all hover:scale-105 focus:outline-none"
           >
-            <FileText className="w-4 h-4 text-white" /> Download PDF
+            <FileText className="w-4 h-4 text-white" /> {exportingFormat === "pdf" ? "Generating..." : "Download PDF"}
           </button>
           <button
             onClick={handleExportCsv}
-            className="flex items-center gap-2 px-6 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs transition-all hover:scale-105 focus:outline-none"
+            disabled={exportingFormat !== null}
+            className="flex items-center gap-2 px-6 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-extrabold text-xs transition-all hover:scale-105 focus:outline-none"
           >
-            <FileSpreadsheet className="w-4 h-4 text-white" /> Download CSV
+            <FileSpreadsheet className="w-4 h-4 text-white" /> {exportingFormat === "csv" ? "Generating..." : "Download CSV"}
           </button>
           <button
             onClick={handleExportSql}
-            className="flex items-center gap-2 px-6 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs transition-all hover:scale-105 focus:outline-none"
+            disabled={exportingFormat !== null}
+            className="flex items-center gap-2 px-6 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-extrabold text-xs transition-all hover:scale-105 focus:outline-none"
           >
-            <FileCode className="w-4 h-4 text-white" /> Download SQL
+            <FileCode className="w-4 h-4 text-white" /> {exportingFormat === "sql" ? "Generating..." : "Download SQL"}
           </button>
           <button
             onClick={() => {

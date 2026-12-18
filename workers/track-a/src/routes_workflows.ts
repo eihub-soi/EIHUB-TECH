@@ -1,30 +1,14 @@
 import type { AuthenticatedUser } from "./auth.ts";
 import { sendTrackAEmail, type EmailAttachment } from "./email.ts";
 import { deleteFirebaseUser, deleteFirestoreUserDoc, isValidFirebaseUid, lookupFirebaseUser, parseServiceAccount } from "./firebase_admin.ts";
+import { buildTimestampCursor, parseTimestampPagination } from "./pagination.ts";
 import { generateReportPdfBytes } from "./pdf.ts";
-import { DEFAULT_TENANT_ID, HttpError, TenantScopedDB, type TenantContext } from "./tenant.ts";
+import { DEFAULT_TENANT_ID, HttpError, TenantScopedDB, sanitizeText, timingSafeHexEqual, type TenantContext } from "./tenant.ts";
 
 const EMAIL_RE = /^[a-z0-9_.+-]+@[a-z0-9-]+\.[a-z0-9-.]+$/;
 const OTP_RE = /^\d{6}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_CSV_BYTES = 5 * 1024 * 1024;
-
-function sanitizeText(val: unknown, maxLen = 200): string {
-  return String(val ?? "")
-    .replace(/<[^>]*>/g, "")
-    .replace(/(?:javascript|vbscript|data:text\/html)\s*:/gi, "")
-    .trim()
-    .slice(0, maxLen);
-}
-
-function timingSafeHexEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  }
-  return diff === 0;
-}
 
 async function hmacOtpHex(secret: string, tenantId: string, email: string, code: string): Promise<string> {
   const enc = new TextEncoder();
@@ -593,6 +577,7 @@ export async function handleWorkflowRoute(
   db: D1Database,
   env: Record<string, string | undefined>,
   json: (data: unknown, status?: number) => Response,
+  cors: Record<string, string> = {},
 ): Promise<Response | null> {
   const isFacultyOrAdmin = user.role === "faculty" || user.role === "admin";
   const isAdmin = user.role === "admin";
@@ -788,6 +773,12 @@ export async function handleWorkflowRoute(
       username?: string;
     };
     const requestedId = body.id ? sanitizeText(body.id, 128) : (body.user_id ? sanitizeText(body.user_id, 128) : "");
+    if (!isAdmin && requestedId && requestedId !== user.id) {
+      throw new HttpError(403, "Cannot synchronize profile for another user.");
+    }
+    if (!isAdmin && body.email && sanitizeText(body.email, 160).toLowerCase() !== (user.email || "").toLowerCase()) {
+      throw new HttpError(403, "Cannot synchronize profile with a different email.");
+    }
     const targetId = isAdmin && requestedId ? requestedId : user.id;
     const targetFbUid = isAdmin && body.firebase_uid ? sanitizeText(body.firebase_uid, 128) : user.firebase_uid;
     const roleToSet =
@@ -872,15 +863,17 @@ export async function handleWorkflowRoute(
         ],
       );
     } else {
-      const emailVal = body.email ? sanitizeText(body.email, 160).toLowerCase() : (user.email || "");
-      await db.prepare(
+      const emailVal = isAdmin && body.email ? sanitizeText(body.email, 160).toLowerCase() : (user.email || "").toLowerCase();
+      if (!emailVal) {
+        throw new HttpError(403, "Verified email is required to provision profile.");
+      }
+      await tdb.run(
         `INSERT INTO profiles (
           id, tenant_id, firebase_uid, email, full_name, role, department, department_id, phone,
           register_number, roll_number, institution, year_of_study, academic_year_id,
           username, is_active, created_at, updated_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
-      )
-        .bind(
+        [
           targetId,
           tenantCtx.tenantId,
           targetFbUid || null,
@@ -898,8 +891,8 @@ export async function handleWorkflowRoute(
           body.username ? sanitizeText(body.username, 120) : emailVal,
           nowIso,
           nowIso,
-        )
-        .run();
+        ],
+      );
     }
     const updated = await tdb.getById<Record<string, unknown>>("profiles", targetId);
     if (!updated) throw new HttpError(404, "Profile not found.");
@@ -1070,23 +1063,30 @@ export async function handleWorkflowRoute(
     if (pid === user.id) throw new HttpError(400, "You cannot delete your own profile.");
     const prof = await tdb.getById<{ id: string; firebase_uid: string }>("profiles", pid);
     if (!prof) throw new HttpError(404, "Profile not found.");
-    const activeLoans = await tdb.first<{ id: string }>(
-      `SELECT id FROM requests WHERE student_id = ? AND tenant_id = ? AND (
-        status IN ('pending', 'approved', 'overdue', 'partially-returned', 'return-pending', 'return-requested', 'return_requested', 'return-approved', 'return-rejected')
-        OR (return_requested_at IS NOT NULL AND returned_at IS NULL AND status NOT IN ('returned', 'rejected'))
-      ) LIMIT 1`,
-      [pid, tenantCtx.tenantId],
-    );
+    const [activeLoansByStatus, activeLoansByReturnTs] = await Promise.all([
+      tdb.first<{ id: string }>(
+        "SELECT id FROM requests WHERE student_id = ? AND tenant_id = ? AND status IN ('pending', 'approved', 'overdue', 'partially-returned', 'return-pending', 'return-requested', 'return_requested', 'return-approved', 'return-rejected') LIMIT 1",
+        [pid, tenantCtx.tenantId],
+      ),
+      tdb.first<{ id: string }>(
+        "SELECT id FROM requests WHERE student_id = ? AND tenant_id = ? AND return_requested_at IS NOT NULL AND returned_at IS NULL AND status NOT IN ('returned', 'rejected') LIMIT 1",
+        [pid, tenantCtx.tenantId],
+      ),
+    ]);
+    const activeLoans = activeLoansByStatus || activeLoansByReturnTs;
     if (activeLoans) {
       throw new HttpError(400, "Cannot delete profile: User has active borrowed components or pending requests.");
     }
-    const [histReq, histLog, histPo, histRet] = await Promise.all([
-      tdb.first<{ id: string }>("SELECT id FROM requests WHERE tenant_id = ? AND (student_id = ? OR reviewed_by = ? OR return_reviewed_by = ?) LIMIT 1", [tenantCtx.tenantId, pid, pid, pid]),
+    const [histReqStu, histReqRev, histReqRetRev, histLog, histPo, histRetStu, histRetRev] = await Promise.all([
+      tdb.first<{ id: string }>("SELECT id FROM requests WHERE tenant_id = ? AND student_id = ? LIMIT 1", [tenantCtx.tenantId, pid]),
+      tdb.first<{ id: string }>("SELECT id FROM requests WHERE tenant_id = ? AND reviewed_by = ? LIMIT 1", [tenantCtx.tenantId, pid]),
+      tdb.first<{ id: string }>("SELECT id FROM requests WHERE tenant_id = ? AND return_reviewed_by = ? LIMIT 1", [tenantCtx.tenantId, pid]),
       tdb.first<{ id: string }>("SELECT id FROM audit_logs WHERE tenant_id = ? AND user_id = ? LIMIT 1", [tenantCtx.tenantId, pid]),
       tdb.first<{ id: string }>("SELECT id FROM purchase_orders WHERE tenant_id = ? AND purchased_by = ? LIMIT 1", [tenantCtx.tenantId, pid]),
-      tdb.first<{ id: string }>("SELECT id FROM return_requests WHERE tenant_id = ? AND (student_id = ? OR reviewed_by = ?) LIMIT 1", [tenantCtx.tenantId, pid, pid]),
+      tdb.first<{ id: string }>("SELECT id FROM return_requests WHERE tenant_id = ? AND student_id = ? LIMIT 1", [tenantCtx.tenantId, pid]),
+      tdb.first<{ id: string }>("SELECT id FROM return_requests WHERE tenant_id = ? AND reviewed_by = ? LIMIT 1", [tenantCtx.tenantId, pid]),
     ]);
-    const hasHistory = Boolean(histReq || histLog || histPo || histRet);
+    const hasHistory = Boolean(histReqStu || histReqRev || histReqRetRev || histLog || histPo || histRetStu || histRetRev);
     const deletionMode = hasHistory ? "deactivate" : "delete";
     if (!isValidFirebaseUid(prof.firebase_uid)) {
       throw new HttpError(400, "Profile has invalid or missing firebase_uid for deletion.");
@@ -1101,28 +1101,53 @@ export async function handleWorkflowRoute(
     const now = new Date().toISOString();
     const opId = `op_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
     const audId = `aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
-    await db.batch([
+    await tdb.batch([
       hasHistory
-        ? db.prepare("UPDATE profiles SET is_active = 0, updated_at = ? WHERE id = ? AND tenant_id = ?").bind(now, pid, tenantCtx.tenantId)
-        : db.prepare("DELETE FROM profiles WHERE id = ? AND tenant_id = ?").bind(pid, tenantCtx.tenantId),
-      db
-        .prepare(
-          "INSERT INTO account_deletion_jobs (tenant_id, profile_id, op_id, firebase_uid, deletion_mode, requires_auth_cleanup, requires_firestore_cleanup, auth_done, firestore_done, status, attempts, max_attempts, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 1, 0, 0, 'pending', 0, 5, ?, ?)",
-        )
-        .bind(tenantCtx.tenantId, pid, opId, prof.firebase_uid, deletionMode, now, now),
-      db
-        .prepare(
-          "INSERT INTO audit_logs (id, tenant_id, user_id, action, details, created_at) VALUES (?, ?, ?, 'profile.deletion_queued', ?, ?)",
-        )
-        .bind(audId, tenantCtx.tenantId, user.id, JSON.stringify({ entity_type: "profile", entity_id: pid, deletion_mode: deletionMode }), now),
+        ? { sql: "UPDATE profiles SET is_active = 0, updated_at = ? WHERE id = ? AND tenant_id = ?", params: [now, pid, tenantCtx.tenantId] }
+        : { sql: "DELETE FROM profiles WHERE id = ? AND tenant_id = ?", params: [pid, tenantCtx.tenantId] },
+      {
+        sql: "INSERT INTO account_deletion_jobs (tenant_id, profile_id, op_id, firebase_uid, deletion_mode, requires_auth_cleanup, requires_firestore_cleanup, auth_done, firestore_done, status, attempts, max_attempts, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 1, 0, 0, 'pending', 0, 5, ?, ?)",
+        params: [tenantCtx.tenantId, pid, opId, prof.firebase_uid, deletionMode, now, now],
+      },
+      {
+        sql: "INSERT INTO audit_logs (id, tenant_id, user_id, action, details, created_at) VALUES (?, ?, ?, 'profile.deletion_queued', ?, ?)",
+        params: [audId, tenantCtx.tenantId, user.id, JSON.stringify({ entity_type: "profile", entity_id: pid, deletion_mode: deletionMode }), now],
+      },
     ]);
     return json({ id: pid, op_id: opId, status: "pending", deletion_mode: deletionMode, queued: true }, 202);
   }
 
   if (path === "/api/account-deletions" && method === "GET") {
     if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
-    const rows = await tdb.all("SELECT * FROM account_deletion_jobs WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 50", [tenantCtx.tenantId]);
-    return json({ items: rows, jobs: rows }, 200);
+    const url = new URL(request.url);
+    const { limit, cursor } = await parseTimestampPagination(
+      url,
+      tenantCtx.tenantId,
+      "account_deletion_jobs",
+      env,
+      100,
+      500,
+    );
+    const cursorSql = cursor ? " AND (COALESCE(created_at, ''), op_id) < (?, ?)" : "";
+    const cursorParams: unknown[] = cursor ? [cursor.ts, cursor.id] : [];
+    const fetched = await tdb.all<Record<string, unknown>>(
+      `SELECT * FROM account_deletion_jobs WHERE tenant_id = ?${cursorSql} ORDER BY created_at DESC, op_id DESC LIMIT ?`,
+      [tenantCtx.tenantId, ...cursorParams, limit + 1],
+    );
+    const hasMore = fetched.length > limit;
+    const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
+    const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
+    const nextCursor =
+      hasMore && lastRow
+        ? await buildTimestampCursor(
+            tenantCtx.tenantId,
+            "account_deletion_jobs",
+            String(lastRow.created_at ?? ""),
+            String(lastRow.op_id ?? ""),
+            env,
+          )
+        : null;
+    return json({ items: pageRows, jobs: pageRows, next_cursor: nextCursor, nextCursor, has_more: hasMore, hasMore, limit }, 200);
   }
 
   if (path.startsWith("/api/account-deletions/") && path.endsWith("/retry") && method === "POST") {
@@ -1140,17 +1165,50 @@ export async function handleWorkflowRoute(
 
   // Request Returns & POs & Logs & Notifications
   if (path === "/api/return-requests" && method === "GET") {
-    const statusFilter = (new URL(request.url).searchParams.get("status") || "").trim().toLowerCase();
-    const rrRows = isFacultyOrAdmin
-      ? await tdb.all<Record<string, unknown>>(
-          "SELECT * FROM return_requests WHERE tenant_id = ? ORDER BY submitted_at DESC LIMIT 200",
-          [tenantCtx.tenantId],
-        ).catch(() => [])
-      : await tdb.all<Record<string, unknown>>(
-          "SELECT * FROM return_requests WHERE tenant_id = ? AND student_id = ? ORDER BY submitted_at DESC LIMIT 200",
-          [tenantCtx.tenantId, user.id],
-        ).catch(() => []);
-    const enriched = rrRows.map((rr) => {
+    const reqUrl = new URL(request.url);
+    const statusFilter = (reqUrl.searchParams.get("status") || "").trim().toLowerCase();
+    const scope = isFacultyOrAdmin
+      ? `return-requests:all:${statusFilter || "all"}`
+      : `return-requests:stu:${user.id}:${statusFilter || "all"}`;
+    const { limit, cursor } = await parseTimestampPagination(
+      reqUrl,
+      tenantCtx.tenantId,
+      scope,
+      env,
+      200,
+      500,
+    );
+    const whereParts: string[] = [isFacultyOrAdmin ? "tenant_id = ?" : "tenant_id = ? AND student_id = ?"];
+    const baseParams: unknown[] = isFacultyOrAdmin ? [tenantCtx.tenantId] : [tenantCtx.tenantId, user.id];
+    if (statusFilter === "completed") {
+      whereParts.push("LOWER(COALESCE(status, '')) IN ('approved', 'completed')");
+    } else if (statusFilter === "rejected") {
+      whereParts.push("LOWER(COALESCE(status, '')) = 'rejected'");
+    } else if (statusFilter === "pending") {
+      whereParts.push("LOWER(COALESCE(status, 'pending')) NOT IN ('approved', 'completed', 'rejected')");
+    }
+    if (cursor) {
+      whereParts.push("(COALESCE(submitted_at, ''), id) < (?, ?)");
+      baseParams.push(cursor.ts, cursor.id);
+    }
+    const fetched = await tdb.all<Record<string, unknown>>(
+      `SELECT * FROM return_requests WHERE ${whereParts.join(" AND ")} ORDER BY submitted_at DESC, id DESC LIMIT ?`,
+      [...baseParams, limit + 1],
+    ).catch(() => []);
+    const hasMore = fetched.length > limit;
+    const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
+    const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
+    const nextCursor =
+      hasMore && lastRow
+        ? await buildTimestampCursor(
+            tenantCtx.tenantId,
+            scope,
+            String(lastRow.submitted_at ?? ""),
+            String(lastRow.id ?? ""),
+            env,
+          )
+        : null;
+    const enriched = pageRows.map((rr) => {
       const st = String(rr.status || "pending").toLowerCase();
       const retStatus = st === "approved" || st === "completed" ? "completed" : st === "rejected" ? "rejected" : "pending";
       return {
@@ -1163,18 +1221,14 @@ export async function handleWorkflowRoute(
         return_description: rr.student_remarks ?? "",
         return_remarks: rr.faculty_remarks ?? "",
       };
-    }).filter((x) => !statusFilter || statusFilter === "all" || x.return_status === statusFilter);
-    return json({ items: enriched }, 200);
+    });
+    return json({ items: enriched, next_cursor: nextCursor, nextCursor, has_more: hasMore, hasMore, limit }, 200);
   }
 
-  if (path.startsWith("/api/return-requests/") && path.endsWith("/approve") && method === "POST") {
-    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
-    const retId = path.slice("/api/return-requests/".length, -"/approve".length);
+  const approvePartialReturnById = async (retId: string, rem: string) => {
     const rr = await tdb.getById<{ id: string; original_request_id: string; original_request_code: string; return_code: string; status: string }>("return_requests", retId);
-    if (!rr) throw new HttpError(404, "Return request not found.");
+    if (!rr) return null;
     if ((rr.status || "").toLowerCase() !== "pending") throw new HttpError(400, "Return request already processed.");
-    const body = (await request.json().catch(() => ({}))) as { remarks?: string; notes?: string };
-    const rem = sanitizeText(body.remarks || body.notes || "Return approved & restocked", 500);
     const rriRows = await tdb.all<{ id: string; request_item_id: string; component_id: string; return_qty: number }>(
       "SELECT id, request_item_id, component_id, return_qty FROM return_request_items WHERE return_request_id = ? AND tenant_id = ?",
       [retId, tenantCtx.tenantId],
@@ -1185,16 +1239,22 @@ export async function handleWorkflowRoute(
       [rem, user.id, nowIso, nowIso, retId, tenantCtx.tenantId],
     );
     if (ch === 0) throw new HttpError(400, "Return request already processed.");
-    for (const rri of rriRows) {
-      await tdb.run("UPDATE return_request_items SET approved_qty = ? WHERE id = ? AND tenant_id = ?", [rri.return_qty, rri.id, tenantCtx.tenantId]);
-      await tdb.run(
-        "UPDATE request_items SET returned_qty = returned_qty + ?, status = CASE WHEN returned_qty + ? >= approved_qty THEN 'returned' ELSE 'partially-returned' END, updated_at = ? WHERE id = ? AND tenant_id = ?",
-        [rri.return_qty, rri.return_qty, nowIso, rri.request_item_id, tenantCtx.tenantId],
-      );
-      await tdb.run(
-        "UPDATE components SET available_stock = MIN(total_stock, available_stock + ?), updated_at = ? WHERE id = ? AND tenant_id = ?",
-        [rri.return_qty, nowIso, rri.component_id, tenantCtx.tenantId],
-      );
+    if (rriRows.length > 0) {
+      const itemStmts: Array<{ sql: string; params: unknown[] }> = [];
+      for (const rri of rriRows) {
+        itemStmts.push(
+          { sql: "UPDATE return_request_items SET approved_qty = ? WHERE id = ? AND tenant_id = ?", params: [rri.return_qty, rri.id, tenantCtx.tenantId] },
+          {
+            sql: "UPDATE request_items SET returned_qty = returned_qty + ?, status = CASE WHEN returned_qty + ? >= approved_qty THEN 'returned' ELSE 'partially-returned' END, updated_at = ? WHERE id = ? AND tenant_id = ?",
+            params: [rri.return_qty, rri.return_qty, nowIso, rri.request_item_id, tenantCtx.tenantId],
+          },
+          {
+            sql: "UPDATE components SET available_stock = MIN(total_stock, available_stock + ?), updated_at = ? WHERE id = ? AND tenant_id = ?",
+            params: [rri.return_qty, nowIso, rri.component_id, tenantCtx.tenantId],
+          },
+        );
+      }
+      await tdb.batch(itemStmts);
     }
     const items = await tdb.all<{ approved_qty: number; returned_qty: number }>(
       "SELECT approved_qty, returned_qty FROM request_items WHERE request_id = ? AND tenant_id = ? AND status != 'rejected'",
@@ -1207,7 +1267,17 @@ export async function handleWorkflowRoute(
       "UPDATE requests SET status = ?, returned_at = CASE WHEN ? = 'returned' THEN ? ELSE returned_at END, return_reviewed_by = ? WHERE id = ? AND tenant_id = ?",
       [nextParent, nextParent, nowIso, user.id, rr.original_request_id, tenantCtx.tenantId],
     );
-    return json({ id: retId, status: "approved", return_status: "completed", parent_status: nextParent }, 200);
+    return { id: retId, status: "approved", return_status: "completed", parent_status: nextParent };
+  };
+
+  if (path.startsWith("/api/return-requests/") && path.endsWith("/approve") && method === "POST") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const retId = path.slice("/api/return-requests/".length, -"/approve".length);
+    const body = (await request.json().catch(() => ({}))) as { remarks?: string; notes?: string };
+    const rem = sanitizeText(body.remarks || body.notes || "Return approved & restocked", 500);
+    const result = await approvePartialReturnById(retId, rem);
+    if (!result) throw new HttpError(404, "Return request not found.");
+    return json(result, 200);
   }
 
   if (path.startsWith("/api/return-requests/") && path.endsWith("/reject") && method === "POST") {
@@ -1229,7 +1299,7 @@ export async function handleWorkflowRoute(
 
   if (path.startsWith("/api/requests/") && path.endsWith("/return-request") && method === "POST") {
     const reqId = path.slice("/api/requests/".length, -"/return-request".length);
-    const row = await tdb.getById<{ id: string; student_id: string; status: string; request_code?: string }>("requests", reqId);
+    const row = await tdb.getById<{ id: string; student_id: string; status: string; request_code?: string; component_id?: string; quantity?: number }>("requests", reqId);
     if (!row) throw new HttpError(404, "Request not found.");
     if (!isFacultyOrAdmin && row.student_id !== user.id) throw new HttpError(403, "Access denied.");
     if (!["approved", "overdue", "partially-returned", "return-pending", "return-rejected", "return-requested", "return_requested"].includes((row.status || "").toLowerCase())) {
@@ -1243,18 +1313,25 @@ export async function handleWorkflowRoute(
     };
     const nowIso = new Date().toISOString();
     if (Array.isArray(body.items) && body.items.length > 0) {
-      const riRows = await tdb.all<{ id: string; component_id: string; approved_qty: number; returned_qty: number }>(
+      let riRows = await tdb.all<{ id: string; component_id: string; approved_qty: number; returned_qty: number }>(
         "SELECT id, component_id, approved_qty, returned_qty FROM request_items WHERE request_id = ? AND tenant_id = ?",
         [reqId, tenantCtx.tenantId],
       );
+      if (riRows.length === 0 && row.component_id) {
+        const legacyQty = Math.max(1, Number(row.quantity ?? 1));
+        const legacyRiId = `ri_${reqId}`;
+        await tdb.run(
+          "INSERT OR IGNORE INTO request_items (id, tenant_id, request_id, component_id, requested_qty, approved_qty, returned_qty, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
+          [legacyRiId, tenantCtx.tenantId, reqId, row.component_id, legacyQty, legacyQty, (row.status || "approved").toLowerCase(), nowIso, nowIso],
+        );
+        riRows = await tdb.all<{ id: string; component_id: string; approved_qty: number; returned_qty: number }>(
+          "SELECT id, component_id, approved_qty, returned_qty FROM request_items WHERE request_id = ? AND tenant_id = ?",
+          [reqId, tenantCtx.tenantId],
+        );
+      }
       const byRi = new Map(riRows.map((x) => [x.id, x]));
       const byComp = new Map(riRows.map((x) => [x.component_id, x]));
-      const retId = `ret_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
-      const retCode = `RET-${Date.now().toString().slice(-4)}`;
-      await tdb.run(
-        "INSERT INTO return_requests (id, tenant_id, return_code, original_request_id, original_request_code, student_id, status, condition, student_remarks, faculty_remarks, submitted_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, '', ?, ?, ?)",
-        [retId, tenantCtx.tenantId, retCode, reqId, row.request_code || reqId, row.student_id, sanitizeText(body.condition || "Good Working Condition", 120), sanitizeText(body.description || body.notes || "", 500), nowIso, nowIso, nowIso],
-      );
+      const validatedItems: Array<{ ri_id: string; component_id: string; qty: number }> = [];
       for (const it of body.items) {
         const ri = (it.request_item_id ? byRi.get(it.request_item_id) : undefined) || (it.component_id ? byComp.get(it.component_id) : undefined);
         if (!ri) throw new HttpError(400, "Component does not belong to this original request.");
@@ -1263,9 +1340,18 @@ export async function handleWorkflowRoute(
         if (!Number.isInteger(q) || q <= 0 || q > maxOut) {
           throw new HttpError(400, "Invalid return quantity.");
         }
+        validatedItems.push({ ri_id: ri.id, component_id: ri.component_id, qty: q });
+      }
+      const retId = `ret_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+      const retCode = `RET-${Date.now().toString().slice(-4)}`;
+      await tdb.run(
+        "INSERT INTO return_requests (id, tenant_id, return_code, original_request_id, original_request_code, student_id, status, condition, student_remarks, faculty_remarks, submitted_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, '', ?, ?, ?)",
+        [retId, tenantCtx.tenantId, retCode, reqId, row.request_code || reqId, row.student_id, sanitizeText(body.condition || "Good Working Condition", 120), sanitizeText(body.description || body.notes || "", 500), nowIso, nowIso, nowIso],
+      );
+      for (const v of validatedItems) {
         await tdb.run(
           "INSERT INTO return_request_items (id, tenant_id, return_request_id, request_item_id, component_id, return_qty, approved_qty, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)",
-          [`rri_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, tenantCtx.tenantId, retId, ri.id, ri.component_id, q, nowIso],
+          [`rri_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, tenantCtx.tenantId, retId, v.ri_id, v.component_id, v.qty, nowIso],
         );
       }
       await tdb.run("UPDATE requests SET status = 'return-pending', return_requested_at = COALESCE(return_requested_at, ?) WHERE id = ? AND tenant_id = ?", [nowIso, reqId, tenantCtx.tenantId]);
@@ -1323,7 +1409,13 @@ export async function handleWorkflowRoute(
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
     const reqId = path.slice("/api/requests/".length, -"/return-process".length);
     const row = await tdb.getById<{ id: string; component_id: string; quantity: number; status: string; reject_reason?: string }>("requests", reqId);
-    if (!row) throw new HttpError(404, "Request not found.");
+    if (!row) {
+      const body = (await request.json().catch(() => ({}))) as { remarks?: string; condition?: string };
+      const rem = sanitizeText([body.condition ? `Condition: ${body.condition}` : "", body.remarks || "Return approved & restocked"].filter(Boolean).join(" | "), 500);
+      const partialRes = await approvePartialReturnById(reqId, rem);
+      if (partialRes) return json(partialRes, 200);
+      throw new HttpError(404, "Request not found.");
+    }
     const st = (row.status || "").toLowerCase();
     if (st === "returned") throw new HttpError(400, "Return already processed or invalid request status.");
     if (!["approved", "overdue", "return-requested", "return_requested", "return-approved"].includes(st)) {
@@ -1376,14 +1468,13 @@ export async function handleWorkflowRoute(
     }
 
     await tdb.run(
-      "UPDATE purchase_orders SET status = COALESCE(?, status), supplier_name = COALESCE(?, supplier_name), quantity = ?, unit_cost = ?, total_cost = ?, updated_at = ? WHERE id = ? AND tenant_id = ?",
+      "UPDATE purchase_orders SET status = COALESCE(?, status), supplier_name = COALESCE(?, supplier_name), quantity = ?, unit_cost = ?, total_cost = ? WHERE id = ? AND tenant_id = ?",
       [
         body.status ? sanitizeText(body.status, 32) : null,
         body.supplier_name ? sanitizeText(body.supplier_name, 120) : null,
         newQty,
         newUnitCost,
         newTotalCost,
-        nowIso,
         poId,
         tenantCtx.tenantId,
       ],
@@ -1478,10 +1569,10 @@ export async function handleWorkflowRoute(
       params.push(`%${search}%`);
     }
     sql += " ORDER BY name ASC";
-    const [depts, stuRows] = await Promise.all([
+    const [depts, stuCounts] = await Promise.all([
       tdb.all<Record<string, unknown>>(sql, params),
-      tdb.all<{ department?: string; department_id?: string }>(
-        "SELECT department, department_id FROM profiles WHERE tenant_id = ? AND role = 'student'",
+      tdb.all<{ department_id?: string; dept_norm: string; cnt: number }>(
+        "SELECT department_id, LOWER(TRIM(COALESCE(department, ''))) AS dept_norm, COUNT(*) AS cnt FROM profiles WHERE tenant_id = ? AND role = 'student' GROUP BY department_id, LOWER(TRIM(COALESCE(department, '')))",
         [tenantCtx.tenantId],
       ),
     ]);
@@ -1489,11 +1580,9 @@ export async function handleWorkflowRoute(
       depts.map((d) => {
         const did = String(d.id || "");
         const dnorm = String(d.normalized_name || "").trim().toLowerCase();
-        const studentCount = stuRows.filter(
-          (s) =>
-            (s.department_id && s.department_id === did) ||
-            (!s.department_id && String(s.department || "").trim().toLowerCase() === dnorm),
-        ).length;
+        const studentCount = stuCounts
+          .filter((s) => (s.department_id && s.department_id === did) || (!s.department_id && s.dept_norm === dnorm))
+          .reduce((acc, s) => acc + Number(s.cnt ?? 0), 0);
         return { ...d, is_active: Boolean(d.is_active ?? 1), student_count: studentCount };
       }),
       200,
@@ -1513,11 +1602,10 @@ export async function handleWorkflowRoute(
     if (dup) throw new HttpError(409, "Department already exists.");
     const deptId = `dept-${crypto.randomUUID().slice(0, 10)}`;
     const nowIso = new Date().toISOString();
-    await db.prepare(
+    await tdb.run(
       "INSERT INTO departments (id, tenant_id, name, normalized_name, is_active, created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)",
-    )
-      .bind(deptId, tenantCtx.tenantId, name, norm, nowIso, nowIso, user.id, user.id)
-      .run();
+      [deptId, tenantCtx.tenantId, name, norm, nowIso, nowIso, user.id, user.id],
+    );
     return json({ id: deptId, name, normalized_name: norm, is_active: true, student_count: 0, created_at: nowIso, updated_at: nowIso }, 200);
   }
 
@@ -1543,17 +1631,21 @@ export async function handleWorkflowRoute(
     }
     const isActive = body.is_active !== undefined ? (body.is_active ? 1 : 0) : Number(cur.is_active ?? 1);
     const nowIso = new Date().toISOString();
-    await db.prepare(
+    await tdb.run(
       "UPDATE departments SET name = ?, normalized_name = ?, is_active = ?, updated_at = ?, updated_by = ? WHERE id = ? AND tenant_id = ?",
-    )
-      .bind(newName, newNorm, isActive, nowIso, user.id, deptId, tenantCtx.tenantId)
-      .run();
+      [newName, newNorm, isActive, nowIso, user.id, deptId, tenantCtx.tenantId],
+    );
     if (newName !== String(cur.name)) {
-      await db.prepare(
-        "UPDATE profiles SET department = ?, department_id = ?, updated_at = ? WHERE tenant_id = ? AND (department_id = ? OR LOWER(TRIM(department)) = ?)",
-      )
-        .bind(newName, deptId, nowIso, tenantCtx.tenantId, deptId, oldNorm)
-        .run();
+      await tdb.batch([
+        {
+          sql: "UPDATE profiles SET department = ?, department_id = ?, updated_at = ? WHERE tenant_id = ? AND department_id = ?",
+          params: [newName, deptId, nowIso, tenantCtx.tenantId, deptId],
+        },
+        {
+          sql: "UPDATE profiles SET department = ?, department_id = ?, updated_at = ? WHERE tenant_id = ? AND department_id IS NULL AND LOWER(TRIM(department)) = ?",
+          params: [newName, deptId, nowIso, tenantCtx.tenantId, oldNorm],
+        },
+      ]);
     }
     return json({ id: deptId, name: newName, normalized_name: newNorm, is_active: Boolean(isActive), updated_at: nowIso }, 200);
   }
@@ -1566,12 +1658,19 @@ export async function handleWorkflowRoute(
       [deptId, tenantCtx.tenantId],
     );
     if (!cur) throw new HttpError(404, "Department not found.");
-    const ref = await tdb.first<{ id: string }>(
-      "SELECT id FROM profiles WHERE tenant_id = ? AND (department_id = ? OR LOWER(TRIM(department)) = ?) LIMIT 1",
-      [tenantCtx.tenantId, deptId, cur.normalized_name],
-    );
+    const [refById, refByName] = await Promise.all([
+      tdb.first<{ id: string }>(
+        "SELECT id FROM profiles WHERE tenant_id = ? AND department_id = ? LIMIT 1",
+        [tenantCtx.tenantId, deptId],
+      ),
+      tdb.first<{ id: string }>(
+        "SELECT id FROM profiles WHERE tenant_id = ? AND LOWER(TRIM(department)) = ? LIMIT 1",
+        [tenantCtx.tenantId, cur.normalized_name],
+      ),
+    ]);
+    const ref = refById || refByName;
     if (ref) throw new HttpError(400, "Cannot delete department: existing user records reference it. Deactivate it instead.");
-    await db.prepare("DELETE FROM departments WHERE id = ? AND tenant_id = ?").bind(deptId, tenantCtx.tenantId).run();
+    await tdb.run("DELETE FROM departments WHERE id = ? AND tenant_id = ?", [deptId, tenantCtx.tenantId]);
     return json({ id: deptId, deleted: true }, 200);
   }
 
@@ -1579,10 +1678,10 @@ export async function handleWorkflowRoute(
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
     const activeOnly = new URL(request.url).searchParams.get("active_only") === "true";
     const sql = `SELECT * FROM academic_years WHERE tenant_id = ?${activeOnly ? " AND is_active = 1" : ""} ORDER BY display_order ASC, name ASC`;
-    const [years, stuRows] = await Promise.all([
+    const [years, stuCounts] = await Promise.all([
       tdb.all<Record<string, unknown>>(sql, [tenantCtx.tenantId]),
-      tdb.all<{ year_of_study?: string; academic_year_id?: string }>(
-        "SELECT year_of_study, academic_year_id FROM profiles WHERE tenant_id = ? AND role = 'student'",
+      tdb.all<{ academic_year_id?: string; yr_norm: string; cnt: number }>(
+        "SELECT academic_year_id, LOWER(TRIM(COALESCE(year_of_study, ''))) AS yr_norm, COUNT(*) AS cnt FROM profiles WHERE tenant_id = ? AND role = 'student' GROUP BY academic_year_id, LOWER(TRIM(COALESCE(year_of_study, '')))",
         [tenantCtx.tenantId],
       ),
     ]);
@@ -1590,11 +1689,9 @@ export async function handleWorkflowRoute(
       years.map((y) => {
         const yid = String(y.id || "");
         const ynorm = String(y.normalized_name || "").trim().toLowerCase();
-        const studentCount = stuRows.filter(
-          (s) =>
-            (s.academic_year_id && s.academic_year_id === yid) ||
-            (!s.academic_year_id && String(s.year_of_study || "").trim().toLowerCase() === ynorm),
-        ).length;
+        const studentCount = stuCounts
+          .filter((s) => (s.academic_year_id && s.academic_year_id === yid) || (!s.academic_year_id && s.yr_norm === ynorm))
+          .reduce((acc, s) => acc + Number(s.cnt ?? 0), 0);
         return { ...y, is_active: Boolean(y.is_active ?? 1), student_count: studentCount };
       }),
       200,
@@ -1619,11 +1716,10 @@ export async function handleWorkflowRoute(
     }
     const yrId = `yr-${crypto.randomUUID().slice(0, 8)}`;
     const nowIso = new Date().toISOString();
-    await db.prepare(
+    await tdb.run(
       "INSERT INTO academic_years (id, tenant_id, name, normalized_name, display_order, is_active, created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)",
-    )
-      .bind(yrId, tenantCtx.tenantId, name, norm, displayOrder, nowIso, nowIso, user.id, user.id)
-      .run();
+      [yrId, tenantCtx.tenantId, name, norm, displayOrder, nowIso, nowIso, user.id, user.id],
+    );
     return json({ id: yrId, name, normalized_name: norm, display_order: displayOrder, is_active: true, student_count: 0, created_at: nowIso, updated_at: nowIso }, 200);
   }
 
@@ -1650,17 +1746,21 @@ export async function handleWorkflowRoute(
     const displayOrder = body.display_order !== undefined ? Number(body.display_order) : Number(cur.display_order ?? 0);
     const isActive = body.is_active !== undefined ? (body.is_active ? 1 : 0) : Number(cur.is_active ?? 1);
     const nowIso = new Date().toISOString();
-    await db.prepare(
+    await tdb.run(
       "UPDATE academic_years SET name = ?, normalized_name = ?, display_order = ?, is_active = ?, updated_at = ?, updated_by = ? WHERE id = ? AND tenant_id = ?",
-    )
-      .bind(newName, newNorm, displayOrder, isActive, nowIso, user.id, yearId, tenantCtx.tenantId)
-      .run();
+      [newName, newNorm, displayOrder, isActive, nowIso, user.id, yearId, tenantCtx.tenantId],
+    );
     if (newName !== String(cur.name)) {
-      await db.prepare(
-        "UPDATE profiles SET year_of_study = ?, academic_year_id = ?, updated_at = ? WHERE tenant_id = ? AND (academic_year_id = ? OR LOWER(TRIM(year_of_study)) = ?)",
-      )
-        .bind(newName, yearId, nowIso, tenantCtx.tenantId, yearId, oldNorm)
-        .run();
+      await tdb.batch([
+        {
+          sql: "UPDATE profiles SET year_of_study = ?, academic_year_id = ?, updated_at = ? WHERE tenant_id = ? AND academic_year_id = ?",
+          params: [newName, yearId, nowIso, tenantCtx.tenantId, yearId],
+        },
+        {
+          sql: "UPDATE profiles SET year_of_study = ?, academic_year_id = ?, updated_at = ? WHERE tenant_id = ? AND academic_year_id IS NULL AND LOWER(TRIM(year_of_study)) = ?",
+          params: [newName, yearId, nowIso, tenantCtx.tenantId, oldNorm],
+        },
+      ]);
     }
     return json({ id: yearId, name: newName, normalized_name: newNorm, display_order: displayOrder, is_active: Boolean(isActive), updated_at: nowIso }, 200);
   }
@@ -1673,12 +1773,19 @@ export async function handleWorkflowRoute(
       [yearId, tenantCtx.tenantId],
     );
     if (!cur) throw new HttpError(404, "Academic year not found.");
-    const ref = await tdb.first<{ id: string }>(
-      "SELECT id FROM profiles WHERE tenant_id = ? AND (academic_year_id = ? OR LOWER(TRIM(year_of_study)) = ?) LIMIT 1",
-      [tenantCtx.tenantId, yearId, cur.normalized_name],
-    );
+    const [refById, refByName] = await Promise.all([
+      tdb.first<{ id: string }>(
+        "SELECT id FROM profiles WHERE tenant_id = ? AND academic_year_id = ? LIMIT 1",
+        [tenantCtx.tenantId, yearId],
+      ),
+      tdb.first<{ id: string }>(
+        "SELECT id FROM profiles WHERE tenant_id = ? AND LOWER(TRIM(year_of_study)) = ? LIMIT 1",
+        [tenantCtx.tenantId, cur.normalized_name],
+      ),
+    ]);
+    const ref = refById || refByName;
     if (ref) throw new HttpError(400, "Cannot delete academic year: existing student records reference it. Deactivate it instead.");
-    await db.prepare("DELETE FROM academic_years WHERE id = ? AND tenant_id = ?").bind(yearId, tenantCtx.tenantId).run();
+    await tdb.run("DELETE FROM academic_years WHERE id = ? AND tenant_id = ?", [yearId, tenantCtx.tenantId]);
     return json({ id: yearId, deleted: true }, 200);
   }
 
@@ -1725,6 +1832,7 @@ export async function handleWorkflowRoute(
     return new Response(pdfBytes.buffer as ArrayBuffer, {
       status: 200,
       headers: {
+        ...cors,
         "content-type": "application/pdf",
         "content-disposition": "inline; filename=preview.pdf",
         "x-content-type-options": "nosniff",
@@ -1745,6 +1853,7 @@ export async function handleWorkflowRoute(
     return new Response(lines.join("\n"), {
       status: 200,
       headers: {
+        ...cors,
         "content-type": "text/csv; charset=utf-8",
         "content-disposition": "attachment; filename=report.csv",
         "x-content-type-options": "nosniff",
@@ -1773,6 +1882,7 @@ export async function handleWorkflowRoute(
     return new Response(lines.join("\n") + "\n", {
       status: 200,
       headers: {
+        ...cors,
         "content-type": "application/sql; charset=utf-8",
         "content-disposition": "attachment; filename=report.sql",
         "x-content-type-options": "nosniff",
@@ -1847,7 +1957,7 @@ export async function handleWorkflowRoute(
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
     return new Response("name,category,total_stock,location,unit\nESP32,Microcontrollers,10,Lab A,pcs\n", {
       status: 200,
-      headers: { "content-type": "text/csv; charset=utf-8", "x-content-type-options": "nosniff" },
+      headers: { ...cors, "content-type": "text/csv; charset=utf-8", "x-content-type-options": "nosniff" },
     });
   }
 
@@ -1929,13 +2039,16 @@ export async function handleWorkflowRoute(
     const body = (await request.json().catch(() => ({}))) as { items?: Array<{ name?: string; category?: string; total_stock?: number; location?: string }> };
     const items = Array.isArray(body.items) ? body.items : [];
     if (items.length === 0) throw new HttpError(400, "No items provided for import.");
+    if (items.length > 100) {
+      throw new HttpError(400, "Maximum 100 items allowed per component import batch. Please split into smaller batches.");
+    }
     const now = new Date().toISOString();
     const existing = await tdb.all<{ id: string; name: string }>("SELECT id, name FROM components WHERE tenant_id = ?", [tenantCtx.tenantId]);
     const existingNames = new Set(existing.map((c) => c.name.trim().toLowerCase()));
-    const stmts: D1PreparedStatement[] = [];
+    const stmts: Array<{ sql: string; params: unknown[] }> = [];
     let skipped = 0;
 
-    for (const item of items.slice(0, 100)) {
+    for (const item of items) {
       const name = sanitizeText(item.name, 120);
       const cat = sanitizeText(item.category || "General", 80);
       const stock = Number(item.total_stock ?? 0);
@@ -1947,14 +2060,13 @@ export async function handleWorkflowRoute(
         continue;
       }
       existingNames.add(name.toLowerCase());
-      stmts.push(
-        db
-          .prepare("INSERT INTO components (id, tenant_id, name, category, total_stock, available_stock, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-          .bind(`comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, tenantCtx.tenantId, name, cat, stock, stock, sanitizeText(item.location || "", 80), now, now),
-      );
+      stmts.push({
+        sql: "INSERT INTO components (id, tenant_id, name, category, total_stock, available_stock, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        params: [`comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, tenantCtx.tenantId, name, cat, stock, stock, sanitizeText(item.location || "", 80), now, now],
+      });
     }
     if (stmts.length > 0) {
-      await db.batch(stmts);
+      await tdb.batch(stmts);
     }
     return json({ status: "success", imported: stmts.length, skipped }, 200);
   }
@@ -1981,6 +2093,9 @@ export async function handleWorkflowRoute(
       unit_cost: it.unit_cost ?? (it as { unit_price?: number }).unit_price ?? 0,
     }));
     if (items.length === 0) throw new HttpError(400, "At least one purchase item is required.");
+    if (!path.endsWith("/verify") && items.length > 100) {
+      throw new HttpError(400, "Maximum 100 items allowed per purchase import batch. Please split into smaller batches.");
+    }
     const supplier = sanitizeText(body.supplier_name || body.metadata?.supplier_name || "Imported Supplier", 120);
     const poNum = sanitizeText(body.po_number || body.metadata?.po_number || body.metadata?.invoice_number || `PO-${Date.now()}`, 64);
 
@@ -2018,29 +2133,40 @@ export async function handleWorkflowRoute(
     const now = new Date().toISOString();
     const firstCompId = items[0]?.component_id ? sanitizeText(items[0].component_id, 64) : null;
     const totalQty = items.reduce((sum, it) => sum + Math.max(0, Number(it.quantity ?? 0)), 0);
-    const stmts: D1PreparedStatement[] = [
-      db
-        .prepare("INSERT INTO purchase_orders (id, tenant_id, po_number, supplier_name, component_id, quantity, total_cost, purchased_by, purchased_by_name, status, purchased_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?)")
-        .bind(poId, tenantCtx.tenantId, poNum, supplier, firstCompId, totalQty, totalCost, user.id, user.full_name, now, now),
+    const cappedItems = items;
+    const refIds = Array.from(new Set(cappedItems.map((it) => (it.component_id ? sanitizeText(it.component_id, 64) : "")).filter(Boolean)));
+    const existingCompIds = new Set<string>();
+    if (refIds.length > 0) {
+      const ph = refIds.map(() => "?").join(", ");
+      const found = await tdb.all<{ id: string }>(
+        `SELECT id FROM components WHERE tenant_id = ? AND id IN (${ph})`,
+        [tenantCtx.tenantId, ...refIds],
+      );
+      for (const r of found) existingCompIds.add(r.id);
+    }
+
+    const stmts: Array<{ sql: string; params: unknown[] }> = [
+      {
+        sql: "INSERT INTO purchase_orders (id, tenant_id, po_number, supplier_name, component_id, quantity, total_cost, purchased_by, purchased_by_name, status, purchased_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?)",
+        params: [poId, tenantCtx.tenantId, poNum, supplier, firstCompId, totalQty, totalCost, user.id, user.full_name, now, now],
+      },
     ];
 
-    for (const it of items.slice(0, 100)) {
+    for (const it of cappedItems) {
       if (it.component_id) {
         const cid = sanitizeText(it.component_id, 64);
-        const existingComp = await tdb.getById<{ id: string }>("components", cid);
-        if (!existingComp) {
+        if (!existingCompIds.has(cid)) {
           throw new HttpError(404, `Component '${cid}' not found in tenant.`);
         }
         const qty = Number(it.quantity ?? 0);
-        stmts.push(
-          db
-            .prepare("UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ? AND tenant_id = ?")
-            .bind(qty, qty, now, cid, tenantCtx.tenantId),
-        );
+        stmts.push({
+          sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ? AND tenant_id = ?",
+          params: [qty, qty, now, cid, tenantCtx.tenantId],
+        });
       }
     }
 
-    await db.batch(stmts);
+    await tdb.batch(stmts);
     return json(
       {
         status: "success",

@@ -164,6 +164,28 @@ export const VerifyReceipt: React.FC = () => {
             Returned & Audited
           </span>
         );
+      case "partially-returned":
+        return (
+          <span className="px-2.5 py-1 rounded-md text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center gap-1.5 w-fit">
+            <span className="w-1.5 h-1.5 rounded-full bg-indigo-600" aria-hidden="true" />
+            Partially Returned
+          </span>
+        );
+      case "return-pending":
+      case "return-requested":
+        return (
+          <span className="px-2.5 py-1 rounded-md text-xs font-medium bg-sky-50 text-sky-700 border border-sky-200 flex items-center gap-1.5 w-fit">
+            <span className="w-1.5 h-1.5 rounded-full bg-sky-600" aria-hidden="true" />
+            Return Pending Verification
+          </span>
+        );
+      case "overdue":
+        return (
+          <span className="px-2.5 py-1 rounded-md text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1.5 w-fit">
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-600" aria-hidden="true" />
+            Overdue
+          </span>
+        );
       default:
         return (
           <span className="px-3 py-1 rounded-full text-xs font-bold bg-slate-500/20 text-black border border-slate-500/30 flex items-center gap-1.5 w-fit">

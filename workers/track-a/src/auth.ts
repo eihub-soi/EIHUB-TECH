@@ -141,6 +141,7 @@ export async function authenticateRequest(
   tdb: TenantScopedDB,
   db: D1Database,
   env: AuthEnv,
+  options?: { allowUnprovisionedSync?: boolean },
 ): Promise<AuthenticatedUser> {
   if ((env.ENVIRONMENT || "").trim().toLowerCase() !== "production" && env.FIREBASE_AUTH_DISABLED === "true") {
     throw new HttpError(503, "Firebase authentication is disabled in staging (fail-closed).");
@@ -172,6 +173,7 @@ export async function authenticateRequest(
     email_verified?: boolean;
     exp?: number;
     iat?: number;
+    auth_time?: number;
   };
   try {
     header = decodeJwtPart(parts[0]);
@@ -190,6 +192,12 @@ export async function authenticateRequest(
   }
   if (!payload.iat || payload.iat > nowSec + 300) {
     throw new HttpError(401, "Invalid JWT issued-at timestamp.");
+  }
+  if (
+    payload.auth_time !== undefined &&
+    (typeof payload.auth_time !== "number" || !Number.isFinite(payload.auth_time) || payload.auth_time > nowSec + 300)
+  ) {
+    throw new HttpError(401, "Invalid JWT auth_time timestamp.");
   }
   if (payload.aud !== projectId || payload.iss !== `https://securetoken.google.com/${projectId}`) {
     throw new HttpError(401, "JWT issuer or audience mismatch.");
@@ -283,6 +291,17 @@ export async function authenticateRequest(
         full_name: "Platform Admin",
         role: "admin",
         is_platform_admin: true,
+        tenant_id: tenantCtx.tenantId,
+      };
+    }
+    if (options?.allowUnprovisionedSync) {
+      return {
+        id: uid,
+        firebase_uid: uid,
+        email: payload.email || "",
+        full_name: "",
+        role: "student",
+        is_platform_admin: false,
         tenant_id: tenantCtx.tenantId,
       };
     }

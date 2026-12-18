@@ -54,6 +54,9 @@ function createProdCompatibleDb() {
     CREATE TABLE notifications (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, title TEXT NOT NULL, message TEXT NOT NULL, is_read INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
     CREATE TABLE reminder_logs (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, request_id TEXT, created_at TEXT NOT NULL);
     CREATE TABLE platform_admins (id TEXT PRIMARY KEY, firebase_uid TEXT UNIQUE NOT NULL, email TEXT UNIQUE NOT NULL, is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL);
+    CREATE TABLE requests (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, student_id TEXT, reviewed_by TEXT, return_reviewed_by TEXT, status TEXT, return_requested_at TEXT, returned_at TEXT, created_at TEXT);
+    CREATE TABLE purchase_orders (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, purchased_by TEXT, created_at TEXT);
+    CREATE TABLE return_requests (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, student_id TEXT, reviewed_by TEXT, status TEXT);
 
     -- EXACT production ei-hub-soi account_deletion_jobs schema: op_id PK, NO id column, CHECK constraint on deletion_mode
     CREATE TABLE account_deletion_jobs (

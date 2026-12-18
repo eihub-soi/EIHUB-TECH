@@ -550,9 +550,10 @@ export const PurchaseOrders: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold "
+                  disabled={isSubmittingPO}
+                  className="px-5 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold "
                 >
-                  Confirm Purchase & Add Stock
+                  {isSubmittingPO ? "Saving..." : "Confirm Purchase & Add Stock"}
                 </button>
               </div>
             </form>
@@ -844,9 +845,10 @@ export const PurchaseOrders: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold transition-colors"
+                  disabled={isSubmittingPO}
+                  className="px-5 py-2 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold transition-colors"
                 >
-                  Save Changes
+                  {isSubmittingPO ? "Saving..." : "Save Changes"}
                 </button>
               </div>
             </form>

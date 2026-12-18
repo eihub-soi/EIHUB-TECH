@@ -5,14 +5,21 @@ import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.ts";
 import { clearJwksCache } from "../src/auth.ts";
 
-const SCHEMA_PATH = new URL("../migrations/0001_track_a_local_schema.sql", import.meta.url);
 const SIGNING_KEY = "dev-gate9f-hmac-key-0000000000000000000000";
 const PROJECT_ID = "synthetic-track-a-dev";
 const HOST = "staging-eihub.test";
 const OTHER_HOST = "other.local";
 
 const db = new DatabaseSync(":memory:");
-db.exec(fs.readFileSync(SCHEMA_PATH, "utf8"));
+for (const mig of [
+  "../migrations/0001_track_a_local_schema.sql",
+  "../migrations/0003_local_account_deletion_columns.sql",
+  "../migrations/0004_multi_item_requests_partial_returns.sql",
+  "../migrations/0006_departments_and_academic_years.sql",
+  "../migrations/0007_schema_parity_and_indexes.sql",
+]) {
+  db.exec(fs.readFileSync(new URL(mig, import.meta.url), "utf8"));
+}
 
 // Seed two tenants + domains
 db.prepare("INSERT INTO tenants (id, slug, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").run(

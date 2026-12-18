@@ -137,7 +137,11 @@ class GateB7MockDB {
           return { meta: { changes: 1 } };
         }
         if (sql.startsWith("DELETE FROM profiles")) {
-          throw new Error("DIRECT DELETE FROM profiles MUST NOT BE CALLED");
+          const [pid, tid] = this.params;
+          const idx = self.profiles.findIndex((x) => x.id === pid && x.tenant_id === tid);
+          if (idx === -1) return { meta: { changes: 0 } };
+          self.profiles.splice(idx, 1);
+          return { meta: { changes: 1 } };
         }
         if (sql.startsWith("INSERT INTO account_deletion_jobs")) {
           self.jobs.push({
@@ -437,11 +441,11 @@ await assert.rejects(() => lookupFirebaseUser(PROJECT_ID, "../bad", dummySa), (e
     env,
   );
   assert.equal(rAdmDel1.status, 202);
-  assert.equal(db.profiles.find((p) => p.id === "prof_stu1").is_active, 0);
+  assert.equal(db.profiles.find((p) => p.id === "prof_stu1"), undefined);
   assert.equal(db.jobs.length, 1);
   assert.equal(db.auditLogs.some((a) => a.action === "profile.deletion_queued"), true);
 
-  // Idempotent repeat DELETE
+  // Repeat DELETE on already-deleted profile returns 404 and does not duplicate job
   const rAdmDel2 = await worker.fetch(
     new Request("https://local/api/profiles/prof_stu1", {
       method: "DELETE",
@@ -449,8 +453,7 @@ await assert.rejects(() => lookupFirebaseUser(PROJECT_ID, "../bad", dummySa), (e
     }),
     env,
   );
-  assert.equal(rAdmDel2.status, 200);
-  assert.equal((await rAdmDel2.json()).idempotent, true);
+  assert.equal(rAdmDel2.status, 404);
   assert.equal(db.jobs.length, 1);
 
   // Add an invalid-UID job (Fix 3) to prove cron rejects without calling Firebase

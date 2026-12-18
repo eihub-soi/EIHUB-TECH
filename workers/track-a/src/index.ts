@@ -8,6 +8,10 @@ import {
   KV_FREE_STORAGE_LIMIT_BYTES,
 } from "./kv_storage.ts";
 import {
+  buildTimestampCursor,
+  parseTimestampPagination,
+} from "./pagination.ts";
+import {
   checkAuthenticatedRateLimit,
   checkPreAuthRateLimit,
   recordAuthFailure,
@@ -18,6 +22,7 @@ import {
   HttpError,
   TenantScopedDB,
   resolveTenantByHost,
+  sanitizeText,
   verifyEdgeTenantSignature,
 } from "./tenant.ts";
 
@@ -61,14 +66,6 @@ function timingSafeStringEqual(a: string, b: string): boolean {
     diff |= (aBytes[i] ?? 0) ^ (bBytes[i] ?? 0);
   }
   return diff === 0;
-}
-
-function sanitizeText(val: unknown, maxLen = 200): string {
-  return String(val ?? "")
-    .replace(/<[^>]*>/g, "")
-    .replace(/(?:javascript|vbscript|data:text\/html)\s*:/gi, "")
-    .trim()
-    .slice(0, maxLen);
 }
 
 function jsonResponse(data: unknown, status = 200, extraHeaders: Record<string, string> = {}): Response {
@@ -305,7 +302,9 @@ export default {
       // Authenticated endpoints
       let user;
       try {
-        user = await authenticateRequest(request, tenantCtx, tdb, env.DB, env);
+        user = await authenticateRequest(request, tenantCtx, tdb, env.DB, env, {
+          allowUnprovisionedSync: path === "/api/profiles/sync" && request.method === "POST",
+        });
       } catch (err) {
         if (err instanceof HttpError && (err.status === 401 || err.status === 403)) {
           recordAuthFailure(request, env);
@@ -426,6 +425,57 @@ function sanitizeImageUrl(val: unknown): string {
       // Components
       if (path === "/api/components" && request.method === "GET") {
         const search = (url.searchParams.get("search") || "").trim();
+        const hasPaginationParam = url.searchParams.has("limit") || url.searchParams.has("cursor");
+        if (hasPaginationParam) {
+          const { limit, cursor } = await parseTimestampPagination(
+            url,
+            tenantCtx.tenantId,
+            `components:${search.toLowerCase()}`,
+            env,
+            200,
+            500,
+          );
+          const whereParts = ["tenant_id = ?"];
+          const params: unknown[] = [tenantCtx.tenantId];
+          if (search) {
+            whereParts.push("name LIKE ?");
+            params.push(`%${search}%`);
+          }
+          if (cursor) {
+            whereParts.push("(COALESCE(created_at, ''), id) < (?, ?)");
+            params.push(cursor.ts, cursor.id);
+          }
+          const fetched = await tdb.all<Record<string, unknown>>(
+            `SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at FROM components WHERE ${whereParts.join(" AND ")} ORDER BY created_at DESC, id DESC LIMIT ?`,
+            [...params, limit + 1],
+          );
+          const hasMore = fetched.length > limit;
+          const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
+          const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
+          const nextCursor =
+            hasMore && lastRow
+              ? await buildTimestampCursor(
+                  tenantCtx.tenantId,
+                  `components:${search.toLowerCase()}`,
+                  String(lastRow.created_at ?? ""),
+                  String(lastRow.id ?? ""),
+                  env,
+                )
+              : null;
+          return jsonResponse(
+            {
+              items: pageRows.map(formatComponentRow),
+              next_cursor: nextCursor,
+              nextCursor,
+              has_more: hasMore,
+              hasMore,
+              limit,
+            },
+            200,
+            cors,
+          );
+        }
+
         const rows = search
           ? await tdb.all<Record<string, unknown>>(
               "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at FROM components WHERE tenant_id = ? AND name LIKE ? ORDER BY name ASC",
@@ -626,13 +676,53 @@ function sanitizeImageUrl(val: unknown): string {
         enrichRequestRowsForTenant(env.DB, tdb, tenantCtx.tenantId, rows);
 
       if (path === "/api/requests" && request.method === "GET") {
-        const rows = isFacultyOrAdmin
-          ? await tdb.listByTenant<Record<string, unknown>>("requests", 200)
-          : await tdb.all<Record<string, unknown>>(
-              "SELECT * FROM requests WHERE tenant_id = ? AND student_id = ? ORDER BY created_at DESC LIMIT 200",
-              [tenantCtx.tenantId, user.id],
-            );
-        return jsonResponse({ items: await enrichRequestRows(rows) }, 200, cors);
+        const { limit, cursor } = await parseTimestampPagination(
+          url,
+          tenantCtx.tenantId,
+          isFacultyOrAdmin ? "requests:all" : `requests:stu:${user.id}`,
+          env,
+          200,
+          500,
+        );
+        const whereSql = isFacultyOrAdmin
+          ? "tenant_id = ?"
+          : "tenant_id = ? AND student_id = ?";
+        const baseParams: unknown[] = isFacultyOrAdmin
+          ? [tenantCtx.tenantId]
+          : [tenantCtx.tenantId, user.id];
+        const cursorSql = cursor
+          ? " AND (COALESCE(created_at, ''), id) < (?, ?)"
+          : "";
+        const cursorParams: unknown[] = cursor ? [cursor.ts, cursor.id] : [];
+        const fetched = await tdb.all<Record<string, unknown>>(
+          `SELECT * FROM requests WHERE ${whereSql}${cursorSql} ORDER BY created_at DESC, id DESC LIMIT ?`,
+          [...baseParams, ...cursorParams, limit + 1],
+        );
+        const hasMore = fetched.length > limit;
+        const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
+        const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
+        const nextCursor =
+          hasMore && lastRow
+            ? await buildTimestampCursor(
+                tenantCtx.tenantId,
+                isFacultyOrAdmin ? "requests:all" : `requests:stu:${user.id}`,
+                String(lastRow.created_at ?? ""),
+                String(lastRow.id ?? ""),
+                env,
+              )
+            : null;
+        return jsonResponse(
+          {
+            items: await enrichRequestRows(pageRows),
+            next_cursor: nextCursor,
+            nextCursor,
+            has_more: hasMore,
+            hasMore,
+            limit,
+          },
+          200,
+          cors,
+        );
       }
 
       if (path === "/api/requests/submit" && request.method === "POST") {
@@ -679,23 +769,23 @@ function sanitizeImageUrl(val: unknown): string {
         const primaryCid = orderedCids[0];
         const totalQty = Array.from(merged.values()).reduce((a, b) => a + b, 0);
 
-        const stmts: D1PreparedStatement[] = [
-          env.DB.prepare(
-            "INSERT INTO requests (id, tenant_id, request_code, verification_token, student_id, component_id, quantity, status, notes, requested_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
-          ).bind(id, tenantCtx.tenantId, code, crypto.randomUUID(), user.id, primaryCid, totalQty, notesText, now, now),
+        const stmts: Array<{ sql: string; params: unknown[] }> = [
+          {
+            sql: "INSERT INTO requests (id, tenant_id, request_code, verification_token, student_id, component_id, quantity, status, notes, requested_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
+            params: [id, tenantCtx.tenantId, code, crypto.randomUUID(), user.id, primaryCid, totalQty, notesText, now, now],
+          },
         ];
         const createdItems: Array<Record<string, unknown>> = [];
         for (const cid of orderedCids) {
           const riId = `ri_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
           const qty = merged.get(cid) ?? 1;
-          stmts.push(
-            env.DB.prepare(
-              "INSERT INTO request_items (id, tenant_id, request_id, component_id, requested_qty, approved_qty, returned_qty, status, remarks, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, 0, 'pending', '', ?, ?)",
-            ).bind(riId, tenantCtx.tenantId, id, cid, qty, now, now),
-          );
+          stmts.push({
+            sql: "INSERT INTO request_items (id, tenant_id, request_id, component_id, requested_qty, approved_qty, returned_qty, status, remarks, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, 0, 'pending', '', ?, ?)",
+            params: [riId, tenantCtx.tenantId, id, cid, qty, now, now],
+          });
           createdItems.push({ id: riId, request_id: id, component_id: cid, requested_qty: qty, status: "pending" });
         }
-        await env.DB.batch(stmts);
+        await tdb.batch(stmts);
         await writeAuditLog(tdb, user.id, "request.submit", "request", id);
         return jsonResponse({ id, request_code: code, status: "pending", component_id: primaryCid, quantity: totalQty, notes: notesText, items: createdItems }, 201, cors);
       }
@@ -744,25 +834,31 @@ function sanitizeImageUrl(val: unknown): string {
             }
           }
           const nextParentStatus = approvedItems.length > 0 ? "approved" : "rejected";
-          const stmts: D1PreparedStatement[] = [
-            env.DB.prepare("UPDATE requests SET status = ?, reviewed_by = ?, reviewed_at = ?, reject_reason = ? WHERE id = ? AND tenant_id = ? AND status = 'pending'")
-              .bind(nextParentStatus, user.id, nowIso, remark, reqId, tenantCtx.tenantId),
+          const stmts: Array<{ sql: string; params: unknown[] }> = [
+            {
+              sql: "UPDATE requests SET status = ?, reviewed_by = ?, reviewed_at = ?, reject_reason = ? WHERE id = ? AND tenant_id = ? AND status = 'pending'",
+              params: [nextParentStatus, user.id, nowIso, remark, reqId, tenantCtx.tenantId],
+            },
           ];
           for (const ai of approvedItems) {
             stmts.push(
-              env.DB.prepare("UPDATE components SET available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND available_stock >= ?")
-                .bind(ai.requested_qty, nowIso, ai.component_id, tenantCtx.tenantId, ai.requested_qty),
-              env.DB.prepare("UPDATE request_items SET status = 'approved', approved_qty = ?, remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND status = 'pending'")
-                .bind(ai.requested_qty, ai.remarks, user.id, nowIso, nowIso, ai.id, tenantCtx.tenantId),
+              {
+                sql: "UPDATE components SET available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND available_stock >= ?",
+                params: [ai.requested_qty, nowIso, ai.component_id, tenantCtx.tenantId, ai.requested_qty],
+              },
+              {
+                sql: "UPDATE request_items SET status = 'approved', approved_qty = ?, remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND status = 'pending'",
+                params: [ai.requested_qty, ai.remarks, user.id, nowIso, nowIso, ai.id, tenantCtx.tenantId],
+              },
             );
           }
           for (const rji of rejectedItems) {
-            stmts.push(
-              env.DB.prepare("UPDATE request_items SET status = 'rejected', approved_qty = 0, remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND status = 'pending'")
-                .bind(rji.remarks, user.id, nowIso, nowIso, rji.id, tenantCtx.tenantId),
-            );
+            stmts.push({
+              sql: "UPDATE request_items SET status = 'rejected', approved_qty = 0, remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND status = 'pending'",
+              params: [rji.remarks, user.id, nowIso, nowIso, rji.id, tenantCtx.tenantId],
+            });
           }
-          const batchRes = await env.DB.batch(stmts);
+          const batchRes = await tdb.batch(stmts);
           if ((batchRes?.[0]?.meta?.changes ?? 0) === 0) {
             throw new HttpError(400, "Cannot approve: request already processed.");
           }
@@ -831,8 +927,34 @@ function sanitizeImageUrl(val: unknown): string {
       // Purchase Orders
       if (path === "/api/purchase-orders" && request.method === "GET") {
         if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
-        const pos = await tdb.listByTenant("purchase_orders");
-        return jsonResponse({ items: pos }, 200, cors);
+        const { limit, cursor } = await parseTimestampPagination(
+          url,
+          tenantCtx.tenantId,
+          "purchase_orders",
+          env,
+          200,
+          500,
+        );
+        const cursorSql = cursor ? " AND (COALESCE(created_at, ''), id) < (?, ?)" : "";
+        const cursorParams: unknown[] = cursor ? [cursor.ts, cursor.id] : [];
+        const fetched = await tdb.all<Record<string, unknown>>(
+          `SELECT * FROM purchase_orders WHERE tenant_id = ?${cursorSql} ORDER BY created_at DESC, id DESC LIMIT ?`,
+          [tenantCtx.tenantId, ...cursorParams, limit + 1],
+        );
+        const hasMore = fetched.length > limit;
+        const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
+        const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
+        const nextCursor =
+          hasMore && lastRow
+            ? await buildTimestampCursor(
+                tenantCtx.tenantId,
+                "purchase_orders",
+                String(lastRow.created_at ?? ""),
+                String(lastRow.id ?? ""),
+                env,
+              )
+            : null;
+        return jsonResponse({ items: pageRows, next_cursor: nextCursor, nextCursor, has_more: hasMore, hasMore, limit }, 200, cors);
       }
 
       if (path === "/api/purchase-orders" && request.method === "POST") {
@@ -884,17 +1006,20 @@ function sanitizeImageUrl(val: unknown): string {
 
         const id = `po_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
         const compStmt = createComponent
-          ? env.DB.prepare(
-              "INSERT INTO components (id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at) VALUES (?, ?, ?, ?, '', ?, ?, ?, '', 'pcs', ?, ?)",
-            ).bind(targetCompId, tenantCtx.tenantId, compName, category, quantity, quantity, loc, now, now)
-          : env.DB.prepare(
-              "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ? AND tenant_id = ?",
-            ).bind(quantity, quantity, now, targetCompId, tenantCtx.tenantId);
+          ? {
+              sql: "INSERT INTO components (id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at) VALUES (?, ?, ?, ?, '', ?, ?, ?, '', 'pcs', ?, ?)",
+              params: [targetCompId, tenantCtx.tenantId, compName, category, quantity, quantity, loc, now, now],
+            }
+          : {
+              sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ? AND tenant_id = ?",
+              params: [quantity, quantity, now, targetCompId, tenantCtx.tenantId],
+            };
 
-        await env.DB.batch([
-          env.DB.prepare(
-            "INSERT INTO purchase_orders (id, tenant_id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, purchased_by, purchased_by_name, status, total_amount, created_by, purchased_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?, ?, ?, ?)",
-          ).bind(id, tenantCtx.tenantId, poNum, supplier, targetCompId, compName, category, quantity, unitCost, totalCost, user.id, user.full_name, totalCost, user.id, now, now, now),
+        await tdb.batch([
+          {
+            sql: "INSERT INTO purchase_orders (id, tenant_id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, purchased_by, purchased_by_name, status, purchased_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?)",
+            params: [id, tenantCtx.tenantId, poNum, supplier, targetCompId, compName, category, quantity, unitCost, totalCost, user.id, user.full_name, now, now],
+          },
           compStmt,
         ]);
         await writeAuditLog(tdb, user.id, "po.create", "purchase_order", id);
@@ -904,17 +1029,79 @@ function sanitizeImageUrl(val: unknown): string {
 
       // Notifications & Audit Logs
       if (path === "/api/notifications" && request.method === "GET") {
-        const rows = await tdb.all(
-          "SELECT * FROM notifications WHERE tenant_id = ? AND user_id = ? ORDER BY created_at DESC LIMIT 50",
-          [tenantCtx.tenantId, user.id],
+        const { limit, cursor } = await parseTimestampPagination(
+          url,
+          tenantCtx.tenantId,
+          `notifications:${user.id}`,
+          env,
+          50,
+          500,
         );
-        return jsonResponse({ items: rows }, 200, cors);
+        const cursorSql = cursor
+          ? " AND (COALESCE(created_at, ''), id) < (?, ?)"
+          : "";
+        const cursorParams: unknown[] = cursor ? [cursor.ts, cursor.id] : [];
+        const fetched = await tdb.all<Record<string, unknown>>(
+          `SELECT * FROM notifications WHERE tenant_id = ? AND user_id = ?${cursorSql} ORDER BY created_at DESC, id DESC LIMIT ?`,
+          [tenantCtx.tenantId, user.id, ...cursorParams, limit + 1],
+        );
+        const hasMore = fetched.length > limit;
+        const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
+        const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
+        const nextCursor =
+          hasMore && lastRow
+            ? await buildTimestampCursor(
+                tenantCtx.tenantId,
+                `notifications:${user.id}`,
+                String(lastRow.created_at ?? ""),
+                String(lastRow.id ?? ""),
+                env,
+              )
+            : null;
+        return jsonResponse(
+          {
+            items: pageRows,
+            next_cursor: nextCursor,
+            nextCursor,
+            has_more: hasMore,
+            hasMore,
+            limit,
+          },
+          200,
+          cors,
+        );
       }
 
       if (path === "/api/activity-logs" && request.method === "GET") {
         if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
-        const logs = await tdb.listByTenant("audit_logs", 100);
-        return jsonResponse({ items: logs }, 200, cors);
+        const { limit, cursor } = await parseTimestampPagination(
+          url,
+          tenantCtx.tenantId,
+          "audit_logs",
+          env,
+          200,
+          500,
+        );
+        const cursorSql = cursor ? " AND (COALESCE(created_at, ''), id) < (?, ?)" : "";
+        const cursorParams: unknown[] = cursor ? [cursor.ts, cursor.id] : [];
+        const fetched = await tdb.all<Record<string, unknown>>(
+          `SELECT * FROM audit_logs WHERE tenant_id = ?${cursorSql} ORDER BY created_at DESC, id DESC LIMIT ?`,
+          [tenantCtx.tenantId, ...cursorParams, limit + 1],
+        );
+        const hasMore = fetched.length > limit;
+        const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
+        const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
+        const nextCursor =
+          hasMore && lastRow
+            ? await buildTimestampCursor(
+                tenantCtx.tenantId,
+                "audit_logs",
+                String(lastRow.created_at ?? ""),
+                String(lastRow.id ?? ""),
+                env,
+              )
+            : null;
+        return jsonResponse({ items: pageRows, next_cursor: nextCursor, nextCursor, has_more: hasMore, hasMore, limit }, 200, cors);
       }
 
       // Admin Overview & CSV Export & Email
@@ -941,12 +1128,63 @@ function sanitizeImageUrl(val: unknown): string {
 
       // Storage (Local Workers KV Adapter — Zero-Card POC; D1 authoritative metadata)
       if (path === "/api/storage/files" && request.method === "GET") {
-        const rows = await tdb.all<{ size_bytes: number }>(
-          "SELECT id, tenant_id, uploaded_by_uid, original_filename, mime_type, size_bytes, purpose, created_at FROM tenant_files WHERE tenant_id = ? ORDER BY created_at DESC LIMIT 100",
-          [tenantCtx.tenantId],
+        const isStorageAdmin = user.role === "admin" || user.is_platform_admin;
+        const scope = isStorageAdmin ? "storage:all" : `storage:usr:${user.id}`;
+        const { limit, cursor } = await parseTimestampPagination(
+          url,
+          tenantCtx.tenantId,
+          scope,
+          env,
+          100,
+          500,
         );
-        const totalBytes = rows.reduce((acc, r) => acc + Number(r.size_bytes || 0), 0);
-        return jsonResponse({ items: rows, total_bytes: totalBytes }, 200, cors);
+        const whereSql = isStorageAdmin
+          ? "tenant_id = ?"
+          : "tenant_id = ? AND uploaded_by_uid IN (?, ?)";
+        const baseParams: unknown[] = isStorageAdmin
+          ? [tenantCtx.tenantId]
+          : [tenantCtx.tenantId, user.firebase_uid, user.id];
+        const cursorSql = cursor
+          ? " AND (COALESCE(created_at, ''), id) < (?, ?)"
+          : "";
+        const cursorParams: unknown[] = cursor ? [cursor.ts, cursor.id] : [];
+        const [sumRow, fetched] = await Promise.all([
+          tdb.first<{ total_bytes: number }>(
+            `SELECT COALESCE(SUM(size_bytes), 0) AS total_bytes FROM tenant_files WHERE ${whereSql}`,
+            baseParams,
+          ),
+          tdb.all<Record<string, unknown>>(
+            `SELECT id, tenant_id, uploaded_by_uid, original_filename, mime_type, size_bytes, purpose, created_at FROM tenant_files WHERE ${whereSql}${cursorSql} ORDER BY created_at DESC, id DESC LIMIT ?`,
+            [...baseParams, ...cursorParams, limit + 1],
+          ),
+        ]);
+        const hasMore = fetched.length > limit;
+        const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
+        const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
+        const nextCursor =
+          hasMore && lastRow
+            ? await buildTimestampCursor(
+                tenantCtx.tenantId,
+                scope,
+                String(lastRow.created_at ?? ""),
+                String(lastRow.id ?? ""),
+                env,
+              )
+            : null;
+        const totalBytes = Number(sumRow?.total_bytes ?? 0);
+        return jsonResponse(
+          {
+            items: pageRows,
+            total_bytes: totalBytes,
+            next_cursor: nextCursor,
+            nextCursor,
+            has_more: hasMore,
+            hasMore,
+            limit,
+          },
+          200,
+          cors,
+        );
       }
 
       if (path === "/api/storage/upload" && request.method === "POST") {
@@ -958,7 +1196,7 @@ function sanitizeImageUrl(val: unknown): string {
 
       if (path.startsWith("/api/storage/files/") && request.method === "GET") {
         const fid = path.slice("/api/storage/files/".length);
-        const downloaded = await handleKvDownload(fid, tenantCtx, tdb, env.FILES_KV);
+        const downloaded = await handleKvDownload(fid, tenantCtx, tdb, env.FILES_KV, user);
         return new Response(downloaded.data, {
           status: 200,
           headers: {
@@ -985,10 +1223,10 @@ function sanitizeImageUrl(val: unknown): string {
       }
 
       // Delegated workflow, tenant-admin, and platform routes
-      const wfRes = await handleWorkflowRoute(path, request.method, request, user, tenantCtx, tdb, env.DB, env as unknown as Record<string, string | undefined>, jsonWithCors);
+      const wfRes = await handleWorkflowRoute(path, request.method, request, user, tenantCtx, tdb, env.DB, env as unknown as Record<string, string | undefined>, jsonWithCors, cors);
       if (wfRes) return wfRes;
 
-      const taRes = await handleTenantAdminRoute(path, request.method, request, user, tenantCtx, tdb, jsonWithCors);
+      const taRes = await handleTenantAdminRoute(path, request.method, request, user, tenantCtx, tdb, jsonWithCors, env as unknown as Record<string, string | undefined>);
       if (taRes) return taRes;
 
       const platRes = await handlePlatformRoute(path, request.method, request, url, user, env.DB, jsonWithCors);
@@ -1268,7 +1506,7 @@ export async function enrichRequestRowsForTenant(
       component_category: comp?.category ?? r.component_category ?? null,
       component_image: comp?.image_url ?? r.component_image ?? null,
       notes: r.notes ?? "",
-      purpose: r.purpose ?? r.notes ?? "",
+      purpose: r.purpose || r.notes || "",
       reject_reason: r.reject_reason ?? "",
       rejection_reason: r.rejection_reason ?? r.reject_reason ?? "",
       approved_by: r.approved_by ?? r.reviewed_by ?? null,

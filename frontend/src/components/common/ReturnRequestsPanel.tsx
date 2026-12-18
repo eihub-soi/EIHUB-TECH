@@ -252,15 +252,29 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
     setIsSubmitting(true);
     try {
       const reviewerId = user?.id || (mode === "admin" ? "usr-admin-1" : "usr-faculty-1");
-      await mockEngine.processReturnComponent(
-        inspectReq.id,
-        reviewerId,
-        inspectionCondition,
-        missingDetails,
-        damagedDetails,
-        remarks,
-      );
-      toast.success(`Completed return for ${inspectReq.request_code} (${inspectReq.component_name}). Inventory stock restored.`);
+      const inspectRow = inspectReq as BorrowRequest & { is_partial_return?: boolean; return_record_id?: string; original_request_code?: string };
+      if (inspectRow.is_partial_return && inspectRow.return_record_id) {
+        const inspectNote = [
+          inspectionCondition ? `Condition: ${inspectionCondition}` : "",
+          missingDetails ? `Missing: ${missingDetails}` : "",
+          damagedDetails ? `Damaged: ${damagedDetails}` : "",
+          remarks || "Return approved & restocked",
+        ]
+          .filter(Boolean)
+          .join(" | ");
+        await mockEngine.approvePartialReturn(inspectRow.return_record_id, inspectNote);
+        await refreshFromServer();
+      } else {
+        await mockEngine.processReturnComponent(
+          inspectReq.id,
+          reviewerId,
+          inspectionCondition,
+          missingDetails,
+          damagedDetails,
+          remarks,
+        );
+      }
+      toast.success(`Completed return for ${inspectRow.original_request_code || inspectReq.request_code} (${inspectReq.component_name}). Inventory stock restored.`);
       setRequests(mockEngine.getRequests());
       setInspectReq(null);
       setMissingDetails("");

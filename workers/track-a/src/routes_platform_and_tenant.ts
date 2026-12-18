@@ -1,13 +1,6 @@
 import type { AuthenticatedUser } from "./auth.ts";
-import { HttpError, type TenantContext, type TenantScopedDB } from "./tenant.ts";
-
-function sanitizeText(val: unknown, maxLen = 200): string {
-  return String(val ?? "")
-    .replace(/<[^>]*>/g, "")
-    .replace(/(?:javascript|vbscript|data:text\/html)\s*:/gi, "")
-    .trim()
-    .slice(0, maxLen);
-}
+import { buildTimestampCursor, parseTimestampPagination } from "./pagination.ts";
+import { HttpError, sanitizeText, type TenantContext, type TenantScopedDB } from "./tenant.ts";
 
 export async function handlePlatformRoute(
   path: string,
@@ -30,25 +23,54 @@ export async function handlePlatformRoute(
 
   if (path === "/api/platform/tenants" && method === "GET") {
     const statusFilter = url.searchParams.get("status");
+    const q = (url.searchParams.get("q") || "").trim().toLowerCase();
     const rows = statusFilter
       ? await db.prepare("SELECT id, slug, name, status, plan_id, created_at FROM tenants WHERE status = ? ORDER BY created_at DESC").bind(statusFilter).all()
       : await db.prepare("SELECT id, slug, name, status, plan_id, created_at FROM tenants ORDER BY created_at DESC").all();
-    return json({ items: rows.results ?? [] }, 200);
+    const items = (rows.results ?? []) as Array<Record<string, unknown>>;
+    const filtered = q
+      ? items.filter(
+          (t) =>
+            String(t.slug || "").toLowerCase().includes(q) ||
+            String(t.name || "").toLowerCase().includes(q) ||
+            String(t.id || "").toLowerCase().includes(q),
+        )
+      : items;
+    return json({ items: filtered }, 200);
   }
 
   if (path === "/api/platform/tenants" && method === "POST") {
-    const body = (await request.json()) as { slug?: string; name?: string; hostname?: string; plan_id?: string };
+    const body = (await request.json()) as {
+      slug?: string;
+      name?: string;
+      hostname?: string;
+      plan_id?: string;
+      brand_name?: string;
+      primary_color?: string;
+      template_key?: string;
+      allowed_email_domains?: string[];
+      support_notes?: string;
+    };
     const slug = (body.slug || "").trim().toLowerCase();
     if (!/^[a-z0-9][a-z0-9-]{1,46}[a-z0-9]$/.test(slug)) throw new HttpError(400, "Invalid tenant slug.");
     const tid = `tenant_${slug}`;
     const name = sanitizeText(body.name || slug, 120);
+    const brandName = sanitizeText(body.brand_name || name, 120);
+    const primaryColor = sanitizeText(body.primary_color || "#0B1F4A", 20);
+    const templateKey = sanitizeText(body.template_key || "academic_lab", 40);
+    const allowedDomainsJson = JSON.stringify(
+      Array.isArray(body.allowed_email_domains)
+        ? body.allowed_email_domains.map((d) => sanitizeText(d, 120).toLowerCase()).filter(Boolean)
+        : [],
+    );
+    const supportNotes = body.support_notes ? sanitizeText(body.support_notes, 500) : null;
     const now = new Date().toISOString();
-    await db.prepare("INSERT INTO tenants (id, slug, name, status, plan_id, created_at, updated_at) VALUES (?, ?, ?, 'active', ?, ?, ?)")
-      .bind(tid, slug, name, sanitizeText(body.plan_id || "starter", 32), now, now).run();
-    await db.prepare("INSERT INTO tenant_settings (tenant_id, brand_name, updated_at) VALUES (?, ?, ?)")
-      .bind(tid, name, now).run();
-    await db.prepare("INSERT INTO tenant_websites (tenant_id, site_title, updated_at) VALUES (?, ?, ?)")
-      .bind(tid, name, now).run();
+    await db.prepare("INSERT INTO tenants (id, slug, name, status, plan_id, support_notes, created_at, updated_at) VALUES (?, ?, ?, 'active', ?, ?, ?, ?)")
+      .bind(tid, slug, name, sanitizeText(body.plan_id || "starter", 32), supportNotes, now, now).run();
+    await db.prepare("INSERT INTO tenant_settings (tenant_id, brand_name, primary_color, template_key, allowed_email_domains_json, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
+      .bind(tid, brandName, primaryColor, templateKey, allowedDomainsJson, now).run();
+    await db.prepare("INSERT INTO tenant_websites (tenant_id, site_title, template_key, updated_at) VALUES (?, ?, ?, ?)")
+      .bind(tid, brandName, templateKey, now).run();
     if (body.hostname) {
       await db.prepare("INSERT INTO tenant_domains (id, tenant_id, hostname, verification_token, created_at) VALUES (?, ?, ?, ?, ?)")
         .bind(`dom_${slug}`, tid, sanitizeText(body.hostname, 120).toLowerCase(), crypto.randomUUID(), now).run();
@@ -64,15 +86,42 @@ export async function handlePlatformRoute(
   }
 
   if (path === "/api/platform/settings" && method === "GET") {
-    const rows = await db.prepare("SELECT * FROM platform_settings").all();
-    return json({ items: rows.results ?? [] }, 200);
+    const rows = await db.prepare("SELECT key, value_json, updated_at FROM platform_settings").all<{
+      key: string;
+      value_json: string;
+      updated_at: string;
+    }>();
+    const items = rows.results ?? [];
+    const settings: Record<string, unknown> = {};
+    for (const r of items) {
+      if (r.key === "global_platform_settings") {
+        try {
+          Object.assign(settings, JSON.parse(r.value_json || "{}"));
+        } catch {
+          // ignore malformed JSON
+        }
+      } else if (!r.key.startsWith("lab_settings:")) {
+        try {
+          settings[r.key] = JSON.parse(r.value_json || "null");
+        } catch {
+          settings[r.key] = r.value_json;
+        }
+      }
+    }
+    return json({ items, settings }, 200);
   }
 
   if (path === "/api/platform/settings" && method === "PUT") {
-    const body = (await request.json()) as { key?: string; value?: unknown };
+    const body = (await request.json()) as { key?: string; value?: unknown; settings?: Record<string, unknown> };
+    const now = new Date().toISOString();
+    if (body.settings && typeof body.settings === "object") {
+      await db.prepare("INSERT OR REPLACE INTO platform_settings (key, value_json, updated_at) VALUES (?, ?, ?)")
+        .bind("global_platform_settings", JSON.stringify(body.settings), now).run();
+      return json({ updated: true, settings: body.settings }, 200);
+    }
     if (!body.key) throw new HttpError(400, "Setting key required.");
     await db.prepare("INSERT OR REPLACE INTO platform_settings (key, value_json, updated_at) VALUES (?, ?, ?)")
-      .bind(sanitizeText(body.key, 120), JSON.stringify(body.value ?? {}), new Date().toISOString()).run();
+      .bind(sanitizeText(body.key, 120), JSON.stringify(body.value ?? {}), now).run();
     return json({ updated: true, key: body.key }, 200);
   }
 
@@ -81,8 +130,27 @@ export async function handlePlatformRoute(
     return json({ items: rows.results ?? [] }, 200);
   }
 
-  if ((path === "/api/platform/security-events" || path === "/api/platform/jobs") && method === "GET") {
-    return json({ items: [] }, 200);
+  if (path === "/api/platform/security-events" && method === "GET") {
+    const rows = await db.prepare("SELECT * FROM platform_audit_logs ORDER BY created_at DESC LIMIT 100").all();
+    return json({ items: rows.results ?? [] }, 200);
+  }
+
+  if (path === "/api/platform/jobs" && method === "GET") {
+    let delRows: unknown[] = [];
+    let failedEmailRows: unknown[] = [];
+    try {
+      const d = await db.prepare("SELECT * FROM account_deletion_jobs ORDER BY created_at DESC LIMIT 50").all();
+      delRows = d.results ?? [];
+    } catch {
+      delRows = [];
+    }
+    try {
+      const f = await db.prepare("SELECT * FROM email_logs WHERE status = 'failed' ORDER BY created_at DESC LIMIT 50").all();
+      failedEmailRows = f.results ?? [];
+    } catch {
+      failedEmailRows = [];
+    }
+    return json({ items: delRows, account_deletion_jobs: delRows, failed_emails: failedEmailRows }, 200);
   }
 
   const parts = path.slice("/api/platform/tenants/".length).split("/").filter(Boolean);
@@ -143,6 +211,7 @@ export async function handleTenantAdminRoute(
   tenantCtx: TenantContext,
   tdb: TenantScopedDB,
   json: (data: unknown, status?: number) => Response,
+  env: Record<string, string | undefined> = {},
 ): Promise<Response | null> {
   if (!path.startsWith("/api/tenant-admin")) return null;
   if (user.role !== "admin" && !user.is_platform_admin) {
@@ -226,13 +295,41 @@ export async function handleTenantAdminRoute(
   }
 
   if (path === "/api/tenant-admin/audit-logs" && method === "GET") {
-    const items = await tdb.listByTenant("audit_logs", 50);
-    return json({ items }, 200);
+    const url = new URL(request.url);
+    const { limit, cursor } = await parseTimestampPagination(url, tenantCtx.tenantId, "tenant_audit_logs", env, 100, 500);
+    const cursorSql = cursor ? " AND (COALESCE(created_at, ''), id) < (?, ?)" : "";
+    const cursorParams: unknown[] = cursor ? [cursor.ts, cursor.id] : [];
+    const fetched = await tdb.all<Record<string, unknown>>(
+      `SELECT * FROM audit_logs WHERE tenant_id = ?${cursorSql} ORDER BY created_at DESC, id DESC LIMIT ?`,
+      [tenantCtx.tenantId, ...cursorParams, limit + 1],
+    );
+    const hasMore = fetched.length > limit;
+    const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
+    const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
+    const nextCursor =
+      hasMore && lastRow
+        ? await buildTimestampCursor(tenantCtx.tenantId, "tenant_audit_logs", String(lastRow.created_at ?? ""), String(lastRow.id ?? ""), env)
+        : null;
+    return json({ items: pageRows, next_cursor: nextCursor, nextCursor, has_more: hasMore, hasMore, limit }, 200);
   }
 
   if (path === "/api/tenant-admin/email-logs" && method === "GET") {
-    const items = await tdb.listByTenant("email_logs", 50);
-    return json({ items }, 200);
+    const url = new URL(request.url);
+    const { limit, cursor } = await parseTimestampPagination(url, tenantCtx.tenantId, "tenant_email_logs", env, 100, 500);
+    const cursorSql = cursor ? " AND (COALESCE(created_at, ''), id) < (?, ?)" : "";
+    const cursorParams: unknown[] = cursor ? [cursor.ts, cursor.id] : [];
+    const fetched = await tdb.all<Record<string, unknown>>(
+      `SELECT * FROM email_logs WHERE tenant_id = ?${cursorSql} ORDER BY created_at DESC, id DESC LIMIT ?`,
+      [tenantCtx.tenantId, ...cursorParams, limit + 1],
+    );
+    const hasMore = fetched.length > limit;
+    const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
+    const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
+    const nextCursor =
+      hasMore && lastRow
+        ? await buildTimestampCursor(tenantCtx.tenantId, "tenant_email_logs", String(lastRow.created_at ?? ""), String(lastRow.id ?? ""), env)
+        : null;
+    return json({ items: pageRows, next_cursor: nextCursor, nextCursor, has_more: hasMore, hasMore, limit }, 200);
   }
 
   if (path === "/api/tenant-admin/export" && method === "GET") {

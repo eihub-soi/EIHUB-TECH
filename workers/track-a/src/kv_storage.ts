@@ -175,6 +175,7 @@ export async function handleKvDownload(
   tenantCtx: TenantContext,
   tdb: TenantScopedDB,
   kv: KVNamespace | undefined,
+  user?: AuthenticatedUser,
 ): Promise<{ data: ArrayBuffer; mimeType: string; filename: string }> {
   if (!kv) {
     throw new HttpError(503, "KV storage binding not configured.");
@@ -184,9 +185,21 @@ export async function handleKvDownload(
     storage_path: string;
     mime_type: string;
     original_filename: string;
+    uploaded_by_uid?: string;
+    purpose?: string;
   }>("tenant_files", fileId);
   if (!rec) {
     throw new HttpError(404, "File not found.");
+  }
+  if (user && user.role !== "admin" && !user.is_platform_admin) {
+    const isOwner = rec.uploaded_by_uid === user.firebase_uid || rec.uploaded_by_uid === user.id;
+    const isSharedTenantAsset =
+      rec.purpose === "website_asset" ||
+      rec.purpose === "website_logo" ||
+      rec.purpose === "component_image";
+    if (!isOwner && !isSharedTenantAsset) {
+      throw new HttpError(403, "Forbidden: you may only access your own uploaded files.");
+    }
   }
 
   const prefix = tenantKvPrefix(tenantCtx.tenantId);

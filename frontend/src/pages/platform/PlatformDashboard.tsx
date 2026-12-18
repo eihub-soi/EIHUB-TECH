@@ -66,6 +66,7 @@ export const PlatformDashboard: React.FC = () => {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<TenantRow | null>(null);
   const [confirmSlug, setConfirmSlug] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [newTenant, setNewTenant] = useState({
     slug: "",
@@ -126,6 +127,8 @@ export const PlatformDashboard: React.FC = () => {
 
   const handleCreateTenant = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
       await apiRequest("/api/platform/tenants", {
         method: "POST",
@@ -161,10 +164,14 @@ export const PlatformDashboard: React.FC = () => {
       loadTenants();
     } catch (err: any) {
       toast.error(err?.message || "Failed to create tenant");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handleLifecycleAction = async (tenantId: string, action: "activate" | "suspend" | "reactivate" | "archive" | "restore") => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
       await apiRequest(`/api/platform/tenants/${tenantId}/${action}`, { method: "POST" });
       toast.success(`Tenant ${action} completed.`);
@@ -176,11 +183,14 @@ export const PlatformDashboard: React.FC = () => {
       }
     } catch (err: any) {
       toast.error(err?.message || `Failed to ${action} tenant`);
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const handlePermanentDelete = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || isSubmitting) return;
+    setIsSubmitting(true);
     try {
       await apiRequest(`/api/platform/tenants/${deleteTarget.id}?confirm_slug=${encodeURIComponent(confirmSlug)}`, {
         method: "DELETE",
@@ -192,6 +202,8 @@ export const PlatformDashboard: React.FC = () => {
       loadTenants();
     } catch (err: any) {
       toast.error(err?.message || "Failed to delete tenant");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -205,7 +217,8 @@ export const PlatformDashboard: React.FC = () => {
   };
 
   const saveSupportNotes = async () => {
-    if (!selectedTenant?.tenant?.id) return;
+    if (!selectedTenant?.tenant?.id || isSubmitting) return;
+    setIsSubmitting(true);
     try {
       await apiRequest(`/api/platform/tenants/${selectedTenant.tenant.id}`, {
         method: "PATCH",
@@ -215,10 +228,14 @@ export const PlatformDashboard: React.FC = () => {
       loadTenants();
     } catch (err: any) {
       toast.error(err?.message || "Failed to save support notes");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
   const savePlatformSettings = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
       await apiRequest("/api/platform/settings", {
         method: "PUT",
@@ -227,6 +244,8 @@ export const PlatformDashboard: React.FC = () => {
       toast.success("Platform settings updated.");
     } catch (err: any) {
       toast.error(err?.message || "Failed to update settings");
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -426,24 +445,27 @@ export const PlatformDashboard: React.FC = () => {
                       </button>
                       {t.status === "active" && t.id !== "tenant_kgisl_eihub" && (
                         <button
+                          disabled={isSubmitting}
                           onClick={() => handleLifecycleAction(t.id, "suspend")}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-200 bg-amber-50 text-amber-700 font-semibold"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-200 bg-amber-50 text-amber-700 font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           <PauseCircle className="w-3.5 h-3.5" /> Suspend
                         </button>
                       )}
                       {t.status === "suspended" && (
                         <button
+                          disabled={isSubmitting}
                           onClick={() => handleLifecycleAction(t.id, "reactivate")}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 font-semibold"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           <PlayCircle className="w-3.5 h-3.5" /> Reactivate
                         </button>
                       )}
                       {t.status !== "archived" && t.id !== "tenant_kgisl_eihub" && (
                         <button
+                          disabled={isSubmitting}
                           onClick={() => handleLifecycleAction(t.id, "archive")}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 font-semibold"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           <Archive className="w-3.5 h-3.5" /> Archive
                         </button>
@@ -451,8 +473,9 @@ export const PlatformDashboard: React.FC = () => {
                       {t.status === "archived" && (
                         <>
                           <button
+                            disabled={isSubmitting}
                             onClick={() => handleLifecycleAction(t.id, "restore")}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 font-semibold"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-blue-200 bg-blue-50 text-blue-700 font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             <RotateCcw className="w-3.5 h-3.5" /> Restore
                           </button>
@@ -548,9 +571,10 @@ export const PlatformDashboard: React.FC = () => {
           </pre>
           <button
             onClick={savePlatformSettings}
-            className="px-4 py-2 rounded-xl bg-[#0B1F4A] text-white text-xs font-semibold"
+            disabled={isSubmitting}
+            className="px-4 py-2 rounded-xl bg-[#0B1F4A] text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            Save Platform Settings
+            {isSubmitting ? "Saving..." : "Save Platform Settings"}
           </button>
         </div>
       )}
@@ -649,8 +673,8 @@ export const PlatformDashboard: React.FC = () => {
               >
                 Cancel
               </button>
-              <button type="submit" className="px-4 py-2 rounded-xl bg-[#0B1F4A] text-white text-xs font-semibold">
-                Create Tenant
+              <button type="submit" disabled={isSubmitting} className="px-4 py-2 rounded-xl bg-[#0B1F4A] text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed">
+                {isSubmitting ? "Creating..." : "Create Tenant"}
               </button>
             </div>
           </form>
@@ -703,9 +727,10 @@ export const PlatformDashboard: React.FC = () => {
               />
               <button
                 onClick={saveSupportNotes}
-                className="mt-2 px-3.5 py-1.5 rounded-xl bg-[#0B1F4A] text-white font-semibold"
+                disabled={isSubmitting}
+                className="mt-2 px-3.5 py-1.5 rounded-xl bg-[#0B1F4A] text-white font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Save Notes
+                {isSubmitting ? "Saving..." : "Save Notes"}
               </button>
             </div>
           </div>
@@ -731,8 +756,12 @@ export const PlatformDashboard: React.FC = () => {
               <button onClick={() => setDeleteTarget(null)} className="px-3 py-2 rounded-xl border">
                 Cancel
               </button>
-              <button onClick={handlePermanentDelete} className="px-3 py-2 rounded-xl bg-red-600 text-white font-semibold">
-                Permanently Delete
+              <button
+                onClick={handlePermanentDelete}
+                disabled={isSubmitting || confirmSlug.trim() !== deleteTarget.slug}
+                className="px-3 py-2 rounded-xl bg-red-600 text-white font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {isSubmitting ? "Deleting..." : "Permanently Delete"}
               </button>
             </div>
           </div>

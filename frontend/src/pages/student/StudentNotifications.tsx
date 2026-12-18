@@ -30,6 +30,7 @@ export const StudentNotifications: React.FC = () => {
     return unsub;
   }, [user?.id]);
   const [filter, setFilter] = useState<"All" | "Unread">("All");
+  const [isUpdating, setIsUpdating] = useState(false);
 
   const sortedNotifs = [...notifications].sort((a, b) => {
     return (
@@ -43,6 +44,8 @@ export const StudentNotifications: React.FC = () => {
   );
 
   const handleMarkAsRead = async (id: string) => {
+    if (isUpdating) return;
+    setIsUpdating(true);
     try {
       await mockEngine.markNotificationAsRead(id);
       if (user) {
@@ -51,10 +54,14 @@ export const StudentNotifications: React.FC = () => {
       toast.success("Notification marked as read");
     } catch (err: any) {
       toast.error(err?.message || "Failed to update notification in database");
+    } finally {
+      setIsUpdating(false);
     }
   };
 
   const handleMarkAllRead = async () => {
+    if (isUpdating) return;
+    setIsUpdating(true);
     try {
       await mockEngine.markAllNotificationsAsRead();
       if (user) {
@@ -63,6 +70,8 @@ export const StudentNotifications: React.FC = () => {
       toast.success("All notifications marked as read");
     } catch (err: any) {
       toast.error(err?.message || "Failed to mark all notifications as read");
+    } finally {
+      setIsUpdating(false);
     }
   };
 
@@ -106,7 +115,8 @@ export const StudentNotifications: React.FC = () => {
 
           <button
             onClick={handleMarkAllRead}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white hover:bg-[#E6F0FF] text-black hover:text-black text-xs font-semibold border border-[#E5E7EB] transition-all"
+            disabled={isUpdating}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white hover:bg-[#E6F0FF] disabled:opacity-50 disabled:cursor-not-allowed text-black hover:text-black text-xs font-semibold border border-[#E5E7EB] transition-all"
           >
             <Check className="w-4 h-4 text-emerald-900" /> Mark all as read
           </button>
@@ -164,7 +174,8 @@ export const StudentNotifications: React.FC = () => {
               {!n.is_read && (
                 <button
                   onClick={() => handleMarkAsRead(n.id)}
-                  className="px-3 py-1.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-xs border border-[#60A5FA] shrink-0 transition-all"
+                  disabled={isUpdating}
+                  className="px-3 py-1.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-xs border border-[#60A5FA] shrink-0 transition-all"
                 >
                   Mark as read
                 </button>

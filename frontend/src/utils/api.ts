@@ -184,3 +184,46 @@ export const apiRequest = async (
     }
   }
 };
+
+/**
+ * Fetches all pages of a cursor-paginated endpoint (`{ items, next_cursor, has_more }`),
+ * while preserving raw arrays, error objects, and non-paginated payloads verbatim.
+ */
+export const fetchAllPaginated = async (endpoint: string): Promise<any> => {
+  const first = await apiRequest(endpoint);
+  if (Array.isArray(first) || !first || typeof first !== "object" || !Array.isArray(first.items)) {
+    return first;
+  }
+
+  const allItems = [...first.items];
+  const seenCursors = new Set<string>();
+  let current: any = first;
+
+  while (true) {
+    const hasMore = Boolean(current.has_more === true || current.hasMore === true);
+    const nextCursor =
+      typeof current.next_cursor === "string" && current.next_cursor.length > 0
+        ? current.next_cursor
+        : typeof current.nextCursor === "string" && current.nextCursor.length > 0
+          ? current.nextCursor
+          : null;
+
+    if (!hasMore || !nextCursor || seenCursors.has(nextCursor)) {
+      break;
+    }
+    seenCursors.add(nextCursor);
+
+    const sep = endpoint.includes("?") ? "&" : "?";
+    const nextPage = await apiRequest(`${endpoint}${sep}cursor=${encodeURIComponent(nextCursor)}`);
+    if (!nextPage || typeof nextPage !== "object" || !Array.isArray(nextPage.items)) {
+      break;
+    }
+    allItems.push(...nextPage.items);
+    if (nextPage.items.length === 0) {
+      break;
+    }
+    current = nextPage;
+  }
+
+  return { ...first, items: allItems, has_more: false, hasMore: false, next_cursor: null, nextCursor: null };
+};

@@ -6,7 +6,7 @@ import {
   SystemOverviewStats,
   PurchaseOrder,
 } from "../types";
-import { apiRequest } from "../utils/api";
+import { apiRequest, fetchAllPaginated } from "../utils/api";
 import { normalizeListResponse } from "../utils/apiResponse";
 import { auth as firebaseAuth } from "../firebase/client";
 import { generateStudentReceiptPdf } from "../utils/pdfGenerator";
@@ -112,8 +112,8 @@ class MockEngine {
         const [profileRes, compsRes, reqsRes, notifsRes] = await Promise.allSettled([
           apiRequest("/api/profiles"),
           apiRequest("/api/components"),
-          apiRequest("/api/requests"),
-          isAuthedNotif ? apiRequest("/api/notifications") : Promise.resolve(null),
+          fetchAllPaginated("/api/requests"),
+          isAuthedNotif ? fetchAllPaginated("/api/notifications") : Promise.resolve(null),
         ]);
 
         let currentRole = "";
@@ -174,8 +174,8 @@ class MockEngine {
         // Wave 2: Admin-only datasets fetched concurrently
         if (currentRole === "admin" || currentRole === "super_admin") {
           const [poRes, logsRes] = await Promise.allSettled([
-            apiRequest("/api/purchase-orders"),
-            apiRequest("/api/activity-logs"),
+            fetchAllPaginated("/api/purchase-orders"),
+            fetchAllPaginated("/api/activity-logs"),
           ]);
           if (poRes.status === "fulfilled") {
             const purchases = normalizeListResponse(poRes.value);
@@ -492,7 +492,7 @@ class MockEngine {
     if (statusFilter && statusFilter !== "all") params.set("status", statusFilter);
     if (search.trim()) params.set("search", search.trim());
     const qs = params.toString();
-    const res = await apiRequest(`/api/return-requests${qs ? `?${qs}` : ""}`);
+    const res = await fetchAllPaginated(`/api/return-requests${qs ? `?${qs}` : ""}`);
     const list = normalizeListResponse<BorrowRequest>(res);
     return list ?? [];
   }

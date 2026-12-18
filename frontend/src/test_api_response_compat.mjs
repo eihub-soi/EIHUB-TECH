@@ -92,7 +92,7 @@ const stubPlugin = {
     build.onResolve({ filter: /^\.\.\/firebase\/client$/ }, () => ({ path: "stub-fb", namespace: "ns" }));
     build.onResolve({ filter: /^\.\.\/utils\/pdfGenerator$/ }, () => ({ path: "stub-pdf", namespace: "ns" }));
     build.onLoad({ filter: /^stub-api$/, namespace: "ns" }, () => ({
-      contents: `export const apiRequest = (...args) => globalThis.__gate9iStubApi(...args);`,
+      contents: `export const apiRequest = (...args) => globalThis.__gate9iStubApi(...args);\nexport const fetchAllPaginated = (...args) => globalThis.__gate9iStubApi(...args);`,
       loader: "js",
     }));
     build.onLoad({ filter: /^stub-fb$/, namespace: "ns" }, () => ({

@@ -1,7 +1,7 @@
 /**
  * Vercel Routing Middleware (Repository Root) for EI HUB TECH (Zero-Cost Hobby Compatible).
  * Signs the incoming customer hostname using EDGE_TENANT_SIGNING_KEY before
- * proxying /api/* requests to Render, failing closed if signing configuration is absent.
+ * proxying /api/* requests to the Cloudflare Production Worker, failing closed if signing configuration is absent.
  */
 export const config = {
   matcher: ["/api/:path*"],
@@ -71,11 +71,15 @@ export default async function middleware(request: Request): Promise<Response> {
   const isPreview =
     vercelEnv === "preview" ||
     (process.env.ENVIRONMENT || "").trim().toLowerCase() === "preview";
-  const rawBackendUrl = (process.env.RENDER_BACKEND_URL || "").trim();
+  const rawBackendUrl = (
+    process.env.WORKER_BACKEND_URL ||
+    process.env.RENDER_BACKEND_URL ||
+    ""
+  ).trim();
 
   if (isPreview && !rawBackendUrl) {
     return new Response(
-      JSON.stringify({ detail: "Preview RENDER_BACKEND_URL is not configured (fail closed)." }),
+      JSON.stringify({ detail: "Preview WORKER_BACKEND_URL is not configured (fail closed)." }),
       {
         status: 503,
         headers: { "content-type": "application/json" },
@@ -84,12 +88,15 @@ export default async function middleware(request: Request): Promise<Response> {
   }
 
   const candidateOrigin = (
-    rawBackendUrl || (vercelEnv === "production" ? "https://eihub-tech.onrender.com" : "")
+    rawBackendUrl ||
+    (vercelEnv === "production"
+      ? "https://eihub-track-a-worker-production.eihubsoi.workers.dev"
+      : "")
   ).replace(/\/+$/, "");
 
   if (!candidateOrigin) {
     return new Response(
-      JSON.stringify({ detail: "RENDER_BACKEND_URL is not configured." }),
+      JSON.stringify({ detail: "WORKER_BACKEND_URL is not configured." }),
       {
         status: 503,
         headers: { "content-type": "application/json" },
@@ -102,7 +109,7 @@ export default async function middleware(request: Request): Promise<Response> {
     parsedBackend = new URL(candidateOrigin);
   } catch {
     return new Response(
-      JSON.stringify({ detail: "Invalid RENDER_BACKEND_URL configuration." }),
+      JSON.stringify({ detail: "Invalid WORKER_BACKEND_URL configuration." }),
       {
         status: 503,
         headers: { "content-type": "application/json" },
@@ -114,7 +121,7 @@ export default async function middleware(request: Request): Promise<Response> {
     parsedBackend.hostname === "localhost" || parsedBackend.hostname === "127.0.0.1";
   if (parsedBackend.protocol !== "https:" && !(parsedBackend.protocol === "http:" && isLocalBackend)) {
     return new Response(
-      JSON.stringify({ detail: "Unsafe RENDER_BACKEND_URL protocol rejected." }),
+      JSON.stringify({ detail: "Unsafe WORKER_BACKEND_URL protocol rejected." }),
       {
         status: 503,
         headers: { "content-type": "application/json" },
@@ -122,7 +129,12 @@ export default async function middleware(request: Request): Promise<Response> {
     );
   }
 
-  if (isPreview && parsedBackend.hostname.toLowerCase() === "eihub-tech.onrender.com") {
+  const backendHost = parsedBackend.hostname.toLowerCase();
+  if (
+    isPreview &&
+    (backendHost === "eihub-track-a-worker-production.eihubsoi.workers.dev" ||
+      backendHost === "eihub-tech.onrender.com")
+  ) {
     return new Response(
       JSON.stringify({ detail: "Preview deployments cannot route to the production backend." }),
       {

@@ -37,8 +37,16 @@ import {
 } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
-  const { switchRole, loginWithEmail, loginWithGoogle } = useAuth();
+  const { user, role, isLoading: authLoading, switchRole, loginWithEmail } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!authLoading && user) {
+      if (role === 'student') navigate('/student/dashboard', { replace: true });
+      else if (role === 'faculty') navigate('/faculty/dashboard', { replace: true });
+      else if (role === 'admin') navigate('/admin/dashboard', { replace: true });
+    }
+  }, [authLoading, user, role, navigate]);
 
   // Mode: 'login' or 'register'
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
@@ -51,7 +59,6 @@ export const LoginPage: React.FC = () => {
 
   const isLoginEmailInvalid = !validateEmail(email).isValid;
   const [isLoading, setIsLoading] = useState(false);
-  const [googleError, setGoogleError] = useState('');
   const [loginError, setLoginError] = useState('');
 
   // Student Registration Form State
@@ -106,6 +113,7 @@ export const LoginPage: React.FC = () => {
     regPassword !== regConfirmPassword ||
     regPhone.length !== 10 ||
     regRegisterNumber.trim().length < 4 ||
+    !regRollNumber.trim() ||
     /[A-Z]/.test(regUsername);
 
   const showPasswordMismatch = regConfirmPassword.length > 0 && regPassword !== regConfirmPassword;
@@ -146,7 +154,6 @@ export const LoginPage: React.FC = () => {
   // Clear credentials when switching login tabs
   const handleTabChange = (role: UserRole) => {
     setActiveTab(role);
-    setGoogleError('');
     setLoginError('');
     setEmail('');
     setPassword('');
@@ -198,28 +205,6 @@ export const LoginPage: React.FC = () => {
         setLoginError(err.message);
       } else {
         setLoginError("Invalid ID/password");
-      }
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleGoogleSignIn = async () => {
-    setIsLoading(true);
-    setGoogleError('');
-    try {
-      const targetRole = authMode === 'login' ? activeTab : 'student';
-      await loginWithGoogle(targetRole);
-      toast.success(`Successfully authenticated via Google as ${targetRole.toUpperCase()}!`);
-      if (targetRole === 'student') navigate('/student/dashboard');
-      else if (targetRole === 'faculty') navigate('/faculty/dashboard');
-      else navigate('/admin/dashboard');
-    } catch (err: any) {
-      if (err.message?.includes('use only @kgkite.ac.in') || err.message?.includes('uppercase') || err.message?.includes('Email ID must contain only lowercase letters')) {
-        toast.error(err.message);
-        setGoogleError(err.message);
-      } else {
-        toast.error('Google Sign-In failed. Please try again.');
       }
     } finally {
       setIsLoading(false);
@@ -586,7 +571,6 @@ export const LoginPage: React.FC = () => {
                           onChange={(e) => {
                             const val = e.target.value;
                             setEmail(val);
-                            setGoogleError('');
                             const emailValidation = validateEmail(val);
                             if (!emailValidation.isValid) {
                               setLoginError(emailValidation.error);
@@ -754,7 +738,6 @@ export const LoginPage: React.FC = () => {
                             } else {
                               setRegEmailError('');
                             }
-                            setGoogleError('');
                           }}
                           onBlur={(e) => {
                             const val = e.target.value;

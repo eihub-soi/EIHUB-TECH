@@ -50,7 +50,6 @@ const NAV_BY_ROLE: Record<"student" | "faculty" | "admin", NavItem[]> = {
     { to: "/faculty/return-approvals", label: "Return Approvals", icon: RotateCcw, badgeKey: "pendingReturns" },
     { to: "/faculty/approval-history", label: "Approval History", icon: History },
     { to: "/faculty/inventory", label: "Inventory", icon: Boxes },
-    { to: "/faculty/purchases", label: "Stock Purchases", icon: ShoppingBag },
     { to: "/faculty/reports", label: "Reports", icon: FileText },
     { to: "/faculty/settings", label: "Settings", icon: Settings },
     { to: "/faculty/profile", label: "Profile", icon: User },

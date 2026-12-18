@@ -17,6 +17,10 @@ for (const sqlFile of [
   "migrations/0001_track_a_local_schema.sql",
   "migrations/0002_track_a_synthetic_seed.sql",
   "migrations/0003_local_account_deletion_columns.sql",
+  "migrations/0004_multi_item_requests_partial_returns.sql",
+  "migrations/0005_dashboard_performance_indexes.sql",
+  "migrations/0006_departments_and_academic_years.sql",
+  "migrations/0007_schema_parity_and_indexes.sql",
 ]) {
   const res = spawnSync("node", [wranglerBin, "d1", "execute", "DB", "--local", `--file=${sqlFile}`], {
     cwd,

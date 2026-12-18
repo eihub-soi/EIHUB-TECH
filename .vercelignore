@@ -12,8 +12,11 @@ frontend/dev-dist
 frontend/eng.traineddata
 dist
 dev-dist
+api
+backend
 backend/.venv
 backend/__pycache__
+requirements.txt
 **/__pycache__
 experiments
 workers

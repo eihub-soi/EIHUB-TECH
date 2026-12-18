@@ -5,14 +5,21 @@ import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.ts";
 import { clearJwksCache } from "../src/auth.ts";
 
-const SCHEMA_PATH = "D:/EI-HUB-SECURE/backups/ei-hub-soi_pre_cutover_20261210_112701.sql";
 const SIGNING_KEY = "dev-req-na-hmac-key-00000000000000000000";
 const PROJECT_ID = "synthetic-track-a-dev";
 const HOST = "staging-eihub.test";
 const OTHER_HOST = "other.local";
 
 const db = new DatabaseSync(":memory:");
-db.exec(fs.readFileSync(SCHEMA_PATH, "utf8"));
+for (const mig of [
+  "../migrations/0001_track_a_local_schema.sql",
+  "../migrations/0003_local_account_deletion_columns.sql",
+  "../migrations/0004_multi_item_requests_partial_returns.sql",
+  "../migrations/0006_departments_and_academic_years.sql",
+  "../migrations/0007_schema_parity_and_indexes.sql",
+]) {
+  db.exec(fs.readFileSync(new URL(mig, import.meta.url), "utf8"));
+}
 
 const tsIso = "2026-01-01T00:00:00Z";
 db.prepare("INSERT OR IGNORE INTO tenants (id, slug, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").run(
@@ -51,6 +58,11 @@ db.prepare(
 
 function wrapD1(sqliteDb) {
   return {
+    async batch(stmts) {
+      const out = [];
+      for (const s of stmts) out.push(await s.run());
+      return out;
+    },
     prepare(sql) {
       const stmt = sqliteDb.prepare(sql);
       return {

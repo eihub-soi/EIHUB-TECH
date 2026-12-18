@@ -80,7 +80,17 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
 
           <button
             type="button"
-            onClick={() => navigate("/")}
+            onClick={() => {
+              if (!user) {
+                navigate("/");
+              } else if (role === "student") {
+                navigate("/student/dashboard");
+              } else if (role === "faculty") {
+                navigate("/faculty/dashboard");
+              } else {
+                navigate("/admin/dashboard");
+              }
+            }}
             className="flex items-center gap-2.5 text-left shrink-0 min-w-0"
           >
             <img
