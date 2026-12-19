@@ -39,7 +39,6 @@ const formatPurposeForPdf = (purposeStr: string): string => {
 export const generateStudentReceiptPdf = async (
   request: BorrowRequest,
   download: boolean = true,
-  dateRangeText: string = "All Time (First to Latest)",
 ) => {
   const doc = new jsPDF({
     orientation: "portrait",
@@ -48,107 +47,86 @@ export const generateStudentReceiptPdf = async (
   });
 
   const primaryNavy: [number, number, number] = [11, 31, 74]; // #0B1F4A
-  const gold = [249, 180, 45]; // #F9B42D (Orange/Gold)
+  const textPrimary: [number, number, number] = [17, 24, 39]; // #111827
+  const textMuted: [number, number, number] = [75, 85, 101]; // #4B5565
+  const borderHairline: [number, number, number] = [226, 232, 240]; // #E2E8F0
 
-  // Receipt Summary Card Box (Light grey-blue tint with soft border)
-  doc.setDrawColor(226, 232, 240); // Soft gray border (#E2E8F0)
-  doc.setFillColor(248, 250, 252); // Light background (#F8FAFC)
-  doc.roundedRect(14, 55, 182, 40, 4, 4, "FD");
-
-  // Vertical card column divider
-  doc.setDrawColor(226, 232, 240);
-  doc.setLineWidth(0.5);
-  doc.line(105, 58, 105, 92);
-
-  // Left Column Document Circular Icon
+  // Receipt Summary Card Box
+  doc.setDrawColor(borderHairline[0], borderHairline[1], borderHairline[2]);
   doc.setFillColor(248, 250, 252);
-  doc.setDrawColor(29, 78, 216); // Blue outline
-  doc.setLineWidth(0.5);
-  doc.circle(24, 75, 5.5, "FD");
-  // Draw simplified document icon inside
-  doc.setDrawColor(29, 78, 216);
+  doc.roundedRect(14, 54, 182, 38, 3, 3, "FD");
+
+  // Vertical card divider
   doc.setLineWidth(0.4);
-  doc.rect(21.8, 72.2, 4.4, 5.6, "D"); // Document border
-  doc.line(23, 74.2, 25, 74.2);
-  doc.line(23, 75.7, 25, 75.7);
-  doc.line(23, 77.2, 24.5, 77.2);
+  doc.line(105, 58, 105, 88);
 
-  // Right Column User Circular Icon
-  doc.setFillColor(248, 250, 252);
-  doc.setDrawColor(29, 78, 216);
-  doc.setLineWidth(0.5);
-  doc.circle(114, 75, 5.5, "FD");
-  // Draw simplified user icon inside
-  doc.circle(114, 72.5, 1.8, "D"); // Head
-  doc.ellipse(114, 77.5, 3.0, 1.6, "D"); // Body/Shoulders
-
-  // Card Content Values and Labels
-  doc.setFontSize(9.5);
+  doc.setFontSize(8.5);
 
   // Left Column fields
   doc.setFont("helvetica", "normal");
-  doc.setTextColor(71, 85, 105); // Slate 500
-  doc.text("Transaction Reference:", 35, 62);
-  doc.text("Issue Date:", 35, 69);
-  doc.text("Approved Date:", 35, 76);
-  doc.text("Expected Return Date:", 35, 83);
+  doc.setTextColor(textMuted[0], textMuted[1], textMuted[2]);
+  doc.text("Transaction Reference", 18, 61);
+  doc.text("Issue Date", 18, 68);
+  doc.text("Approved Date", 18, 75);
+  doc.text("Expected Return", 18, 82);
 
   doc.setFont("helvetica", "bold");
-  doc.setTextColor(15, 23, 42); // Slate 900
-  doc.text(request.request_code.toUpperCase(), 75, 62);
-
-  doc.setFont("helvetica", "bold");
-  doc.text(formatDateOnly(request.requested_at), 75, 69);
-  doc.text(
-    request.approved_at ? formatDateOnly(request.approved_at) : "N/A",
-    75,
-    76,
-  );
-  doc.text(formatDateOnly(request.expected_return_at), 75, 83);
+  doc.setTextColor(textPrimary[0], textPrimary[1], textPrimary[2]);
+  doc.text((request.request_code || request.id).toUpperCase(), 56, 61, { maxWidth: 45 });
+  doc.text(request.requested_at ? formatDateOnly(request.requested_at) : "N/A", 56, 68);
+  doc.text(request.approved_at ? formatDateOnly(request.approved_at) : "N/A", 56, 75);
+  doc.text(request.expected_return_at ? formatDateOnly(request.expected_return_at) : "N/A", 56, 82);
 
   // Right Column fields
   doc.setFont("helvetica", "normal");
-  doc.setTextColor(71, 85, 105); // Slate 500
-  doc.text("Student Name:", 125, 62);
-  doc.text("Register No:", 125, 69);
-  doc.text("Department:", 125, 76);
-  doc.text("Issued By:", 125, 83);
+  doc.setTextColor(textMuted[0], textMuted[1], textMuted[2]);
+  doc.text("Student Name", 110, 61);
+  doc.text("Register No", 110, 68);
+  doc.text("Department", 110, 75);
+  doc.text("Issued By", 110, 82);
 
   doc.setFont("helvetica", "bold");
-  doc.setTextColor(15, 23, 42); // Slate 900
-  doc.text(request.student_name || "N/A", 152, 62);
+  doc.setTextColor(textPrimary[0], textPrimary[1], textPrimary[2]);
+  doc.text(request.student_name || "N/A", 136, 61, { maxWidth: 56 });
+  doc.text(request.student_register_no || "N/A", 136, 68, { maxWidth: 56 });
+  doc.text(request.student_department || "N/A", 136, 75, { maxWidth: 56 });
+  doc.text(request.approved_by_name || "Pending Approval", 136, 82, { maxWidth: 56 });
 
-  doc.setFont("helvetica", "bold");
-  doc.text(request.student_register_no || "N/A", 152, 69);
-  doc.text(request.student_department || "N/A", 152, 76);
-  doc.text(request.approved_by_name || "Pending Approval", 152, 83);
-
-  // Title text replacing the old right-aligned title
+  // Title
   doc.setTextColor(primaryNavy[0], primaryNavy[1], primaryNavy[2]);
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(14);
-  doc.text("OFFICIAL COMPONENT TRANSACTION RECEIPT", 105, 50, {
-    align: "center",
-  });
+  doc.setFontSize(13);
+  doc.text("Component Transaction Receipt", 14, 49);
 
-  // Items Table
+  // Items Table (supports multi-item & single-item requests)
   const formattedPurpose = formatPurposeForPdf(request.purpose);
+  const receiptRows =
+    Array.isArray(request.items) && request.items.length > 0
+      ? request.items.map((item) => [
+          item.component_id || "—",
+          item.component_name || "N/A",
+          item.component_category || "Others",
+          String(item.approved_qty || item.requested_qty || 1),
+          formattedPurpose,
+          (item.status || request.status).toUpperCase(),
+        ])
+      : [
+          [
+            request.component_sku || request.component_id || "—",
+            request.component_name || "N/A",
+            request.component_category || "Others",
+            String(request.quantity ?? 1),
+            formattedPurpose,
+            request.status.toUpperCase(),
+          ],
+        ];
 
   autoTable(doc, {
-    startY: 102,
+    startY: 98,
     head: [
       ["Item SKU", "Component Name", "Category", "Qty", "Purpose", "Status"],
     ],
-    body: [
-      [
-        request.component_id,
-        request.component_name || "N/A",
-        request.component_category || "Others",
-        request.quantity.toString(),
-        formattedPurpose,
-        request.status.toUpperCase(),
-      ],
-    ],
+    body: receiptRows,
     margin: { left: 14, right: 14, top: 48 },
     theme: "grid",
     styles: {
@@ -248,14 +226,14 @@ export const generateStudentReceiptPdf = async (
     doc.addImage(pdfBannerBase64, "JPEG", 10, 5, 190, 36);
 
     // Footer line
-    doc.setDrawColor(11, 31, 74); // Navy line
-    doc.setLineWidth(0.8);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.5);
     doc.line(14, 280, 196, 280);
 
-    doc.setFontSize(8.5);
-    doc.setTextColor(148, 163, 184); // Slate 400
+    doc.setFontSize(8);
+    doc.setTextColor(148, 163, 184);
     doc.setFont("helvetica", "normal");
-    doc.text("Generated via EI HUB Enterprise SaaS Platform", 14, 285);
+    doc.text("EI HUB • School of Innovation • KGISL Institute of Technology", 14, 285);
     doc.text(`Page ${i} of ${totalPages}`, 196, 285, { align: "right" });
   }
 
@@ -334,10 +312,11 @@ export const generateEnterpriseReportPdf = (
     doc.addImage(pdfBannerBase64, "JPEG", MARGIN_LEFT, 5, TABLE_WIDTH, 35);
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7.2);
-    doc.setTextColor(100, 116, 139);
-    const clippedMeta =
-      metaLine.length > 135 ? `${metaLine.slice(0, 132)}...` : metaLine;
-    doc.text(clippedMeta, MARGIN_LEFT, 45.5);
+    doc.setTextColor(75, 85, 101);
+    const metaTop = `Report: ${reportType}  ·  Generated: ${dateStr} ${timeStr}  ·  By: ${byStr}`;
+    const metaBottom = `Range: ${dateRangeText}  ·  Filters: ${filterStr}`;
+    doc.text(metaTop, MARGIN_LEFT, 44);
+    doc.text(metaBottom.length > 130 ? `${metaBottom.slice(0, 127)}...` : metaBottom, MARGIN_LEFT, 48);
   };
 
   const addNewSectionPage = () => {
@@ -349,20 +328,19 @@ export const generateEnterpriseReportPdf = (
 
   const getAutoTableStyles = (headColor: [number, number, number]) => ({
     theme: "grid" as const,
-    margin: { top: 50, left: MARGIN_LEFT, right: MARGIN_RIGHT, bottom: 22 },
+    margin: { top: 52, left: MARGIN_LEFT, right: MARGIN_RIGHT, bottom: 22 },
     didDrawPage: (data: any) => {
-      // Ensure continuation pages created by autoTable also receive the institutional header
       if (data.pageNumber > 1) {
         drawPageHeader(data.pageNumber);
       }
     },
     styles: {
       fontSize: 7.5,
-      cellPadding: { top: 1.2, right: 1.3, bottom: 1.2, left: 1.3 },
+      cellPadding: { top: 1.4, right: 1.4, bottom: 1.4, left: 1.4 },
       valign: "middle" as const,
       textColor: black,
       lineColor: [203, 213, 225] as [number, number, number],
-      lineWidth: 0.15,
+      lineWidth: 0.2,
       overflow: "linebreak" as const,
     },
     headStyles: {
@@ -372,14 +350,14 @@ export const generateEnterpriseReportPdf = (
       halign: "center" as const,
       valign: "middle" as const,
       fontSize: 7.3,
-      cellPadding: { top: 1.5, right: 1.1, bottom: 1.5, left: 1.1 },
+      cellPadding: { top: 1.6, right: 1.2, bottom: 1.6, left: 1.2 },
     },
   });
 
   // SECTION 1: Inventory Overview
   drawPageHeader(1);
 
-  const startY = 50;
+  const startY = 53;
   const cardH = 14.5;
   const gapY = 4;
   const kpis = [
@@ -471,11 +449,11 @@ export const generateEnterpriseReportPdf = (
   // SECTION 2: Borrow Transaction History
   addNewSectionPage();
   doc.setFillColor(59, 130, 246);
-  doc.roundedRect(MARGIN_LEFT, 50, 4, 4, 0.5, 0.5, "F");
+  doc.roundedRect(MARGIN_LEFT, 52, 3.5, 3.5, 0.5, 0.5, "F");
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(11);
   doc.setFont("helvetica", "bold");
-  doc.text("Borrow Transaction History", MARGIN_LEFT + 6, 53.5);
+  doc.text("Borrow Transaction History", MARGIN_LEFT + 5.5, 55.2);
 
   let borrowRows: any[] = analytics.borrowTransactions.map((r) => [
     r.txId,
@@ -498,7 +476,7 @@ export const generateEnterpriseReportPdf = (
 
   const t2Widths = normalizeWidths([34, 38, 54, 52, 42, 28, 60, 42, 22, 54, 44, 44, 46].map((w) => w / PT_TO_MM), TABLE_WIDTH);
   autoTable(doc, {
-    startY: 57,
+    startY: 59,
     head: [["Tx ID", "Req ID", "Date & Time", "Student", "Roll No", "Dept", "Component", "SKU", "Qty", "Purpose", "Faculty", "Status", "Remarks"]],
     body: borrowRows,
     ...getAutoTableStyles([29, 78, 216]),
@@ -522,11 +500,11 @@ export const generateEnterpriseReportPdf = (
   // SECTION 3: Return Transaction History
   addNewSectionPage();
   doc.setFillColor(16, 185, 129);
-  doc.roundedRect(MARGIN_LEFT, 50, 4, 4, 0.5, 0.5, "F");
+  doc.roundedRect(MARGIN_LEFT, 52, 3.5, 3.5, 0.5, 0.5, "F");
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(11);
   doc.setFont("helvetica", "bold");
-  doc.text("Return Transaction History", MARGIN_LEFT + 6, 53.5);
+  doc.text("Return Transaction History", MARGIN_LEFT + 5.5, 55.2);
 
   let returnRows: any[] = analytics.returnTransactions.map((r) => [
     r.txId,
@@ -546,7 +524,7 @@ export const generateEnterpriseReportPdf = (
 
   const t3Widths = normalizeWidths([38, 42, 54, 54, 56, 72, 24, 56, 54, 54].map((w) => w / PT_TO_MM), TABLE_WIDTH);
   autoTable(doc, {
-    startY: 57,
+    startY: 59,
     head: [["Tx ID", "Req ID", "Returned Date", "Borrowed Date", "Student", "Component", "Qty", "Condition", "Verified By", "Remarks"]],
     body: returnRows,
     ...getAutoTableStyles([16, 163, 74]),
@@ -567,11 +545,11 @@ export const generateEnterpriseReportPdf = (
   // SECTION 4: Component Request History
   addNewSectionPage();
   doc.setFillColor(139, 92, 246);
-  doc.roundedRect(MARGIN_LEFT, 50, 4, 4, 0.5, 0.5, "F");
+  doc.roundedRect(MARGIN_LEFT, 52, 3.5, 3.5, 0.5, 0.5, "F");
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(11);
   doc.setFont("helvetica", "bold");
-  doc.text("Component Request History", MARGIN_LEFT + 6, 53.5);
+  doc.text("Component Request History", MARGIN_LEFT + 5.5, 55.2);
 
   let requestRows: any[] = analytics.requestHistory.map((r) => [
     r.requestId,
@@ -591,7 +569,7 @@ export const generateEnterpriseReportPdf = (
 
   const t4Widths = normalizeWidths([44, 58, 52, 72, 24, 62, 54, 54, 48, 50].map((w) => w / PT_TO_MM), TABLE_WIDTH);
   autoTable(doc, {
-    startY: 57,
+    startY: 59,
     head: [["Request ID", "Student", "Roll Number", "Component", "Qty", "Purpose", "Requested Date", "Approved By", "Status", "Remarks"]],
     body: requestRows,
     ...getAutoTableStyles([124, 58, 237]),
@@ -735,13 +713,13 @@ export const generateEnterpriseReportPdf = (
   // SECTION 5: Charts & Analytics (Overview)
   addNewSectionPage();
   doc.setFillColor(6, 182, 212);
-  doc.roundedRect(MARGIN_LEFT, 50, 4, 4, 0.5, 0.5, "F");
+  doc.roundedRect(MARGIN_LEFT, 52, 3.5, 3.5, 0.5, 0.5, "F");
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(11);
   doc.setFont("helvetica", "bold");
-  doc.text("Charts & Analytics (Overview)", MARGIN_LEFT + 6, 53.5);
+  doc.text("Charts & Analytics (Overview)", MARGIN_LEFT + 5.5, 55.2);
 
-  const chartStartY = 60;
+  const chartStartY = 62;
   const col2X = MARGIN_LEFT + chartW + 6;
   drawHorizontalBarChart("Component Distribution (Top Categories)", MARGIN_LEFT, chartStartY, analytics.charts.componentDistribution, [124, 58, 237]);
   drawHorizontalBarChart("Active Loans vs Completed Returns", col2X, chartStartY, analytics.charts.activeVsReturned, [6, 182, 212]);
@@ -753,25 +731,25 @@ export const generateEnterpriseReportPdf = (
   // SECTION 6: Charts & Analytics (Details)
   addNewSectionPage();
   doc.setFillColor(6, 182, 212);
-  doc.roundedRect(MARGIN_LEFT, 50, 4, 4, 0.5, 0.5, "F");
+  doc.roundedRect(MARGIN_LEFT, 52, 3.5, 3.5, 0.5, 0.5, "F");
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(11);
   doc.setFont("helvetica", "bold");
-  doc.text("Charts & Analytics (Details)", MARGIN_LEFT + 6, 53.5);
+  doc.text("Charts & Analytics (Details)", MARGIN_LEFT + 5.5, 55.2);
 
   drawHorizontalBarChart("Least Borrowed Components", MARGIN_LEFT, chartStartY, analytics.charts.leastBorrowed, [100, 116, 139]);
   drawHorizontalBarChart("Low Stock Level Warnings (Units)", col2X, chartStartY, analytics.charts.lowStockWarnings, [220, 38, 38]);
   drawLineChart("Inventory Item Growth Curve", MARGIN_LEFT, chartStartY + chartH + 10, analytics.charts.inventoryGrowth, [16, 185, 129]);
-  drawLineChart("Daily Transactions (Last 7 Days)", col2X, chartStartY + chartH + 10, analytics.charts.dailyTransactions7d, [219, 39, 119]);
+  drawLineChart("Daily Transactions (Last 7 Days)", col2X, chartStartY + chartH + 10, analytics.charts.dailyTransactions7d, [236, 72, 153]);
 
   // SECTION 7: Institutional Report Summary & Authorization
   addNewSectionPage();
   doc.setFillColor(99, 102, 241);
-  doc.roundedRect(MARGIN_LEFT, 50, 4, 4, 0.5, 0.5, "F");
+  doc.roundedRect(MARGIN_LEFT, 52, 3.5, 3.5, 0.5, 0.5, "F");
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(11);
   doc.setFont("helvetica", "bold");
-  doc.text("Institutional Report Summary & Authorization", MARGIN_LEFT + 6, 53.5);
+  doc.text("Institutional Report Summary & Authorization", MARGIN_LEFT + 5.5, 55.2);
 
   doc.setFillColor(248, 250, 252);
   doc.setDrawColor(226, 232, 240);
