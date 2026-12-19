@@ -4,7 +4,6 @@ import { useAuth } from "../../contexts/AuthContext";
 import { mockEngine } from "../../services/mockEngine";
 import { StatCard } from "../../components/common/StatCard";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
-import { ReturnRequestsPanel } from "../../components/common/ReturnRequestsPanel";
 import { BorrowRequest } from "../../types";
 import { toast } from "sonner";
 import {
@@ -432,14 +431,6 @@ export const FacultyDashboard: React.FC = () => {
           </div>
         </div>
       </div>
-
-      {/* Live Student Return Requests Queue */}
-      <ReturnRequestsPanel
-        mode="faculty"
-        title="Student Return Requests"
-        subtitle="Review student hardware return submissions, inspect condition, and restore stock"
-        compactHeader
-      />
 
       <ConfirmDialog
         isOpen={confirmAction !== null}

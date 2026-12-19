@@ -54,6 +54,9 @@ const ApprovalHistory = lazy(() =>
 const InventoryManagement = lazy(() =>
   import("../pages/faculty/InventoryManagement").then((m) => ({ default: m.InventoryManagement }))
 );
+const OutstandingComponents = lazy(() =>
+  import("../pages/faculty/OutstandingComponents").then((m) => ({ default: m.OutstandingComponents }))
+);
 const PurchaseOrders = lazy(() =>
   import("../pages/faculty/PurchaseOrders").then((m) => ({ default: m.PurchaseOrders }))
 );
@@ -152,6 +155,7 @@ export const AppRoutes: React.FC = () => {
           <Route path="return-approvals" element={<ReturnApprovals />} />
           <Route path="approval-history" element={<ApprovalHistory />} />
           <Route path="inventory" element={<InventoryManagement />} />
+          <Route path="outstanding" element={<OutstandingComponents />} />
           <Route path="purchases" element={<Navigate to="/faculty/dashboard" replace />} />
           <Route path="reports" element={<ReportsAnalytics />} />
           <Route path="reports/email" element={<EmailSendingPage />} />
@@ -176,6 +180,7 @@ export const AppRoutes: React.FC = () => {
           <Route path="return-approvals" element={<ReturnApprovals />} />
           <Route path="approval-history" element={<ApprovalHistory />} />
           <Route path="inventory" element={<InventoryManagement />} />
+          <Route path="outstanding" element={<OutstandingComponents />} />
           <Route path="purchases" element={<PurchaseOrders />} />
           <Route path="reports" element={<ReportsAnalytics />} />
           <Route path="reports/email" element={<EmailSendingPage />} />

@@ -5,7 +5,6 @@ import { formatTimeOnly } from "../../utils/timestamp";
 import { mockEngine } from "../../services/mockEngine";
 import { normalizeSystemOverviewResponse } from "../../utils/apiResponse";
 import { StatCard } from "../../components/common/StatCard";
-import { ReturnRequestsPanel } from "../../components/common/ReturnRequestsPanel";
 import {
   LineChart,
   Line,
@@ -424,14 +423,6 @@ export const AdminDashboard: React.FC = () => {
 
         </div>
       </div>
-
-      {/* Live Student Return Requests Queue */}
-      <ReturnRequestsPanel
-        mode="admin"
-        title="Student Return Requests"
-        subtitle="View all student-submitted return requests across the institution, filter by status, review remarks, and verify restocking"
-        compactHeader
-      />
     </div>
   );
 };

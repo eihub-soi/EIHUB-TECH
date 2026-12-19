@@ -120,7 +120,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
           className="hidden md:flex items-center gap-2.5 px-3.5 py-2 rounded-lg bg-[#F6F7F9] border border-[#111827]/10 text-[#6B7280] hover:text-[#111827] hover:border-[#111827]/20 transition-colors text-xs w-64 lg:w-88"
         >
           <Search className="w-3.5 h-3.5 text-[#6B7280] shrink-0" aria-hidden="true" />
-          <span className="flex-1 text-left truncate">Search components, requests...</span>
+          <span className="flex-1 text-left truncate">Search components...</span>
           <kbd className="px-1.5 py-0.5 rounded bg-white text-[10px] font-mono text-[#4B5565] border border-[#111827]/10">
             Ctrl K
           </kbd>

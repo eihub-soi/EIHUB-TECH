@@ -2,8 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { mockEngine } from "../../services/mockEngine";
-import { parsePurpose } from "../../utils/purposeParser";
-import { Boxes, ClipboardList, Search, X } from "lucide-react";
+import { Boxes, Search, X } from "lucide-react";
 
 interface CommandPaletteProps {
   isOpen: boolean;
@@ -31,7 +30,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
   if (!isOpen) return null;
 
   const components = mockEngine.getComponents();
-  const requests = mockEngine.getRequests();
   const q = query.trim().toLowerCase();
 
   const filteredComponents = components.filter(
@@ -41,15 +39,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
       (c.category && c.category.toLowerCase().includes(q))
   );
 
-  const filteredRequests = requests.filter(
-    (r) =>
-      r.request_code.toLowerCase().includes(q) ||
-      (r.component_name && r.component_name.toLowerCase().includes(q)) ||
-      (r.student_name && r.student_name.toLowerCase().includes(q))
-  );
-
   const browseRoute = role === "student" ? "/student/browse" : role === "admin" ? "/admin/inventory" : "/faculty/inventory";
-  const requestsRoute = role === "student" ? "/student/requests" : role === "admin" ? "/admin/pending-requests" : "/faculty/pending-requests";
 
   return (
     <dialog
@@ -71,8 +61,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
           autoFocus
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search components, SKUs, or request codes..."
-          aria-label="Search components or requests"
+          placeholder="Search components, SKUs, or categories..."
+          aria-label="Search components"
           className="flex-1 bg-transparent text-sm text-[#111827] placeholder:text-[#6B7280] focus:outline-none"
         />
         <button
@@ -89,7 +79,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
         {!q && (
           <div>
             <p className="text-xs font-medium text-[#6B7280] mb-2">Quick Navigation</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 gap-2">
               <button
                 type="button"
                 onClick={() => {
@@ -100,17 +90,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
               >
                 <Boxes className="w-4 h-4 text-[#1D4ED8] shrink-0" aria-hidden="true" />
                 <span>{role === "student" ? "Browse Components" : "Manage Inventory"}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  navigate(requestsRoute);
-                  onClose();
-                }}
-                className="flex items-center gap-2.5 p-2.5 rounded-lg bg-[#F6F7F9] border border-[#111827]/8 hover:border-[#1D4ED8]/40 hover:bg-[#EFF6FF] text-[#111827] text-left font-medium transition-colors"
-              >
-                <ClipboardList className="w-4 h-4 text-[#16A34A] shrink-0" aria-hidden="true" />
-                <span>{role === "student" ? "My Borrow Requests" : "Pending Requests"}</span>
               </button>
             </div>
           </div>
@@ -160,40 +139,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
           </div>
         )}
 
-        {filteredRequests.length > 0 && (
-          <div>
-            <p className="text-xs font-medium text-[#4B5565] mb-2">
-              Requests ({filteredRequests.length})
-            </p>
-            <div className="space-y-1">
-              {filteredRequests.slice(0, 4).map((req) => (
-                <button
-                  type="button"
-                  key={req.id}
-                  onClick={() => {
-                    navigate(requestsRoute);
-                    onClose();
-                  }}
-                  className="w-full flex items-center justify-between p-2.5 rounded-lg hover:bg-[#ECEFF3] border border-transparent hover:border-[#111827]/8 text-left transition-colors"
-                >
-                  <div className="min-w-0">
-                    <p className="font-medium text-[#111827] truncate">
-                      <span className="font-mono text-[#0B1F4A]">{req.request_code}</span> · {req.component_name}
-                    </p>
-                    <p className="text-[11px] text-[#6B7280] truncate">
-                      {req.student_name || "Student"} · {parsePurpose(req.purpose || req.notes)}
-                    </p>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#ECEFF3] text-[#111827] capitalize shrink-0 ml-3">
-                    {req.status}
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {q && filteredComponents.length === 0 && filteredRequests.length === 0 && (
+        {q && filteredComponents.length === 0 && (
           <p className="text-center text-sm text-[#6B7280] py-8">
             No matching results for &ldquo;{query}&rdquo;
           </p>
