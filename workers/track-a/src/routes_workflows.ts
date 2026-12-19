@@ -770,6 +770,8 @@ export async function handleWorkflowRoute(
       institution?: string;
       year_of_study?: string;
       academic_year_id?: string;
+      batch_id?: string;
+      batch_name?: string;
       username?: string;
     };
     const requestedId = body.id ? sanitizeText(body.id, 128) : (body.user_id ? sanitizeText(body.user_id, 128) : "");
@@ -828,6 +830,27 @@ export async function handleWorkflowRoute(
       }
     }
 
+    let resolvedBatchName = body.batch_name ? sanitizeText(body.batch_name, 64) : null;
+    let resolvedBatchId = body.batch_id ? sanitizeText(body.batch_id, 120) : null;
+    if (resolvedBatchId) {
+      const batchRow = await tdb.first<{ id: string; name: string; is_active: number }>(
+        "SELECT id, name, is_active FROM batches WHERE id = ? AND tenant_id = ? LIMIT 1",
+        [resolvedBatchId, tenantCtx.tenantId],
+      );
+      if (!batchRow) throw new HttpError(400, "Invalid batch ID.");
+      if (batchRow.is_active === 0) throw new HttpError(400, "Cannot assign an inactive batch.");
+      resolvedBatchName = batchRow.name;
+    } else if (resolvedBatchName) {
+      const batchRow = await tdb.first<{ id: string; name: string; is_active: number }>(
+        "SELECT id, name, is_active FROM batches WHERE normalized_name = ? AND tenant_id = ? LIMIT 1",
+        [resolvedBatchName.toLowerCase(), tenantCtx.tenantId],
+      );
+      if (!batchRow) throw new HttpError(400, "Invalid batch.");
+      if (batchRow.is_active === 0) throw new HttpError(400, "Cannot assign an inactive batch.");
+      resolvedBatchId = batchRow.id;
+      resolvedBatchName = batchRow.name;
+    }
+
     const nowIso = new Date().toISOString();
     const existingProf = await tdb.getById<Record<string, unknown>>("profiles", targetId);
     const rawPhone = body.phone !== undefined ? body.phone : body.mobile_number;
@@ -843,6 +866,8 @@ export async function handleWorkflowRoute(
           institution = COALESCE(?, institution),
           year_of_study = COALESCE(?, year_of_study),
           academic_year_id = COALESCE(?, academic_year_id),
+          batch_id = COALESCE(?, batch_id),
+          batch_name = COALESCE(?, batch_name),
           username = COALESCE(?, username),
           updated_at = ?
         WHERE id = ? AND tenant_id = ?`,
@@ -856,6 +881,8 @@ export async function handleWorkflowRoute(
           body.institution ? sanitizeText(body.institution, 160) : null,
           resolvedYear,
           resolvedYearId,
+          resolvedBatchId,
+          resolvedBatchName,
           body.username ? sanitizeText(body.username, 120) : null,
           nowIso,
           targetId,
@@ -871,8 +898,8 @@ export async function handleWorkflowRoute(
         `INSERT INTO profiles (
           id, tenant_id, firebase_uid, email, full_name, role, department, department_id, phone,
           register_number, roll_number, institution, year_of_study, academic_year_id,
-          username, is_active, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+          batch_id, batch_name, username, is_active, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
         [
           targetId,
           tenantCtx.tenantId,
@@ -888,6 +915,8 @@ export async function handleWorkflowRoute(
           body.institution ? sanitizeText(body.institution, 160) : "KGISL Institute of Technology",
           resolvedYear,
           resolvedYearId,
+          resolvedBatchId,
+          resolvedBatchName,
           body.username ? sanitizeText(body.username, 120) : emailVal,
           nowIso,
           nowIso,
@@ -942,6 +971,8 @@ export async function handleWorkflowRoute(
       institution?: string;
       year_of_study?: string | null;
       academic_year_id?: string | null;
+      batch_id?: string | null;
+      batch_name?: string | null;
       faculty_id?: string | null;
       username?: string;
     };
@@ -994,6 +1025,31 @@ export async function handleWorkflowRoute(
       }
     }
 
+    let resolvedBatchName = body.batch_name !== undefined && body.batch_name !== null ? sanitizeText(body.batch_name, 64) : null;
+    let resolvedBatchId = body.batch_id !== undefined && body.batch_id !== null ? sanitizeText(body.batch_id, 120) : null;
+    if (resolvedBatchId) {
+      const batchRow = await tdb.first<{ id: string; name: string; is_active: number }>(
+        "SELECT id, name, is_active FROM batches WHERE id = ? AND tenant_id = ? LIMIT 1",
+        [resolvedBatchId, tenantCtx.tenantId],
+      );
+      if (!batchRow) throw new HttpError(400, "Invalid batch ID.");
+      if (batchRow.is_active === 0 && resolvedBatchId !== currentProf.batch_id) {
+        throw new HttpError(400, "Cannot assign an inactive batch.");
+      }
+      resolvedBatchName = batchRow.name;
+    } else if (resolvedBatchName) {
+      const batchRow = await tdb.first<{ id: string; name: string; is_active: number }>(
+        "SELECT id, name, is_active FROM batches WHERE normalized_name = ? AND tenant_id = ? LIMIT 1",
+        [resolvedBatchName.toLowerCase(), tenantCtx.tenantId],
+      );
+      if (!batchRow) throw new HttpError(400, "Invalid batch.");
+      if (batchRow.is_active === 0 && batchRow.id !== currentProf.batch_id) {
+        throw new HttpError(400, "Cannot assign an inactive batch.");
+      }
+      resolvedBatchId = batchRow.id;
+      resolvedBatchName = batchRow.name;
+    }
+
     const safeRole = isAdmin && (body.role === "student" || body.role === "faculty" || body.role === "admin") ? body.role : null;
     let safeActive: number | null = null;
     if (isAdmin && body.is_active !== undefined && body.is_active !== null) {
@@ -1014,6 +1070,8 @@ export async function handleWorkflowRoute(
         institution = COALESCE(?, institution),
         year_of_study = COALESCE(?, year_of_study),
         academic_year_id = COALESCE(?, academic_year_id),
+        batch_id = COALESCE(?, batch_id),
+        batch_name = COALESCE(?, batch_name),
         faculty_id = COALESCE(?, faculty_id),
         username = COALESCE(?, username),
         updated_at = ?
@@ -1030,6 +1088,8 @@ export async function handleWorkflowRoute(
         body.institution !== undefined && body.institution !== null ? sanitizeText(body.institution, 160) : null,
         resolvedYear,
         resolvedYearId,
+        resolvedBatchId,
+        resolvedBatchName,
         body.faculty_id !== undefined && body.faculty_id !== null ? sanitizeText(body.faculty_id, 64) : null,
         body.username !== undefined && body.username !== null ? sanitizeText(body.username, 120) : null,
         new Date().toISOString(),
@@ -1787,6 +1847,217 @@ export async function handleWorkflowRoute(
     if (ref) throw new HttpError(400, "Cannot delete academic year: existing student records reference it. Deactivate it instead.");
     await tdb.run("DELETE FROM academic_years WHERE id = ? AND tenant_id = ?", [yearId, tenantCtx.tenantId]);
     return json({ id: yearId, deleted: true }, 200);
+  }
+
+  if (path === "/api/batches" && method === "GET") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const u = new URL(request.url);
+    const activeOnly = u.searchParams.get("active_only") === "true";
+    const deptFilter = u.searchParams.get("department_id")?.trim() || "";
+    const whereParts = ["tenant_id = ?"];
+    const params: unknown[] = [tenantCtx.tenantId];
+    if (activeOnly) whereParts.push("is_active = 1");
+    if (deptFilter) {
+      whereParts.push("(department_id = ? OR department_id IS NULL)");
+      params.push(deptFilter);
+    }
+    const sql = `SELECT * FROM batches WHERE ${whereParts.join(" AND ")} ORDER BY start_year DESC, end_year DESC, name ASC`;
+    const [batches, stuCounts] = await Promise.all([
+      tdb.all<Record<string, unknown>>(sql, params),
+      tdb.all<{ batch_id?: string; cnt: number }>(
+        "SELECT batch_id, COUNT(*) AS cnt FROM profiles WHERE tenant_id = ? AND role = 'student' AND batch_id IS NOT NULL GROUP BY batch_id",
+        [tenantCtx.tenantId],
+      ),
+    ]);
+    const countMap = new Map(stuCounts.map((s) => [String(s.batch_id || ""), Number(s.cnt ?? 0)]));
+    return json(
+      batches.map((b) => ({
+        ...b,
+        is_active: Boolean(b.is_active ?? 1),
+        student_count: countMap.get(String(b.id || "")) ?? 0,
+      })),
+      200,
+    );
+  }
+
+  if (path.startsWith("/api/batches/") && path.endsWith("/details") && method === "GET") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const batchId = path.slice("/api/batches/".length, -"/details".length);
+    const batch = await tdb.first<Record<string, unknown>>(
+      "SELECT * FROM batches WHERE id = ? AND tenant_id = ? LIMIT 1",
+      [batchId, tenantCtx.tenantId],
+    );
+    if (!batch) throw new HttpError(404, "Batch not found.");
+    const distRows = await tdb.all<{ department_name: string | null; cnt: number }>(
+      `SELECT COALESCE(NULLIF(TRIM(department), ''), 'Unassigned') AS department_name, COUNT(*) AS cnt
+       FROM profiles
+       WHERE tenant_id = ? AND role = 'student' AND batch_id = ?
+       GROUP BY COALESCE(NULLIF(TRIM(department), ''), 'Unassigned')
+       ORDER BY cnt DESC, department_name ASC`,
+      [tenantCtx.tenantId, batchId],
+    );
+    const departmentDistribution = distRows.map((r) => ({
+      department_name: String(r.department_name || "Unassigned"),
+      total_students: Number(r.cnt ?? 0),
+    }));
+    const totalStudents = departmentDistribution.reduce((sum, r) => sum + r.total_students, 0);
+    return json(
+      {
+        batch: { ...batch, is_active: Boolean(batch.is_active ?? 1) },
+        department_distribution: departmentDistribution,
+        total_students: totalStudents,
+      },
+      200,
+    );
+  }
+
+  if (path === "/api/batches" && method === "POST") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const body = (await request.json()) as {
+      start_year?: number;
+      end_year?: number;
+      department_id?: string | null;
+      is_active?: boolean;
+    };
+    const startYear = Number(body.start_year);
+    const endYear = Number(body.end_year);
+    if (!Number.isInteger(startYear) || !Number.isInteger(endYear) || startYear < 1990 || endYear > 2100) {
+      throw new HttpError(400, "Batch start and end years must be valid years (1990–2100).");
+    }
+    if (endYear <= startYear || endYear - startYear > 10) {
+      throw new HttpError(400, "Ending year must be greater than starting year (max 10-year span).");
+    }
+    let deptId: string | null = null;
+    let deptName: string | null = null;
+    if (body.department_id && String(body.department_id).trim()) {
+      deptId = sanitizeText(String(body.department_id), 120);
+      const deptRow = await tdb.first<{ id: string; name: string }>(
+        "SELECT id, name FROM departments WHERE id = ? AND tenant_id = ? LIMIT 1",
+        [deptId, tenantCtx.tenantId],
+      );
+      if (!deptRow) throw new HttpError(400, "Invalid department ID.");
+      deptName = deptRow.name;
+    }
+    const name = `${startYear}–${endYear}`;
+    const norm = name.toLowerCase();
+    const dup = await tdb.first<{ id: string }>(
+      "SELECT id FROM batches WHERE tenant_id = ? AND start_year = ? AND end_year = ? AND COALESCE(department_id, '') = ? LIMIT 1",
+      [tenantCtx.tenantId, startYear, endYear, deptId || ""],
+    );
+    if (dup) throw new HttpError(409, "Batch already exists for this year range and department.");
+    const batchId = `batch-${crypto.randomUUID().slice(0, 8)}`;
+    const nowIso = new Date().toISOString();
+    const isActive = body.is_active === false ? 0 : 1;
+    await tdb.run(
+      "INSERT INTO batches (id, tenant_id, start_year, end_year, name, normalized_name, department_id, department_name, is_active, created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [batchId, tenantCtx.tenantId, startYear, endYear, name, norm, deptId, deptName, isActive, nowIso, nowIso, user.id, user.id],
+    );
+    return json(
+      {
+        id: batchId,
+        start_year: startYear,
+        end_year: endYear,
+        name,
+        normalized_name: norm,
+        department_id: deptId,
+        department_name: deptName,
+        is_active: Boolean(isActive),
+        student_count: 0,
+        created_at: nowIso,
+        updated_at: nowIso,
+      },
+      200,
+    );
+  }
+
+  if (path.startsWith("/api/batches/") && method === "PUT") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const batchId = path.slice("/api/batches/".length);
+    const cur = await tdb.first<Record<string, unknown>>(
+      "SELECT * FROM batches WHERE id = ? AND tenant_id = ? LIMIT 1",
+      [batchId, tenantCtx.tenantId],
+    );
+    if (!cur) throw new HttpError(404, "Batch not found.");
+    const body = (await request.json()) as {
+      start_year?: number;
+      end_year?: number;
+      department_id?: string | null;
+      is_active?: boolean;
+    };
+    const startYear = body.start_year !== undefined ? Number(body.start_year) : Number(cur.start_year);
+    const endYear = body.end_year !== undefined ? Number(body.end_year) : Number(cur.end_year);
+    if (!Number.isInteger(startYear) || !Number.isInteger(endYear) || startYear < 1990 || endYear > 2100) {
+      throw new HttpError(400, "Batch start and end years must be valid years (1990–2100).");
+    }
+    if (endYear <= startYear || endYear - startYear > 10) {
+      throw new HttpError(400, "Ending year must be greater than starting year (max 10-year span).");
+    }
+    let deptId: string | null = cur.department_id ? String(cur.department_id) : null;
+    let deptName: string | null = cur.department_name ? String(cur.department_name) : null;
+    if (body.department_id !== undefined) {
+      if (body.department_id && String(body.department_id).trim()) {
+        deptId = sanitizeText(String(body.department_id), 120);
+        const deptRow = await tdb.first<{ id: string; name: string }>(
+          "SELECT id, name FROM departments WHERE id = ? AND tenant_id = ? LIMIT 1",
+          [deptId, tenantCtx.tenantId],
+        );
+        if (!deptRow) throw new HttpError(400, "Invalid department ID.");
+        deptName = deptRow.name;
+      } else {
+        deptId = null;
+        deptName = null;
+      }
+    }
+    const name = `${startYear}–${endYear}`;
+    const norm = name.toLowerCase();
+    const dup = await tdb.first<{ id: string }>(
+      "SELECT id FROM batches WHERE tenant_id = ? AND start_year = ? AND end_year = ? AND COALESCE(department_id, '') = ? AND id != ? LIMIT 1",
+      [tenantCtx.tenantId, startYear, endYear, deptId || "", batchId],
+    );
+    if (dup) throw new HttpError(409, "Another batch with this year range and department already exists.");
+    const isActive = body.is_active !== undefined ? (body.is_active ? 1 : 0) : Number(cur.is_active ?? 1);
+    const nowIso = new Date().toISOString();
+    await tdb.run(
+      "UPDATE batches SET start_year = ?, end_year = ?, name = ?, normalized_name = ?, department_id = ?, department_name = ?, is_active = ?, updated_at = ?, updated_by = ? WHERE id = ? AND tenant_id = ?",
+      [startYear, endYear, name, norm, deptId, deptName, isActive, nowIso, user.id, batchId, tenantCtx.tenantId],
+    );
+    if (name !== String(cur.name)) {
+      await tdb.run(
+        "UPDATE profiles SET batch_name = ?, updated_at = ? WHERE tenant_id = ? AND batch_id = ?",
+        [name, nowIso, tenantCtx.tenantId, batchId],
+      );
+    }
+    return json(
+      {
+        id: batchId,
+        start_year: startYear,
+        end_year: endYear,
+        name,
+        normalized_name: norm,
+        department_id: deptId,
+        department_name: deptName,
+        is_active: Boolean(isActive),
+        updated_at: nowIso,
+      },
+      200,
+    );
+  }
+
+  if (path.startsWith("/api/batches/") && method === "DELETE") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const batchId = path.slice("/api/batches/".length);
+    const cur = await tdb.first<{ id: string }>(
+      "SELECT id FROM batches WHERE id = ? AND tenant_id = ? LIMIT 1",
+      [batchId, tenantCtx.tenantId],
+    );
+    if (!cur) throw new HttpError(404, "Batch not found.");
+    const ref = await tdb.first<{ id: string }>(
+      "SELECT id FROM profiles WHERE tenant_id = ? AND batch_id = ? LIMIT 1",
+      [tenantCtx.tenantId, batchId],
+    );
+    if (ref) throw new HttpError(400, "Cannot delete batch: existing student records reference it. Deactivate it instead.");
+    await tdb.run("DELETE FROM batches WHERE id = ? AND tenant_id = ?", [batchId, tenantCtx.tenantId]);
+    return json({ id: batchId, deleted: true }, 200);
   }
 
   if (path === "/api/activity-logs" && method === "POST") {

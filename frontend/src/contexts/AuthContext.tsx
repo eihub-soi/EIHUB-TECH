@@ -18,6 +18,7 @@ import {
 import { apiRequest } from "../utils/api";
 import { validateEmail } from "../utils/emailValidation";
 import { useTenant } from "./TenantContext";
+import { toast } from "sonner";
 
 interface AuthContextType {
   user: Profile | null;
@@ -286,6 +287,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                 JSON.stringify(data),
               );
             } else if (error?.status === 401 || error?.status === 403 || error?.status === 404) {
+              if (error?.status === 403 && error?.message) {
+                toast.error(error.message);
+              }
               await d1.auth.signOut();
               localStorage.removeItem("ei_hub_auth_token");
               localStorage.removeItem("ei_hub_active_user_id");
@@ -318,6 +322,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                   JSON.stringify(data),
                 );
               } else if (error?.status === 401 || error?.status === 403 || error?.status === 404) {
+                if (error?.status === 403 && error?.message) {
+                  toast.error(error.message);
+                }
                 d1.auth.signOut();
                 clearAuthStorage();
                 setUser(null);
@@ -390,7 +397,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           let profile = null;
           try {
             profile = await apiRequest("/api/profiles", { timeout: 3000 });
-          } catch {
+          } catch (err: any) {
+            if (err?.status === 403) {
+              try {
+                await firebaseSignOut(firebaseAuth);
+              } catch {
+                // Ignore signout error
+              }
+              clearAuthStorage();
+              setUser(null);
+              throw new Error(err?.message || "Access denied.");
+            }
             // Fallback lookup
           }
 
@@ -632,7 +649,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       let profile = null;
       try {
         profile = await apiRequest("/api/profiles", { timeout: 5000 });
-      } catch (err) {
+      } catch (err: any) {
+        if (err?.status === 403) {
+          await firebaseSignOut(firebaseAuth);
+          clearAuthStorage();
+          setUser(null);
+          throw new Error(err?.message || "Access denied.");
+        }
         console.warn(
           "[AuthContext] Failed to query profile from FastAPI backend during Google sign-in:",
           err,

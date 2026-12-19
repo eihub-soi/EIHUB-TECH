@@ -159,6 +159,16 @@ export const StudentProfile: React.FC = () => {
                   {user.roll_number || "N/A"}
                 </p>
               </div>
+
+              {/* Assigned Batch */}
+              <div className="p-4 rounded-2xl bg-white border border-white/5 space-y-1">
+                <p className="text-gray-700 text-[10px] flex items-center gap-1.5">
+                  <GraduationCap className="w-3.5 h-3.5 text-blue-900" /> Batch
+                </p>
+                <p className="font-semibold text-black font-mono">
+                  {user.batch_name || "N/A"}
+                </p>
+              </div>
             </>
           )}
 

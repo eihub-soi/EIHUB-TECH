@@ -72,6 +72,7 @@ export const UserManagement: React.FC = () => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("All");
+  const [batchFilter, setBatchFilter] = useState<string>("All");
   const [statusFilter, setStatusFilter] = useState<string>("All");
 
   const [showAddModal, setShowAddModal] = useState(false);
@@ -109,11 +110,16 @@ export const UserManagement: React.FC = () => {
     institution: "KGISL Institute of Technology",
     is_active: true,
     year_of_study: "",
+    batch_id: "",
+    batch_name: "",
     username: "",
   });
   const [emailError, setEmailError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [deptOptions, setDeptOptions] = useState<Array<{ id: string; name: string }>>([]);
+  const [batchOptions, setBatchOptions] = useState<
+    Array<{ id: string; name: string; department_id?: string | null; is_active?: boolean }>
+  >([]);
   const [deptDropdownOpen, setDeptDropdownOpen] = useState(false);
   const [deptDropdownSearch, setDeptDropdownSearch] = useState("");
 
@@ -127,11 +133,24 @@ export const UserManagement: React.FC = () => {
 
   useEffect(() => {
     let active = true;
-    apiRequest("/api/departments?active_only=true")
-      .then((res) => {
+    Promise.all([
+      apiRequest("/api/departments?active_only=true"),
+      apiRequest("/api/batches").catch(() => []),
+    ])
+      .then(([deptRes, batchRes]) => {
         if (!active) return;
-        if (Array.isArray(res)) {
-          setDeptOptions(res.map((d: any) => ({ id: d.id, name: d.name })));
+        if (Array.isArray(deptRes)) {
+          setDeptOptions(deptRes.map((d: any) => ({ id: d.id, name: d.name })));
+        }
+        if (Array.isArray(batchRes)) {
+          setBatchOptions(
+            batchRes.map((b: any) => ({
+              id: b.id,
+              name: b.name,
+              department_id: b.department_id ?? null,
+              is_active: Boolean(b.is_active ?? true),
+            })),
+          );
         }
       })
       .catch(() => {
@@ -209,17 +228,22 @@ export const UserManagement: React.FC = () => {
       sortProfilesAlphabetically(
         profiles.filter((p) => {
           const matchesRole = roleFilter === "All" || p.role === roleFilter;
+          const matchesBatch =
+            batchFilter === "All" ||
+            p.batch_id === batchFilter ||
+            p.batch_name === batchFilter;
           const matchesStatus =
             statusFilter === "All" ||
             (statusFilter === "Active" ? p.is_active : !p.is_active);
           const matchesSearch =
             (p.full_name || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
             (p.email || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+            (p.batch_name || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
             (p.register_number && p.register_number.includes(searchQuery));
-          return matchesRole && matchesStatus && matchesSearch;
+          return matchesRole && matchesBatch && matchesStatus && matchesSearch;
         }),
       ),
-    [profiles, roleFilter, statusFilter, searchQuery],
+    [profiles, roleFilter, batchFilter, statusFilter, searchQuery],
   );
 
   const handleOpenAdd = () => {
@@ -237,6 +261,8 @@ export const UserManagement: React.FC = () => {
       institution: "KGISL Institute of Technology",
       is_active: true,
       year_of_study: "",
+      batch_id: "",
+      batch_name: "",
       username: "",
     });
     setShowAddModal(true);
@@ -257,6 +283,8 @@ export const UserManagement: React.FC = () => {
       institution: user.institution || "KGISL Institute of Technology",
       is_active: user.is_active,
       year_of_study: user.year_of_study || "3rd Year",
+      batch_id: user.batch_id || "",
+      batch_name: user.batch_name || "",
       username: user.username || "",
     });
     setShowAddModal(true);
@@ -324,6 +352,8 @@ export const UserManagement: React.FC = () => {
           roll_number: formData.roll_number || null,
           institution: formData.institution,
           year_of_study: formData.year_of_study || null,
+          batch_id: formData.role === "student" ? (formData.batch_id || null) : null,
+          batch_name: formData.role === "student" ? (formData.batch_name || null) : null,
           faculty_id: formData.faculty_id || null,
           is_active: formData.is_active,
           username: targetUsername,
@@ -346,6 +376,8 @@ export const UserManagement: React.FC = () => {
             roll_number: result.user.roll_number || "",
             institution: result.user.institution || "",
             year_of_study: result.user.year_of_study || "3rd Year",
+            batch_id: result.user.batch_id ?? formData.batch_id ?? null,
+            batch_name: result.user.batch_name ?? formData.batch_name ?? null,
             faculty_id: result.user.faculty_id || "",
             is_active: result.user.is_active,
             username: result.user.username || "",
@@ -432,6 +464,8 @@ export const UserManagement: React.FC = () => {
               id: profileId,
               firebase_uid: firebaseUid,
               department_id: deptOptions.find((d) => d.name === formData.department)?.id,
+              batch_id: formData.role === "student" ? (formData.batch_id || null) : null,
+              batch_name: formData.role === "student" ? (formData.batch_name || null) : null,
               avatar_url: getAvatarUrl({ role: formData.role }),
               username: targetUsername,
             } as any,
@@ -620,6 +654,19 @@ export const UserManagement: React.FC = () => {
         </select>
 
         <select
+          value={batchFilter}
+          onChange={(e) => setBatchFilter(e.target.value)}
+          className="px-3 py-2 rounded-2xl glass-input text-xs text-black"
+        >
+          <option value="All">All Batches</option>
+          {batchOptions.map((b) => (
+            <option key={b.id} value={b.id}>
+              Batch {b.name}
+            </option>
+          ))}
+        </select>
+
+        <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
           className="px-3 py-2 rounded-2xl glass-input text-xs text-black"
@@ -659,6 +706,7 @@ export const UserManagement: React.FC = () => {
                 <th className="py-3.5 px-6">Email</th>
                 <th className="py-3.5 px-6">Role</th>
                 <th className="py-3.5 px-6">Department</th>
+                <th className="py-3.5 px-6">Batch</th>
                 <th className="py-3.5 px-6">Status</th>
                 <th className="py-3.5 px-6 text-right">Actions</th>
               </tr>
@@ -666,7 +714,7 @@ export const UserManagement: React.FC = () => {
             <tbody className="divide-y divide-white/5 text-xs">
               {isLoadingProfiles && filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 px-6 text-center text-gray-600">
+                  <td colSpan={7} className="py-8 px-6 text-center text-gray-600">
                     Loading user records...
                   </td>
                 </tr>
@@ -687,6 +735,9 @@ export const UserManagement: React.FC = () => {
                   <td className="py-4 px-6">{renderRoleBadge(u.role)}</td>
                   <td className="py-4 px-6 text-gray-700 font-medium">
                     {u.department}
+                  </td>
+                  <td className="py-4 px-6 font-mono text-gray-700">
+                    {u.role === "student" ? (u.batch_name || "—") : "—"}
                   </td>
                   <td className="py-4 px-6">
                     {u.is_active ? (
@@ -1058,6 +1109,33 @@ export const UserManagement: React.FC = () => {
                       <option value="4th Year">4th Year</option>
                     </select>
                   </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-black font-semibold mb-1">
+                      Batch
+                    </label>
+                    <select
+                      value={formData.batch_id || ""}
+                      onChange={(e) => {
+                        const chosenId = e.target.value;
+                        const found = batchOptions.find((b) => b.id === chosenId);
+                        setFormData({
+                          ...formData,
+                          batch_id: chosenId,
+                          batch_name: found?.name || "",
+                        });
+                      }}
+                      className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                    >
+                      <option value="">-- Select Batch --</option>
+                      {batchOptions
+                        .filter((b) => b.is_active || b.id === formData.batch_id)
+                        .map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.name}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
                 </div>
               )}
 
@@ -1223,10 +1301,11 @@ export const UserManagement: React.FC = () => {
                           </div>
                           <div>
                             <span className="text-[10px] text-[#6B7280] block">
-                              Year of Study
+                              Year of Study / Batch
                             </span>
                             <span className="font-semibold text-black font-mono">
                               {selectedDetailsUser.year_of_study || "N/A"}
+                              {selectedDetailsUser.batch_name ? ` · ${selectedDetailsUser.batch_name}` : ""}
                             </span>
                           </div>
                         </>

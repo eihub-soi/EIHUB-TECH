@@ -19,6 +19,7 @@ for (const mig of [
   "../migrations/0004_multi_item_requests_partial_returns.sql",
   "../migrations/0006_departments_and_academic_years.sql",
   "../migrations/0007_schema_parity_and_indexes.sql",
+  "../migrations/0009_batch_management.sql",
 ]) {
   db.exec(fs.readFileSync(new URL(mig, import.meta.url), "utf8"));
 }

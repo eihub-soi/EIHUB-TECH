@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { mockEngine } from "../../services/mockEngine";
 import { useAuth } from "../../contexts/AuthContext";
@@ -14,14 +14,49 @@ import {
   TrendingUp,
   DollarSign,
   CheckCircle2,
+  Clock,
+  XCircle,
   X,
-  Building2,
-  Boxes,
   FileText,
   Eye,
   Edit3,
   Trash2,
 } from "lucide-react";
+
+type PurchaseStatusFilter = "all" | "delivered" | "processing" | "cancelled";
+
+interface GroupedPurchaseOrder {
+  groupKey: string;
+  po_number: string;
+  supplier_name: string;
+  invoice_ref?: string;
+  purchased_by: string;
+  purchased_by_name: string;
+  purchased_at: string;
+  status: PurchaseOrder["status"];
+  items: PurchaseOrder[];
+  totalComponents: number;
+  totalQuantity: number;
+  totalAmount: number;
+  storageSummary: string;
+}
+
+interface EditablePOLine {
+  id: string;
+  component_name: string;
+  component_category: string;
+  quantity: number;
+  unit_cost: number;
+  cabinet: string;
+  shelf: string;
+}
+
+const getOrderStatus = (items: PurchaseOrder[]): PurchaseOrder["status"] => {
+  const statuses = new Set(items.map((i) => i.status || "delivered"));
+  if (statuses.has("processing")) return "processing";
+  if (statuses.size === 1 && statuses.has("cancelled")) return "cancelled";
+  return "delivered";
+};
 
 export const PurchaseOrders: React.FC = () => {
   const { user } = useAuth();
@@ -41,21 +76,28 @@ export const PurchaseOrders: React.FC = () => {
     });
     return unsub;
   }, []);
+
   const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<PurchaseStatusFilter>("all");
   const [showCreateModal, setShowCreateModal] = useState(false);
 
-  // Actions state
-  const [showDetailsModal, setShowDetailsModal] = useState(false);
-  const [selectedDetailsPO, setSelectedDetailsPO] =
-    useState<PurchaseOrder | null>(null);
+  // View / Edit / Delete state (grouped by Purchase Order)
+  const [selectedDetailsGroupKey, setSelectedDetailsGroupKey] = useState<
+    string | null
+  >(null);
   const [showEditModal, setShowEditModal] = useState(false);
-  const [editingPO, setEditingPO] = useState<PurchaseOrder | null>(null);
+  const [editingGroup, setEditingGroup] =
+    useState<GroupedPurchaseOrder | null>(null);
+  const [editLines, setEditLines] = useState<EditablePOLine[]>([]);
 
   useEscapeKey(() => setShowCreateModal(false), showCreateModal);
-  useEscapeKey(() => setShowDetailsModal(false), showDetailsModal);
+  useEscapeKey(
+    () => setSelectedDetailsGroupKey(null),
+    selectedDetailsGroupKey !== null,
+  );
   useEscapeKey(() => setShowEditModal(false), showEditModal);
 
-  // Form State (Start empty so user enters their own data manually)
+  // Create Form State (Start empty so user enters their own data manually)
   const [selectedComponentId, setSelectedComponentId] =
     useState<string>("custom");
   const [customComponentName, setCustomComponentName] = useState("");
@@ -67,41 +109,185 @@ export const PurchaseOrders: React.FC = () => {
   const [invoiceRef, setInvoiceRef] = useState("");
   const [cabinet, setCabinet] = useState("");
   const [shelf, setShelf] = useState("");
+  const [isSubmittingPO, setIsSubmittingPO] = useState(false);
 
-  const handleOpenEdit = (po: PurchaseOrder) => {
-    setEditingPO(po);
-    setSelectedComponentId(po.component_id || "custom");
-    setCustomComponentName(po.component_name);
-    setSupplierName(po.supplier_name);
-    setCategory(po.component_category);
-    setQuantity(po.quantity);
-    setUnitCost(po.unit_cost);
-    setInvoiceRef(po.invoice_ref || "");
-    setCabinet(po.cabinet || "");
-    setShelf(po.shelf || "");
+  // Group all component rows by Purchase Order Number (or unique id if PO number is blank)
+  const groupedPurchases = useMemo<GroupedPurchaseOrder[]>(() => {
+    const groups = new Map<string, PurchaseOrder[]>();
+
+    for (const po of purchases) {
+      const poNum = (po.po_number || "").trim();
+      const key = poNum ? poNum : po.id;
+      const list = groups.get(key);
+      if (list) {
+        list.push(po);
+      } else {
+        groups.set(key, [po]);
+      }
+    }
+
+    const result: GroupedPurchaseOrder[] = [];
+    for (const [groupKey, items] of groups.entries()) {
+      const first = items[0];
+      const totalComponents = items.length;
+      const totalQuantity = items.reduce(
+        (sum, item) => sum + Number(item.quantity || 0),
+        0,
+      );
+      const totalAmount = items.reduce(
+        (sum, item) =>
+          sum +
+          Number(
+            item.total_cost ??
+              Number(item.quantity || 0) * Number(item.unit_cost || 0),
+          ),
+        0,
+      );
+
+      const latestTimestamp = items.reduce((latest, item) => {
+        const ts = parseUTCDate(item.purchased_at || item.created_at).getTime();
+        return ts > latest ? ts : latest;
+      }, 0);
+      const latestItem =
+        items.find(
+          (i) =>
+            parseUTCDate(i.purchased_at || i.created_at).getTime() ===
+            latestTimestamp,
+        ) || first;
+
+      const uniqueLocations = Array.from(
+        new Set(
+          items
+            .map((i) => [i.cabinet, i.shelf].filter(Boolean).join(", "))
+            .filter(Boolean),
+        ),
+      );
+
+      result.push({
+        groupKey,
+        po_number: first.po_number || groupKey,
+        supplier_name: first.supplier_name || "Unknown Supplier",
+        invoice_ref: items.find((i) => i.invoice_ref)?.invoice_ref,
+        purchased_by: first.purchased_by,
+        purchased_by_name: first.purchased_by_name || "Staff",
+        purchased_at: latestItem.purchased_at || latestItem.created_at,
+        status: getOrderStatus(items),
+        items,
+        totalComponents,
+        totalQuantity,
+        totalAmount,
+        storageSummary:
+          uniqueLocations.length > 0 ? uniqueLocations.join(" · ") : "N/A",
+      });
+    }
+
+    return result.sort((a, b) => {
+      const dateA = parseUTCDate(a.purchased_at).getTime();
+      const dateB = parseUTCDate(b.purchased_at).getTime();
+      return dateB - dateA;
+    });
+  }, [purchases]);
+
+  const selectedDetailsGroup = useMemo(
+    () =>
+      selectedDetailsGroupKey
+        ? groupedPurchases.find((g) => g.groupKey === selectedDetailsGroupKey) ||
+          null
+        : null,
+    [groupedPurchases, selectedDetailsGroupKey],
+  );
+
+  const filteredGroups = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return groupedPurchases.filter((group) => {
+      if (statusFilter !== "all" && group.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        group.po_number.toLowerCase().includes(q) ||
+        group.supplier_name.toLowerCase().includes(q) ||
+        (group.invoice_ref || "").toLowerCase().includes(q) ||
+        group.purchased_by_name.toLowerCase().includes(q) ||
+        group.items.some(
+          (item) =>
+            item.component_name.toLowerCase().includes(q) ||
+            (item.component_category || "").toLowerCase().includes(q),
+        )
+      );
+    });
+  }, [groupedPurchases, searchQuery, statusFilter]);
+
+  const statusCounts = useMemo(
+    () => ({
+      all: groupedPurchases.length,
+      delivered: groupedPurchases.filter((g) => g.status === "delivered").length,
+      processing: groupedPurchases.filter((g) => g.status === "processing")
+        .length,
+      cancelled: groupedPurchases.filter((g) => g.status === "cancelled").length,
+    }),
+    [groupedPurchases],
+  );
+
+  const totalCostSum = groupedPurchases.reduce(
+    (acc, g) => acc + g.totalAmount,
+    0,
+  );
+  const totalUnitsSum = groupedPurchases.reduce(
+    (acc, g) => acc + g.totalQuantity,
+    0,
+  );
+
+  const handleOpenEdit = (group: GroupedPurchaseOrder) => {
+    setEditingGroup(group);
+    setSupplierName(group.supplier_name);
+    setInvoiceRef(group.invoice_ref || "");
+    setEditLines(
+      group.items.map((item) => ({
+        id: item.id,
+        component_name: item.component_name,
+        component_category: item.component_category,
+        quantity: Number(item.quantity || 1),
+        unit_cost: Number(item.unit_cost || 0),
+        cabinet: item.cabinet || "",
+        shelf: item.shelf || "",
+      })),
+    );
     setShowEditModal(true);
   };
 
-  const [isSubmittingPO, setIsSubmittingPO] = useState(false);
+  const handleEditLineChange = (
+    lineId: string,
+    field: keyof Omit<EditablePOLine, "id" | "component_name" | "component_category">,
+    value: string | number,
+  ) => {
+    setEditLines((prev) =>
+      prev.map((line) =>
+        line.id === lineId ? { ...line, [field]: value } : line,
+      ),
+    );
+  };
 
   const handleEditPurchaseSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingPO || isSubmittingPO) return;
+    if (!editingGroup || isSubmittingPO) return;
     setIsSubmittingPO(true);
     try {
-      await mockEngine.updatePurchaseOrder(editingPO.id, {
-        supplier_name: supplierName,
-        quantity,
-        unit_cost: unitCost,
-        total_cost: quantity * unitCost,
-        invoice_ref: invoiceRef,
-        cabinet,
-        shelf,
-      });
-      toast.success("Purchase order updated successfully!");
+      for (const line of editLines) {
+        await mockEngine.updatePurchaseOrder(line.id, {
+          supplier_name: supplierName,
+          invoice_ref: invoiceRef,
+          quantity: line.quantity,
+          unit_cost: line.unit_cost,
+          total_cost: line.quantity * line.unit_cost,
+          cabinet: line.cabinet,
+          shelf: line.shelf,
+        });
+      }
+      toast.success(
+        `Purchase order ${editingGroup.po_number} updated successfully!`,
+      );
       setPurchases(mockEngine.getPurchases());
       setShowEditModal(false);
-      setEditingPO(null);
+      setEditingGroup(null);
     } catch (err: any) {
       toast.error(err.message || "Failed to update purchase order");
     } finally {
@@ -109,43 +295,35 @@ export const PurchaseOrders: React.FC = () => {
     }
   };
 
-  const [deletePOTarget, setDeletePOTarget] = useState<PurchaseOrder | null>(null);
+  const [deletePOGroup, setDeletePOGroup] =
+    useState<GroupedPurchaseOrder | null>(null);
   const [isDeletingPO, setIsDeletingPO] = useState(false);
 
-  const handleDeletePO = (po: PurchaseOrder) => {
-    setDeletePOTarget(po);
+  const handleDeletePO = (group: GroupedPurchaseOrder) => {
+    setDeletePOGroup(group);
   };
 
   const handleConfirmDeletePO = async () => {
-    if (!deletePOTarget || isDeletingPO) return;
+    if (!deletePOGroup || isDeletingPO) return;
     setIsDeletingPO(true);
     try {
-      await mockEngine.deletePurchaseOrder(deletePOTarget.id);
-      toast.success("Purchase order deleted!");
+      for (const item of deletePOGroup.items) {
+        await mockEngine.deletePurchaseOrder(item.id);
+      }
+      toast.success(
+        `Purchase order ${deletePOGroup.po_number} (${deletePOGroup.totalComponents} component ${deletePOGroup.totalComponents === 1 ? "record" : "records"}) deleted!`,
+      );
       setPurchases(mockEngine.getPurchases());
-      setDeletePOTarget(null);
+      if (selectedDetailsGroupKey === deletePOGroup.groupKey) {
+        setSelectedDetailsGroupKey(null);
+      }
+      setDeletePOGroup(null);
     } catch (err: any) {
       toast.error(err.message || "Failed to delete purchase order");
     } finally {
       setIsDeletingPO(false);
     }
   };
-
-  const sortedPurchases = [...purchases].sort((a, b) => {
-    const dateA = parseUTCDate(a.purchased_at || a.created_at).getTime();
-    const dateB = parseUTCDate(b.purchased_at || b.created_at).getTime();
-    return dateB - dateA;
-  });
-
-  const filteredPurchases = sortedPurchases.filter(
-    (p) =>
-      p.po_number.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.supplier_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.component_name.toLowerCase().includes(searchQuery.toLowerCase()),
-  );
-
-  const totalCostSum = purchases.reduce((acc, p) => acc + p.total_cost, 0);
-  const totalUnitsSum = purchases.reduce((acc, p) => acc + p.quantity, 0);
 
   const handleComponentSelectChange = (compId: string) => {
     setSelectedComponentId(compId);
@@ -205,13 +383,40 @@ export const PurchaseOrders: React.FC = () => {
     }
   };
 
+  const renderStatusBadge = (status: PurchaseOrder["status"]) => {
+    if (status === "processing") {
+      return (
+        <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-[#B45309] border border-amber-200 inline-flex items-center gap-1 w-fit">
+          <Clock className="w-3 h-3" aria-hidden="true" /> Processing
+        </span>
+      );
+    }
+    if (status === "cancelled") {
+      return (
+        <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-red-50 text-[#DC2626] border border-red-200 inline-flex items-center gap-1 w-fit">
+          <XCircle className="w-3 h-3" aria-hidden="true" /> Cancelled
+        </span>
+      );
+    }
+    return (
+      <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-50 text-[#16A34A] border border-emerald-200 inline-flex items-center gap-1 w-fit">
+        <CheckCircle2 className="w-3 h-3" aria-hidden="true" /> Delivered &amp; Stocked
+      </span>
+    );
+  };
+
+  const editGrandTotal = editLines.reduce(
+    (sum, line) => sum + Number(line.quantity || 0) * Number(line.unit_cost || 0),
+    0,
+  );
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-extrabold text-black tracking-tight">
-            Stock Purchase & Procurement Orders
+            Stock Purchase &amp; Procurement Orders
           </h1>
           <p className="text-xs text-gray-700 mt-0.5">
             Procure hardware stock from suppliers and automatically update
@@ -221,13 +426,31 @@ export const PurchaseOrders: React.FC = () => {
 
         <div className="flex items-center gap-3">
           <button
-            onClick={() => navigate(user?.role === 'admin' ? '/admin/imports?tab=ocr' : '/faculty/imports?tab=ocr')}
+            type="button"
+            onClick={() =>
+              navigate(
+                user?.role === "admin"
+                  ? "/admin/imports?tab=ocr"
+                  : "/faculty/imports?tab=ocr",
+              )
+            }
             className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs transition-all hover:scale-105 shadow-xs"
           >
             <FileText className="w-4 h-4" /> Import Bill (OCR)
           </button>
           <button
-            onClick={() => setShowCreateModal(true)}
+            type="button"
+            onClick={() => {
+              setSelectedComponentId("custom");
+              setCustomComponentName("");
+              setSupplierName("");
+              setQuantity(1);
+              setUnitCost(0);
+              setInvoiceRef("");
+              setCabinet("");
+              setShelf("");
+              setShowCreateModal(true);
+            }}
             className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs transition-all hover:scale-105"
           >
             <Plus className="w-4 h-4" /> Create Purchase Order
@@ -242,8 +465,8 @@ export const PurchaseOrders: React.FC = () => {
             <ShoppingBag className="w-4 h-4 text-blue-900" /> Total Purchase
             Orders
           </p>
-          <h3 className="text-2xl font-extrabold text-black">
-            {purchases.length} Orders
+          <h3 className="text-2xl font-extrabold text-black tabular-nums">
+            {groupedPurchases.length} Orders
           </h3>
         </div>
 
@@ -252,7 +475,7 @@ export const PurchaseOrders: React.FC = () => {
             <DollarSign className="w-4 h-4 text-emerald-900" /> Total
             Expenditure
           </p>
-          <h3 className="text-2xl font-extrabold text-emerald-900">
+          <h3 className="text-2xl font-extrabold text-emerald-900 tabular-nums">
             ₹
             {totalCostSum.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
           </h3>
@@ -260,129 +483,160 @@ export const PurchaseOrders: React.FC = () => {
 
         <div className="p-5 rounded-2xl glass-card border border-[#E5E7EB] space-y-1">
           <p className="text-xs text-gray-700 font-semibold flex items-center gap-1.5">
-            <TrendingUp className="w-4 h-4 text-amber-900" /> Units Procured &
+            <TrendingUp className="w-4 h-4 text-amber-900" /> Units Procured &amp;
             Stocked
           </p>
-          <h3 className="text-2xl font-extrabold text-amber-900">
+          <h3 className="text-2xl font-extrabold text-amber-900 tabular-nums">
             +{totalUnitsSum} Units
           </h3>
         </div>
       </div>
 
-      {/* Filter Toolbar */}
-      <div className="p-4 rounded-2xl glass-card border border-[#E5E7EB] flex items-center gap-3">
+      {/* Search & Status Filter Toolbar */}
+      <div className="p-4 rounded-2xl glass-card border border-[#E5E7EB] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-gray-700 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by PO code, supplier name, or component..."
+            placeholder="Search by PO number, supplier name, or component name..."
             className="w-full pl-10 pr-4 py-2 rounded-2xl glass-input text-xs"
           />
         </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(
+            [
+              { key: "all", label: "All", count: statusCounts.all },
+              { key: "delivered", label: "Delivered", count: statusCounts.delivered },
+              { key: "processing", label: "Processing", count: statusCounts.processing },
+              { key: "cancelled", label: "Cancelled", count: statusCounts.cancelled },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setStatusFilter(tab.key)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                statusFilter === tab.key
+                  ? "bg-[#0B1F4A] text-white"
+                  : "bg-[#F6F7F9] text-[#4B5565] hover:bg-[#ECEFF3] hover:text-[#111827]"
+              }`}
+            >
+              {tab.label}{" "}
+              <span className="ml-1 font-mono opacity-80">{tab.count}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* Purchase Orders Table */}
-      <div className="glass-card rounded-2xl border border-[#E5E7EB] overflow-hidden ">
+      {/* Grouped Purchase Orders Table (One Row Per Purchase Order) */}
+      <div className="glass-card rounded-2xl border border-[#E5E7EB] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-[#E5E7EB] bg-white text-[10px] font-bold uppercase tracking-wider text-gray-700">
-                <th className="py-3.5 px-6">PO Number</th>
-                <th className="py-3.5 px-6">Component Purchased</th>
-                <th className="py-3.5 px-6">Supplier</th>
-                <th className="py-3.5 px-6">Qty</th>
-                <th className="py-3.5 px-6">Unit / Total Cost</th>
-                <th className="py-3.5 px-6">Storage Rack</th>
-                <th className="py-3.5 px-6">Purchased By</th>
-                <th className="py-3.5 px-6">Status</th>
-                <th className="py-3.5 px-6 text-right">Actions</th>
+                <th className="py-3.5 px-5">PO Number</th>
+                <th className="py-3.5 px-5">Supplier</th>
+                <th className="py-3.5 px-5">Total Components</th>
+                <th className="py-3.5 px-5">Total Quantity</th>
+                <th className="py-3.5 px-5">Total Purchase Amount</th>
+                <th className="py-3.5 px-5">Purchased By</th>
+                <th className="py-3.5 px-5">Purchase Date</th>
+                <th className="py-3.5 px-5">Status</th>
+                <th className="py-3.5 px-5 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-white/5 text-xs">
-              {filteredPurchases.length === 0 ? (
+            <tbody className="divide-y divide-[#E5E7EB]/60 text-xs">
+              {filteredGroups.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-10 text-center text-gray-600">
-                    No purchase orders recorded yet.
+                    {searchQuery || statusFilter !== "all"
+                      ? "No matching purchase orders found."
+                      : "No purchase orders recorded yet."}
                   </td>
                 </tr>
               ) : (
-              filteredPurchases.map((po) => (
-                <tr key={po.id} className="hover:bg-white transition-colors">
-                  <td className="py-4 px-6 font-mono font-bold text-indigo-900">
-                    {po.po_number}
-                  </td>
-                  <td className="py-4 px-6">
-                    <p className="font-bold text-black">{po.component_name}</p>
-                    <p className="text-[10px] text-gray-700">
-                      {po.component_category}
-                    </p>
-                  </td>
-                  <td className="py-4 px-6 text-black font-semibold">
-                    {po.supplier_name}
-                  </td>
-                  <td className="py-4 px-6 font-extrabold text-emerald-900">
-                    +{po.quantity}
-                  </td>
-                  <td className="py-4 px-6">
-                    <p className="font-bold text-black">
+                filteredGroups.map((group) => (
+                  <tr
+                    key={group.groupKey}
+                    className="hover:bg-[#F9FAFB] transition-colors"
+                  >
+                    <td className="py-4 px-5">
+                      <p className="font-mono font-bold text-[#0B1F4A]">
+                        {group.po_number}
+                      </p>
+                      {group.invoice_ref && (
+                        <p className="text-[10px] font-mono text-[#6B7280] mt-0.5">
+                          Inv: {group.invoice_ref}
+                        </p>
+                      )}
+                    </td>
+                    <td className="py-4 px-5 text-black font-semibold">
+                      {group.supplier_name}
+                    </td>
+                    <td className="py-4 px-5">
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-md font-semibold bg-[#EFF6FF] text-[#1D4ED8] border border-blue-200/70">
+                        {group.totalComponents}{" "}
+                        {group.totalComponents === 1 ? "Component" : "Components"}
+                      </span>
+                    </td>
+                    <td className="py-4 px-5 font-mono font-extrabold text-emerald-900">
+                      +{group.totalQuantity}
+                    </td>
+                    <td className="py-4 px-5 font-mono font-bold text-black">
                       ₹
-                      {po.total_cost.toLocaleString("en-IN", {
+                      {group.totalAmount.toLocaleString("en-IN", {
                         minimumFractionDigits: 2,
                       })}
-                    </p>
-                    <p className="text-[10px] text-gray-700">
-                      ₹{po.unit_cost.toFixed(2)} / unit
-                    </p>
-                  </td>
-                  <td className="py-4 px-6 text-gray-700">
-                    {po.cabinet}, {po.shelf}
-                  </td>
-                  <td className="py-4 px-6 text-black">
-                    {po.purchased_by_name}
-                  </td>
-                  <td className="py-4 px-6">
-                    <span className="px-2.5 py-1 rounded-xl text-[10px] font-bold bg-emerald-500/20 text-emerald-900 border border-emerald-500/30 flex items-center gap-1 w-fit">
-                      <CheckCircle2 className="w-3 h-3" /> Delivered & Stocked
-                    </span>
-                  </td>
-                  <td className="py-4 px-6 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedDetailsPO(po);
-                          setShowDetailsModal(true);
-                        }}
-                        className="p-1.5 rounded-lg bg-[#E6F0FF] border border-[#E5E7EB] text-gray-700 hover:text-black hover:bg-[#E6F0FF] transition-colors"
-                        title="View Details"
-                        aria-label={`View details for ${po.po_number}`}
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEdit(po)}
-                        className="p-1.5 rounded-lg bg-[#EFF6FF] border border-blue-200 text-[#0B1F4A] hover:text-white hover:bg-[#0B1F4A] transition-colors"
-                        title="Edit PO"
-                        aria-label={`Edit ${po.po_number}`}
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeletePO(po)}
-                        className="p-1.5 rounded-lg bg-rose-600/10 border border-rose-500/20 text-rose-900 hover:text-black hover:bg-rose-600 transition-colors"
-                        title="Delete PO"
-                        aria-label={`Delete ${po.po_number}`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))
+                    </td>
+                    <td className="py-4 px-5 text-black">
+                      {group.purchased_by_name}
+                    </td>
+                    <td className="py-4 px-5 font-mono text-gray-700">
+                      {group.purchased_at
+                        ? formatDateOnly(group.purchased_at)
+                        : "N/A"}
+                    </td>
+                    <td className="py-4 px-5">
+                      {renderStatusBadge(group.status)}
+                    </td>
+                    <td className="py-4 px-5 text-right">
+                      <div className="flex items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedDetailsGroupKey(group.groupKey)
+                          }
+                          className="p-1.5 rounded-lg bg-[#EFF6FF] border border-blue-200 text-[#1D4ED8] hover:bg-[#0B1F4A] hover:text-white transition-colors"
+                          title="View Purchase Details"
+                          aria-label={`View details for ${group.po_number}`}
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(group)}
+                          className="p-1.5 rounded-lg bg-[#EFF6FF] border border-blue-200 text-[#0B1F4A] hover:text-white hover:bg-[#0B1F4A] transition-colors"
+                          title="Edit Purchase Order"
+                          aria-label={`Edit ${group.po_number}`}
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePO(group)}
+                          className="p-1.5 rounded-lg bg-rose-600/10 border border-rose-500/20 text-rose-900 hover:text-white hover:bg-rose-600 transition-colors"
+                          title="Delete Purchase Order"
+                          aria-label={`Delete ${group.po_number}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
               )}
             </tbody>
           </table>
@@ -399,6 +653,7 @@ export const PurchaseOrders: React.FC = () => {
                 Purchase Order
               </h3>
               <button
+                type="button"
                 onClick={() => setShowCreateModal(false)}
                 className="p-1 text-gray-700 hover:text-black"
               >
@@ -551,7 +806,7 @@ export const PurchaseOrders: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isSubmittingPO}
-                  className="px-5 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold "
+                  className="px-5 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold"
                 >
                   {isSubmittingPO ? "Saving..." : "Confirm Purchase & Add Stock"}
                 </button>
@@ -561,161 +816,228 @@ export const PurchaseOrders: React.FC = () => {
         </div>
       )}
 
-      {/* View Purchase Order Details Modal */}
-      {showDetailsModal && selectedDetailsPO && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
-          <div className="w-full max-w-md bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto text-xs">
+      {/* View Grouped Purchase Order Details Modal */}
+      {selectedDetailsGroup && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSelectedDetailsGroupKey(null);
+          }}
+        >
+          <div className="w-full max-w-3xl bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto text-xs">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
-              <h3 className="text-sm font-bold text-black flex items-center gap-2">
-                <ShoppingBag className="w-4 h-4 text-blue-900" /> Purchase
-                Order Details
-              </h3>
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#EFF6FF] text-[#1D4ED8] flex items-center justify-center border border-blue-200 font-mono font-bold">
+                  PO
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-[#111827]">
+                    Purchase Order Details — {selectedDetailsGroup.po_number}
+                  </h3>
+                  <p className="text-[11px] text-[#6B7280]">
+                    {selectedDetailsGroup.totalComponents}{" "}
+                    {selectedDetailsGroup.totalComponents === 1
+                      ? "component"
+                      : "components"}{" "}
+                    in this purchase order
+                  </p>
+                </div>
+              </div>
               <button
-                onClick={() => setShowDetailsModal(false)}
-                className="p-1 rounded-xl text-gray-700 hover:text-black"
+                type="button"
+                onClick={() => setSelectedDetailsGroupKey(null)}
+                aria-label="Close purchase details"
+                className="p-1.5 rounded-lg text-[#6B7280] hover:text-[#111827] hover:bg-[#ECEFF3]"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="space-y-4">
-              <div className="flex flex-col items-center text-center p-4 rounded-2xl bg-white border border-white/5 space-y-2">
-                <div className="w-12 h-12 rounded-2xl bg-[#E6F0FF] text-blue-900 flex items-center justify-center border border-[#60A5FA] font-mono font-bold text-sm">
-                  PO
+            {/* PURCHASE INFORMATION */}
+            <div className="space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                Purchase Information
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-xl bg-[#F6F7F9] border border-[#111827]/8">
+                <div>
+                  <span className="text-[10px] text-[#6B7280] block">
+                    Purchase Order Number
+                  </span>
+                  <span className="font-mono font-bold text-[#0B1F4A]">
+                    {selectedDetailsGroup.po_number}
+                  </span>
                 </div>
                 <div>
-                  <h4 className="text-sm font-bold text-black">
-                    {selectedDetailsPO.po_number}
-                  </h4>
-                  <p className="text-[10px] text-gray-700">
-                    Purchased at{" "}
-                    {selectedDetailsPO.purchased_at
-                      ? formatDateOnly(selectedDetailsPO.purchased_at)
+                  <span className="text-[10px] text-[#6B7280] block">
+                    Supplier Name
+                  </span>
+                  <span className="font-semibold text-[#111827]">
+                    {selectedDetailsGroup.supplier_name}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-[#6B7280] block">
+                    Purchase Date
+                  </span>
+                  <span className="font-mono font-semibold text-[#111827]">
+                    {selectedDetailsGroup.purchased_at
+                      ? formatDateOnly(selectedDetailsGroup.purchased_at)
                       : "N/A"}
-                  </p>
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-[#6B7280] block">
+                    Purchased By
+                  </span>
+                  <span className="font-semibold text-[#111827]">
+                    {selectedDetailsGroup.purchased_by_name}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-[#6B7280] block mb-0.5">
+                    Purchase Status
+                  </span>
+                  {renderStatusBadge(selectedDetailsGroup.status)}
+                </div>
+                <div>
+                  <span className="text-[10px] text-[#6B7280] block">
+                    Storage / Invoice Info
+                  </span>
+                  <span className="font-medium text-[#111827]">
+                    {selectedDetailsGroup.storageSummary}
+                    {selectedDetailsGroup.invoice_ref
+                      ? ` · Inv: ${selectedDetailsGroup.invoice_ref}`
+                      : ""}
+                  </span>
                 </div>
               </div>
+            </div>
 
-              <div className="space-y-2.5">
-                <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-white border border-white/5">
-                  <div>
-                    <span className="text-[10px] text-[#6B7280] block">
-                      Component Name
-                    </span>
-                    <span className="font-semibold text-black">
-                      {selectedDetailsPO.component_name}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-[#6B7280] block">
-                      Category
-                    </span>
-                    <span className="font-semibold text-black">
-                      {selectedDetailsPO.component_category}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-white border border-white/5">
-                  <div>
-                    <span className="text-[10px] text-[#6B7280] block">
-                      Supplier
-                    </span>
-                    <span className="font-semibold text-black">
-                      {selectedDetailsPO.supplier_name}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-[#6B7280] block">
-                      Invoice Reference
-                    </span>
-                    <span className="font-semibold text-black font-mono">
-                      {selectedDetailsPO.invoice_ref || "N/A"}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-white border border-white/5">
-                  <div>
-                    <span className="text-[10px] text-[#6B7280] block">
-                      Quantity Purchased
-                    </span>
-                    <span className="font-semibold text-emerald-900 font-mono">
-                      +{selectedDetailsPO.quantity} units
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-[#6B7280] block">
-                      Storage Rack Location
-                    </span>
-                    <span className="font-semibold text-black">
-                      {selectedDetailsPO.cabinet || "N/A"},{" "}
-                      {selectedDetailsPO.shelf || "N/A"}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-white border border-white/5">
-                  <div>
-                    <span className="text-[10px] text-[#6B7280] block">
-                      Unit Cost
-                    </span>
-                    <span className="font-semibold text-black">
-                      ₹
-                      {selectedDetailsPO.unit_cost.toLocaleString("en-IN", {
-                        minimumFractionDigits: 2,
+            {/* COMPONENT DETAILS TABLE */}
+            <div className="space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                Component Details ({selectedDetailsGroup.items.length})
+              </p>
+              <div className="rounded-xl border border-[#111827]/10 overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-[#F6F7F9] border-b border-[#111827]/10 text-[10px] font-bold uppercase tracking-wider text-[#6B7280]">
+                        <th className="py-2.5 px-3">Component Name</th>
+                        <th className="py-2.5 px-3">Category</th>
+                        <th className="py-2.5 px-3 text-right">Quantity</th>
+                        <th className="py-2.5 px-3 text-right">Unit Price</th>
+                        <th className="py-2.5 px-3 text-right">Total Price</th>
+                        <th className="py-2.5 px-3">Storage Rack</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#111827]/8">
+                      {selectedDetailsGroup.items.map((item) => {
+                        const lineTotal = Number(
+                          item.total_cost ??
+                            Number(item.quantity || 0) *
+                              Number(item.unit_cost || 0),
+                        );
+                        const rack =
+                          [item.cabinet, item.shelf]
+                            .filter(Boolean)
+                            .join(", ") || "N/A";
+                        return (
+                          <tr key={item.id} className="hover:bg-[#F9FAFB]">
+                            <td className="py-2.5 px-3 font-semibold text-[#111827]">
+                              {item.component_name}
+                            </td>
+                            <td className="py-2.5 px-3 text-[#4B5565]">
+                              {item.component_category}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-[#16A34A]">
+                              +{item.quantity}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono text-[#111827]">
+                              ₹
+                              {Number(item.unit_cost || 0).toLocaleString(
+                                "en-IN",
+                                { minimumFractionDigits: 2 },
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono font-semibold text-[#111827]">
+                              ₹
+                              {lineTotal.toLocaleString("en-IN", {
+                                minimumFractionDigits: 2,
+                              })}
+                            </td>
+                            <td className="py-2.5 px-3 text-[#4B5565]">
+                              {rack}
+                            </td>
+                          </tr>
+                        );
                       })}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-[10px] text-[#6B7280] block">
-                      Total Expenditure
-                    </span>
-                    <span className="font-semibold text-emerald-900">
-                      ₹
-                      {selectedDetailsPO.total_cost.toLocaleString("en-IN", {
-                        minimumFractionDigits: 2,
-                      })}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 p-3 rounded-2xl bg-white border border-white/5">
-                  <div>
-                    <span className="text-[10px] text-[#6B7280] block">
-                      Purchased By
-                    </span>
-                    <span className="font-semibold text-indigo-900">
-                      {selectedDetailsPO.purchased_by_name}
-                    </span>
-                  </div>
+                    </tbody>
+                  </table>
                 </div>
               </div>
+            </div>
 
-              <div className="flex justify-end pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowDetailsModal(false)}
-                  className="px-5 py-2 rounded-xl bg-white hover:bg-[#E6F0FF] text-black font-bold transition-colors"
-                >
-                  Close Detail Panel
-                </button>
+            {/* PURCHASE SUMMARY */}
+            <div className="space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                Purchase Summary
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-xl bg-[#EFF6FF] border border-blue-200">
+                <div>
+                  <span className="text-[10px] text-[#4B5565] block">
+                    Total Number of Components
+                  </span>
+                  <span className="text-sm font-bold text-[#0B1F4A] tabular-nums">
+                    {selectedDetailsGroup.totalComponents}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-[#4B5565] block">
+                    Total Quantity
+                  </span>
+                  <span className="text-sm font-bold text-[#16A34A] font-mono tabular-nums">
+                    +{selectedDetailsGroup.totalQuantity} units
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-[#4B5565] block">
+                    Grand Total Purchase Amount
+                  </span>
+                  <span className="text-sm font-extrabold text-[#0B1F4A] font-mono tabular-nums">
+                    ₹
+                    {selectedDetailsGroup.totalAmount.toLocaleString("en-IN", {
+                      minimumFractionDigits: 2,
+                    })}
+                  </span>
+                </div>
               </div>
+            </div>
+
+            <div className="flex justify-end pt-2 border-t border-[#E5E7EB]">
+              <button
+                type="button"
+                onClick={() => setSelectedDetailsGroupKey(null)}
+                className="px-5 py-2 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold transition-colors"
+              >
+                Close
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Edit Purchase Order Modal */}
-      {showEditModal && editingPO && (
+      {/* Edit Grouped Purchase Order Modal */}
+      {showEditModal && editingGroup && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
-          <div className="w-full max-w-lg bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+          <div className="w-full max-w-2xl bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
               <h3 className="text-sm font-bold text-black flex items-center gap-2">
                 <ShoppingBag className="w-4 h-4 text-blue-900" /> Edit Purchase
-                Order
+                Order ({editingGroup.po_number})
               </h3>
               <button
+                type="button"
                 onClick={() => setShowEditModal(false)}
                 className="p-1 text-gray-700 hover:text-black"
               >
@@ -727,18 +1049,6 @@ export const PurchaseOrders: React.FC = () => {
               onSubmit={handleEditPurchaseSubmit}
               className="space-y-4 text-xs"
             >
-              <div>
-                <label className="block text-black font-semibold mb-1">
-                  Component Purchased
-                </label>
-                <input
-                  type="text"
-                  value={customComponentName}
-                  disabled
-                  className="w-full px-3 py-2 rounded-xl glass-input text-gray-700 cursor-not-allowed bg-white"
-                />
-              </div>
-
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-black font-semibold mb-1">
@@ -767,69 +1077,118 @@ export const PurchaseOrders: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-black font-semibold mb-1">
-                    Quantity Purchased
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={quantity}
-                    onChange={(e) => setQuantity(parseInt(e.target.value) || 1)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black font-bold"
-                    required
-                  />
-                </div>
+              <div className="space-y-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                  Components in this Purchase Order ({editLines.length})
+                </p>
+                {editLines.map((line) => (
+                  <div
+                    key={line.id}
+                    className="p-3.5 rounded-xl bg-[#F6F7F9] border border-[#111827]/8 space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-[#111827]">
+                          {line.component_name}
+                        </p>
+                        <p className="text-[10px] text-[#6B7280]">
+                          {line.component_category}
+                        </p>
+                      </div>
+                      <span className="font-mono font-bold text-[#0B1F4A]">
+                        ₹
+                        {(line.quantity * line.unit_cost).toLocaleString(
+                          "en-IN",
+                          { minimumFractionDigits: 2 },
+                        )}
+                      </span>
+                    </div>
 
-                <div>
-                  <label className="block text-black font-semibold mb-1">
-                    Unit Cost (₹ INR)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={unitCost}
-                    onChange={(e) =>
-                      setUnitCost(parseFloat(e.target.value) || 0)
-                    }
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black font-bold"
-                    required
-                  />
-                </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <div>
+                        <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">
+                          Quantity
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          value={line.quantity}
+                          onChange={(e) =>
+                            handleEditLineChange(
+                              line.id,
+                              "quantity",
+                              parseInt(e.target.value) || 1,
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg glass-input text-black font-bold"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">
+                          Unit Cost (₹)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={line.unit_cost}
+                          onChange={(e) =>
+                            handleEditLineChange(
+                              line.id,
+                              "unit_cost",
+                              parseFloat(e.target.value) || 0,
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg glass-input text-black font-bold"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">
+                          Cabinet
+                        </label>
+                        <input
+                          type="text"
+                          value={line.cabinet}
+                          onChange={(e) =>
+                            handleEditLineChange(
+                              line.id,
+                              "cabinet",
+                              e.target.value,
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg glass-input text-black"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">
+                          Shelf
+                        </label>
+                        <input
+                          type="text"
+                          value={line.shelf}
+                          onChange={(e) =>
+                            handleEditLineChange(
+                              line.id,
+                              "shelf",
+                              e.target.value,
+                            )
+                          }
+                          className="w-full px-2.5 py-1.5 rounded-lg glass-input text-black"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-black font-semibold mb-1">
-                    Destination Cabinet
-                  </label>
-                  <input
-                    type="text"
-                    value={cabinet}
-                    onChange={(e) => setCabinet(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-black font-semibold mb-1">
-                    Shelf Location
-                  </label>
-                  <input
-                    type="text"
-                    value={shelf}
-                    onChange={(e) => setShelf(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black"
-                  />
-                </div>
-              </div>
-
-              <div className="p-3 rounded-2xl bg-emerald-950/40 border border-emerald-500/30 text-emerald-900 flex items-center justify-between text-[11px]">
-                <span>Total Purchase Order Cost:</span>
-                <span className="font-extrabold text-sm">
+              <div className="p-3 rounded-2xl bg-[#EFF6FF] border border-blue-200 text-[#0B1F4A] flex items-center justify-between text-[11px]">
+                <span className="font-semibold">
+                  Grand Total Purchase Order Cost:
+                </span>
+                <span className="font-extrabold text-sm font-mono">
                   ₹
-                  {(quantity * unitCost).toLocaleString("en-IN", {
+                  {editGrandTotal.toLocaleString("en-IN", {
                     minimumFractionDigits: 2,
                   })}
                 </span>
@@ -857,13 +1216,17 @@ export const PurchaseOrders: React.FC = () => {
       )}
 
       <ConfirmDialog
-        isOpen={deletePOTarget !== null}
+        isOpen={deletePOGroup !== null}
         title="Delete Purchase Order"
-        description={`Are you sure you want to delete purchase order ${deletePOTarget?.po_number || ""}?`}
+        description={
+          deletePOGroup
+            ? `Are you sure you want to delete purchase order ${deletePOGroup.po_number} and its ${deletePOGroup.totalComponents} component ${deletePOGroup.totalComponents === 1 ? "record" : "records"}?`
+            : ""
+        }
         confirmLabel="Delete Order"
         variant="danger"
         isSubmitting={isDeletingPO}
-        onCancel={() => setDeletePOTarget(null)}
+        onCancel={() => setDeletePOGroup(null)}
         onConfirm={handleConfirmDeletePO}
       />
     </div>

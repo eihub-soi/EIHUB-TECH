@@ -66,9 +66,13 @@ export const LoginPage: React.FC = () => {
   const [regUsername, setRegUsername] = useState('');
   const [regInstitution, setRegInstitution] = useState('KGISL Institute of Technology');
   const [regDepartment, setRegDepartment] = useState('');
+  const [regBatchId, setRegBatchId] = useState('');
   const [regYear, setRegYear] = useState('');
   const [deptOptions, setDeptOptions] = useState<Array<{ id: string; name: string }>>([]);
   const [yearOptions, setYearOptions] = useState<Array<{ id: string; name: string; display_order?: number }>>([]);
+  const [batchOptions, setBatchOptions] = useState<
+    Array<{ id: string; start_year: number; end_year: number; name: string; department_id?: string | null }>
+  >([]);
   const [optionsLoading, setOptionsLoading] = useState(false);
 
   useEffect(() => {
@@ -83,6 +87,7 @@ export const LoginPage: React.FC = () => {
         if (!active) return;
         setDeptOptions(Array.isArray(data?.departments) ? data.departments : []);
         setYearOptions(Array.isArray(data?.academic_years) ? data.academic_years : []);
+        setBatchOptions(Array.isArray(data?.batches) ? data.batches : []);
       })
       .catch(() => {
         // Leave empty if API unavailable; UI shows empty state without hardcoded fallbacks
@@ -103,9 +108,16 @@ export const LoginPage: React.FC = () => {
   const [regRegisterNumber, setRegRegisterNumber] = useState('');
   const [regRollNumber, setRegRollNumber] = useState('');
   const [regEmailError, setRegEmailError] = useState('');
+  const selectedDeptId = deptOptions.find((d) => d.name === regDepartment)?.id || '';
+  const availableBatches = batchOptions.filter(
+    (b) => !b.department_id || !selectedDeptId || b.department_id === selectedDeptId,
+  );
+  const selectedBatch = availableBatches.find((b) => b.id === regBatchId) || null;
+
   const isRegFormInvalid =
     !regFullName.trim() ||
     !regDepartment ||
+    !regBatchId ||
     !regYear ||
     isRegEmailInvalid ||
     !regPassword ||
@@ -311,6 +323,8 @@ export const LoginPage: React.FC = () => {
                 institution: regInstitution,
                 year_of_study: regYear,
                 academic_year_id: yearOptions.find((y) => y.name === regYear)?.id,
+                batch_id: regBatchId,
+                batch_name: selectedBatch?.name,
                 username: regUsername
               }),
               headers: {
@@ -338,6 +352,8 @@ export const LoginPage: React.FC = () => {
           role: 'student',
           department: regDepartment,
           year_of_study: regYear,
+          batch_id: regBatchId,
+          batch_name: selectedBatch?.name,
           institution: regInstitution,
           register_number: regRegisterNumber,
           roll_number: regRollNumber,
@@ -780,7 +796,19 @@ export const LoginPage: React.FC = () => {
                         <label className="block text-[#102044] font-semibold text-xs mb-1 uppercase tracking-wide">Department</label>
                         <select
                           value={regDepartment}
-                          onChange={(e) => setRegDepartment(e.target.value)}
+                          onChange={(e) => {
+                            const nextDept = e.target.value;
+                            setRegDepartment(nextDept);
+                            const nextDeptId = deptOptions.find((d) => d.name === nextDept)?.id || '';
+                            if (
+                              regBatchId &&
+                              !batchOptions.some(
+                                (b) => b.id === regBatchId && (!b.department_id || !nextDeptId || b.department_id === nextDeptId),
+                              )
+                            ) {
+                              setRegBatchId('');
+                            }
+                          }}
                           disabled={optionsLoading}
                           className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all disabled:opacity-60"
                         >
@@ -795,6 +823,33 @@ export const LoginPage: React.FC = () => {
                         </select>
                       </div>
 
+                      <div>
+                        <label className="block text-[#102044] font-semibold text-xs mb-1 uppercase tracking-wide">Batch</label>
+                        <select
+                          value={regBatchId}
+                          onChange={(e) => setRegBatchId(e.target.value)}
+                          disabled={optionsLoading}
+                          required
+                          className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all disabled:opacity-60"
+                        >
+                          <option value="">
+                            {optionsLoading
+                              ? "Loading batches..."
+                              : availableBatches.length === 0
+                                ? "No active batches available"
+                                : "-- Select Batch --"}
+                          </option>
+                          {availableBatches.map((b) => (
+                            <option key={b.id} value={b.id}>
+                              {b.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Year of Study */}
+                    <div className="grid grid-cols-1 gap-3">
                       <div>
                         <label className="block text-[#102044] font-semibold text-xs mb-1 uppercase tracking-wide">Year of Study</label>
                         <select

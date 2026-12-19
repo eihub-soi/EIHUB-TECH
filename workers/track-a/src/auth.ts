@@ -239,18 +239,19 @@ export async function authenticateRequest(
     full_name: string;
     role: string;
     is_active: number;
+    batch_id?: string | null;
   }
 
   const matchedById = new Map<string, ProfileAuthRow>();
 
   const fbRows = await tdb.all<ProfileAuthRow>(
-    "SELECT id, firebase_uid, email, full_name, role, is_active FROM profiles WHERE firebase_uid = ? AND tenant_id = ?",
+    "SELECT id, firebase_uid, email, full_name, role, is_active, batch_id FROM profiles WHERE firebase_uid = ? AND tenant_id = ?",
     [uid, tenantCtx.tenantId],
   );
   for (const row of fbRows) matchedById.set(row.id, row);
 
   const idRows = await tdb.all<ProfileAuthRow>(
-    "SELECT id, firebase_uid, email, full_name, role, is_active FROM profiles WHERE id = ? AND tenant_id = ?",
+    "SELECT id, firebase_uid, email, full_name, role, is_active, batch_id FROM profiles WHERE id = ? AND tenant_id = ?",
     [uid, tenantCtx.tenantId],
   );
   for (const row of idRows) matchedById.set(row.id, row);
@@ -259,7 +260,7 @@ export async function authenticateRequest(
   const emailVerified = payload.email_verified === true;
   if (emailVerified && normalizedEmail) {
     const emailRows = await tdb.all<ProfileAuthRow>(
-      "SELECT id, firebase_uid, email, full_name, role, is_active FROM profiles WHERE LOWER(TRIM(email)) = ? AND tenant_id = ?",
+      "SELECT id, firebase_uid, email, full_name, role, is_active, batch_id FROM profiles WHERE LOWER(TRIM(email)) = ? AND tenant_id = ?",
       [normalizedEmail, tenantCtx.tenantId],
     );
     for (const row of emailRows) matchedById.set(row.id, row);
@@ -309,6 +310,20 @@ export async function authenticateRequest(
   }
   if (profile.is_active !== 1) {
     throw new HttpError(403, "User account is inactive.");
+  }
+  if (profile.role === "student" && profile.batch_id) {
+    const batchRow = await tdb
+      .first<{ is_active: number }>(
+        "SELECT is_active FROM batches WHERE id = ? AND tenant_id = ? LIMIT 1",
+        [profile.batch_id, tenantCtx.tenantId],
+      )
+      .catch(() => null);
+    if (batchRow && Number(batchRow.is_active) !== 1) {
+      throw new HttpError(
+        403,
+        "Your admission batch is currently inactive. Please contact the administrator.",
+      );
+    }
   }
 
   const existingFbUid = (profile.firebase_uid || "").trim();

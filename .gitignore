@@ -96,3 +96,5 @@ backups/
 *.patch
 
 .env*
+
+.env*

@@ -78,6 +78,8 @@ export interface Profile {
   faculty_id?: string;
   department: string;
   year_of_study?: string;
+  batch_id?: string | null;
+  batch_name?: string | null;
   institution?: string;
   phone?: string;
   avatar_url?: string;
@@ -119,6 +121,8 @@ export interface BorrowRequest {
   student_register_no?: string;
   student_email?: string;
   student_department?: string;
+  student_batch_id?: string | null;
+  student_batch_name?: string | null;
   component_id: string;
   component_name?: string;
   component_category?: ComponentCategory;

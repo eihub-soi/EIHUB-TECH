@@ -126,11 +126,22 @@ assert.equal(
   (
     await fetch(`${BASE_URL}/api/purchase-orders`, {
       method: "POST",
+      headers: { ...makeHeaders("POST", "/api/purchase-orders"), authorization: `Bearer ${stuTok}`, "content-type": "application/json" },
+      body: JSON.stringify({ po_number: "PO-2026-98", supplier_name: "Synthetic Supplier", component_name: "ESP32 Dev Module", quantity: 1, unit_cost: 600 }),
+    })
+  ).status,
+  403,
+);
+
+assert.equal(
+  (
+    await fetch(`${BASE_URL}/api/purchase-orders`, {
+      method: "POST",
       headers: { ...makeHeaders("POST", "/api/purchase-orders"), authorization: `Bearer ${facTok}`, "content-type": "application/json" },
       body: JSON.stringify({ po_number: "PO-2026-99", supplier_name: "Synthetic Supplier", component_name: "ESP32 Dev Module", quantity: 2, unit_cost: 600 }),
     })
   ).status,
-  403,
+  201,
 );
 
 assert.equal(

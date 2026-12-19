@@ -194,7 +194,7 @@ export default {
 
       if (path === "/api/public/academic-options" && request.method === "GET") {
         try {
-          const [depts, years] = await Promise.all([
+          const [depts, years, batches] = await Promise.all([
             tdb.all<{ id: string; name: string }>(
               "SELECT id, name FROM departments WHERE tenant_id = ? AND is_active = 1 ORDER BY name ASC",
               [tenantCtx.tenantId],
@@ -203,9 +203,22 @@ export default {
               "SELECT id, name, display_order FROM academic_years WHERE tenant_id = ? AND is_active = 1 ORDER BY display_order ASC, name ASC",
               [tenantCtx.tenantId],
             ),
+            tdb
+              .all<{
+                id: string;
+                start_year: number;
+                end_year: number;
+                name: string;
+                department_id: string | null;
+                department_name: string | null;
+              }>(
+                "SELECT id, start_year, end_year, name, department_id, department_name FROM batches WHERE tenant_id = ? AND is_active = 1 ORDER BY start_year DESC, end_year DESC, name ASC",
+                [tenantCtx.tenantId],
+              )
+              .catch(() => []),
           ]);
           return jsonResponse(
-            { departments: depts, academic_years: years },
+            { departments: depts, academic_years: years, batches },
             200,
             {
               ...cors,
@@ -1386,11 +1399,13 @@ export async function enrichRequestRowsForTenant(
           email?: string;
           department?: string;
           year_of_study?: string;
+          batch_id?: string | null;
+          batch_name?: string | null;
           phone?: string;
           roll_number?: string;
           institution?: string;
         }>(
-          `SELECT id, full_name, register_number, email, department, year_of_study, phone, roll_number, institution FROM profiles WHERE tenant_id = ? AND id IN (${chunk.map(() => "?").join(",")})`,
+          `SELECT id, full_name, register_number, email, department, year_of_study, batch_id, batch_name, phone, roll_number, institution FROM profiles WHERE tenant_id = ? AND id IN (${chunk.map(() => "?").join(",")})`,
           [tenantId, ...chunk],
         ),
       ),
@@ -1497,6 +1512,8 @@ export async function enrichRequestRowsForTenant(
       student_email: stu?.email ?? r.student_email ?? null,
       student_department: stu?.department ?? r.student_department ?? null,
       student_year: stu?.year_of_study ?? r.student_year ?? null,
+      student_batch_id: stu?.batch_id ?? r.student_batch_id ?? null,
+      student_batch_name: stu?.batch_name ?? r.student_batch_name ?? null,
       student_phone: stu?.phone ?? r.student_phone ?? null,
       student_roll_no: stu?.roll_number ?? r.student_roll_no ?? null,
       student_institution: stu?.institution ?? r.student_institution ?? null,

@@ -5,10 +5,13 @@ import {
   Calendar,
   Check,
   Edit3,
+  Eye,
+  GraduationCap,
   Plus,
   Search,
   ToggleLeft,
   ToggleRight,
+  Trash2,
   X,
   AlertCircle,
 } from "lucide-react";
@@ -38,10 +41,27 @@ export interface AcademicYearRecord {
   updated_at?: string;
 }
 
+export interface BatchRecord {
+  id: string;
+  start_year: number;
+  end_year: number;
+  name: string;
+  normalized_name?: string;
+  department_id?: string | null;
+  department_name?: string | null;
+  is_active: boolean;
+  student_count: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
 export const AcademicSettingsPanels: React.FC = () => {
   const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
   const [years, setYears] = useState<AcademicYearRecord[]>([]);
+  const [batches, setBatches] = useState<BatchRecord[]>([]);
   const [deptSearch, setDeptSearch] = useState("");
+  const [batchSearch, setBatchSearch] = useState("");
+  const [batchStatusFilter, setBatchStatusFilter] = useState<"all" | "active" | "inactive">("all");
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -59,24 +79,53 @@ export const AcademicSettingsPanels: React.FC = () => {
   const [editingYearName, setEditingYearName] = useState("");
   const [savingYearId, setSavingYearId] = useState<string | null>(null);
 
+  // Add / Edit Batch
+  const [newBatchStartYear, setNewBatchStartYear] = useState("");
+  const [newBatchEndYear, setNewBatchEndYear] = useState("");
+  const [newBatchDeptId, setNewBatchDeptId] = useState("");
+  const [newBatchActive, setNewBatchActive] = useState(true);
+  const [addingBatch, setAddingBatch] = useState(false);
+  const [editingBatchId, setEditingBatchId] = useState<string | null>(null);
+  const [editingBatchStartYear, setEditingBatchStartYear] = useState("");
+  const [editingBatchEndYear, setEditingBatchEndYear] = useState("");
+  const [editingBatchDeptId, setEditingBatchDeptId] = useState("");
+  const [savingBatchId, setSavingBatchId] = useState<string | null>(null);
+
   // Deactivate Confirmation
   const [confirmToggle, setConfirmToggle] = useState<{
-    kind: "department" | "year";
+    kind: "department" | "year" | "batch";
     id: string;
     name: string;
     nextActive: boolean;
+  } | null>(null);
+
+  // Delete Confirmation
+  const [confirmDelete, setConfirmDelete] = useState<{
+    kind: "department" | "year" | "batch";
+    id: string;
+    name: string;
+  } | null>(null);
+
+  // Batch View Details (Eye icon)
+  const [viewBatchDetails, setViewBatchDetails] = useState<{
+    batch: BatchRecord;
+    department_distribution: Array<{ department_name: string; total_students: number }>;
+    total_students: number;
+    loading: boolean;
   } | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
     try {
-      const [deptRes, yearRes] = await Promise.all([
+      const [deptRes, yearRes, batchRes] = await Promise.all([
         apiRequest("/api/departments"),
         apiRequest("/api/academic-years"),
+        apiRequest("/api/batches").catch(() => []),
       ]);
       setDepartments(Array.isArray(deptRes) ? deptRes : []);
       setYears(Array.isArray(yearRes) ? yearRes : []);
+      setBatches(Array.isArray(batchRes) ? batchRes : []);
     } catch (err: any) {
       setLoadError(err?.message || "Failed to load departments and academic years");
     } finally {
@@ -188,7 +237,154 @@ export const AcademicSettingsPanels: React.FC = () => {
     }
   };
 
-  const executeToggleStatus = async (kind: "department" | "year", id: string, nextActive: boolean) => {
+  const validateBatchYears = (startRaw: string, endRaw: string) => {
+    const startYear = Number(startRaw);
+    const endYear = Number(endRaw);
+    if (!Number.isInteger(startYear) || !Number.isInteger(endYear) || startYear < 1990 || endYear > 2100) {
+      return { valid: false as const, error: "Enter valid 4-digit years between 1990 and 2100." };
+    }
+    if (endYear <= startYear || endYear - startYear > 10) {
+      return { valid: false as const, error: "Ending year must be after starting year (max 10-year span)." };
+    }
+    return { valid: true as const, startYear, endYear };
+  };
+
+  const generatedBatchName =
+    newBatchStartYear.trim().length === 4 && newBatchEndYear.trim().length === 4
+      ? `${newBatchStartYear.trim()}–${newBatchEndYear.trim()}`
+      : "";
+
+  const handleAddBatch = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const check = validateBatchYears(newBatchStartYear, newBatchEndYear);
+    if (!check.valid) {
+      toast.error(check.error);
+      return;
+    }
+    setAddingBatch(true);
+    try {
+      const created = await apiRequest("/api/batches", {
+        method: "POST",
+        body: JSON.stringify({
+          start_year: check.startYear,
+          end_year: check.endYear,
+          department_id: newBatchDeptId || null,
+          is_active: newBatchActive,
+        }),
+      });
+      setBatches((prev) =>
+        [...prev, created].sort((a, b) => b.start_year - a.start_year || b.end_year - a.end_year),
+      );
+      setNewBatchStartYear("");
+      setNewBatchEndYear("");
+      setNewBatchDeptId("");
+      setNewBatchActive(true);
+      toast.success(`Added batch "${created.name}".`);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to add batch");
+    } finally {
+      setAddingBatch(false);
+    }
+  };
+
+  const handleSaveBatchEdit = async (batchId: string) => {
+    const check = validateBatchYears(editingBatchStartYear, editingBatchEndYear);
+    if (!check.valid) {
+      toast.error(check.error);
+      return;
+    }
+    setSavingBatchId(batchId);
+    try {
+      const updated = await apiRequest(`/api/batches/${batchId}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          start_year: check.startYear,
+          end_year: check.endYear,
+          department_id: editingBatchDeptId || null,
+        }),
+      });
+      setBatches((prev) =>
+        prev
+          .map((b) =>
+            b.id === batchId
+              ? {
+                  ...b,
+                  start_year: updated.start_year,
+                  end_year: updated.end_year,
+                  name: updated.name,
+                  department_id: updated.department_id,
+                  department_name: updated.department_name,
+                  updated_at: updated.updated_at,
+                }
+              : b,
+          )
+          .sort((a, b) => b.start_year - a.start_year || b.end_year - a.end_year),
+      );
+      setEditingBatchId(null);
+      invalidateAdminProfilesCache();
+      void mockEngine.syncWithD1(true);
+      toast.success(`Updated batch to "${updated.name}".`);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to update batch");
+    } finally {
+      setSavingBatchId(null);
+    }
+  };
+
+  const handleOpenBatchDetails = async (batch: BatchRecord) => {
+    setViewBatchDetails({
+      batch,
+      department_distribution: [],
+      total_students: 0,
+      loading: true,
+    });
+    try {
+      const res = await apiRequest(`/api/batches/${batch.id}/details`);
+      setViewBatchDetails({
+        batch: res?.batch || batch,
+        department_distribution: Array.isArray(res?.department_distribution)
+          ? res.department_distribution
+          : [],
+        total_students: Number(res?.total_students ?? 0),
+        loading: false,
+      });
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to load batch details");
+      setViewBatchDetails(null);
+    }
+  };
+
+  const executeDelete = async (kind: "department" | "year" | "batch", id: string) => {
+    try {
+      const endpoint =
+        kind === "department"
+          ? `/api/departments/${id}`
+          : kind === "year"
+            ? `/api/academic-years/${id}`
+            : `/api/batches/${id}`;
+      await apiRequest(endpoint, { method: "DELETE" });
+      if (kind === "department") {
+        setDepartments((prev) => prev.filter((d) => d.id !== id));
+      } else if (kind === "year") {
+        setYears((prev) => prev.filter((y) => y.id !== id));
+      } else {
+        setBatches((prev) => prev.filter((b) => b.id !== id));
+      }
+      invalidateAdminProfilesCache();
+      void mockEngine.syncWithD1(true);
+      toast.success(
+        kind === "department"
+          ? "Department deleted."
+          : kind === "year"
+            ? "Academic year deleted."
+            : "Batch deleted.",
+      );
+    } catch (err: any) {
+      toast.error(err?.message || `Failed to delete ${kind}`);
+    }
+  };
+
+  const executeToggleStatus = async (kind: "department" | "year" | "batch", id: string, nextActive: boolean) => {
     if (kind === "department") {
       setSavingDeptId(id);
       try {
@@ -205,7 +401,7 @@ export const AcademicSettingsPanels: React.FC = () => {
       } finally {
         setSavingDeptId(null);
       }
-    } else {
+    } else if (kind === "year") {
       setSavingYearId(id);
       try {
         await apiRequest(`/api/academic-years/${id}`, {
@@ -220,6 +416,22 @@ export const AcademicSettingsPanels: React.FC = () => {
         toast.error(err?.message || "Failed to update academic year status");
       } finally {
         setSavingYearId(null);
+      }
+    } else {
+      setSavingBatchId(id);
+      try {
+        await apiRequest(`/api/batches/${id}`, {
+          method: "PUT",
+          body: JSON.stringify({ is_active: nextActive }),
+        });
+        setBatches((prev) => prev.map((b) => (b.id === id ? { ...b, is_active: nextActive } : b)));
+        invalidateAdminProfilesCache();
+        void mockEngine.syncWithD1(true);
+        toast.success(nextActive ? "Batch activated." : "Batch deactivated.");
+      } catch (err: any) {
+        toast.error(err?.message || "Failed to update batch status");
+      } finally {
+        setSavingBatchId(null);
       }
     }
   };
@@ -286,7 +498,6 @@ export const AcademicSettingsPanels: React.FC = () => {
             <thead className="bg-[#F6F7F9] text-gray-700 font-semibold border-b border-[#E5E7EB]">
               <tr>
                 <th className="py-2.5 px-4">Department Name</th>
-                <th className="py-2.5 px-3 text-center">Students</th>
                 <th className="py-2.5 px-3 text-center">Status</th>
                 <th className="py-2.5 px-4 text-right">Actions</th>
               </tr>
@@ -294,13 +505,13 @@ export const AcademicSettingsPanels: React.FC = () => {
             <tbody className="divide-y divide-[#E5E7EB]">
               {loading ? (
                 <tr>
-                  <td colSpan={4} className="py-6 text-center text-gray-500">
+                  <td colSpan={3} className="py-6 text-center text-gray-500">
                     Loading departments...
                   </td>
                 </tr>
               ) : filteredDepts.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-6 text-center text-gray-500">
+                  <td colSpan={3} className="py-6 text-center text-gray-500">
                     No departments match your search.
                   </td>
                 </tr>
@@ -337,9 +548,6 @@ export const AcademicSettingsPanels: React.FC = () => {
                       ) : (
                         dept.name
                       )}
-                    </td>
-                    <td className="py-2.5 px-3 text-center font-mono font-semibold text-[#0B1F4A]">
-                      {dept.student_count}
                     </td>
                     <td className="py-2.5 px-3 text-center">
                       <span
@@ -394,6 +602,14 @@ export const AcademicSettingsPanels: React.FC = () => {
                           </>
                         )}
                       </button>
+                      <button
+                        type="button"
+                        disabled={savingDeptId === dept.id}
+                        onClick={() => setConfirmDelete({ kind: "department", id: dept.id, name: dept.name })}
+                        className="px-2.5 py-1 rounded border border-red-200 text-[#DC2626] hover:bg-red-50 inline-flex items-center gap-1 font-medium"
+                      >
+                        <Trash2 className="w-3 h-3" /> Delete
+                      </button>
                     </td>
                   </tr>
                 ))
@@ -436,7 +652,6 @@ export const AcademicSettingsPanels: React.FC = () => {
             <thead className="bg-[#F6F7F9] text-gray-700 font-semibold border-b border-[#E5E7EB]">
               <tr>
                 <th className="py-2.5 px-4">Academic Year</th>
-                <th className="py-2.5 px-3 text-center">Students</th>
                 <th className="py-2.5 px-3 text-center">Status</th>
                 <th className="py-2.5 px-4 text-right">Actions</th>
               </tr>
@@ -444,13 +659,13 @@ export const AcademicSettingsPanels: React.FC = () => {
             <tbody className="divide-y divide-[#E5E7EB]">
               {loading ? (
                 <tr>
-                  <td colSpan={4} className="py-6 text-center text-gray-500">
+                  <td colSpan={3} className="py-6 text-center text-gray-500">
                     Loading academic years...
                   </td>
                 </tr>
               ) : years.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-6 text-center text-gray-500">
+                  <td colSpan={3} className="py-6 text-center text-gray-500">
                     No academic years configured.
                   </td>
                 </tr>
@@ -487,9 +702,6 @@ export const AcademicSettingsPanels: React.FC = () => {
                       ) : (
                         yr.name
                       )}
-                    </td>
-                    <td className="py-2.5 px-3 text-center font-mono font-semibold text-[#0B1F4A]">
-                      {yr.student_count}
                     </td>
                     <td className="py-2.5 px-3 text-center">
                       <span
@@ -544,6 +756,14 @@ export const AcademicSettingsPanels: React.FC = () => {
                           </>
                         )}
                       </button>
+                      <button
+                        type="button"
+                        disabled={savingYearId === yr.id}
+                        onClick={() => setConfirmDelete({ kind: "year", id: yr.id, name: yr.name })}
+                        className="px-2.5 py-1 rounded border border-red-200 text-[#DC2626] hover:bg-red-50 inline-flex items-center gap-1 font-medium"
+                      >
+                        <Trash2 className="w-3 h-3" /> Delete
+                      </button>
                     </td>
                   </tr>
                 ))
@@ -553,14 +773,432 @@ export const AcademicSettingsPanels: React.FC = () => {
         </div>
       </div>
 
+      {/* Batch Management */}
+      <div className="p-6 rounded-2xl bg-white border border-[#E5E7EB] shadow-card space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E5E7EB] pb-3">
+          <div>
+            <h2 className="text-sm font-bold text-[#0B1F4A] flex items-center gap-2">
+              <GraduationCap className="w-4 h-4 text-[#0B1F4A]" /> Batch Management
+            </h2>
+            <p className="text-xs text-gray-600 mt-0.5">
+              Create and manage admission batches (e.g. 2024–2028) connected to departments and student accounts.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleAddBatch} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end">
+          <div>
+            <label className="block text-[10px] font-semibold text-gray-700 mb-1">Starting Year</label>
+            <input
+              type="number"
+              min={1990}
+              max={2100}
+              value={newBatchStartYear}
+              onChange={(e) => setNewBatchStartYear(e.target.value)}
+              placeholder="e.g. 2024"
+              className="w-full px-3 py-2 rounded-xl glass-input text-xs text-black font-mono"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-semibold text-gray-700 mb-1">Ending Year</label>
+            <input
+              type="number"
+              min={1991}
+              max={2100}
+              value={newBatchEndYear}
+              onChange={(e) => setNewBatchEndYear(e.target.value)}
+              placeholder="e.g. 2028"
+              className="w-full px-3 py-2 rounded-xl glass-input text-xs text-black font-mono"
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-semibold text-gray-700 mb-1">Batch Name (Auto)</label>
+            <input
+              type="text"
+              value={generatedBatchName}
+              readOnly
+              placeholder="YYYY–YYYY"
+              className="w-full px-3 py-2 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] text-xs font-mono font-semibold text-[#0B1F4A]"
+            />
+          </div>
+          <div>
+            <label className="block text-[10px] font-semibold text-gray-700 mb-1">Department (Optional)</label>
+            <select
+              value={newBatchDeptId}
+              onChange={(e) => setNewBatchDeptId(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl glass-input text-xs text-black"
+            >
+              <option value="">All Departments</option>
+              {departments
+                .filter((d) => d.is_active)
+                .map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-[10px] font-semibold text-gray-700 mb-1">Status</label>
+            <select
+              value={newBatchActive ? "active" : "inactive"}
+              onChange={(e) => setNewBatchActive(e.target.value === "active")}
+              className="w-full px-3 py-2 rounded-xl glass-input text-xs text-black"
+            >
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </div>
+          <button
+            type="submit"
+            disabled={addingBatch}
+            className="px-4 py-2 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            {addingBatch ? "Adding..." : "Add Batch"}
+          </button>
+        </form>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="relative flex-1">
+            <Search className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={batchSearch}
+              onChange={(e) => setBatchSearch(e.target.value)}
+              placeholder="Search batches by year or department..."
+              className="w-full pl-8 pr-3 py-1.5 rounded-xl glass-input text-xs text-black"
+            />
+          </div>
+          <div className="flex items-center gap-1.5">
+            {(["all", "active", "inactive"] as const).map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setBatchStatusFilter(st)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium capitalize transition-colors ${
+                  batchStatusFilter === st
+                    ? "bg-[#0B1F4A] text-white"
+                    : "bg-[#F6F7F9] text-gray-700 hover:bg-gray-200"
+                }`}
+              >
+                {st}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="overflow-x-auto border border-[#E5E7EB] rounded-xl">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-[#E5E7EB] bg-[#F6F7F9] text-gray-700 font-semibold">
+                <th className="py-2.5 px-4">Batch Name</th>
+                <th className="py-2.5 px-3 text-center">Starting Year</th>
+                <th className="py-2.5 px-3 text-center">Ending Year</th>
+                <th className="py-2.5 px-3 text-center">Status</th>
+                <th className="py-2.5 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#E5E7EB] bg-white">
+              {loading ? (
+                <tr>
+                  <td colSpan={5} className="py-6 text-center text-gray-500">
+                    Loading batches...
+                  </td>
+                </tr>
+              ) : (
+                (() => {
+                  const q = batchSearch.trim().toLowerCase();
+                  const filteredBatches = batches.filter((b) => {
+                    if (batchStatusFilter === "active" && !b.is_active) return false;
+                    if (batchStatusFilter === "inactive" && b.is_active) return false;
+                    if (!q) return true;
+                    return (
+                      b.name.toLowerCase().includes(q) ||
+                      String(b.start_year).includes(q) ||
+                      String(b.end_year).includes(q) ||
+                      (b.department_name || "").toLowerCase().includes(q)
+                    );
+                  });
+                  if (filteredBatches.length === 0) {
+                    return (
+                      <tr>
+                        <td colSpan={5} className="py-6 text-center text-gray-500">
+                          No batches found.
+                        </td>
+                      </tr>
+                    );
+                  }
+                  return filteredBatches.map((batch) => (
+                    <tr key={batch.id} className="hover:bg-[#F9FAFB]">
+                      <td className="py-2.5 px-4 font-mono font-semibold text-[#0B1F4A]">
+                        {editingBatchId === batch.id ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <input
+                              type="number"
+                              min={1990}
+                              max={2100}
+                              value={editingBatchStartYear}
+                              onChange={(e) => setEditingBatchStartYear(e.target.value)}
+                              className="w-20 px-2 py-1 rounded border border-[#0B1F4A] text-xs font-mono"
+                            />
+                            <span>–</span>
+                            <input
+                              type="number"
+                              min={1991}
+                              max={2100}
+                              value={editingBatchEndYear}
+                              onChange={(e) => setEditingBatchEndYear(e.target.value)}
+                              className="w-20 px-2 py-1 rounded border border-[#0B1F4A] text-xs font-mono"
+                            />
+                            <button
+                              type="button"
+                              disabled={savingBatchId === batch.id}
+                              onClick={() => void handleSaveBatchEdit(batch.id)}
+                              className="p-1.5 rounded bg-emerald-600 text-white hover:bg-emerald-700"
+                              title="Save"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingBatchId(null)}
+                              className="p-1.5 rounded bg-gray-200 text-gray-700 hover:bg-gray-300"
+                              title="Cancel"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          batch.name
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-mono text-gray-700">
+                        {batch.start_year}
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-mono text-gray-700">
+                        {batch.end_year}
+                      </td>
+                      <td className="py-2.5 px-3 text-center">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            batch.is_active
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-gray-100 text-gray-600"
+                          }`}
+                        >
+                          {batch.is_active ? "Active" : "Inactive"}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-4 text-right whitespace-nowrap space-x-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenBatchDetails(batch)}
+                          title="View Batch Details"
+                          aria-label={`View details for ${batch.name}`}
+                          className="px-2 py-1 rounded border border-blue-200 bg-[#EFF6FF] text-[#1D4ED8] hover:bg-[#0B1F4A] hover:text-white inline-flex items-center gap-1"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingBatchId(batch.id);
+                            setEditingBatchStartYear(String(batch.start_year));
+                            setEditingBatchEndYear(String(batch.end_year));
+                            setEditingBatchDeptId(batch.department_id || "");
+                          }}
+                          className="px-2.5 py-1 rounded border border-[#D1D5DB] text-gray-700 hover:bg-gray-100 inline-flex items-center gap-1"
+                        >
+                          <Edit3 className="w-3 h-3" /> Edit
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingBatchId === batch.id}
+                          onClick={() => {
+                            if (batch.is_active) {
+                              setConfirmToggle({
+                                kind: "batch",
+                                id: batch.id,
+                                name: batch.name,
+                                nextActive: false,
+                              });
+                            } else {
+                              void executeToggleStatus("batch", batch.id, true);
+                            }
+                          }}
+                          className={`px-2.5 py-1 rounded border inline-flex items-center gap-1 font-medium ${
+                            batch.is_active
+                              ? "border-amber-300 text-amber-800 hover:bg-amber-50"
+                              : "border-emerald-300 text-emerald-800 hover:bg-emerald-50"
+                          }`}
+                        >
+                          {batch.is_active ? (
+                            <>
+                              <ToggleRight className="w-3.5 h-3.5" /> Deactivate
+                            </>
+                          ) : (
+                            <>
+                              <ToggleLeft className="w-3.5 h-3.5" /> Activate
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingBatchId === batch.id}
+                          onClick={() => setConfirmDelete({ kind: "batch", id: batch.id, name: batch.name })}
+                          className="px-2.5 py-1 rounded border border-red-200 text-[#DC2626] hover:bg-red-50 inline-flex items-center gap-1 font-medium"
+                        >
+                          <Trash2 className="w-3 h-3" /> Delete
+                        </button>
+                      </td>
+                    </tr>
+                  ));
+                })()
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Batch View Details Modal */}
+      {viewBatchDetails && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setViewBatchDetails(null);
+          }}
+        >
+          <div className="w-full max-w-xl bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto text-xs">
+            <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
+              <div className="flex items-center gap-2">
+                <GraduationCap className="w-4 h-4 text-[#0B1F4A]" />
+                <h3 className="text-sm font-bold text-[#0B1F4A]">
+                  Batch Details — {viewBatchDetails.batch.name}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewBatchDetails(null)}
+                aria-label="Close batch details"
+                className="p-1 rounded-lg text-gray-500 hover:text-black hover:bg-gray-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
+              <div>
+                <span className="text-[10px] text-gray-500 block">Batch Name</span>
+                <span className="font-mono font-bold text-[#0B1F4A]">
+                  {viewBatchDetails.batch.name}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] text-gray-500 block">Starting Year</span>
+                <span className="font-mono font-semibold text-black">
+                  {viewBatchDetails.batch.start_year}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] text-gray-500 block">Ending Year</span>
+                <span className="font-mono font-semibold text-black">
+                  {viewBatchDetails.batch.end_year}
+                </span>
+              </div>
+              <div>
+                <span className="text-[10px] text-gray-500 block mb-0.5">Batch Status</span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    viewBatchDetails.batch.is_active
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "bg-gray-100 text-gray-600"
+                  }`}
+                >
+                  {viewBatchDetails.batch.is_active ? "Active" : "Inactive"}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-gray-600">
+                Department-wise Student Distribution
+              </p>
+              <div className="rounded-xl border border-[#E5E7EB] overflow-hidden">
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-[#F6F7F9] text-gray-700 font-semibold border-b border-[#E5E7EB]">
+                    <tr>
+                      <th className="py-2.5 px-4">Department Name</th>
+                      <th className="py-2.5 px-4 text-right">Total Students</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E5E7EB]">
+                    {viewBatchDetails.loading ? (
+                      <tr>
+                        <td colSpan={2} className="py-6 text-center text-gray-500">
+                          Loading student distribution...
+                        </td>
+                      </tr>
+                    ) : viewBatchDetails.department_distribution.length === 0 ? (
+                      <tr>
+                        <td colSpan={2} className="py-6 text-center text-gray-500">
+                          No students assigned to this batch yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      viewBatchDetails.department_distribution.map((row) => (
+                        <tr key={row.department_name} className="hover:bg-[#F9FAFB]">
+                          <td className="py-2.5 px-4 font-medium text-black">
+                            {row.department_name}
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-mono font-semibold text-[#0B1F4A]">
+                            {row.total_students}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                  <tfoot className="bg-[#EFF6FF] border-t border-blue-200 font-bold text-[#0B1F4A]">
+                    <tr>
+                      <td className="py-2.5 px-4">Total Students in Batch</td>
+                      <td className="py-2.5 px-4 text-right font-mono">
+                        {viewBatchDetails.total_students}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2 border-t border-[#E5E7EB]">
+              <button
+                type="button"
+                onClick={() => setViewBatchDetails(null)}
+                className="px-4 py-2 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <ConfirmDialog
         isOpen={confirmToggle !== null}
         title={
           confirmToggle?.kind === "department"
             ? `Deactivate ${confirmToggle.name}`
-            : `Deactivate ${confirmToggle?.name || "Academic Year"}`
+            : confirmToggle?.kind === "batch"
+              ? `Deactivate Batch ${confirmToggle.name}`
+              : `Deactivate ${confirmToggle?.name || "Academic Year"}`
         }
-        description="Deactivating hides this option from new Student Registrations while preserving all existing student records and associations."
+        description={
+          confirmToggle?.kind === "batch"
+            ? "Deactivating this batch will block students in this batch from logging in while preserving all student records, requests, and purchase history. Reactivating the batch restores login access."
+            : "Deactivating hides this option from new Student Registrations while preserving all existing student records and associations."
+        }
         confirmLabel="Deactivate"
         variant="danger"
         onCancel={() => setConfirmToggle(null)}
@@ -569,6 +1207,22 @@ export const AcademicSettingsPanels: React.FC = () => {
             const { kind, id, nextActive } = confirmToggle;
             setConfirmToggle(null);
             void executeToggleStatus(kind, id, nextActive);
+          }
+        }}
+      />
+
+      <ConfirmDialog
+        isOpen={confirmDelete !== null}
+        title={`Delete ${confirmDelete?.name || ""}`}
+        description="This permanently removes the record if no existing users reference it."
+        confirmLabel="Delete"
+        variant="danger"
+        onCancel={() => setConfirmDelete(null)}
+        onConfirm={() => {
+          if (confirmDelete) {
+            const { kind, id } = confirmDelete;
+            setConfirmDelete(null);
+            void executeDelete(kind, id);
           }
         }}
       />

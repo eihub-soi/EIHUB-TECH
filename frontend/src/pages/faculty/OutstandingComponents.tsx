@@ -37,6 +37,7 @@ interface OutstandingLineRow {
   studentName: string;
   studentRegisterNo: string;
   studentDepartment: string;
+  studentBatch: string;
   studentEmail: string;
   studentPhone: string;
   isOverdue: boolean;
@@ -118,6 +119,7 @@ export const OutstandingComponents: React.FC = () => {
       const studentRegisterNo =
         req.student_register_no || profile?.register_number || profile?.roll_number || req.student_id || "—";
       const studentDepartment = req.student_department || profile?.department || "—";
+      const studentBatch = req.student_batch_name || profile?.batch_name || "";
       const studentEmail = req.student_email || profile?.email || "";
       const studentPhone = profile?.phone || "";
 
@@ -158,6 +160,7 @@ export const OutstandingComponents: React.FC = () => {
             studentName,
             studentRegisterNo,
             studentDepartment,
+            studentBatch,
             studentEmail,
             studentPhone,
             isOverdue,
@@ -193,6 +196,7 @@ export const OutstandingComponents: React.FC = () => {
           studentName,
           studentRegisterNo,
           studentDepartment,
+          studentBatch,
           studentEmail,
           studentPhone,
           isOverdue,
@@ -240,6 +244,7 @@ export const OutstandingComponents: React.FC = () => {
         row.studentName.toLowerCase().includes(q) ||
         row.studentRegisterNo.toLowerCase().includes(q) ||
         row.studentDepartment.toLowerCase().includes(q) ||
+        row.studentBatch.toLowerCase().includes(q) ||
         row.studentEmail.toLowerCase().includes(q) ||
         (row.request.request_code || "").toLowerCase().includes(q)
       );
@@ -427,7 +432,10 @@ export const OutstandingComponents: React.FC = () => {
 
                     <td className="py-3 px-3">
                       <p className="font-semibold text-[#111827]">{row.studentName}</p>
-                      <p className="text-[11px] font-mono text-[#4B5565]">{row.studentRegisterNo}</p>
+                      <p className="text-[11px] font-mono text-[#4B5565]">
+                        {row.studentRegisterNo}
+                        {row.studentBatch ? ` · Batch ${row.studentBatch}` : ""}
+                      </p>
                       <p className="text-[11px] text-[#6B7280]">
                         {row.studentDepartment}
                         {row.studentEmail ? ` · ${row.studentEmail}` : ""}
@@ -532,6 +540,9 @@ export const OutstandingComponents: React.FC = () => {
                 </p>
                 <p className="font-mono text-[#4B5565]">Reg No: {selectedRow.studentRegisterNo}</p>
                 <p className="text-[#4B5565]">Dept: {selectedRow.studentDepartment}</p>
+                {selectedRow.studentBatch && (
+                  <p className="text-[#4B5565] font-mono">Batch: {selectedRow.studentBatch}</p>
+                )}
                 {selectedRow.studentEmail && (
                   <p className="text-[#4B5565] inline-flex items-center gap-1 break-all">
                     <Mail className="w-3.5 h-3.5 text-[#6B7280] shrink-0" aria-hidden="true" />
