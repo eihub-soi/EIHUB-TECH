@@ -151,11 +151,15 @@ const tokFac = makeJwt("uid_fac_a", "fac@kgkite.ac.in");
 const tokStu = makeJwt("uid_stu_a", "stu@kgkite.ac.in");
 const tokNewStu = makeJwt("uid_new_stu", "newstu@kgkite.ac.in");
 
-// 1. AUD-01: Purchase Orders permissions (Student=403, Faculty=403, Admin=200/201 CRUD)
+// 1. AUD-01: Purchase Orders permissions (Student=403, Faculty=GET/POST 200/201 & PUT/DELETE 403, Admin=200/201 CRUD)
 assert.equal((await callApi("GET", "/api/purchase-orders", { token: tokStu })).status, 403);
 assert.equal((await callApi("POST", "/api/purchase-orders", { token: tokStu, body: { supplier_name: "S", component_name: "C", quantity: 1 } })).status, 403);
-assert.equal((await callApi("GET", "/api/purchase-orders", { token: tokFac })).status, 403);
-assert.equal((await callApi("POST", "/api/purchase-orders", { token: tokFac, body: { supplier_name: "S", component_name: "C", quantity: 1 } })).status, 403);
+assert.equal((await callApi("GET", "/api/purchase-orders", { token: tokFac })).status, 200);
+const facPoCreate = await callApi("POST", "/api/purchase-orders", {
+  token: tokFac,
+  body: { supplier_name: "S", component_id: "comp_a_1", component_name: "Comp A 1", quantity: 1 },
+});
+assert.equal(facPoCreate.status, 201);
 
 const admPoGet = await callApi("GET", "/api/purchase-orders", { token: tokAdm });
 assert.equal(admPoGet.status, 200);
@@ -169,7 +173,7 @@ assert.equal((await callApi("PUT", `/api/purchase-orders/${createdPo.id}`, { tok
 assert.equal((await callApi("PUT", `/api/purchase-orders/${createdPo.id}`, { token: tokAdm, body: { quantity: 3 } })).status, 200);
 assert.equal((await callApi("DELETE", `/api/purchase-orders/${createdPo.id}`, { token: tokFac })).status, 403);
 assert.equal((await callApi("DELETE", `/api/purchase-orders/${createdPo.id}`, { token: tokAdm })).status, 200);
-console.log("PASS: AUD-01 Purchase Order permissions (Student=403, Faculty=403, Admin=CRUD 200/201)");
+console.log("PASS: AUD-01 Purchase Order permissions (Student=403, Faculty=GET/POST 200/201 & PUT/DELETE 403, Admin=CRUD 200/201)");
 
 // 2. AUD-06: TenantScopedDB.batch() blocks unsafe/cross-tenant SQL & cross-tenant access denied
 const tdbA = new TenantScopedDB("tenant_a", d1);

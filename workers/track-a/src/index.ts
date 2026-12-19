@@ -926,7 +926,7 @@ function sanitizeImageUrl(val: unknown): string {
 
       // Purchase Orders
       if (path === "/api/purchase-orders" && request.method === "GET") {
-        if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
+        if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
         const { limit, cursor } = await parseTimestampPagination(
           url,
           tenantCtx.tenantId,
@@ -958,7 +958,7 @@ function sanitizeImageUrl(val: unknown): string {
       }
 
       if (path === "/api/purchase-orders" && request.method === "POST") {
-        if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
+        if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
         const body = (await request.json()) as {
           po_number?: string;
           supplier_name?: string;

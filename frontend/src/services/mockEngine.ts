@@ -171,11 +171,12 @@ class MockEngine {
           }
         }
 
-        // Wave 2: Admin-only datasets fetched concurrently
-        if (currentRole === "admin" || currentRole === "super_admin") {
+        // Wave 2: Purchase orders (faculty/admin) and activity logs (admin-only)
+        if (currentRole === "faculty" || currentRole === "admin" || currentRole === "super_admin") {
+          const isAdminRole = currentRole === "admin" || currentRole === "super_admin";
           const [poRes, logsRes] = await Promise.allSettled([
             fetchAllPaginated("/api/purchase-orders"),
-            fetchAllPaginated("/api/activity-logs"),
+            isAdminRole ? fetchAllPaginated("/api/activity-logs") : Promise.resolve(null),
           ]);
           if (poRes.status === "fulfilled") {
             const purchases = normalizeListResponse(poRes.value);
@@ -188,15 +189,17 @@ class MockEngine {
             console.warn("[MockEngine] Failed to sync purchase orders:", poRes.reason);
           }
 
-          if (logsRes.status === "fulfilled") {
-            const logs = normalizeListResponse(logsRes.value);
-            if (logs !== null) {
-              localStorage.setItem(STORAGE_KEYS.LOGS, JSON.stringify(logs));
+          if (isAdminRole) {
+            if (logsRes.status === "fulfilled") {
+              const logs = normalizeListResponse(logsRes.value);
+              if (logs !== null) {
+                localStorage.setItem(STORAGE_KEYS.LOGS, JSON.stringify(logs));
+              } else {
+                console.warn("[MockEngine] Unexpected /api/activity-logs response shape.");
+              }
             } else {
-              console.warn("[MockEngine] Unexpected /api/activity-logs response shape.");
+              console.warn("[MockEngine] Failed to sync activity logs:", logsRes.reason);
             }
-          } else {
-            console.warn("[MockEngine] Failed to sync activity logs:", logsRes.reason);
           }
         }
 

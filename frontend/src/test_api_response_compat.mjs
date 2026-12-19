@@ -128,11 +128,12 @@ mockResponses = {
   "/api/components": { items: [{ id: "c1", name: "ESP32", category: "MCU", total_stock: 10, available_stock: 8 }] },
   "/api/requests": { items: [{ id: "r1", component_id: "c1", quantity: 2, status: "approved", returned_at: null }] },
   "/api/notifications": { items: [{ id: "n1", user_id: "fac1", title: "Hi" }] },
+  "/api/purchase-orders": { items: [{ id: "po1", supplier_name: "Robocraze" }] },
   "/api/activity-logs": () => { throw new Error("403 Admin privileges required."); },
 };
 await mockEngine.syncWithD1(true);
 assert.equal(apiCalls.includes("/api/activity-logs"), false, "Faculty must not call /api/activity-logs");
-assert.equal(apiCalls.includes("/api/purchase-orders"), false, "Faculty must not call /api/purchase-orders");
+assert.equal(apiCalls.includes("/api/purchase-orders"), true, "Faculty can sync /api/purchase-orders");
 assert.equal(apiCalls.includes("/api/notifications"), true, "Authenticated user must sync notifications");
 assert.equal(mockEngine.getComponents().length, 1);
 assert.equal(mockEngine.getComponents()[0].borrowed_stock, 2);

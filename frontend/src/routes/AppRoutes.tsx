@@ -156,7 +156,7 @@ export const AppRoutes: React.FC = () => {
           <Route path="approval-history" element={<ApprovalHistory />} />
           <Route path="inventory" element={<InventoryManagement />} />
           <Route path="outstanding" element={<OutstandingComponents />} />
-          <Route path="purchases" element={<Navigate to="/faculty/dashboard" replace />} />
+          <Route path="purchases" element={<PurchaseOrders />} />
           <Route path="reports" element={<ReportsAnalytics />} />
           <Route path="reports/email" element={<EmailSendingPage />} />
           <Route path="imports" element={<ImportManager />} />
