@@ -4,6 +4,7 @@ import QRCode from "qrcode";
 import { BorrowRequest, ComponentItem, SystemOverviewStats } from "../types";
 import { formatDateOnly, formatTimestamp } from "./timestamp";
 import { pdfBannerBase64 } from "./pdfBanner";
+import { computeReportAnalytics } from "./reportAnalytics";
 
 /**
  * Helper to format the purpose field for PDF cell rendering
@@ -276,6 +277,11 @@ export const generateEnterpriseReportPdf = (
   userRole: string = "admin",
   download: boolean = true,
   dateRangeText: string = "All Time (First to Latest)",
+  options?: {
+    generatedBy?: string;
+    filtersSummary?: string;
+    filename?: string;
+  },
 ) => {
   const doc = new jsPDF({
     orientation: "portrait",
@@ -283,269 +289,171 @@ export const generateEnterpriseReportPdf = (
     format: "a4",
   });
 
+  const analytics = computeReportAnalytics(components, requests);
   const black: [number, number, number] = [0, 0, 0];
   const white: [number, number, number] = [255, 255, 255];
 
   const PT_TO_MM = 2.83465;
-  const A4_WIDTH = 210; // mm
-  const A4_HEIGHT = 297; // mm
-  const MARGIN_LEFT = 36 / PT_TO_MM; // mm (12.70mm = 36 pt)
-  const MARGIN_RIGHT = 36 / PT_TO_MM; // mm
-  const TABLE_WIDTH = A4_WIDTH - MARGIN_LEFT - MARGIN_RIGHT; // mm (184.60mm = 523.28 pt)
+  const A4_WIDTH = 210;
+  const A4_HEIGHT = 297;
+  const MARGIN_LEFT = 36 / PT_TO_MM; // 12.70 mm
+  const MARGIN_RIGHT = 36 / PT_TO_MM;
+  const TABLE_WIDTH = A4_WIDTH - MARGIN_LEFT - MARGIN_RIGHT; // 184.60 mm
 
   const normalizeWidths = (rawWidths: number[], targetWidth: number): number[] => {
     const sum = rawWidths.reduce((s, w) => s + w, 0);
     const factor = targetWidth / sum;
-    const normalized = rawWidths.map(w => w * factor);
-    const rounded = normalized.map(w => Math.round(w * 100) / 100);
+    const normalized = rawWidths.map((w) => w * factor);
+    const rounded = normalized.map((w) => Math.round(w * 100) / 100);
     const roundedSum = rounded.reduce((s, w) => s + w, 0);
     const diff = targetWidth - roundedSum;
-    rounded[rounded.length - 1] = Math.round((rounded[rounded.length - 1] + diff) * 100) / 100;
+    rounded[rounded.length - 1] =
+      Math.round((rounded[rounded.length - 1] + diff) * 100) / 100;
     return rounded;
   };
 
-  const drawPageShell = (pageNum: number) => {
-    if (pageNum > 1) {
-      doc.addPage("a4", "portrait");
-    }
-    doc.setPage(pageNum);
+  const dateStr = new Intl.DateTimeFormat("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(new Date());
+  const timeStr = new Intl.DateTimeFormat("en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  }).format(new Date());
+  const byStr =
+    options?.generatedBy ||
+    (userRole === "faculty" ? "Faculty Coordinator" : "Administrator");
+  const filterStr = options?.filtersSummary || "None";
+  const metaLine = `Type: ${reportType} | On: ${dateStr} ${timeStr} | By: ${byStr} | Range: ${dateRangeText} | Filters: ${filterStr}`;
 
-    const pWidth = A4_WIDTH;
-    const pHeight = A4_HEIGHT;
-
-    // Header Banner (fitted exactly to printable width)
-    const bannerW = TABLE_WIDTH;
-    const bannerH = 35;
-    doc.addImage(pdfBannerBase64, "JPEG", MARGIN_LEFT, 5, bannerW, bannerH);
-
-    // Metadata line
+  const drawPageHeader = (pageNumber: number) => {
+    doc.setPage(pageNumber);
+    doc.addImage(pdfBannerBase64, "JPEG", MARGIN_LEFT, 5, TABLE_WIDTH, 35);
     doc.setFont("helvetica", "normal");
-    doc.setFontSize(7.5);
+    doc.setFontSize(7.2);
     doc.setTextColor(100, 116, 139);
-
-    const dateStr = new Intl.DateTimeFormat("en-GB", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    }).format(new Date());
-    const timeStr = new Intl.DateTimeFormat("en-US", {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: true,
-    }).format(new Date());
-    const byStr =
-      userRole === "faculty"
-        ? "Faculty User 01 (faculty)"
-        : "Admin User (admin)";
-
-    const metaLine = `Report: ${reportType} | Date: ${dateStr} ${timeStr} | By: ${byStr} | Range: | Filters: Dept: All, Status: All`;
-    doc.text(metaLine, MARGIN_LEFT, 46);
-
-    // Footer divider
-    doc.setDrawColor(226, 232, 240);
-    doc.setLineWidth(0.5);
-    doc.line(MARGIN_LEFT, pHeight - 16, pWidth - MARGIN_RIGHT, pHeight - 16);
-
-    // Footer text
-    doc.setFontSize(8);
-    doc.setTextColor(148, 163, 184);
-    doc.text(
-      "EI HUB • School of Innovation • KGISL Institute of Technology Enterprise Inventory Management System • Confidential",
-      MARGIN_LEFT,
-      pHeight - 11,
-    );
-    doc.text("Generated Automatically", MARGIN_LEFT, pHeight - 7);
-    doc.text(`Page ${pageNum} of 7`, pWidth - MARGIN_RIGHT, pHeight - 11, { align: "right" });
+    const clippedMeta =
+      metaLine.length > 135 ? `${metaLine.slice(0, 132)}...` : metaLine;
+    doc.text(clippedMeta, MARGIN_LEFT, 45.5);
   };
 
-  const validatePageWidth = (columnWidths: number[], usablePageWidth: number) => {
-    const sumWidths = columnWidths.reduce((sum, w) => sum + w, 0);
-    if (Math.abs(sumWidths - usablePageWidth) > 0.5) {
-      throw new Error(`PDF Layout Error: sum of column widths (${sumWidths}mm) must equal usable page width (${usablePageWidth}mm).`);
-    }
+  const addNewSectionPage = () => {
+    doc.addPage("a4", "portrait");
+    const pageNum = doc.getNumberOfPages();
+    drawPageHeader(pageNum);
+    return pageNum;
   };
 
-  const getAutoTableStyles = () => ({
+  const getAutoTableStyles = (headColor: [number, number, number]) => ({
     theme: "grid" as const,
+    margin: { top: 50, left: MARGIN_LEFT, right: MARGIN_RIGHT, bottom: 22 },
+    didDrawPage: (data: any) => {
+      // Ensure continuation pages created by autoTable also receive the institutional header
+      if (data.pageNumber > 1) {
+        drawPageHeader(data.pageNumber);
+      }
+    },
     styles: {
-      fontSize: 8.5,
-      cellPadding: { top: 1.0, right: 1.4, bottom: 1.0, left: 1.4 },
+      fontSize: 7.5,
+      cellPadding: { top: 1.2, right: 1.3, bottom: 1.2, left: 1.3 },
       valign: "middle" as const,
       textColor: black,
-      lineColor: black,
-      lineWidth: 0.1,
+      lineColor: [203, 213, 225] as [number, number, number],
+      lineWidth: 0.15,
+      overflow: "linebreak" as const,
     },
     headStyles: {
-      fillColor: [124, 58, 237] as [number, number, number], // Violet: #7C3AED
+      fillColor: headColor,
       textColor: white,
       fontStyle: "bold" as const,
       halign: "center" as const,
       valign: "middle" as const,
-      fontSize: 8.5,
-      cellPadding: { top: 1.2, right: 1.4, bottom: 1.2, left: 1.4 },
+      fontSize: 7.3,
+      cellPadding: { top: 1.5, right: 1.1, bottom: 1.5, left: 1.1 },
     },
   });
 
-  // PAGE 1: Dashboard Summary + Laboratory Component Stock Breakdown
-  drawPageShell(1);
+  // SECTION 1: Inventory Overview
+  drawPageHeader(1);
 
-  // KPI Summary Metric Cards (8 Cards Grid - 2 Rows)
-  const startY = 52;
-  const cardW = 42;
-  const cardH = 15;
-  const gapX = 5;
-  const gapY = 5;
-
-  const totalCategories = new Set(components.map((c) => c.category)).size;
-  const lowStock = components.filter(
-    (c) => c.available_stock > 0 && c.available_stock <= 5,
-  ).length;
-  const outOfStock = components.filter((c) => c.available_stock === 0).length;
-  const pendingReq = requests.filter(
-    (r) => r.status.toLowerCase() === "pending",
-  ).length;
-  const approvedReq = requests.filter(
-    (r) =>
-      r.status.toLowerCase() === "approved" ||
-      r.status.toLowerCase() === "active",
-  ).length;
-  const rejectedReq = requests.filter(
-    (r) => r.status.toLowerCase() === "rejected",
-  ).length;
-
+  const startY = 50;
+  const cardH = 14.5;
+  const gapY = 4;
   const kpis = [
-    {
-      title: "CATEGORIES",
-      val: totalCategories.toString(),
-      color: [29, 78, 216],
-    }, // Blue
-    {
-      title: "COMPONENTS",
-      val: stats.totalComponents.toString(),
-      color: [16, 185, 129],
-    }, // Green
-    {
-      title: "AVAILABLE",
-      val: stats.availableStock.toString(),
-      color: [16, 185, 129],
-    },
-    {
-      title: "BORROWED",
-      val: stats.borrowedStock.toString(),
-      color: [249, 115, 22],
-    }, // Orange
-    {
-      title: "RETURNED",
-      val: requests
-        .filter((r) => r.status.toLowerCase() === "returned")
-        .length.toString(),
-      color: [249, 115, 22],
-    },
-    { title: "LOW STOCK", val: lowStock.toString(), color: [249, 115, 22] },
-    { title: "OUT OF STOCK", val: outOfStock.toString(), color: [225, 29, 72] }, // Red
-    { title: "PENDING REQ", val: pendingReq.toString(), color: [56, 189, 248] },
-    {
-      title: "APPROVED REQ",
-      val: approvedReq.toString(),
-      color: [16, 185, 129],
-    },
-    {
-      title: "REJECTED REQ",
-      val: rejectedReq.toString(),
-      color: [225, 29, 72],
-    },
-    {
-      title: "TOTAL TRANS",
-      val: requests.length.toString(),
-      color: [29, 78, 216],
-    },
+    { title: "CATEGORIES", val: analytics.kpis.totalCategories.toString(), color: [29, 78, 216] },
+    { title: "COMPONENTS", val: (stats.totalComponents ?? analytics.kpis.totalComponents).toString(), color: [16, 185, 129] },
+    { title: "AVAILABLE", val: (stats.availableStock ?? analytics.kpis.availableStock).toString(), color: [16, 185, 129] },
+    { title: "BORROWED", val: (stats.borrowedStock ?? analytics.kpis.borrowedStock).toString(), color: [249, 115, 22] },
+    { title: "RETURNED", val: analytics.kpis.totalReturnTransactions.toString(), color: [249, 115, 22] },
+    { title: "LOW STOCK", val: analytics.kpis.lowStockCount.toString(), color: [249, 115, 22] },
+    { title: "OUT OF STOCK", val: analytics.kpis.outOfStockCount.toString(), color: [225, 29, 72] },
+    { title: "PENDING REQ", val: analytics.kpis.pendingRequests.toString(), color: [56, 189, 248] },
+    { title: "APPROVED REQ", val: analytics.kpis.approvedRequests.toString(), color: [16, 185, 129] },
+    { title: "REJECTED REQ", val: analytics.kpis.rejectedRequests.toString(), color: [225, 29, 72] },
+    { title: "TOTAL TRANS", val: analytics.kpis.totalRequests.toString(), color: [29, 78, 216] },
   ];
 
-  // Draw KPIs (We have 11 KPIs but the screenshot shows 11 in a specific layout, 6 on top, 5 on bottom? Wait, screenshot 1 shows:
-  // Row 1: CATEGORIES, COMPONENTS, AVAILABLE, BORROWED, RETURNED, LOW STOCK
-  // Row 2: OUT OF STOCK, PENDING REQ, APPROVED REQ, REJECTED REQ, TOTAL TRANS
-  // Let's adjust widths to fit 6 per row.
-  const newCardW = 29;
+  const newCardW = (TABLE_WIDTH - 10) / 6;
   const newGapX = 2;
 
   kpis.forEach((kpi, idx) => {
     const row = Math.floor(idx / 6);
     const col = idx % 6;
-    const x = 14 + col * (newCardW + newGapX);
+    const x = MARGIN_LEFT + col * (newCardW + newGapX);
     const y = startY + row * (cardH + gapY);
 
-    // Card Background
     doc.setFillColor(248, 250, 252);
     doc.setDrawColor(226, 232, 240);
     doc.setLineWidth(0.3);
     doc.roundedRect(x, y, newCardW, cardH, 2, 2, "FD");
 
-    // Left border colored line
     doc.setDrawColor(kpi.color[0], kpi.color[1], kpi.color[2]);
-    doc.setLineWidth(1.5);
-    doc.line(x + 0.75, y + 1, x + 0.75, y + cardH - 1);
+    doc.setLineWidth(1.4);
+    doc.line(x + 0.7, y + 1, x + 0.7, y + cardH - 1);
 
-    // Text
     doc.setFont("helvetica", "bold");
     doc.setFontSize(5.5);
     doc.setTextColor(71, 85, 105);
-    doc.text(kpi.title, x + newCardW / 2, y + 5, { align: "center" });
+    doc.text(kpi.title, x + newCardW / 2, y + 4.8, { align: "center" });
 
     doc.setTextColor(15, 23, 42);
     doc.setFontSize(10);
-    doc.text(kpi.val, x + newCardW / 2, y + 11, { align: "center" });
+    doc.text(kpi.val, x + newCardW / 2, y + 10.8, { align: "center" });
   });
 
-  // Table Section 1
-  const table1Y = startY + 2 * (cardH + gapY) + 5;
-  doc.setFillColor(11, 31, 74); // Navy
-  doc.roundedRect(14, table1Y - 4, 4, 4, 0.5, 0.5, "F");
-
+  const table1Y = startY + 2 * (cardH + gapY) + 4;
+  doc.setFillColor(11, 31, 74);
+  doc.roundedRect(MARGIN_LEFT, table1Y - 3.6, 4, 4, 0.5, 0.5, "F");
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(11);
   doc.setFont("helvetica", "bold");
-  doc.text("Laboratory Component Stock Breakdown", 20, table1Y - 0.5);
+  doc.text("Laboratory Component Stock Breakdown", MARGIN_LEFT + 6, table1Y);
 
-  let inventoryRows = components.map((c) => [
+  let inventoryRows: any[] = analytics.inventoryRows.map((c) => [
     c.sku,
     c.name,
     c.category,
-    c.total_stock.toString(),
-    c.available_stock.toString(),
-    c.borrowed_stock.toString(),
-    "0", // Returned
-    "0", // Damaged
-    "0", // Reserved
-    c.cabinet && c.shelf ? `${c.cabinet}, ${c.shelf}` : "Lab A, Shelf 1",
+    c.total.toString(),
+    c.available.toString(),
+    c.borrowed.toString(),
+    c.returned.toString(),
+    c.damaged.toString(),
+    c.reserved.toString(),
+    c.location,
   ]);
-
   if (inventoryRows.length === 0) {
-    inventoryRows = [[{ content: "No components available in inventory breakdown", colSpan: 10, styles: { halign: "center" } }]] as any;
+    inventoryRows = [[{ content: "No components match the selected filters", colSpan: 10, styles: { halign: "center" } }]];
   }
 
-  const t1Widths = normalizeWidths([62, 112, 75, 38, 48, 45, 45, 45, 45, 88].map(w => w / PT_TO_MM), TABLE_WIDTH);
-  validatePageWidth(t1Widths, TABLE_WIDTH);
-
+  const t1Widths = normalizeWidths([54, 106, 68, 34, 40, 42, 40, 46, 46, 74].map((w) => w / PT_TO_MM), TABLE_WIDTH);
   autoTable(doc, {
     startY: table1Y + 3,
-    head: [
-      [
-        "SKU",
-        "Component Name",
-        "Category",
-        "Total",
-        "Available",
-        "Borrowed",
-        "Returned",
-        "Damaged",
-        "Reserved",
-        "Location",
-      ],
-    ],
+    head: [["SKU", "Component Name", "Category", "Total", "Avail", "Borrow", "Return", "Damaged", "Reserved", "Location"]],
     body: inventoryRows,
-    margin: { left: MARGIN_LEFT, right: MARGIN_RIGHT },
-    ...getAutoTableStyles(),
+    ...getAutoTableStyles([11, 31, 74]),
     columnStyles: {
       0: { cellWidth: t1Widths[0], halign: "left" },
       1: { cellWidth: t1Widths[1], halign: "left" },
@@ -560,75 +468,40 @@ export const generateEnterpriseReportPdf = (
     },
   });
 
-  // PAGE 2: Borrow Transaction History
-  drawPageShell(2);
-  doc.setFillColor(59, 130, 246); // Blue square
-  doc.roundedRect(14, 52 - 4, 4, 4, 0.5, 0.5, "F");
+  // SECTION 2: Borrow Transaction History
+  addNewSectionPage();
+  doc.setFillColor(59, 130, 246);
+  doc.roundedRect(MARGIN_LEFT, 50, 4, 4, 0.5, 0.5, "F");
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(11);
   doc.setFont("helvetica", "bold");
-  doc.text("Borrow Transaction History", 20, 52 - 0.5);
+  doc.text("Borrow Transaction History", MARGIN_LEFT + 6, 53.5);
 
-  const activeRequests = requests.filter(
-    (r) =>
-      r.status.toLowerCase() === "approved" ||
-      r.status.toLowerCase() === "active",
-  );
-  let borrowRows = activeRequests.map((r) => [
-    r.request_code || r.id.substring(0, 6),
-    r.id.substring(0, 5), // Req ID placeholder
-    r.requested_at
-      ? new Intl.DateTimeFormat("en-US", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      }).format(new Date(r.requested_at))
-      : "",
-    r.student_name || "N/A",
-    r.student_register_no || "N/A",
-    r.student_department || "N/A",
-    r.component_name || "N/A",
-    r.component_sku || "N/A",
+  let borrowRows: any[] = analytics.borrowTransactions.map((r) => [
+    r.txId,
+    r.reqId,
+    r.dateTime,
+    r.studentName,
+    r.rollNo,
+    r.department,
+    r.componentName,
+    r.sku,
     r.quantity.toString(),
-    r.purpose && r.purpose.length > 20
-      ? r.purpose.substring(0, 20) + "..."
-      : r.purpose || "Project",
-    r.approved_by_name || "Pending",
-    r.status.toUpperCase(),
-    r.return_condition || "None",
+    r.purpose.length > 26 ? `${r.purpose.slice(0, 23)}...` : r.purpose,
+    r.faculty,
+    r.status,
+    r.remarks.length > 28 ? `${r.remarks.slice(0, 25)}...` : r.remarks,
   ]);
-
   if (borrowRows.length === 0) {
-    borrowRows = [[{ content: "No borrow transactions available", colSpan: 13, styles: { halign: "center" } }]] as any;
+    borrowRows = [[{ content: "No borrow transactions match the selected filters", colSpan: 13, styles: { halign: "center" } }]];
   }
 
-  const t2Widths = normalizeWidths([35, 35, 60, 60, 45, 25, 65, 45, 22, 60, 50, 40, 50].map(w => w / PT_TO_MM), TABLE_WIDTH);
-  validatePageWidth(t2Widths, TABLE_WIDTH);
-
+  const t2Widths = normalizeWidths([34, 38, 54, 52, 42, 28, 60, 42, 22, 54, 44, 44, 46].map((w) => w / PT_TO_MM), TABLE_WIDTH);
   autoTable(doc, {
-    startY: 55,
-    head: [
-      [
-        "Tx ID",
-        "Req ID",
-        "Date & Time",
-        "Student",
-        "Roll No",
-        "Dept",
-        "Component",
-        "SKU",
-        "Qty",
-        "Purpose",
-        "Faculty",
-        "Status",
-        "Remarks",
-      ],
-    ],
+    startY: 57,
+    head: [["Tx ID", "Req ID", "Date & Time", "Student", "Roll No", "Dept", "Component", "SKU", "Qty", "Purpose", "Faculty", "Status", "Remarks"]],
     body: borrowRows,
-    margin: { left: MARGIN_LEFT, right: MARGIN_RIGHT },
-    ...getAutoTableStyles(),
+    ...getAutoTableStyles([29, 78, 216]),
     columnStyles: {
       0: { cellWidth: t2Widths[0], halign: "center" },
       1: { cellWidth: t2Widths[1], halign: "center" },
@@ -646,57 +519,37 @@ export const generateEnterpriseReportPdf = (
     },
   });
 
-  // PAGE 3: Return Transaction History
-  drawPageShell(3);
-  doc.setFillColor(16, 185, 129); // Green square
-  doc.roundedRect(14, 52 - 4, 4, 4, 0.5, 0.5, "F");
+  // SECTION 3: Return Transaction History
+  addNewSectionPage();
+  doc.setFillColor(16, 185, 129);
+  doc.roundedRect(MARGIN_LEFT, 50, 4, 4, 0.5, 0.5, "F");
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(11);
   doc.setFont("helvetica", "bold");
-  doc.text("Return Transaction History", 20, 52 - 0.5);
+  doc.text("Return Transaction History", MARGIN_LEFT + 6, 53.5);
 
-  const returnedRequests = requests.filter(
-    (r) => r.status.toLowerCase() === "returned",
-  );
-  let returnRows = returnedRequests.map((r) => [
-    r.request_code || r.id.substring(0, 6),
-    r.id.substring(0, 5),
-    r.expected_return_at ? formatDateOnly(r.expected_return_at) : "", // Return Date
-    r.requested_at ? formatDateOnly(r.requested_at) : "",
-    r.student_name || "N/A",
-    r.component_name || "N/A",
+  let returnRows: any[] = analytics.returnTransactions.map((r) => [
+    r.txId,
+    r.reqId,
+    r.returnedDate,
+    r.borrowedDate,
+    r.studentName,
+    r.componentName,
     r.quantity.toString(),
-    "Good", // Condition
-    "Faculty User 01", // Verified By
-    "None", // Remarks
+    r.condition,
+    r.verifiedBy,
+    r.remarks,
   ]);
-
   if (returnRows.length === 0) {
-    returnRows = [[{ content: "No return transactions available", colSpan: 10, styles: { halign: "center" } }]] as any;
+    returnRows = [[{ content: "No return transactions match the selected filters", colSpan: 10, styles: { halign: "center" } }]];
   }
 
-  const t3Widths = normalizeWidths([40, 40, 65, 65, 65, 75, 25, 50, 60, 60].map(w => w / PT_TO_MM), TABLE_WIDTH);
-  validatePageWidth(t3Widths, TABLE_WIDTH);
-
+  const t3Widths = normalizeWidths([38, 42, 54, 54, 56, 72, 24, 56, 54, 54].map((w) => w / PT_TO_MM), TABLE_WIDTH);
   autoTable(doc, {
-    startY: 55,
-    head: [
-      [
-        "Tx ID",
-        "Req ID",
-        "Returned Date",
-        "Borrowed Date",
-        "Student",
-        "Component",
-        "Qty",
-        "Condition",
-        "Verified By",
-        "Remarks",
-      ],
-    ],
+    startY: 57,
+    head: [["Tx ID", "Req ID", "Returned Date", "Borrowed Date", "Student", "Component", "Qty", "Condition", "Verified By", "Remarks"]],
     body: returnRows,
-    margin: { left: MARGIN_LEFT, right: MARGIN_RIGHT },
-    ...getAutoTableStyles(),
+    ...getAutoTableStyles([16, 163, 74]),
     columnStyles: {
       0: { cellWidth: t3Widths[0], halign: "center" },
       1: { cellWidth: t3Widths[1], halign: "center" },
@@ -711,56 +564,37 @@ export const generateEnterpriseReportPdf = (
     },
   });
 
-  // PAGE 4: Component Request History
-  drawPageShell(4);
-  doc.setFillColor(139, 92, 246); // Purple square
-  doc.roundedRect(14, 52 - 4, 4, 4, 0.5, 0.5, "F");
+  // SECTION 4: Component Request History
+  addNewSectionPage();
+  doc.setFillColor(139, 92, 246);
+  doc.roundedRect(MARGIN_LEFT, 50, 4, 4, 0.5, 0.5, "F");
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(11);
   doc.setFont("helvetica", "bold");
-  doc.text("Component Request History", 20, 52 - 0.5);
+  doc.text("Component Request History", MARGIN_LEFT + 6, 53.5);
 
-  let requestRows = requests.map((r) => [
-    r.request_code || r.id.substring(0, 6),
-    r.student_name || "N/A",
-    r.student_register_no || "N/A",
-    r.component_name || "N/A",
+  let requestRows: any[] = analytics.requestHistory.map((r) => [
+    r.requestId,
+    r.studentName,
+    r.rollNo,
+    r.componentName,
     r.quantity.toString(),
-    r.purpose && r.purpose.length > 20
-      ? r.purpose.substring(0, 20) + "..."
-      : r.purpose || "Project",
-    r.requested_at ? formatDateOnly(r.requested_at) : "",
-    r.approved_by_name || "Faculty User 01",
-    r.status.toUpperCase(),
-    "None",
+    r.purpose.length > 26 ? `${r.purpose.slice(0, 23)}...` : r.purpose,
+    r.requestedDate,
+    r.approvedBy,
+    r.status,
+    r.remarks.length > 26 ? `${r.remarks.slice(0, 23)}...` : r.remarks,
   ]);
-
   if (requestRows.length === 0) {
-    requestRows = [[{ content: "No component requests available", colSpan: 10, styles: { halign: "center" } }]] as any;
+    requestRows = [[{ content: "No component requests match the selected filters", colSpan: 10, styles: { halign: "center" } }]];
   }
 
-  const t4Widths = normalizeWidths([45, 65, 60, 75, 25, 65, 65, 65, 50, 50].map(w => w / PT_TO_MM), TABLE_WIDTH);
-  validatePageWidth(t4Widths, TABLE_WIDTH);
-
+  const t4Widths = normalizeWidths([44, 58, 52, 72, 24, 62, 54, 54, 48, 50].map((w) => w / PT_TO_MM), TABLE_WIDTH);
   autoTable(doc, {
-    startY: 55,
-    head: [
-      [
-        "Request ID",
-        "Student",
-        "Roll Number",
-        "Component",
-        "Qty",
-        "Purpose",
-        "Requested Date",
-        "Approved By",
-        "Status",
-        "Remarks",
-      ],
-    ],
+    startY: 57,
+    head: [["Request ID", "Student", "Roll Number", "Component", "Qty", "Purpose", "Requested Date", "Approved By", "Status", "Remarks"]],
     body: requestRows,
-    margin: { left: MARGIN_LEFT, right: MARGIN_RIGHT },
-    ...getAutoTableStyles(),
+    ...getAutoTableStyles([124, 58, 237]),
     columnStyles: {
       0: { cellWidth: t4Widths[0], halign: "center" },
       1: { cellWidth: t4Widths[1], halign: "left" },
@@ -775,422 +609,316 @@ export const generateEnterpriseReportPdf = (
     },
   });
 
-  // PAGE 5: Charts & Analytics (Overview)
-  drawPageShell(5);
-  doc.setFillColor(6, 182, 212); // Cyan square
-  doc.roundedRect(14, 52 - 4, 4, 4, 0.5, 0.5, "F");
-  doc.setTextColor(15, 23, 42);
-  doc.setFontSize(11);
-  doc.setFont("helvetica", "bold");
-  doc.text("Charts & Analytics (Overview)", 20, 52 - 0.5);
+  // Dynamic Chart Drawing Helpers
+  const chartW = (TABLE_WIDTH - 6) / 2;
+  const chartH = 62;
 
-  // Draw 4 Chart Placeholders/Frames on Page 5
-  const chartW = 86;
-  const chartH = 65;
-  const chartStartY = 58;
-
-  const drawChartFrame = (
+  const drawHorizontalBarChart = (
     title: string,
     x: number,
     y: number,
-    dataMode: string,
+    items: Array<{ label: string; value: number }>,
+    barColor: [number, number, number],
   ) => {
-    doc.setDrawColor(226, 232, 240);
-    doc.setLineWidth(0.5);
-    doc.roundedRect(x, y + 4, chartW, chartH, 2, 2, "D");
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(9);
+    doc.setFontSize(8.5);
     doc.setTextColor(15, 23, 42);
     doc.text(title, x, y);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.4);
+    doc.roundedRect(x, y + 2.5, chartW, chartH, 2, 2, "D");
 
-    if (dataMode === "empty") {
+    if (items.length === 0) {
       doc.setFont("helvetica", "normal");
-      doc.setFontSize(9);
+      doc.setFontSize(8);
       doc.setTextColor(148, 163, 184);
-      doc.text("No data available", x + chartW / 2, y + 4 + chartH / 2, {
-        align: "center",
-      });
+      doc.text("No matching data", x + chartW / 2, y + 2.5 + chartH / 2, { align: "center" });
+      return;
+    }
+
+    const maxVal = Math.max(1, ...items.map((i) => i.value));
+    const labelW = 28;
+    const barMaxW = chartW - labelW - 14;
+    const rowStep = Math.min(11, (chartH - 10) / items.length);
+
+    items.slice(0, 5).forEach((item, idx) => {
+      const rowY = y + 9 + idx * rowStep;
+      const shortLabel =
+        item.label.length > 15 ? `${item.label.slice(0, 13)}..` : item.label;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(6.8);
+      doc.setTextColor(71, 85, 105);
+      doc.text(shortLabel, x + 3, rowY + 3.5);
+
+      doc.setFillColor(241, 245, 249);
+      doc.rect(x + labelW, rowY, barMaxW, 4.8, "F");
+
+      const barW = item.value > 0 ? Math.max(2, (item.value / maxVal) * barMaxW) : 0;
+      if (barW > 0) {
+        doc.setFillColor(barColor[0], barColor[1], barColor[2]);
+        doc.rect(x + labelW, rowY, barW, 4.8, "F");
+      }
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7);
+      doc.setTextColor(15, 23, 42);
+      doc.text(String(item.value), x + labelW + barW + 2, rowY + 3.7);
+    });
+  };
+
+  const drawLineChart = (
+    title: string,
+    x: number,
+    y: number,
+    points: Array<{ label: string; value: number }>,
+    lineColor: [number, number, number],
+  ) => {
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(title, x, y);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.4);
+    doc.roundedRect(x, y + 2.5, chartW, chartH, 2, 2, "D");
+
+    if (points.length === 0) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
+      doc.setTextColor(148, 163, 184);
+      doc.text("No matching data", x + chartW / 2, y + 2.5 + chartH / 2, { align: "center" });
+      return;
+    }
+
+    const plotX = x + 12;
+    const plotY = y + 2.5 + chartH - 12;
+    const plotW = chartW - 18;
+    const plotH = chartH - 22;
+    const maxVal = Math.max(1, ...points.map((p) => p.value));
+
+    doc.setDrawColor(241, 245, 249);
+    doc.setLineWidth(0.4);
+    [0, 0.5, 1].forEach((ratio) => {
+      const gridY = plotY - ratio * plotH;
+      doc.line(plotX, gridY, plotX + plotW, gridY);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(6);
+      doc.setTextColor(148, 163, 184);
+      doc.text(String(Math.round(maxVal * ratio)), plotX - 2, gridY + 1.5, { align: "right" });
+    });
+
+    const stepX = points.length > 1 ? plotW / (points.length - 1) : 0;
+    const coords = points.map((p, idx) => ({
+      px: plotX + idx * stepX,
+      py: plotY - (p.value / maxVal) * plotH,
+      label: p.label,
+    }));
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(5.8);
+    doc.setTextColor(100, 116, 139);
+    coords.forEach((c) => {
+      doc.text(c.label, c.px, plotY + 5, { align: "center" });
+    });
+
+    doc.setDrawColor(lineColor[0], lineColor[1], lineColor[2]);
+    doc.setFillColor(lineColor[0], lineColor[1], lineColor[2]);
+    doc.setLineWidth(1.1);
+    for (let i = 0; i < coords.length - 1; i++) {
+      doc.line(coords[i].px, coords[i].py, coords[i + 1].px, coords[i + 1].py);
+      doc.circle(coords[i].px, coords[i].py, 1.1, "F");
+    }
+    if (coords.length > 0) {
+      doc.circle(coords[coords.length - 1].px, coords[coords.length - 1].py, 1.1, "F");
     }
   };
 
-  // 1: Component Distribution (Top Categories)
-  drawChartFrame(
-    "Component Distribution (Top Categories)",
-    14,
-    chartStartY,
-    "data",
-  );
-  // Draw mock bar chart
-  doc.setFillColor(99, 102, 241); // Indigo
-  doc.rect(38, chartStartY + 15, 52, 6, "F");
-  doc.rect(38, chartStartY + 28, 30, 6, "F");
-  doc.rect(38, chartStartY + 41, 14, 6, "F");
-  doc.rect(38, chartStartY + 54, 10, 6, "F");
-  doc.setFontSize(7);
-  doc.setTextColor(71, 85, 105);
-  doc.text("Microcontrol..", 18, chartStartY + 19);
-  doc.text("Sensors", 18, chartStartY + 32);
-  doc.text("diode", 18, chartStartY + 45);
-  doc.text("Others", 18, chartStartY + 58);
-  doc.setFontSize(7);
-  doc.setTextColor(15, 23, 42);
-  doc.setFont("helvetica", "bold");
-  doc.text("56", 92, chartStartY + 19);
-  doc.text("32", 70, chartStartY + 32);
-  doc.text("15", 54, chartStartY + 45);
-  doc.text("10", 50, chartStartY + 58);
-
-  // 2: Active Loans vs Completed Returns
-  drawChartFrame("Active Loans vs Completed Returns", 106, chartStartY, "data");
-  doc.setFillColor(241, 245, 249);
-  doc.rect(130, chartStartY + 25, 50, 4, "F");
-  doc.setFillColor(241, 245, 249);
-  doc.rect(130, chartStartY + 45, 50, 4, "F");
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(7);
-  doc.setTextColor(71, 85, 105);
-  doc.text("Active Loans", 112, chartStartY + 28);
-  doc.text("Returns", 112, chartStartY + 48);
-  doc.setFont("helvetica", "bold");
-  doc.setTextColor(15, 23, 42);
-  doc.text("0", 132, chartStartY + 28);
-  doc.text("0", 132, chartStartY + 48);
-
-  // 3: Monthly Request Transactions
-  drawChartFrame(
-    "Monthly Request Transactions",
-    14,
-    chartStartY + chartH + 12,
-    "data",
-  );
-  // Draw mock line chart
-  const lcX = 24,
-    lcY = chartStartY + chartH + 12 + 60,
-    lcW = 70,
-    lcH = 40;
-  doc.setDrawColor(241, 245, 249);
-  doc.setLineWidth(0.5);
-  [0, 10, 20, 30].forEach((i) => {
-    doc.line(lcX, lcY - i, lcX + lcW, lcY - i);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(6);
-    doc.setTextColor(148, 163, 184);
-    doc.text(((i / 10) * 1.6).toFixed(0), lcX - 4, lcY - i + 2);
-  });
-  const months = ["Mar", "Apr", "May", "Jun", "Jul", "Aug"];
-  months.forEach((m, i) => doc.text(m, lcX + 2 + i * 12.5, lcY + 5));
-  doc.setDrawColor(37, 99, 235);
-  doc.setLineWidth(1.2);
-  const pts = [
-    [lcX + 4, lcY],
-    [lcX + 16, lcY - 8],
-    [lcX + 29, lcY - 18],
-    [lcX + 41, lcY - 28],
-    [lcX + 54, lcY - 38],
-    [lcX + 66, lcY - 46],
-  ];
-  for (let i = 0; i < pts.length - 1; i++) {
-    doc.line(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1]);
-    doc.setFillColor(37, 99, 235);
-    doc.circle(pts[i][0], pts[i][1], 1, "F");
-  }
-  doc.circle(pts[5][0], pts[5][1], 1, "F");
-
-  // 4: Category Requests Usage
-  drawChartFrame(
-    "Category Requests Usage",
-    106,
-    chartStartY + chartH + 12,
-    "empty",
-  );
-
-  // 5 & 6 below
-  drawChartFrame(
-    "Most Borrowed Components (Units)",
-    14,
-    chartStartY + (chartH + 12) * 2,
-    "empty",
-  );
-  drawChartFrame(
-    "Top Requesting Users (Transactions)",
-    106,
-    chartStartY + (chartH + 12) * 2,
-    "empty",
-  );
-
-  // PAGE 6: Charts & Analytics (Details)
-  drawPageShell(6);
-  doc.setFillColor(6, 182, 212); // Cyan square
-  doc.roundedRect(14, 52 - 4, 4, 4, 0.5, 0.5, "F");
+  // SECTION 5: Charts & Analytics (Overview)
+  addNewSectionPage();
+  doc.setFillColor(6, 182, 212);
+  doc.roundedRect(MARGIN_LEFT, 50, 4, 4, 0.5, 0.5, "F");
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(11);
   doc.setFont("helvetica", "bold");
-  doc.text("Charts & Analytics (Details)", 20, 52 - 0.5);
+  doc.text("Charts & Analytics (Overview)", MARGIN_LEFT + 6, 53.5);
 
-  drawChartFrame("Least Borrowed Components", 14, chartStartY, "empty");
+  const chartStartY = 60;
+  const col2X = MARGIN_LEFT + chartW + 6;
+  drawHorizontalBarChart("Component Distribution (Top Categories)", MARGIN_LEFT, chartStartY, analytics.charts.componentDistribution, [124, 58, 237]);
+  drawHorizontalBarChart("Active Loans vs Completed Returns", col2X, chartStartY, analytics.charts.activeVsReturned, [6, 182, 212]);
+  drawLineChart("Monthly Request Transactions", MARGIN_LEFT, chartStartY + chartH + 10, analytics.charts.monthlyRequests, [37, 99, 235]);
+  drawHorizontalBarChart("Category Requests Usage", col2X, chartStartY + chartH + 10, analytics.charts.categoryRequestsUsage, [234, 88, 12]);
+  drawHorizontalBarChart("Most Borrowed Components (Units)", MARGIN_LEFT, chartStartY + (chartH + 10) * 2, analytics.charts.mostBorrowed, [16, 185, 129]);
+  drawHorizontalBarChart("Top Requesting Users (Transactions)", col2X, chartStartY + (chartH + 10) * 2, analytics.charts.topRequestingUsers, [99, 102, 241]);
 
-  drawChartFrame("Low Stock Level Warnings (Units)", 106, chartStartY, "data");
-  doc.setFillColor(239, 68, 68); // Red
-  doc.rect(130, chartStartY + 30, 52, 6, "F");
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(7);
-  doc.setTextColor(71, 85, 105);
-  doc.text("Raspberry Pi..", 112, chartStartY + 34);
-  doc.setFont("helvetica", "bold");
-  doc.setTextColor(15, 23, 42);
-  doc.text("3", 184, chartStartY + 34);
-
-  drawChartFrame(
-    "Inventory Item Growth Curve",
-    14,
-    chartStartY + chartH + 12,
-    "data",
-  );
-  // Draw green line chart
-  const lX = 24,
-    lY = chartStartY + chartH + 12 + 60,
-    lW = 70;
-  doc.setDrawColor(241, 245, 249);
-  doc.setLineWidth(0.5);
-  [0, 15, 30].forEach((i) => {
-    doc.line(lX, lY - i, lX + lW, lY - i);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(6);
-    doc.setTextColor(148, 163, 184);
-    doc.text(((i / 30) * 16).toFixed(0), lX - 4, lY - i + 2);
-  });
-  months.forEach((m, i) => doc.text(m, lX + 2 + i * 12.5, lY + 5));
-  doc.setDrawColor(16, 185, 129);
-  doc.setLineWidth(1.2);
-  doc.setFillColor(16, 185, 129);
-  const ptsG = [
-    [lX + 4, lY - 12],
-    [lX + 16, lY - 18],
-    [lX + 29, lY - 24],
-    [lX + 41, lY - 29],
-    [lX + 54, lY - 35],
-    [lX + 66, lY - 42],
-  ];
-  for (let i = 0; i < ptsG.length - 1; i++) {
-    doc.line(ptsG[i][0], ptsG[i][1], ptsG[i + 1][0], ptsG[i + 1][1]);
-    doc.circle(ptsG[i][0], ptsG[i][1], 1, "F");
-  }
-  doc.circle(ptsG[5][0], ptsG[5][1], 1, "F");
-
-  drawChartFrame(
-    "Daily Transactions (Last 7 Days)",
-    106,
-    chartStartY + chartH + 12,
-    "data",
-  );
-  const dX = 116,
-    dY = chartStartY + chartH + 12 + 60,
-    dW = 70;
-  doc.setDrawColor(241, 245, 249);
-  doc.setLineWidth(0.5);
-  [0, 15, 30].forEach((i) => {
-    doc.line(dX, dY - i, dX + dW, dY - i);
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(6);
-    doc.setTextColor(148, 163, 184);
-    doc.text((i / 30).toFixed(0), dX - 4, dY - i + 2);
-  });
-  const days = ["Jul 31", "Aug 1", "Aug 2", "Aug 3", "Aug 4", "Aug 5", "Aug 6"];
-  days.forEach((m, i) => doc.text(m, dX + 1 + i * 10.8, dY + 5));
-  doc.setDrawColor(236, 72, 153);
-  doc.setLineWidth(1.2);
-  doc.setFillColor(236, 72, 153);
-  for (let i = 0; i < days.length - 1; i++) {
-    doc.line(dX + 4 + i * 10.8, dY, dX + 4 + (i + 1) * 10.8, dY);
-    doc.circle(dX + 4 + i * 10.8, dY, 1, "F");
-  }
-  doc.circle(dX + 4 + 6 * 10.8, dY, 1, "F");
-
-  // PAGE 7: Institutional Report Summary & Authorization
-  drawPageShell(7);
-  doc.setFillColor(99, 102, 241); // Indigo square
-  doc.roundedRect(14, 52 - 4, 4, 4, 0.5, 0.5, "F");
+  // SECTION 6: Charts & Analytics (Details)
+  addNewSectionPage();
+  doc.setFillColor(6, 182, 212);
+  doc.roundedRect(MARGIN_LEFT, 50, 4, 4, 0.5, 0.5, "F");
   doc.setTextColor(15, 23, 42);
   doc.setFontSize(11);
   doc.setFont("helvetica", "bold");
-  doc.text("Institutional Report Summary & Authorization", 20, 52 - 0.5);
+  doc.text("Charts & Analytics (Details)", MARGIN_LEFT + 6, 53.5);
 
-  // Metric Breakdown Box
+  drawHorizontalBarChart("Least Borrowed Components", MARGIN_LEFT, chartStartY, analytics.charts.leastBorrowed, [100, 116, 139]);
+  drawHorizontalBarChart("Low Stock Level Warnings (Units)", col2X, chartStartY, analytics.charts.lowStockWarnings, [220, 38, 38]);
+  drawLineChart("Inventory Item Growth Curve", MARGIN_LEFT, chartStartY + chartH + 10, analytics.charts.inventoryGrowth, [16, 185, 129]);
+  drawLineChart("Daily Transactions (Last 7 Days)", col2X, chartStartY + chartH + 10, analytics.charts.dailyTransactions7d, [219, 39, 119]);
+
+  // SECTION 7: Institutional Report Summary & Authorization
+  addNewSectionPage();
+  doc.setFillColor(99, 102, 241);
+  doc.roundedRect(MARGIN_LEFT, 50, 4, 4, 0.5, 0.5, "F");
+  doc.setTextColor(15, 23, 42);
+  doc.setFontSize(11);
+  doc.setFont("helvetica", "bold");
+  doc.text("Institutional Report Summary & Authorization", MARGIN_LEFT + 6, 53.5);
+
+  doc.setFillColor(248, 250, 252);
   doc.setDrawColor(226, 232, 240);
   doc.setLineWidth(0.5);
-  doc.roundedRect(14, 58, 178, 65, 3, 3, "D");
+  doc.roundedRect(MARGIN_LEFT, 58, TABLE_WIDTH, 65, 3, 3, "FD");
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(9);
+  doc.setFontSize(9.5);
   doc.setTextColor(15, 23, 42);
-  doc.text("Report Metric Breakdown", 18, 64);
+  doc.text("Report Metric Breakdown", MARGIN_LEFT + 5, 65);
 
   const metricsLeft = [
-    {
-      label: "Total Components in Database",
-      val: stats.totalComponents.toString(),
-    },
-    {
-      label: "Total Available Stock Units",
-      val: stats.availableStock.toString(),
-    },
-    {
-      label: "Total Borrow Transactions (Approved/Active/Closed)",
-      val: requests
-        .filter(
-          (r) =>
-            r.status.toLowerCase() !== "pending" &&
-            r.status.toLowerCase() !== "rejected",
-        )
-        .length.toString(),
-    },
-    {
-      label: "Total Return Transactions (Completed/Restocked)",
-      val: requests
-        .filter((r) => r.status.toLowerCase() === "returned")
-        .length.toString(),
-    },
-    {
-      label: "Total Borrow Request Submissions",
-      val: requests.length.toString(),
-    },
+    { label: "Total Components in Database", val: analytics.kpis.totalComponents.toString() },
+    { label: "Total Available Stock Units", val: analytics.kpis.availableStock.toString() },
+    { label: "Total Borrow Transactions (Approved/Active/Closed)", val: analytics.kpis.totalBorrowTransactions.toString() },
+    { label: "Total Return Transactions (Completed/Restocked)", val: analytics.kpis.totalReturnTransactions.toString() },
+    { label: "Total Borrow Request Submissions", val: analytics.kpis.totalRequests.toString() },
   ];
 
   const metricsRight = [
-    {
-      label: "Approved Requests Count",
-      val: requests
-        .filter(
-          (r) =>
-            r.status.toLowerCase() === "approved" ||
-            r.status.toLowerCase() === "active",
-        )
-        .length.toString(),
-    },
-    { label: "Pending Requests Count", val: pendingReq.toString() },
-    { label: "Rejected Requests Count", val: rejectedReq.toString() },
+    { label: "Approved Requests Count", val: analytics.kpis.approvedRequests.toString() },
+    { label: "Pending Requests Count", val: analytics.kpis.pendingRequests.toString() },
+    { label: "Rejected Requests Count", val: analytics.kpis.rejectedRequests.toString() },
     {
       label: "Estimated Total Inventory Value",
-      val: `INR ${components
-        .reduce(
-          (acc, c) =>
-            acc +
-            (Number(c.total_stock || 0) * Number((c as any).unit_cost || 0)),
-          0,
-        )
-        .toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+      val: `INR ${analytics.kpis.estimatedInventoryValue.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
     },
   ];
 
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8);
-  doc.setTextColor(100, 116, 139);
   metricsLeft.forEach((m, i) => {
-    doc.text(m.label, 18, 74 + i * 10);
-    doc.setFont("helvetica", "bold");
-    doc.setTextColor(15, 23, 42);
-    doc.text(m.val, 18, 78 + i * 10);
     doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.8);
     doc.setTextColor(100, 116, 139);
+    doc.text(m.label, MARGIN_LEFT + 5, 74 + i * 10);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(15, 23, 42);
+    doc.text(m.val, MARGIN_LEFT + 5, 78.2 + i * 10);
   });
 
   metricsRight.forEach((m, i) => {
-    doc.text(m.label, 106, 74 + i * 10);
-    doc.setFont("helvetica", "bold");
-    doc.setTextColor(15, 23, 42);
-    doc.text(m.val, 106, 78 + i * 10);
     doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.8);
     doc.setTextColor(100, 116, 139);
+    doc.text(m.label, MARGIN_LEFT + 98, 74 + i * 10);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(15, 23, 42);
+    doc.text(m.val, MARGIN_LEFT + 98, 78.2 + i * 10);
   });
 
   doc.setFont("helvetica", "italic");
   doc.setFontSize(7);
   doc.setTextColor(100, 116, 139);
   doc.text(
-    "This is a system-generated comprehensive inventory and audit trail document of EI HUB Enterprise. All transactions logged in this report are cryptographically verified,\\nimmutable, and synchronized with the secure Cloudflare D1 Database.",
-    14,
-    128,
+    "This is a system-generated comprehensive inventory and audit trail document of EI HUB Enterprise. All transactions logged in this report are synchronized with the Cloudflare D1 database.",
+    MARGIN_LEFT,
+    129,
+    { maxWidth: TABLE_WIDTH },
   );
 
-  // Signatures
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9);
   doc.setTextColor(15, 23, 42);
-  doc.text("Prepared By:", 14, 142);
-  doc.text("Verified By:", 112, 142);
-  doc.text("Approved By:", 14, 172);
-  doc.text("Authorized Laboratory In-Charge:", 112, 172);
+  doc.text("Prepared By:", MARGIN_LEFT, 144);
+  doc.text("Verified By:", MARGIN_LEFT + 95, 144);
+  doc.text("Approved By:", MARGIN_LEFT, 174);
+  doc.text("Authorized Laboratory In-Charge:", MARGIN_LEFT + 95, 174);
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
-  const prepText =
-    userRole === "admin"
-      ? "Administrator / Head of Dept"
-      : "Lab Manager / Inventory Assistant";
-  const verifText =
-    userRole === "admin"
-      ? "Innovation Director / Principal"
-      : "School of Innovation Laboratory Head";
-  doc.text(prepText, 14, 146);
-  doc.text(verifText, 112, 146);
-  doc.text("Principal / Director (KGISL IT)", 14, 176);
-  doc.text("Dept of Electronics & Communication Engineering", 112, 176);
+  doc.text(
+    userRole === "admin" ? "Administrator / Head of Dept" : "Lab Manager / Inventory Assistant",
+    MARGIN_LEFT,
+    148.5,
+  );
+  doc.text(
+    userRole === "admin" ? "Innovation Director / Principal" : "School of Innovation Laboratory Head",
+    MARGIN_LEFT + 95,
+    148.5,
+  );
+  doc.text("Principal / Director (KGISL IT)", MARGIN_LEFT, 178.5);
+  doc.text("Dept of Electronics & Communication Engineering", MARGIN_LEFT + 95, 178.5);
 
-  doc.setDrawColor(203, 213, 225);
-  doc.setLineWidth(0.5);
-  doc.text("Signature: __________________________", 14, 160);
-  doc.text("Date: ________________________", 14, 166);
-  doc.text("Signature: __________________________", 112, 160);
-  doc.text("Date: ________________________", 112, 166);
+  doc.setTextColor(71, 85, 105);
+  doc.text("Signature: __________________________", MARGIN_LEFT, 161);
+  doc.text("Date: ________________________", MARGIN_LEFT, 167);
+  doc.text("Signature: __________________________", MARGIN_LEFT + 95, 161);
+  doc.text("Date: ________________________", MARGIN_LEFT + 95, 167);
 
-  doc.text("Signature: __________________________", 14, 190);
-  doc.text("Date: ________________________", 14, 196);
-  doc.text("Signature: __________________________", 112, 190);
-  doc.text("Date: ________________________", 112, 196);
+  doc.text("Signature: __________________________", MARGIN_LEFT, 191);
+  doc.text("Date: ________________________", MARGIN_LEFT, 197);
+  doc.text("Signature: __________________________", MARGIN_LEFT + 95, 191);
+  doc.text("Date: ________________________", MARGIN_LEFT + 95, 197);
 
-  // Official Seal
+  // Official Seal Area
   doc.setDrawColor(203, 213, 225);
   doc.setLineWidth(0.8);
-  doc.circle(46, 220, 16, "D");
+  doc.circle(MARGIN_LEFT + 30, 224, 16, "D");
   doc.setFont("helvetica", "bold");
   doc.setFontSize(7);
   doc.setTextColor(148, 163, 184);
-  doc.text("OFFICIAL SEAL\\nAREA", 46, 219, { align: "center" });
+  doc.text("OFFICIAL SEAL", MARGIN_LEFT + 30, 222.5, { align: "center" });
+  doc.text("AREA", MARGIN_LEFT + 30, 226.5, { align: "center" });
 
-  // QR Signature Area
-  doc.setDrawColor(226, 232, 240);
-  doc.setLineWidth(0.5);
-  doc.rect(106, 204, 86, 32, "D");
-
-  // Fake QR Code blocks
-  doc.setFillColor(15, 23, 42);
-  // Outer squares
-  doc.rect(110, 208, 6, 6, "F");
-  doc.rect(126, 208, 6, 6, "F");
-  doc.rect(110, 224, 6, 6, "F");
-  // Fill inner random bits for visual
-  for (let i = 0; i < 10; i++) {
-    for (let j = 0; j < 10; j++) {
-      if (Math.random() > 0.5) {
-        doc.rect(110 + i * 2, 208 + j * 2, 2, 2, "F");
-      }
-    }
-  }
-
+  // Audit Verification Box (no fake QR blocks)
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineDashPattern([2, 2], 0);
+  doc.rect(MARGIN_LEFT + 95, 208, TABLE_WIDTH - 95, 32, "D");
+  doc.setLineDashPattern([], 0);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8);
-  doc.setTextColor(148, 163, 184);
-  doc.text("DIGITAL SIGNATURE AREA", 138, 212);
+  doc.setTextColor(100, 116, 139);
+  doc.text("INSTITUTIONAL VERIFICATION", MARGIN_LEFT + 95 + (TABLE_WIDTH - 95) / 2, 219, { align: "center" });
   doc.setFont("helvetica", "normal");
-  doc.setFontSize(6.5);
-  doc.text("Secure QR Authenticated Log Verified", 138, 218);
-  doc.text("Authorized officer: EI HUB Lab Administration", 138, 224);
+  doc.setFontSize(6.8);
+  doc.text(`Generated by: ${byStr}`, MARGIN_LEFT + 95 + (TABLE_WIDTH - 95) / 2, 225, { align: "center" });
   const currDate = new Date().toISOString().split("T")[0];
-  doc.text(`Digitally signed on ${currDate}`, 138, 230);
+  doc.text(`Timestamp: ${dateStr} ${timeStr}`, MARGIN_LEFT + 95 + (TABLE_WIDTH - 95) / 2, 230, { align: "center" });
+
+  // Stamp non-overlapping footer + exact Page X of Y on ALL pages
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.5);
+    doc.line(MARGIN_LEFT, A4_HEIGHT - 16, A4_WIDTH - MARGIN_RIGHT, A4_HEIGHT - 16);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.5);
+    doc.setTextColor(148, 163, 184);
+    doc.text(
+      "EI HUB • Innovation SOI • KGISL Institute of Technology • Confidential",
+      MARGIN_LEFT,
+      A4_HEIGHT - 11,
+    );
+    doc.text("Generated Automatically", MARGIN_LEFT, A4_HEIGHT - 7);
+    doc.text(
+      `Page ${p} of ${totalPages}`,
+      A4_WIDTH - MARGIN_RIGHT,
+      A4_HEIGHT - 11,
+      { align: "right" },
+    );
+  }
 
   if (download) {
-    const dateIso = currDate;
-    doc.save(`EIHUB_Inventory_Report_${dateIso}.pdf`);
+    doc.save(options?.filename || `EIHUB_Enterprise_Report_${currDate}.pdf`);
   }
   return doc;
 };
