@@ -34,41 +34,114 @@ interface NavItem {
   badgeKey?: "unreadNotifs" | "pendingRequests" | "pendingReturns";
 }
 
-const NAV_BY_ROLE: Record<"student" | "faculty" | "admin", NavItem[]> = {
+interface NavGroup {
+  heading: string;
+  items: NavItem[];
+}
+
+const NAV_BY_ROLE: Record<"student" | "faculty" | "admin", NavGroup[]> = {
   student: [
-    { to: "/student/dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { to: "/student/browse", label: "Browse Components", icon: Boxes },
-    { to: "/student/cart", label: "Requirements Cart", icon: ShoppingBag },
-    { to: "/student/requests", label: "My Requests", icon: ClipboardList },
-    { to: "/student/return", label: "Return Portal", icon: RotateCcw },
-    { to: "/student/history", label: "History", icon: History },
-    { to: "/student/notifications", label: "Notifications", icon: Bell, badgeKey: "unreadNotifs" },
-    { to: "/student/profile", label: "Profile", icon: User },
+    {
+      heading: "MAIN MENU",
+      items: [{ to: "/student/dashboard", label: "Dashboard", icon: LayoutDashboard }],
+    },
+    {
+      heading: "COMPONENTS",
+      items: [
+        { to: "/student/browse", label: "Browse Components", icon: Boxes },
+        { to: "/student/cart", label: "Requirements Cart", icon: ShoppingBag },
+      ],
+    },
+    {
+      heading: "REQUESTS & RETURNS",
+      items: [
+        { to: "/student/requests", label: "My Requests", icon: ClipboardList },
+        { to: "/student/return", label: "Return Portal", icon: RotateCcw },
+        { to: "/student/history", label: "History", icon: History },
+      ],
+    },
+    {
+      heading: "NOTIFICATIONS",
+      items: [{ to: "/student/notifications", label: "Notifications", icon: Bell, badgeKey: "unreadNotifs" }],
+    },
+    {
+      heading: "ACCOUNT",
+      items: [{ to: "/student/profile", label: "Profile", icon: User }],
+    },
   ],
   faculty: [
-    { to: "/faculty/dashboard", label: "Dashboard", icon: LayoutDashboard },
-    { to: "/faculty/pending-requests", label: "Pending Requests", icon: ClipboardList, badgeKey: "pendingRequests" },
-    { to: "/faculty/return-approvals", label: "Return Approvals", icon: RotateCcw, badgeKey: "pendingReturns" },
-    { to: "/faculty/approval-history", label: "Approval History", icon: History },
-    { to: "/faculty/inventory", label: "Inventory", icon: Boxes },
-    { to: "/faculty/outstanding", label: "Outstanding Components", icon: PackageCheck },
-    { to: "/faculty/reports", label: "Reports", icon: FileText },
-    { to: "/faculty/settings", label: "Settings", icon: Settings },
-    { to: "/faculty/profile", label: "Profile", icon: User },
+    {
+      heading: "MAIN MENU",
+      items: [{ to: "/faculty/dashboard", label: "Dashboard", icon: LayoutDashboard }],
+    },
+    {
+      heading: "INVENTORY",
+      items: [
+        { to: "/faculty/inventory", label: "Inventory", icon: Boxes },
+        { to: "/faculty/outstanding", label: "Outstanding Components", icon: PackageCheck },
+      ],
+    },
+    {
+      heading: "REQUEST MANAGEMENT",
+      items: [
+        { to: "/faculty/pending-requests", label: "Pending Requests", icon: ClipboardList, badgeKey: "pendingRequests" },
+        { to: "/faculty/return-approvals", label: "Return Approvals", icon: RotateCcw, badgeKey: "pendingReturns" },
+        { to: "/faculty/approval-history", label: "Approval History", icon: History },
+      ],
+    },
+    {
+      heading: "REPORTS",
+      items: [{ to: "/faculty/reports", label: "Reports", icon: FileText }],
+    },
+    {
+      heading: "SETTINGS",
+      items: [{ to: "/faculty/settings", label: "Settings", icon: Settings }],
+    },
+    {
+      heading: "ACCOUNT",
+      items: [{ to: "/faculty/profile", label: "Profile", icon: User }],
+    },
   ],
   admin: [
-    { to: "/admin/dashboard", label: "Admin Dashboard", icon: LayoutDashboard },
-    { to: "/admin/users", label: "User Management", icon: Users },
-    { to: "/admin/inventory", label: "Inventory Management", icon: Boxes },
-    { to: "/admin/outstanding", label: "Outstanding Components", icon: PackageCheck },
-    { to: "/admin/purchases", label: "Stock Purchases", icon: ShoppingBag },
-    { to: "/admin/pending-requests", label: "Pending Requests", icon: ClipboardList, badgeKey: "pendingRequests" },
-    { to: "/admin/return-approvals", label: "Return Approvals", icon: RotateCcw, badgeKey: "pendingReturns" },
-    { to: "/admin/approval-history", label: "Approval History", icon: History },
-    { to: "/admin/reports", label: "Reports & Analytics", icon: FileText },
-    { to: "/admin/settings", label: "System Settings", icon: Settings },
-    { to: "/admin/website", label: "Website & Branding", icon: Globe },
-    { to: "/admin/profile", label: "Profile", icon: User },
+    {
+      heading: "MAIN MENU",
+      items: [{ to: "/admin/dashboard", label: "Admin Dashboard", icon: LayoutDashboard }],
+    },
+    {
+      heading: "USER MANAGEMENT",
+      items: [{ to: "/admin/users", label: "User Management", icon: Users }],
+    },
+    {
+      heading: "INVENTORY MANAGEMENT",
+      items: [
+        { to: "/admin/inventory", label: "Inventory Management", icon: Boxes },
+        { to: "/admin/purchases", label: "Stock Purchases", icon: ShoppingBag },
+        { to: "/admin/outstanding", label: "Outstanding Components", icon: PackageCheck },
+      ],
+    },
+    {
+      heading: "REQUEST MANAGEMENT",
+      items: [
+        { to: "/admin/pending-requests", label: "Pending Requests", icon: ClipboardList, badgeKey: "pendingRequests" },
+        { to: "/admin/return-approvals", label: "Return Approvals", icon: RotateCcw, badgeKey: "pendingReturns" },
+        { to: "/admin/approval-history", label: "Approval History", icon: History },
+      ],
+    },
+    {
+      heading: "REPORTS & ANALYTICS",
+      items: [{ to: "/admin/reports", label: "Reports & Analytics", icon: FileText }],
+    },
+    {
+      heading: "SYSTEM CONFIGURATION",
+      items: [
+        { to: "/admin/settings", label: "System Settings", icon: Settings },
+        { to: "/admin/website", label: "Website & Branding", icon: Globe },
+      ],
+    },
+    {
+      heading: "ACCOUNT",
+      items: [{ to: "/admin/profile", label: "Profile", icon: User }],
+    },
   ],
 };
 
@@ -99,7 +172,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   const unreadNotifsCount = notifications.filter((n) => !n.is_read).length;
 
   const activeRole = role === "faculty" || role === "admin" ? role : "student";
-  const items = NAV_BY_ROLE[activeRole];
+  const groups = NAV_BY_ROLE[activeRole];
 
   const badges = {
     unreadNotifs: unreadNotifsCount,
@@ -108,9 +181,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   };
 
   const getNavLinkClass = (isActive: boolean) =>
-    `group relative flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors duration-150 ${
+    `group relative flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium transition-colors duration-150 ${
       isActive
-        ? "bg-[#ECEFF3] text-[#0B1F4A] font-semibold before:absolute before:left-0 before:top-1.5 before:bottom-1.5 before:w-0.5 before:rounded-full before:bg-[#0B1F4A]"
+        ? "bg-[#EFF6FF] text-[#1D4ED8] font-semibold"
         : "text-[#4B5565] hover:bg-[#F6F7F9] hover:text-[#111827]"
     }`;
 
@@ -137,45 +210,80 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
           </div>
         </div>
 
-        <nav className="space-y-0.5" onClick={onClose}>
-          {items.map((item) => {
-            const Icon = item.icon;
-            const badgeCount = item.badgeKey ? badges[item.badgeKey] : 0;
-            return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                className={({ isActive }) => getNavLinkClass(isActive)}
-              >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{item.label}</span>
-                </span>
-                {badgeCount > 0 && (
-                  <span
-                    className={`px-1.5 py-0.5 rounded-md text-[11px] font-mono font-semibold tabular-nums shrink-0 ${
-                      item.badgeKey === "pendingRequests" || item.badgeKey === "pendingReturns"
-                        ? "bg-amber-100 text-[#B45309]"
-                        : "bg-[#EFF6FF] text-[#1D4ED8]"
-                    }`}
-                  >
-                    {badgeCount}
-                  </span>
-                )}
-              </NavLink>
-            );
-          })}
+        <nav className="space-y-3.5" onClick={onClose}>
+          {groups.map((group, groupIndex) => (
+            <div
+              key={group.heading}
+              className={groupIndex > 0 ? "pt-3 border-t border-[#111827]/8" : undefined}
+            >
+              <p className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                {group.heading}
+              </p>
+              <div className="space-y-0.5">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const badgeCount = item.badgeKey ? badges[item.badgeKey] : 0;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      className={({ isActive }) => getNavLinkClass(isActive)}
+                    >
+                      {({ isActive }) => (
+                        <>
+                          <span className="flex items-center gap-2.5 min-w-0">
+                            <Icon
+                              className={`w-4 h-4 shrink-0 transition-colors duration-150 ${
+                                isActive
+                                  ? "text-[#1D4ED8]"
+                                  : "text-[#6B7280] group-hover:text-[#111827]"
+                              }`}
+                              aria-hidden="true"
+                            />
+                            <span className="leading-snug">{item.label}</span>
+                          </span>
+                          {badgeCount > 0 && (
+                            <span
+                              className={`px-1.5 py-0.5 rounded-md text-[11px] font-mono font-semibold tabular-nums shrink-0 ${
+                                item.badgeKey === "pendingRequests" || item.badgeKey === "pendingReturns"
+                                  ? "bg-amber-100 text-[#B45309]"
+                                  : "bg-[#EFF6FF] text-[#1D4ED8]"
+                              }`}
+                            >
+                              {badgeCount}
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </NavLink>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
 
           {activeRole === "admin" && user?.is_platform_admin && (
-            <div className="pt-3 mt-3 border-t border-[#111827]/8">
+            <div className="pt-3 border-t border-[#111827]/8">
+              <p className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                PLATFORM
+              </p>
               <NavLink
                 to="/platform/dashboard"
                 className={({ isActive }) => getNavLinkClass(isActive)}
               >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <ShieldCheck className="w-4 h-4 shrink-0 text-[#1D4ED8]" aria-hidden="true" />
-                  <span className="truncate">Super Admin</span>
-                </span>
+                {({ isActive }) => (
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <ShieldCheck
+                      className={`w-4 h-4 shrink-0 transition-colors duration-150 ${
+                        isActive
+                          ? "text-[#1D4ED8]"
+                          : "text-[#6B7280] group-hover:text-[#111827]"
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span className="leading-snug">Super Admin</span>
+                  </span>
+                )}
               </NavLink>
             </div>
           )}
