@@ -486,7 +486,7 @@ export const AcademicSettingsPanels: React.FC = () => {
           />
           <button
             type="submit"
-            disabled={addingDept || !newDeptName.trim()}
+            disabled={addingDept}
             className="px-4 py-2 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
           >
             <Plus className="w-3.5 h-3.5" /> {addingDept ? "Adding..." : "Add Department"}
@@ -640,7 +640,7 @@ export const AcademicSettingsPanels: React.FC = () => {
           />
           <button
             type="submit"
-            disabled={addingYear || !newYearName.trim()}
+            disabled={addingYear}
             className="px-4 py-2 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
           >
             <Plus className="w-3.5 h-3.5" /> {addingYear ? "Adding..." : "Add Academic Year"}
