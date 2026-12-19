@@ -306,7 +306,7 @@ export const PlatformDashboard: React.FC = () => {
             <button
               key={item.id}
               onClick={() => setTab(item.id as any)}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border transition-all ${
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border transition-colors ${
                 active
                   ? "bg-[#0B1F4A] text-white border-[#0B1F4A]"
                   : "bg-white text-[#4B5563] border-[#E5E7EB] hover:bg-[#F9FAFB]"

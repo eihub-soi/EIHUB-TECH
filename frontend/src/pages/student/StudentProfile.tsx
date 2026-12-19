@@ -18,7 +18,7 @@ export const StudentProfile: React.FC = () => {
   return (
     <div className="max-w-3xl space-y-6">
       <div>
-        <h1 className="text-2xl font-extrabold text-black tracking-tight">
+        <h1 className="text-2xl font-semibold text-[#111827] tracking-tight">
           {user.role === "student"
             ? "Student Profile"
             : user.role === "faculty"
@@ -34,7 +34,7 @@ export const StudentProfile: React.FC = () => {
         <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 border-b border-[#E5E7EB] pb-6 text-center sm:text-left">
           <Avatar user={user} size="xl" className="" alt={user.full_name} />
           <div>
-            <h2 className="text-xl font-bold text-black">{user.full_name}</h2>
+            <h2 className="text-xl font-bold text-[#111827]">{user.full_name}</h2>
             {user.role === "student" && (
               <p className="text-xs text-gray-700 font-mono mt-0.5">
                 Reg No: {user.register_number || "N/A"}
@@ -67,7 +67,7 @@ export const StudentProfile: React.FC = () => {
             <p className="text-gray-700 text-[10px] flex items-center gap-1.5">
               <Mail className="w-3.5 h-3.5 text-blue-900" /> Email Address
             </p>
-            <p className="font-semibold text-black">{user.email || "N/A"}</p>
+            <p className="font-semibold text-[#111827]">{user.email || "N/A"}</p>
           </div>
 
           {/* Mobile Number - Read-Only */}
@@ -75,7 +75,7 @@ export const StudentProfile: React.FC = () => {
             <p className="text-gray-700 text-[10px] flex items-center gap-1.5">
               <Phone className="w-3.5 h-3.5 text-blue-900" /> Mobile Number
             </p>
-            <p className="font-semibold text-black">
+            <p className="font-semibold text-[#111827]">
               {user.phone || "No mobile number added"}
             </p>
           </div>
@@ -85,7 +85,7 @@ export const StudentProfile: React.FC = () => {
             <p className="text-gray-700 text-[10px] flex items-center gap-1.5">
               <User className="w-3.5 h-3.5 text-blue-900" /> Username
             </p>
-            <p className="font-semibold text-black">
+            <p className="font-semibold text-[#111827]">
               {user.username || user.email}
             </p>
           </div>
@@ -96,7 +96,7 @@ export const StudentProfile: React.FC = () => {
               <ShieldCheck className="w-3.5 h-3.5 text-blue-900" /> Role
               Privilege
             </p>
-            <p className="font-semibold text-black capitalize">{user.role}</p>
+            <p className="font-semibold text-[#111827] capitalize">{user.role}</p>
           </div>
 
           {/* Department */}
@@ -105,7 +105,7 @@ export const StudentProfile: React.FC = () => {
               <GraduationCap className="w-3.5 h-3.5 text-blue-900" />{" "}
               Department
             </p>
-            <p className="font-semibold text-black">
+            <p className="font-semibold text-[#111827]">
               {user.department || "Electronics & Instrumentation (EIE)"}
             </p>
           </div>
@@ -116,7 +116,7 @@ export const StudentProfile: React.FC = () => {
               <GraduationCap className="w-3.5 h-3.5 text-blue-900" />{" "}
               Institution / College
             </p>
-            <p className="font-semibold text-black">
+            <p className="font-semibold text-[#111827]">
               {user.institution || "KGISL Institute of Technology"}
             </p>
           </div>
@@ -144,7 +144,7 @@ export const StudentProfile: React.FC = () => {
                   <GraduationCap className="w-3.5 h-3.5 text-blue-900" />{" "}
                   Register Number
                 </p>
-                <p className="font-semibold text-black font-mono">
+                <p className="font-semibold text-[#111827] font-mono">
                   {user.register_number || "N/A"}
                 </p>
               </div>
@@ -155,7 +155,7 @@ export const StudentProfile: React.FC = () => {
                   <GraduationCap className="w-3.5 h-3.5 text-blue-900" /> Roll
                   Number
                 </p>
-                <p className="font-semibold text-black font-mono">
+                <p className="font-semibold text-[#111827] font-mono">
                   {user.roll_number || "N/A"}
                 </p>
               </div>
@@ -165,7 +165,7 @@ export const StudentProfile: React.FC = () => {
                 <p className="text-gray-700 text-[10px] flex items-center gap-1.5">
                   <GraduationCap className="w-3.5 h-3.5 text-blue-900" /> Batch
                 </p>
-                <p className="font-semibold text-black font-mono">
+                <p className="font-semibold text-[#111827] font-mono">
                   {user.batch_name || "N/A"}
                 </p>
               </div>
@@ -178,7 +178,7 @@ export const StudentProfile: React.FC = () => {
                 <GraduationCap className="w-3.5 h-3.5 text-blue-900" /> Faculty
                 ID
               </p>
-              <p className="font-semibold text-black font-mono">
+              <p className="font-semibold text-[#111827] font-mono">
                 {user.faculty_id || "N/A"}
               </p>
             </div>

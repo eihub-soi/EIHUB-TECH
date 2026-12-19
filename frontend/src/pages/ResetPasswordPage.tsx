@@ -141,7 +141,7 @@ export const ResetPasswordPage: React.FC = () => {
           <div className="inline-flex p-3 rounded-2xl bg-[#60A5FA]/15 border border-[#60A5FA] text-blue-900 mb-2">
             <KeyRound className="w-6 h-6" />
           </div>
-          <h1 className="text-xl sm:text-2xl font-black text-black tracking-tight">
+          <h1 className="text-xl sm:text-2xl font-semibold text-[#111827] tracking-tight">
             EI HUB Password Reset
           </h1>
           <p className="text-xs text-gray-700">
@@ -166,7 +166,7 @@ export const ResetPasswordPage: React.FC = () => {
             </div>
             <button
               onClick={() => navigate("/")}
-              className="w-full py-3 rounded-2xl bg-white border border-[#E5E7EB] hover:border-slate-500 text-black font-bold text-xs flex items-center justify-center gap-2 transition-all"
+              className="w-full py-3 rounded-2xl bg-white border border-[#E5E7EB] hover:border-slate-500 text-[#111827] font-bold text-xs flex items-center justify-center gap-2 transition-colors"
             >
               <span>Back to Sign In</span>
               <ArrowRight className="w-4 h-4" />
@@ -178,7 +178,7 @@ export const ResetPasswordPage: React.FC = () => {
               <CheckCircle className="w-8 h-8" />
             </div>
             <div className="space-y-1">
-              <p className="text-sm font-bold text-black">Reset Complete!</p>
+              <p className="text-sm font-bold text-[#111827]">Reset Complete!</p>
               <p className="text-[11px] text-gray-700 leading-normal">
                 {successMessage}
               </p>
@@ -190,14 +190,14 @@ export const ResetPasswordPage: React.FC = () => {
           </div>
         ) : (
           <form onSubmit={handleResetSubmit} className="space-y-4 text-xs">
-            <div className="p-3.5 rounded-2xl bg-white border border-white/5 text-[11px] text-black leading-normal">
+            <div className="p-3.5 rounded-2xl bg-white border border-white/5 text-[11px] text-[#111827] leading-normal">
               Resetting credentials for:{" "}
               <strong className="text-indigo-900">{email}</strong>
             </div>
 
             <div className="space-y-3.5">
               <div>
-                <label className="block text-black font-semibold mb-1">
+                <label className="block text-[#111827] font-semibold mb-1">
                   New Password
                 </label>
                 <div className="relative">
@@ -206,13 +206,13 @@ export const ResetPasswordPage: React.FC = () => {
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="••••••••••••"
-                    className="w-full pl-4 pr-10 py-2.5 rounded-2xl glass-input text-black text-xs font-medium"
+                    className="w-full pl-4 pr-10 py-2.5 rounded-2xl glass-input text-[#111827] text-xs font-medium"
                     required
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-700 hover:text-black"
+                    className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-700 hover:text-[#111827]"
                   >
                     {showPassword ? (
                       <EyeOff className="w-4 h-4" />
@@ -224,7 +224,7 @@ export const ResetPasswordPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-black font-semibold mb-1">
+                <label className="block text-[#111827] font-semibold mb-1">
                   Confirm Password
                 </label>
                 <input
@@ -232,7 +232,7 @@ export const ResetPasswordPage: React.FC = () => {
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="••••••••••••"
-                  className="w-full px-4 py-2.5 rounded-2xl glass-input text-black text-xs font-medium"
+                  className="w-full px-4 py-2.5 rounded-2xl glass-input text-[#111827] text-xs font-medium"
                   required
                 />
               </div>

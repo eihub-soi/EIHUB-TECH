@@ -201,7 +201,7 @@ export const PendingRequests: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-black tracking-tight">
+          <h1 className="text-2xl font-semibold text-[#111827] tracking-tight">
             Pending Borrow Requests
           </h1>
           <p className="text-xs text-gray-700 mt-0.5">
@@ -213,7 +213,7 @@ export const PendingRequests: React.FC = () => {
           <button
             onClick={handleBulkApprove}
             disabled={isProcessing}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-black font-bold text-xs shadow-md transition-all hover:scale-105 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-[#111827] font-bold text-xs shadow-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <CheckCircle2 className="w-4 h-4" /> Bulk Approve All (
             {pendingRequests.length})
@@ -255,7 +255,7 @@ export const PendingRequests: React.FC = () => {
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-gray-700">
                     <CheckCircle2 className="w-10 h-10 text-emerald-900 mx-auto mb-2 opacity-60" />
-                    <p className="font-bold text-black text-sm">
+                    <p className="font-bold text-[#111827] text-sm">
                       No Pending Approvals
                     </p>
                     <p className="text-xs text-[#6B7280] mt-1">
@@ -275,7 +275,7 @@ export const PendingRequests: React.FC = () => {
                         {req.request_code}
                       </td>
                       <td className="py-4 px-6">
-                        <p className="font-bold text-black">
+                        <p className="font-bold text-[#111827]">
                           {req.student_name}
                         </p>
                         <p className="text-[10px] text-gray-700 font-mono">
@@ -292,7 +292,7 @@ export const PendingRequests: React.FC = () => {
                             />
                           )}
                           <div>
-                            <p className="font-semibold text-black">
+                            <p className="font-semibold text-[#111827]">
                               {req.items && req.items.length > 1
                                 ? `${req.items[0].component_name || req.component_name} (+${req.items.length - 1} more)`
                                 : req.component_name}
@@ -305,10 +305,10 @@ export const PendingRequests: React.FC = () => {
                           </div>
                         </div>
                       </td>
-                      <td className="py-4 px-6 font-extrabold text-indigo-900">
+                      <td className="py-4 px-6 font-semibold text-indigo-900">
                         {req.total_requested_qty ?? req.quantity}
                       </td>
-                      <td className="py-4 px-6 text-black max-w-xs">
+                      <td className="py-4 px-6 text-[#111827] max-w-xs">
                         {rowDetails.purpose || req.purpose}
                       </td>
                       <td className="py-4 px-6 text-gray-700 text-[11px]">
@@ -325,21 +325,21 @@ export const PendingRequests: React.FC = () => {
                           <button
                             onClick={() => setDetailReq(req)}
                             disabled={isProcessing}
-                            className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#ECEFF3] text-[#0B1F4A] font-bold text-xs flex items-center gap-1 border border-[#0B1F4A]/20 transition-all disabled:opacity-50"
+                            className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#ECEFF3] text-[#0B1F4A] font-bold text-xs flex items-center gap-1 border border-[#0B1F4A]/20 transition-colors disabled:opacity-50"
                           >
                             <Eye className="w-3.5 h-3.5" /> View Details
                           </button>
                           <button
                             onClick={() => handleApprove(req)}
                             disabled={isProcessing}
-                            className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500 text-emerald-900 hover:text-black font-bold text-xs flex items-center gap-1 border border-emerald-500/30 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500 text-emerald-900 hover:text-[#111827] font-bold text-xs flex items-center gap-1 border border-emerald-500/30 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             <Check className="w-3.5 h-3.5" /> Approve
                           </button>
                           <button
                             onClick={() => setSelectedReqForReject(req)}
                             disabled={isProcessing}
-                            className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500 text-rose-900 hover:text-black font-bold text-xs flex items-center gap-1 border border-rose-500/30 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                            className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500 text-rose-900 hover:text-[#111827] font-bold text-xs flex items-center gap-1 border border-rose-500/30 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                           >
                             <X className="w-3.5 h-3.5" /> Reject
                           </button>
@@ -358,21 +358,21 @@ export const PendingRequests: React.FC = () => {
       {selectedReqForReject && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
           <div className="w-full max-w-md bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <h3 className="text-sm font-bold text-black flex items-center gap-2">
+            <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
               <X className="w-4 h-4 text-rose-900" /> Reject Request (
               {selectedReqForReject.request_code})
             </h3>
 
             <form onSubmit={handleConfirmReject} className="space-y-4 text-xs">
               <div>
-                <label className="block text-black font-semibold mb-1">
+                <label className="block text-[#111827] font-semibold mb-1">
                   Rejection Reason for Student
                 </label>
                 <textarea
                   rows={3}
                   value={rejectionReason}
                   onChange={(e) => setRejectionReason(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl glass-input text-black resize-none"
+                  className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] resize-none"
                   required
                 />
               </div>
@@ -382,7 +382,7 @@ export const PendingRequests: React.FC = () => {
                   type="button"
                   disabled={isProcessing}
                   onClick={() => setSelectedReqForReject(null)}
-                  className="px-4 py-2 text-gray-700 hover:text-black disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="px-4 py-2 text-gray-700 hover:text-[#111827] disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Cancel
                 </button>

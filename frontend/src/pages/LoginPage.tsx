@@ -518,13 +518,13 @@ export const LoginPage: React.FC = () => {
                       onClick={() => handleTabChange('student')}
                       className={`flex flex-col items-center justify-center p-3 rounded-xl border transition-colors ${activeTab === 'student'
                           ? 'border-[#2563EB] bg-[#E6F0FF] scale-105 shadow-md shadow-[#2563EB]/10 ring-1 ring-[#2563EB]/20'
-                          : 'border-[#E2E8F0] bg-white hover:scale-102 hover:border-[#2563EB]/50'
+                          : 'border-[#E2E8F0] bg-white hover:border-[#2563EB]/50'
                         }`}
                     >
                       <div className="w-9 h-9 rounded-lg flex items-center justify-center transition-colors bg-white text-[#2563EB] shadow-sm">
                         <GraduationCap className="w-full h-full p-2.5 sm:p-3" />
                       </div>
-                      <span className={`text-xs sm:text-sm font-semibold mt-2 transition-colors ${activeTab === 'student' ? 'text-black' : 'text-[#102044]'
+                      <span className={`text-xs sm:text-sm font-semibold mt-2 transition-colors ${activeTab === 'student' ? 'text-[#111827]' : 'text-[#102044]'
                         }`}>
                         Student
                       </span>
@@ -536,13 +536,13 @@ export const LoginPage: React.FC = () => {
                       onClick={() => handleTabChange('faculty')}
                       className={`flex flex-col items-center justify-center p-3 rounded-xl border transition-colors ${activeTab === 'faculty'
                           ? 'border-[#10B981] bg-[#E8F8F3] scale-105 shadow-md shadow-[#10B981]/10 ring-1 ring-[#10B981]/20'
-                          : 'border-[#E2E8F0] bg-white hover:scale-102 hover:border-[#10B981]/50'
+                          : 'border-[#E2E8F0] bg-white hover:border-[#10B981]/50'
                         }`}
                     >
                       <div className="w-9 h-9 rounded-lg flex items-center justify-center transition-colors bg-[#F8FAFC] text-[#475569]">
                         <User className="w-full h-full p-2.5 sm:p-3" />
                       </div>
-                      <span className={`text-xs sm:text-sm font-semibold mt-2 transition-colors ${activeTab === 'faculty' ? 'text-black' : 'text-[#102044]'
+                      <span className={`text-xs sm:text-sm font-semibold mt-2 transition-colors ${activeTab === 'faculty' ? 'text-[#111827]' : 'text-[#102044]'
                         }`}>
                         Faculty
                       </span>
@@ -554,13 +554,13 @@ export const LoginPage: React.FC = () => {
                       onClick={() => handleTabChange('admin')}
                       className={`flex flex-col items-center justify-center p-3 rounded-xl border transition-colors ${activeTab === 'admin'
                           ? 'border-[#7C3AED] bg-[#F1EEFF] scale-105 shadow-md shadow-[#7C3AED]/10 ring-1 ring-[#7C3AED]/20'
-                          : 'border-[#E2E8F0] bg-white hover:scale-102 hover:border-[#7C3AED]/50'
+                          : 'border-[#E2E8F0] bg-white hover:border-[#7C3AED]/50'
                         }`}
                     >
                       <div className="w-9 h-9 rounded-lg flex items-center justify-center transition-colors bg-[#F8FAFC] text-[#475569]">
                         <Shield className="w-full h-full p-2.5 sm:p-3" />
                       </div>
-                      <span className={`text-xs sm:text-sm font-semibold mt-2 transition-colors ${activeTab === 'admin' ? 'text-black' : 'text-[#102044]'
+                      <span className={`text-xs sm:text-sm font-semibold mt-2 transition-colors ${activeTab === 'admin' ? 'text-[#111827]' : 'text-[#102044]'
                         }`}>
                         Admin
                       </span>
@@ -619,7 +619,7 @@ export const LoginPage: React.FC = () => {
                             }
                           }}
                           placeholder={activeTab === 'student' ? 'studentname@kgkite.ac.in' : activeTab === 'faculty' ? 'facultyname@kgkite.ac.in' : 'adminname@kgkite.ac.in'}
-                          className="w-full pl-10 pr-4 py-2.5 px-3.5 text-sm rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-sm font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
+                          className="w-full pl-10 pr-4 py-2.5 px-3.5 text-sm rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-sm font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-colors placeholder:text-[#475569]/40"
                           required
                         />
                       </div>
@@ -644,7 +644,7 @@ export const LoginPage: React.FC = () => {
                             }
                           }}
                           placeholder="••••••••••••"
-                          className="w-full pl-10 pr-10 py-2.5 px-3.5 text-sm rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-sm font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
+                          className="w-full pl-10 pr-10 py-2.5 px-3.5 text-sm rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-sm font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-colors placeholder:text-[#475569]/40"
                           required
                         />
                         <button
@@ -661,7 +661,7 @@ export const LoginPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={handleForgotPassword}
-                        className="text-xs text-[#475569] hover:text-[#334155] font-bold transition-all hover:underline"
+                        className="text-xs text-[#475569] hover:text-[#334155] font-bold transition-colors hover:underline"
                       >
                         Forgot Password?
                       </button>
@@ -684,7 +684,7 @@ export const LoginPage: React.FC = () => {
                 <div className="space-y-4 overflow-y-auto pr-1 flex-1">
 
                   <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#111827]/10 text-[#4B5565] text-xs shrink-0">
-                    <p className="font-extrabold flex items-center gap-2">
+                    <p className="font-semibold flex items-center gap-2">
                       <ShieldCheck className="w-4 h-4 text-[#475569] shrink-0" /> Student Self-Registration
                     </p>
                     <p className="text-[#475569] mt-0.5 font-medium">
@@ -710,7 +710,7 @@ export const LoginPage: React.FC = () => {
                               }
                             }}
                             placeholder="E.g. Aravind R"
-                            className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
+                            className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-colors placeholder:text-[#475569]/40"
                             required
                           />
                         </div>
@@ -729,7 +729,7 @@ export const LoginPage: React.FC = () => {
                                 e.preventDefault();
                               }
                             }}
-                            className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
+                            className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-colors placeholder:text-[#475569]/40"
                             required
                           />
                         </div>
@@ -781,7 +781,7 @@ export const LoginPage: React.FC = () => {
                             }
                           }}
                           placeholder="studentname@kgkite.ac.in"
-                          className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
+                          className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-colors placeholder:text-[#475569]/40"
                           required
                         />
                         {regEmailError && (
@@ -810,7 +810,7 @@ export const LoginPage: React.FC = () => {
                             }
                           }}
                           disabled={optionsLoading}
-                          className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all disabled:opacity-60"
+                          className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-colors disabled:opacity-60"
                         >
                           <option value="">
                             {optionsLoading ? "Loading departments..." : "-- Select Department --"}
@@ -830,7 +830,7 @@ export const LoginPage: React.FC = () => {
                           onChange={(e) => setRegBatchId(e.target.value)}
                           disabled={optionsLoading}
                           required
-                          className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all disabled:opacity-60"
+                          className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-colors disabled:opacity-60"
                         >
                           <option value="">
                             {optionsLoading
@@ -856,7 +856,7 @@ export const LoginPage: React.FC = () => {
                           value={regYear}
                           onChange={(e) => setRegYear(e.target.value)}
                           disabled={optionsLoading}
-                          className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all disabled:opacity-60"
+                          className="w-full px-3 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-colors disabled:opacity-60"
                         >
                           <option value="">
                             {optionsLoading ? "Loading years..." : "-- Select Year --"}
@@ -900,7 +900,7 @@ export const LoginPage: React.FC = () => {
                               }
                             }}
                             placeholder="9876543210"
-                            className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
+                            className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-colors placeholder:text-[#475569]/40"
                             required
                           />
                         </div>
@@ -924,7 +924,7 @@ export const LoginPage: React.FC = () => {
                               }
                             }}
                             placeholder="711721106001"
-                            className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
+                            className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-colors placeholder:text-[#475569]/40"
                             required
                           />
                         </div>
@@ -945,7 +945,7 @@ export const LoginPage: React.FC = () => {
                               }
                             }}
                             placeholder="21EC005"
-                            className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-all placeholder:text-[#475569]/40"
+                            className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-colors placeholder:text-[#475569]/40"
                             required
                           />
                         </div>
@@ -968,7 +968,7 @@ export const LoginPage: React.FC = () => {
                               }
                             }}
                             placeholder="••••••••"
-                            className={`w-full pl-9 pr-8 py-2.5 py-2.5 rounded-xl bg-[#F8FAFC] border text-[#102044] text-xs font-semibold focus:ring-1 outline-none transition-all placeholder:text-[#475569]/40 ${showPasswordMismatch
+                            className={`w-full pl-9 pr-8 py-2.5 py-2.5 rounded-xl bg-[#F8FAFC] border text-[#102044] text-xs font-semibold focus:ring-1 outline-none transition-colors placeholder:text-[#475569]/40 ${showPasswordMismatch
                                 ? 'border-[#DC2626] focus:border-[#DC2626] focus:ring-[#DC2626]'
                                 : 'border-[#D8E4E8] focus:border-[#475569] focus:ring-[#475569]'
                               }`}
@@ -998,7 +998,7 @@ export const LoginPage: React.FC = () => {
                               }
                             }}
                             placeholder="••••••••"
-                            className={`w-full pl-9 pr-3.5 py-2.5 py-2.5 rounded-xl bg-[#F8FAFC] border text-[#102044] text-xs font-semibold focus:ring-1 outline-none transition-all placeholder:text-[#475569]/40 ${showPasswordMismatch
+                            className={`w-full pl-9 pr-3.5 py-2.5 py-2.5 rounded-xl bg-[#F8FAFC] border text-[#102044] text-xs font-semibold focus:ring-1 outline-none transition-colors placeholder:text-[#475569]/40 ${showPasswordMismatch
                                 ? 'border-[#DC2626] focus:border-[#DC2626] focus:ring-[#DC2626]'
                                 : 'border-[#D8E4E8] focus:border-[#475569] focus:ring-[#475569]'
                               }`}
@@ -1053,7 +1053,7 @@ export const LoginPage: React.FC = () => {
             </div>
 
             <div>
-              <h3 className="text-base font-extrabold text-[#102044]">Enter OTP Verification Code</h3>
+              <h3 className="text-base font-semibold text-[#102044]">Enter OTP Verification Code</h3>
               <p className="text-xs text-[#475569] mt-1 font-semibold">
                 We sent a 6-digit OTP code to <span className="font-semibold text-[#475569]">{regEmail}</span>
               </p>
@@ -1079,7 +1079,7 @@ export const LoginPage: React.FC = () => {
                   type="button"
                   disabled={otpTimer > 0 || isLoading}
                   onClick={handleResendOtp}
-                  className={`font-bold transition-all ${
+                  className={`font-bold transition-colors ${
                     otpTimer > 0 ? 'text-[#94A3B8] cursor-not-allowed' : 'text-[#475569] hover:text-[#102044] underline'
                   }`}
                 >
@@ -1091,14 +1091,14 @@ export const LoginPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowOtpModal(false)}
-                  className="px-4 py-2 text-[#475569] hover:text-[#102044] text-xs font-bold transition-all"
+                  className="px-4 py-2 text-[#475569] hover:text-[#102044] text-xs font-bold transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isLoading}
-                  className="px-6 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-xs shadow-md shadow-[#475569]/10 transition-all"
+                  className="px-6 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-xs shadow-md shadow-[#475569]/10 transition-colors"
                 >
                   {isLoading ? 'Verifying...' : 'Verify OTP & Register'}
                 </button>

@@ -215,7 +215,7 @@ export const MyRequests: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-black tracking-tight">
+          <h1 className="text-2xl font-semibold text-[#111827] tracking-tight">
             My Requests
           </h1>
           <p className="text-xs text-gray-700 mt-0.5">
@@ -231,10 +231,10 @@ export const MyRequests: React.FC = () => {
                 <button
                   key={st}
                   onClick={() => setStatusFilter(st as any)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold capitalize transition-all ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold capitalize transition-colors ${
                     statusFilter === st
                       ? "bg-[#0B1F4A] text-white shadow-sm"
-                      : "bg-white text-gray-700 hover:text-black border border-white/5"
+                      : "bg-white text-gray-700 hover:text-[#111827] border border-white/5"
                   }`}
                 >
                   {st}
@@ -245,7 +245,7 @@ export const MyRequests: React.FC = () => {
 
           <button
             onClick={() => navigate("/student/browse")}
-            className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs transition-all hover:scale-105 shrink-0"
+            className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs transition-colors shrink-0"
           >
             + New Request
           </button>
@@ -295,7 +295,7 @@ export const MyRequests: React.FC = () => {
                             className="w-8 h-8 rounded-xl object-cover"
                           />
                           <div>
-                            <p className="font-bold text-black">
+                            <p className="font-bold text-[#111827]">
                               {req.items && req.items.length > 1
                                 ? `${req.items[0].component_name || req.component_name} (+${req.items.length - 1} more)`
                                 : req.component_name}
@@ -308,7 +308,7 @@ export const MyRequests: React.FC = () => {
                           </div>
                         </div>
                       </td>
-                      <td className="py-4 px-6 font-semibold text-black">
+                      <td className="py-4 px-6 font-semibold text-[#111827]">
                         <div>{req.total_requested_qty ?? req.quantity}</div>
                         {(req.total_returned_qty ?? 0) > 0 && (
                           <div className="text-[10px] text-emerald-700 font-normal">
@@ -330,14 +330,14 @@ export const MyRequests: React.FC = () => {
                         <div className="flex items-center justify-end gap-2">
                           <button
                             onClick={() => setDetailReq(req)}
-                            className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-[#E6F0FF] text-black hover:text-black font-semibold text-[11px] flex items-center gap-1 transition-all"
+                            className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-[#E6F0FF] text-[#111827] hover:text-[#111827] font-semibold text-[11px] flex items-center gap-1 transition-colors"
                           >
                             <Eye className="w-3.5 h-3.5" /> View
                           </button>
                           {(req.status === "approved" || req.status === "partially-returned") && (
                             <button
                               onClick={() => handleDownloadReceipt(req)}
-                              className="px-2.5 py-1.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-[11px] flex items-center gap-1 border border-[#60A5FA] transition-all"
+                              className="px-2.5 py-1.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-[11px] flex items-center gap-1 border border-[#60A5FA] transition-colors"
                               title="Download Receipt"
                             >
                               <Download className="w-3.5 h-3.5" /> Download
@@ -360,7 +360,7 @@ export const MyRequests: React.FC = () => {
           <div className="w-full max-w-lg bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
               <div>
-                <h3 className="text-sm font-bold text-black flex items-center gap-2">
+                <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
                   <FileText className="w-4 h-4 text-blue-900" /> Request
                   Details ({selectedReq.request_code})
                 </h3>
@@ -370,7 +370,7 @@ export const MyRequests: React.FC = () => {
               </div>
               <button
                 onClick={() => setSelectedReq(null)}
-                className="p-1 rounded-xl text-gray-700 hover:text-black"
+                className="p-1 rounded-xl text-gray-700 hover:text-[#111827]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -380,13 +380,13 @@ export const MyRequests: React.FC = () => {
               <div className="grid grid-cols-2 gap-4 p-4 rounded-2xl bg-white border border-white/5">
                 <div>
                   <p className="text-gray-700 text-[10px]">Component Name</p>
-                  <p className="font-bold text-black">
+                  <p className="font-bold text-[#111827]">
                     {selectedReq.component_name}
                   </p>
                 </div>
                 <div>
                   <p className="text-gray-700 text-[10px]">Quantity</p>
-                  <p className="font-bold text-black">
+                  <p className="font-bold text-[#111827]">
                     {selectedReq.quantity} units
                   </p>
                 </div>
@@ -396,7 +396,7 @@ export const MyRequests: React.FC = () => {
                 </div>
                 <div>
                   <p className="text-gray-700 text-[10px]">Project Guide</p>
-                  <p className="font-bold text-black">
+                  <p className="font-bold text-[#111827]">
                     {details?.projectGuide || "N/A"}
                   </p>
                 </div>
@@ -404,13 +404,13 @@ export const MyRequests: React.FC = () => {
                   <p className="text-gray-700 text-[10px]">
                     Project Purpose / Topic
                   </p>
-                  <p className="font-bold text-black">
+                  <p className="font-bold text-[#111827]">
                     {details?.purpose || selectedReq.purpose}
                   </p>
                 </div>
                 <div>
                   <p className="text-gray-700 text-[10px]">From Date</p>
-                  <p className="font-bold text-black">
+                  <p className="font-bold text-[#111827]">
                     {details?.fromDate
                       ? formatDateOnly(details.fromDate)
                       : "N/A"}
@@ -418,7 +418,7 @@ export const MyRequests: React.FC = () => {
                 </div>
                 <div>
                   <p className="text-gray-700 text-[10px]">To Date</p>
-                  <p className="font-bold text-black">
+                  <p className="font-bold text-[#111827]">
                     {details?.toDate ? formatDateOnly(details.toDate) : "N/A"}
                   </p>
                 </div>
@@ -426,7 +426,7 @@ export const MyRequests: React.FC = () => {
                   <p className="text-gray-700 text-[10px]">
                     Description & Hardware Notes
                   </p>
-                  <p className="font-bold text-black whitespace-pre-wrap">
+                  <p className="font-bold text-[#111827] whitespace-pre-wrap">
                     {details?.description || "N/A"}
                   </p>
                 </div>
@@ -443,7 +443,7 @@ export const MyRequests: React.FC = () => {
                     1
                   </div>
                   <div>
-                    <p className="font-bold text-black">Submitted by Student</p>
+                    <p className="font-bold text-[#111827]">Submitted by Student</p>
                     <p className="text-[10px] text-gray-700">
                       {formatTimestamp(selectedReq.requested_at)}
                     </p>
@@ -456,7 +456,7 @@ export const MyRequests: React.FC = () => {
                       2
                     </div>
                     <div>
-                      <p className="font-bold text-black">
+                      <p className="font-bold text-[#111827]">
                         Approved by Faculty (
                         {selectedReq.approved_by_name || "Prof. Robert Chen"})
                       </p>
@@ -481,14 +481,14 @@ export const MyRequests: React.FC = () => {
                       3
                     </div>
                     <div>
-                      <p className="font-bold text-black">
+                      <p className="font-bold text-[#111827]">
                         Return Requested by Student
                       </p>
                       <p className="text-[10px] text-gray-700">
                         {formatTimestamp(selectedReq.return_requested_at)}
                       </p>
                       {selectedReq.return_condition && (
-                        <p className="text-[10px] text-black mt-0.5">
+                        <p className="text-[10px] text-[#111827] mt-0.5">
                           Reported Condition:{" "}
                           <span className="text-amber-900 font-semibold">
                             {selectedReq.return_condition}
@@ -498,7 +498,7 @@ export const MyRequests: React.FC = () => {
                       {selectedReq.return_description && (
                         <p className="text-[10px] text-gray-700 mt-0.5">
                           Description:{" "}
-                          <span className="text-black italic">
+                          <span className="text-[#111827] italic">
                             "{selectedReq.return_description}"
                           </span>
                         </p>
@@ -513,7 +513,7 @@ export const MyRequests: React.FC = () => {
                       4
                     </div>
                     <div>
-                      <p className="font-bold text-black">
+                      <p className="font-bold text-[#111827]">
                         Returned & Inspected ({selectedReq.return_condition})
                       </p>
                       <p className="text-[10px] text-gray-700">
@@ -534,7 +534,7 @@ export const MyRequests: React.FC = () => {
                         </p>
                         <p className="text-gray-700">
                           Remarks:{" "}
-                          <span className="text-black font-semibold">
+                          <span className="text-[#111827] font-semibold">
                             {selectedReq.return_remarks || "None"}
                           </span>
                         </p>
@@ -556,7 +556,7 @@ export const MyRequests: React.FC = () => {
               )}
               <button
                 onClick={() => setSelectedReq(null)}
-                className="px-4 py-2 rounded-xl bg-white text-black text-xs"
+                className="px-4 py-2 rounded-xl bg-white text-[#111827] text-xs"
               >
                 Close
               </button>

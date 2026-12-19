@@ -188,7 +188,7 @@ export const VerifyReceipt: React.FC = () => {
         );
       default:
         return (
-          <span className="px-3 py-1 rounded-full text-xs font-bold bg-slate-500/20 text-black border border-slate-500/30 flex items-center gap-1.5 w-fit">
+          <span className="px-3 py-1 rounded-full text-xs font-bold bg-slate-500/20 text-[#111827] border border-slate-500/30 flex items-center gap-1.5 w-fit">
             Unknown
           </span>
         );
@@ -196,7 +196,7 @@ export const VerifyReceipt: React.FC = () => {
   };
 
   return (
-    <div className="bg-[#FFFFFF] min-h-screen flex items-center justify-center p-4 relative overflow-hidden text-black">
+    <div className="bg-[#FFFFFF] min-h-screen flex items-center justify-center p-4 relative overflow-hidden text-[#111827]">
       {/* Decorative background */}
       <div className="absolute top-1/4 left-1/4 w-80 h-80 bg-[#E6F0FF] rounded-full -z-10" />
       <div className="absolute bottom-1/4 right-1/4 w-80 h-80 bg-emerald-500/5 rounded-full -z-10" />
@@ -204,7 +204,7 @@ export const VerifyReceipt: React.FC = () => {
       {loading && (
         <div className="text-center space-y-4">
           <RefreshCw className="w-12 h-12 text-blue-900 animate-spin mx-auto" />
-          <h2 className="text-lg font-bold text-black">
+          <h2 className="text-lg font-bold text-[#111827]">
             Verifying Transaction Authenticity
           </h2>
           <p className="text-xs text-gray-700">
@@ -220,7 +220,7 @@ export const VerifyReceipt: React.FC = () => {
           </div>
 
           <div className="space-y-2">
-            <h1 className="text-xl font-black text-black tracking-tight">
+            <h1 className="text-xl font-semibold text-[#111827] tracking-tight">
               Verification Failed
             </h1>
             <p className="text-xs text-gray-700 px-2">{error}</p>
@@ -229,7 +229,7 @@ export const VerifyReceipt: React.FC = () => {
           <div className="pt-4 border-t border-white/5 space-y-3">
             <button
               onClick={() => navigate("/")}
-              className="flex items-center justify-center gap-2 w-full py-3 rounded-2xl bg-white hover:bg-white text-black border border-[#E5E7EB] text-xs font-bold transition-all hover:scale-102 cursor-pointer"
+              className="flex items-center justify-center gap-2 w-full py-3 rounded-2xl bg-white hover:bg-white text-[#111827] border border-[#E5E7EB] text-xs font-bold transition-colors cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>Back to Portal Login</span>
@@ -282,19 +282,19 @@ export const VerifyReceipt: React.FC = () => {
                 <div className="space-y-2 text-xs">
                   <div className="flex justify-between">
                     <span className="text-gray-700">Full Name</span>
-                    <span className="font-semibold text-black">
+                    <span className="font-semibold text-[#111827]">
                       {request.student_name}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-700">Register Number</span>
-                    <span className="font-semibold text-black">
+                    <span className="font-semibold text-[#111827]">
                       {request.student_register_no}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-700">Email Address</span>
-                    <span className="font-semibold text-black">
+                    <span className="font-semibold text-[#111827]">
                       {request.student_email}
                     </span>
                   </div>
@@ -315,19 +315,19 @@ export const VerifyReceipt: React.FC = () => {
                 <div className="space-y-2 text-xs">
                   <div className="flex justify-between">
                     <span className="text-gray-700">Name</span>
-                    <span className="font-semibold text-black text-right truncate max-w-[150px]">
+                    <span className="font-semibold text-[#111827] text-right truncate max-w-[150px]">
                       {request.component_name || "N/A"}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-700">SKU / ID</span>
-                    <span className="font-semibold text-black select-all font-mono">
+                    <span className="font-semibold text-[#111827] select-all font-mono">
                       {request.component_id}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-gray-700">Category</span>
-                    <span className="font-semibold text-black">
+                    <span className="font-semibold text-[#111827]">
                       {request.component_category || "Microcontrollers"}
                     </span>
                   </div>
@@ -349,32 +349,32 @@ export const VerifyReceipt: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2">
                 <div className="flex justify-between">
                   <span className="text-gray-700">Issue Date</span>
-                  <span className="font-semibold text-black">
+                  <span className="font-semibold text-[#111827]">
                     {formatDateOnly(request.requested_at)}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-700">Expected Return</span>
-                  <span className="font-semibold text-black">
+                  <span className="font-semibold text-[#111827]">
                     {formatDateOnly(request.expected_return_at)}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-700">Authorized Issuer</span>
-                  <span className="font-semibold text-black">
+                  <span className="font-semibold text-[#111827]">
                     {request.approved_by_name || "Lab Administration"}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-700">Transaction Status</span>
-                  <span className="font-semibold text-black uppercase text-[10px] tracking-wide">
+                  <span className="font-semibold text-[#111827] uppercase text-[10px] tracking-wide">
                     {request.status}
                   </span>
                 </div>
               </div>
               <div className="pt-2 border-t border-white/5 mt-1 flex flex-col gap-1">
                 <span className="text-gray-700">Stated Purpose</span>
-                <span className="text-black italic font-medium">
+                <span className="text-[#111827] italic font-medium">
                   "{request.purpose}"
                 </span>
               </div>
@@ -406,7 +406,7 @@ export const VerifyReceipt: React.FC = () => {
 
             <button
               onClick={() => navigate("/")}
-              className="flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-white hover:bg-white text-black border border-[#E5E7EB] font-bold transition-all hover:scale-102 cursor-pointer"
+              className="flex items-center justify-center gap-2 px-6 py-3.5 rounded-2xl bg-white hover:bg-white text-[#111827] border border-[#E5E7EB] font-bold transition-colors cursor-pointer"
             >
               <span>Go to Portal Login</span>
             </button>

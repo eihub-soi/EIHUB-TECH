@@ -80,7 +80,7 @@ export const StudentNotifications: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-black tracking-tight">
+          <h1 className="text-2xl font-semibold text-[#111827] tracking-tight">
             Notifications
           </h1>
           <p className="text-xs text-gray-700 mt-0.5">
@@ -93,20 +93,20 @@ export const StudentNotifications: React.FC = () => {
           <div className="flex items-center gap-1 bg-white p-1 rounded-2xl border border-[#E5E7EB]">
             <button
               onClick={() => setFilter("All")}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
                 filter === "All"
                   ? "bg-[#0B1F4A] text-white shadow-sm"
-                  : "text-gray-700 hover:text-black"
+                  : "text-gray-700 hover:text-[#111827]"
               }`}
             >
               All ({notifications.length})
             </button>
             <button
               onClick={() => setFilter("Unread")}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
                 filter === "Unread"
                   ? "bg-[#0B1F4A] text-white shadow-sm"
-                  : "text-gray-700 hover:text-black"
+                  : "text-gray-700 hover:text-[#111827]"
               }`}
             >
               Unread ({notifications.filter((n) => !n.is_read).length})
@@ -116,7 +116,7 @@ export const StudentNotifications: React.FC = () => {
           <button
             onClick={handleMarkAllRead}
             disabled={isUpdating}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white hover:bg-[#E6F0FF] disabled:opacity-50 disabled:cursor-not-allowed text-black hover:text-black text-xs font-semibold border border-[#E5E7EB] transition-all"
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-2xl bg-white hover:bg-[#E6F0FF] disabled:opacity-50 disabled:cursor-not-allowed text-[#111827] hover:text-[#111827] text-xs font-semibold border border-[#E5E7EB] transition-colors"
           >
             <Check className="w-4 h-4 text-emerald-900" /> Mark all as read
           </button>
@@ -161,8 +161,8 @@ export const StudentNotifications: React.FC = () => {
                 </div>
 
                 <div>
-                  <h4 className="text-sm font-bold text-black">{n.title}</h4>
-                  <p className="text-xs text-black mt-0.5 leading-relaxed">
+                  <h4 className="text-sm font-bold text-[#111827]">{n.title}</h4>
+                  <p className="text-xs text-[#111827] mt-0.5 leading-relaxed">
                     {n.message}
                   </p>
                   <span className="text-[11px] text-[#6B7280] block mt-2 font-mono tabular-nums">
@@ -175,7 +175,7 @@ export const StudentNotifications: React.FC = () => {
                 <button
                   onClick={() => handleMarkAsRead(n.id)}
                   disabled={isUpdating}
-                  className="px-3 py-1.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-xs border border-[#60A5FA] shrink-0 transition-all"
+                  className="px-3 py-1.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-xs border border-[#60A5FA] shrink-0 transition-colors"
                 >
                   Mark as read
                 </button>

@@ -471,7 +471,7 @@ export const AcademicSettingsPanels: React.FC = () => {
               value={deptSearch}
               onChange={(e) => setDeptSearch(e.target.value)}
               placeholder="Search departments..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-[#D1D5DB] text-xs text-black focus:outline-none focus:border-[#0B1F4A]"
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-[#D1D5DB] text-xs text-[#111827] focus:outline-none focus:border-[#0B1F4A]"
             />
           </div>
         </div>
@@ -482,7 +482,7 @@ export const AcademicSettingsPanels: React.FC = () => {
             value={newDeptName}
             onChange={(e) => setNewDeptName(e.target.value)}
             placeholder="e.g. Biomedical Engineering (BME)"
-            className="flex-1 px-3 py-2 rounded-lg border border-[#D1D5DB] text-xs text-black focus:outline-none focus:border-[#0B1F4A]"
+            className="flex-1 px-3 py-2 rounded-lg border border-[#D1D5DB] text-xs text-[#111827] focus:outline-none focus:border-[#0B1F4A]"
           />
           <button
             type="submit"
@@ -518,7 +518,7 @@ export const AcademicSettingsPanels: React.FC = () => {
               ) : (
                 filteredDepts.map((dept) => (
                   <tr key={dept.id} className="hover:bg-[#F9FAFB]">
-                    <td className="py-2.5 px-4 font-medium text-black">
+                    <td className="py-2.5 px-4 font-medium text-[#111827]">
                       {editingDeptId === dept.id ? (
                         <div className="flex items-center gap-2">
                           <input
@@ -636,7 +636,7 @@ export const AcademicSettingsPanels: React.FC = () => {
             value={newYearName}
             onChange={(e) => setNewYearName(e.target.value)}
             placeholder="e.g. 5th Year"
-            className="flex-1 px-3 py-2 rounded-lg border border-[#D1D5DB] text-xs text-black focus:outline-none focus:border-[#0B1F4A]"
+            className="flex-1 px-3 py-2 rounded-lg border border-[#D1D5DB] text-xs text-[#111827] focus:outline-none focus:border-[#0B1F4A]"
           />
           <button
             type="submit"
@@ -672,7 +672,7 @@ export const AcademicSettingsPanels: React.FC = () => {
               ) : (
                 years.map((yr) => (
                   <tr key={yr.id} className="hover:bg-[#F9FAFB]">
-                    <td className="py-2.5 px-4 font-medium text-black">
+                    <td className="py-2.5 px-4 font-medium text-[#111827]">
                       {editingYearId === yr.id ? (
                         <div className="flex items-center gap-2">
                           <input
@@ -796,7 +796,7 @@ export const AcademicSettingsPanels: React.FC = () => {
               value={newBatchStartYear}
               onChange={(e) => setNewBatchStartYear(e.target.value)}
               placeholder="e.g. 2024"
-              className="w-full px-3 py-2 rounded-xl glass-input text-xs text-black font-mono"
+              className="w-full px-3 py-2 rounded-xl glass-input text-xs text-[#111827] font-mono"
               required
             />
           </div>
@@ -809,7 +809,7 @@ export const AcademicSettingsPanels: React.FC = () => {
               value={newBatchEndYear}
               onChange={(e) => setNewBatchEndYear(e.target.value)}
               placeholder="e.g. 2028"
-              className="w-full px-3 py-2 rounded-xl glass-input text-xs text-black font-mono"
+              className="w-full px-3 py-2 rounded-xl glass-input text-xs text-[#111827] font-mono"
               required
             />
           </div>
@@ -828,7 +828,7 @@ export const AcademicSettingsPanels: React.FC = () => {
             <select
               value={newBatchDeptId}
               onChange={(e) => setNewBatchDeptId(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl glass-input text-xs text-black"
+              className="w-full px-3 py-2 rounded-xl glass-input text-xs text-[#111827]"
             >
               <option value="">All Departments</option>
               {departments
@@ -845,7 +845,7 @@ export const AcademicSettingsPanels: React.FC = () => {
             <select
               value={newBatchActive ? "active" : "inactive"}
               onChange={(e) => setNewBatchActive(e.target.value === "active")}
-              className="w-full px-3 py-2 rounded-xl glass-input text-xs text-black"
+              className="w-full px-3 py-2 rounded-xl glass-input text-xs text-[#111827]"
             >
               <option value="active">Active</option>
               <option value="inactive">Inactive</option>
@@ -869,7 +869,7 @@ export const AcademicSettingsPanels: React.FC = () => {
               value={batchSearch}
               onChange={(e) => setBatchSearch(e.target.value)}
               placeholder="Search batches by year or department..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-xl glass-input text-xs text-black"
+              className="w-full pl-8 pr-3 py-1.5 rounded-xl glass-input text-xs text-[#111827]"
             />
           </div>
           <div className="flex items-center gap-1.5">
@@ -1083,7 +1083,7 @@ export const AcademicSettingsPanels: React.FC = () => {
                 type="button"
                 onClick={() => setViewBatchDetails(null)}
                 aria-label="Close batch details"
-                className="p-1 rounded-lg text-gray-500 hover:text-black hover:bg-gray-100"
+                className="p-1 rounded-lg text-gray-500 hover:text-[#111827] hover:bg-gray-100"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1098,13 +1098,13 @@ export const AcademicSettingsPanels: React.FC = () => {
               </div>
               <div>
                 <span className="text-[10px] text-gray-500 block">Starting Year</span>
-                <span className="font-mono font-semibold text-black">
+                <span className="font-mono font-semibold text-[#111827]">
                   {viewBatchDetails.batch.start_year}
                 </span>
               </div>
               <div>
                 <span className="text-[10px] text-gray-500 block">Ending Year</span>
-                <span className="font-mono font-semibold text-black">
+                <span className="font-mono font-semibold text-[#111827]">
                   {viewBatchDetails.batch.end_year}
                 </span>
               </div>
@@ -1150,7 +1150,7 @@ export const AcademicSettingsPanels: React.FC = () => {
                     ) : (
                       viewBatchDetails.department_distribution.map((row) => (
                         <tr key={row.department_name} className="hover:bg-[#F9FAFB]">
-                          <td className="py-2.5 px-4 font-medium text-black">
+                          <td className="py-2.5 px-4 font-medium text-[#111827]">
                             {row.department_name}
                           </td>
                           <td className="py-2.5 px-4 text-right font-mono font-semibold text-[#0B1F4A]">

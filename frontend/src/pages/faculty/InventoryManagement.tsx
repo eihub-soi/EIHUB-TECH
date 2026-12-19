@@ -179,7 +179,7 @@ export const InventoryManagement: React.FC = () => {
       {/* Header & Controls */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-black tracking-tight">
+          <h1 className="text-2xl font-semibold text-[#111827] tracking-tight">
             Inventory Management
           </h1>
           <p className="text-xs text-gray-700 mt-0.5">
@@ -190,13 +190,13 @@ export const InventoryManagement: React.FC = () => {
                 <div className="flex items-center gap-2">
           <button
             onClick={() => navigate(user?.role === 'admin' ? '/admin/imports' : '/faculty/imports')}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white border border-[#E5E7EB] hover:bg-gray-50 text-black font-bold text-xs transition-all hover:scale-105"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white border border-[#E5E7EB] hover:bg-gray-50 text-[#111827] font-bold text-xs transition-colors"
           >
             <UploadCloud className="w-4 h-4 text-blue-600" /> Import CSV
           </button>
           <button
             onClick={handleOpenAddModal}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs transition-all hover:scale-105"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs transition-colors"
           >
             <Plus className="w-4 h-4" /> Add Component
           </button>
@@ -219,7 +219,7 @@ export const InventoryManagement: React.FC = () => {
         <select
           value={categoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value)}
-          className="px-3 py-2 rounded-2xl glass-input text-xs text-black"
+          className="px-3 py-2 rounded-2xl glass-input text-xs text-[#111827]"
         >
           <option value="All">All Categories</option>
           {Array.from(new Set(components.map((c) => c.category))).map((cat) => (
@@ -232,7 +232,7 @@ export const InventoryManagement: React.FC = () => {
         <select
           value={locationFilter}
           onChange={(e) => setLocationFilter(e.target.value)}
-          className="px-3 py-2 rounded-2xl glass-input text-xs text-black"
+          className="px-3 py-2 rounded-2xl glass-input text-xs text-[#111827]"
         >
           <option value="All">All Locations</option>
           <option value="Lab A">Lab A Cabinet</option>
@@ -286,17 +286,17 @@ export const InventoryManagement: React.FC = () => {
                         className="w-9 h-9 rounded-xl object-cover"
                       />
                       <div>
-                        <p className="font-bold text-black">{comp.name}</p>
+                        <p className="font-bold text-[#111827]">{comp.name}</p>
                         <p className="text-[10px] font-mono text-gray-700">
                           {comp.sku}
                         </p>
                       </div>
                     </div>
                   </td>
-                  <td className="py-4 px-6 text-black font-medium">
+                  <td className="py-4 px-6 text-[#111827] font-medium">
                     {comp.category}
                   </td>
-                  <td className="py-4 px-6 font-bold text-black">
+                  <td className="py-4 px-6 font-bold text-[#111827]">
                     {comp.total_stock}
                   </td>
                   <td className="py-4 px-6">
@@ -323,14 +323,14 @@ export const InventoryManagement: React.FC = () => {
                           setRestockComp(comp);
                           setRestockQty(5);
                         }}
-                        className="p-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500 text-emerald-900 hover:text-black border border-emerald-500/30 transition-all"
+                        className="p-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500 text-emerald-900 hover:text-[#111827] border border-emerald-500/30 transition-colors"
                         title="Restock Component"
                       >
                         <TrendingUp className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => handleOpenEditModal(comp)}
-                        className="p-1.5 rounded-xl bg-white hover:bg-[#E6F0FF] text-black hover:text-black transition-all"
+                        className="p-1.5 rounded-xl bg-white hover:bg-[#E6F0FF] text-[#111827] hover:text-[#111827] transition-colors"
                         title="Edit Component"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
@@ -340,7 +340,7 @@ export const InventoryManagement: React.FC = () => {
                           handleDeleteComponent(comp.id, comp.name)
                         }
                         disabled={deletingCompId === comp.id}
-                        className="p-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500 text-rose-900 hover:text-black transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="p-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500 text-rose-900 hover:text-[#111827] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         title="Delete Component"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -359,14 +359,14 @@ export const InventoryManagement: React.FC = () => {
       {restockComp && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
           <div className="w-full max-w-sm bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <h3 className="text-sm font-bold text-black flex items-center gap-2">
+            <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
               <TrendingUp className="w-4 h-4 text-emerald-900" /> Restock
               Component ({restockComp.name})
             </h3>
 
             <form onSubmit={handleConfirmRestock} className="space-y-4 text-xs">
               <div>
-                <label className="block text-black font-semibold mb-1">
+                <label className="block text-[#111827] font-semibold mb-1">
                   Units to Add to Stock
                 </label>
                 <input
@@ -374,7 +374,7 @@ export const InventoryManagement: React.FC = () => {
                   min={1}
                   value={restockQty}
                   onChange={(e) => setRestockQty(parseInt(e.target.value) || 1)}
-                  className="w-full px-3 py-2 rounded-xl glass-input text-black font-bold"
+                  className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-bold"
                   required
                 />
               </div>
@@ -383,14 +383,14 @@ export const InventoryManagement: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setRestockComp(null)}
-                  className="px-4 py-2 text-gray-700 hover:text-black"
+                  className="px-4 py-2 text-gray-700 hover:text-[#111827]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={isRestocking}
-                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-black font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-[#111827] font-bold disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isRestocking ? "Restocking..." : "Confirm Restock"}
                 </button>
@@ -405,13 +405,13 @@ export const InventoryManagement: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
           <div className="w-full max-w-lg bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
-              <h3 className="text-sm font-bold text-black flex items-center gap-2">
+              <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
                 <Boxes className="w-4 h-4 text-blue-900" />{" "}
                 {editingComp ? "Edit Component" : "Add New Component"}
               </h3>
               <button
                 onClick={() => setShowAddModal(false)}
-                className="p-1 rounded-xl text-gray-700 hover:text-black"
+                className="p-1 rounded-xl text-gray-700 hover:text-[#111827]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -420,7 +420,7 @@ export const InventoryManagement: React.FC = () => {
             <form onSubmit={handleSaveComponent} className="space-y-4 text-xs">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-black font-semibold mb-1">
+                  <label className="block text-[#111827] font-semibold mb-1">
                     SKU Code
                   </label>
                   <input
@@ -429,12 +429,12 @@ export const InventoryManagement: React.FC = () => {
                     onChange={(e) =>
                       setFormData({ ...formData, sku: e.target.value })
                     }
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black font-mono"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-mono"
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-black font-semibold mb-1">
+                  <label className="block text-[#111827] font-semibold mb-1">
                     Category
                   </label>
                   <input
@@ -444,14 +444,14 @@ export const InventoryManagement: React.FC = () => {
                       setFormData({ ...formData, category: e.target.value })
                     }
                     placeholder="E.g. Sensors, Microcontrollers"
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                     required
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-black font-semibold mb-1">
+                <label className="block text-[#111827] font-semibold mb-1">
                   Component Name
                 </label>
                 <input
@@ -461,14 +461,14 @@ export const InventoryManagement: React.FC = () => {
                     setFormData({ ...formData, name: e.target.value })
                   }
                   placeholder="E.g. Arduino Mega 2560"
-                  className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                  className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                   required
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-black font-semibold mb-1">
+                  <label className="block text-[#111827] font-semibold mb-1">
                     Total Stock
                   </label>
                   <input
@@ -481,12 +481,12 @@ export const InventoryManagement: React.FC = () => {
                         total_stock: parseInt(e.target.value) || 0,
                       })
                     }
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-black font-semibold mb-1">
+                  <label className="block text-[#111827] font-semibold mb-1">
                     Unit Cost (₹ INR)
                   </label>
                   <input
@@ -499,14 +499,14 @@ export const InventoryManagement: React.FC = () => {
                         unit_cost: parseFloat(e.target.value) || 0,
                       })
                     }
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-black font-semibold mb-1">
+                  <label className="block text-[#111827] font-semibold mb-1">
                     Cabinet Rack
                   </label>
                   <input
@@ -516,11 +516,11 @@ export const InventoryManagement: React.FC = () => {
                       setFormData({ ...formData, cabinet: e.target.value })
                     }
                     placeholder="Lab A, Cabinet 3"
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                   />
                 </div>
                 <div>
-                  <label className="block text-black font-semibold mb-1">
+                  <label className="block text-[#111827] font-semibold mb-1">
                     Shelf / Box
                   </label>
                   <input
@@ -530,13 +530,13 @@ export const InventoryManagement: React.FC = () => {
                       setFormData({ ...formData, shelf: e.target.value })
                     }
                     placeholder="Shelf 2"
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-black font-semibold mb-1">
+                <label className="block text-[#111827] font-semibold mb-1">
                   Image URL
                 </label>
                 <input
@@ -545,7 +545,7 @@ export const InventoryManagement: React.FC = () => {
                   onChange={(e) =>
                     setFormData({ ...formData, image_url: e.target.value })
                   }
-                  className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                  className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                 />
               </div>
 
@@ -553,7 +553,7 @@ export const InventoryManagement: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 text-gray-700 hover:text-black"
+                  className="px-4 py-2 text-gray-700 hover:text-[#111827]"
                 >
                   Cancel
                 </button>

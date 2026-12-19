@@ -28,7 +28,7 @@ export const ImportManager: React.FC = () => {
         <div className="flex items-center gap-2 overflow-x-auto">
           <button
             onClick={() => handleTabChange('ocr')}
-            className={`flex items-center gap-2 px-4 py-2.5 font-bold text-xs rounded-t-xl border-b-2 transition-all whitespace-nowrap ${
+            className={`flex items-center gap-2 px-4 py-2.5 font-bold text-xs rounded-t-xl border-b-2 transition-colors whitespace-nowrap ${
               activeTab === 'ocr'
                 ? 'border-sky-600 text-sky-700 bg-sky-50/40'
                 : 'border-transparent text-gray-500 hover:text-gray-900 hover:bg-gray-50'
@@ -43,7 +43,7 @@ export const ImportManager: React.FC = () => {
 
           <button
             onClick={() => handleTabChange('csv')}
-            className={`flex items-center gap-2 px-4 py-2.5 font-bold text-xs rounded-t-xl border-b-2 transition-all whitespace-nowrap ${
+            className={`flex items-center gap-2 px-4 py-2.5 font-bold text-xs rounded-t-xl border-b-2 transition-colors whitespace-nowrap ${
               activeTab === 'csv'
                 ? 'border-sky-600 text-sky-700 bg-sky-50/40'
                 : 'border-transparent text-gray-500 hover:text-gray-900 hover:bg-gray-50'

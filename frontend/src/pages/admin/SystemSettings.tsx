@@ -75,7 +75,7 @@ export const SystemSettings: React.FC = () => {
     <div className="max-w-4xl space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-extrabold text-black tracking-tight">
+          <h1 className="text-2xl font-semibold text-[#111827] tracking-tight">
             System Settings
           </h1>
           <p className="text-xs text-gray-700 mt-0.5">
@@ -113,14 +113,14 @@ export const SystemSettings: React.FC = () => {
       <form onSubmit={handleSaveSettings} className="space-y-6">
         {/* Borrowing Policies */}
         <div className="p-6 rounded-2xl glass-card border border-[#E5E7EB] space-y-4">
-          <h3 className="text-sm font-bold text-black flex items-center gap-2">
+          <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
             <Shield className="w-4 h-4 text-blue-900" /> Laboratory Borrowing
             Policies
           </h3>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div>
-              <label htmlFor="max-borrow-days" className="block text-black font-semibold mb-1">
+              <label htmlFor="max-borrow-days" className="block text-[#111827] font-semibold mb-1">
                 Max Borrow Duration (Days)
               </label>
               <input
@@ -133,12 +133,12 @@ export const SystemSettings: React.FC = () => {
                 onChange={(e) =>
                   setMaxBorrowDays(Math.max(1, parseInt(e.target.value, 10) || 14))
                 }
-                className="w-full px-3 py-2 rounded-xl glass-input text-black font-bold"
+                className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-bold"
               />
             </div>
 
             <div>
-              <label htmlFor="max-items-per-student" className="block text-black font-semibold mb-1">
+              <label htmlFor="max-items-per-student" className="block text-[#111827] font-semibold mb-1">
                 Max Items per Student Request
               </label>
               <input
@@ -151,7 +151,7 @@ export const SystemSettings: React.FC = () => {
                 onChange={(e) =>
                   setMaxItemsPerStudent(Math.max(1, parseInt(e.target.value, 10) || 3))
                 }
-                className="w-full px-3 py-2 rounded-xl glass-input text-black font-bold"
+                className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-bold"
               />
             </div>
           </div>
@@ -165,7 +165,7 @@ export const SystemSettings: React.FC = () => {
                 onChange={(e) => setAutoApproveConsumables(e.target.checked)}
                 className="w-4 h-4 rounded text-blue-900 bg-white border-[#E5E7EB]"
               />
-              <span className="text-black">
+              <span className="text-[#111827]">
                 Auto-approve passive consumables (e.g. Jumper Wires, Resistors)
               </span>
             </label>
@@ -178,7 +178,7 @@ export const SystemSettings: React.FC = () => {
                 onChange={(e) => setEmailAlerts(e.target.checked)}
                 className="w-4 h-4 rounded text-blue-900 bg-white border-[#E5E7EB]"
               />
-              <span className="text-black">
+              <span className="text-[#111827]">
                 Send email notification alerts on low stock levels
               </span>
             </label>
@@ -187,7 +187,7 @@ export const SystemSettings: React.FC = () => {
 
         {/* Database Connection Status */}
         <div className="p-6 rounded-2xl glass-card border border-[#E5E7EB] space-y-4">
-          <h3 className="text-sm font-bold text-black flex items-center gap-2">
+          <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
             <Database className="w-4 h-4 text-emerald-900" /> Database & D1
             Status
           </h3>

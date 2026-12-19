@@ -612,7 +612,7 @@ export const UserManagement: React.FC = () => {
       {/* Header & Controls */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-black tracking-tight">
+          <h1 className="text-2xl font-semibold text-[#111827] tracking-tight">
             User Management
           </h1>
           <p className="text-xs text-gray-700 mt-0.5">
@@ -623,7 +623,7 @@ export const UserManagement: React.FC = () => {
 
         <button
           onClick={handleOpenAdd}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs transition-all hover:scale-105"
+          className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs transition-colors"
         >
           <Plus className="w-4 h-4" /> Add User
         </button>
@@ -645,7 +645,7 @@ export const UserManagement: React.FC = () => {
         <select
           value={roleFilter}
           onChange={(e) => setRoleFilter(e.target.value)}
-          className="px-3 py-2 rounded-2xl glass-input text-xs text-black"
+          className="px-3 py-2 rounded-2xl glass-input text-xs text-[#111827]"
         >
           <option value="All">All Roles</option>
           <option value="student">Student</option>
@@ -656,7 +656,7 @@ export const UserManagement: React.FC = () => {
         <select
           value={batchFilter}
           onChange={(e) => setBatchFilter(e.target.value)}
-          className="px-3 py-2 rounded-2xl glass-input text-xs text-black"
+          className="px-3 py-2 rounded-2xl glass-input text-xs text-[#111827]"
         >
           <option value="All">All Batches</option>
           {batchOptions.map((b) => (
@@ -669,7 +669,7 @@ export const UserManagement: React.FC = () => {
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-3 py-2 rounded-2xl glass-input text-xs text-black"
+          className="px-3 py-2 rounded-2xl glass-input text-xs text-[#111827]"
         >
           <option value="All">All Status</option>
           <option value="Active">Active</option>
@@ -724,14 +724,14 @@ export const UserManagement: React.FC = () => {
                     <div className="flex items-center gap-3">
                       <Avatar user={u} size="sm" alt={u.full_name} />
                       <div>
-                        <p className="font-bold text-black">{u.full_name}</p>
+                        <p className="font-bold text-[#111827]">{u.full_name}</p>
                         <p className="text-[10px] text-gray-700">
                           {u.register_number || u.faculty_id || "Admin ID"}
                         </p>
                       </div>
                     </div>
                   </td>
-                  <td className="py-4 px-6 text-black">{u.email}</td>
+                  <td className="py-4 px-6 text-[#111827]">{u.email}</td>
                   <td className="py-4 px-6">{renderRoleBadge(u.role)}</td>
                   <td className="py-4 px-6 text-gray-700 font-medium">
                     {u.department}
@@ -761,14 +761,14 @@ export const UserManagement: React.FC = () => {
                       </button>
                       <button
                         onClick={() => handleOpenReset(u)}
-                        className="p-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-600 text-amber-900 hover:text-black transition-all"
+                        className="p-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-600 text-amber-900 hover:text-[#111827] transition-colors"
                         title="Reset Password"
                       >
                         <KeyRound className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => handleOpenEdit(u)}
-                        className="p-1.5 rounded-xl bg-white hover:bg-[#E6F0FF] text-black hover:text-black transition-all"
+                        className="p-1.5 rounded-xl bg-white hover:bg-[#E6F0FF] text-[#111827] hover:text-[#111827] transition-colors"
                         title="Edit User"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
@@ -776,7 +776,7 @@ export const UserManagement: React.FC = () => {
                       <button
                         onClick={() => handleDeleteUser(u.id, u.full_name)}
                         disabled={deletingUserId === u.id}
-                        className="p-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500 text-rose-900 hover:text-black transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="p-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500 text-rose-900 hover:text-[#111827] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         title="Delete User"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -795,13 +795,13 @@ export const UserManagement: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
           <div className="w-full max-w-md bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
-              <h3 className="text-sm font-bold text-black flex items-center gap-2">
+              <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
                 <Users className="w-4 h-4 text-blue-900" />{" "}
                 {editingUser ? "Edit User Credentials" : "Provision New User"}
               </h3>
               <button
                 onClick={() => setShowAddModal(false)}
-                className="p-1 rounded-xl text-gray-700 hover:text-black"
+                className="p-1 rounded-xl text-gray-700 hover:text-[#111827]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -809,7 +809,7 @@ export const UserManagement: React.FC = () => {
 
             <form onSubmit={handleSaveUser} className="space-y-4 text-xs">
               <div>
-                <label className="block text-black font-semibold mb-1">
+                <label className="block text-[#111827] font-semibold mb-1">
                   Full Name
                 </label>
                 <input
@@ -819,13 +819,13 @@ export const UserManagement: React.FC = () => {
                     setFormData({ ...formData, full_name: e.target.value })
                   }
                   placeholder="E.g. Dr. Sarah Johnson"
-                  className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                  className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-black font-semibold mb-1">
+                <label className="block text-[#111827] font-semibold mb-1">
                   Email Address
                 </label>
                 <input
@@ -864,7 +864,7 @@ export const UserManagement: React.FC = () => {
                     }
                   }}
                   placeholder="user@kgkite.ac.in"
-                  className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                  className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                   required
                 />
                 {emailError && (
@@ -875,7 +875,7 @@ export const UserManagement: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-black font-semibold mb-1">
+                <label className="block text-[#111827] font-semibold mb-1">
                   Username
                 </label>
                 <input
@@ -888,7 +888,7 @@ export const UserManagement: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-black font-semibold mb-1">
+                <label className="block text-[#111827] font-semibold mb-1">
                   Mobile Number
                 </label>
                 <input
@@ -898,14 +898,14 @@ export const UserManagement: React.FC = () => {
                     setFormData({ ...formData, phone: e.target.value })
                   }
                   placeholder="+91 98765 43210"
-                  className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                  className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                   required
                 />
               </div>
 
               {!editingUser && (
                 <div>
-                  <label className="block text-black font-semibold mb-1">
+                  <label className="block text-[#111827] font-semibold mb-1">
                     Password
                   </label>
                   <div className="relative">
@@ -916,13 +916,13 @@ export const UserManagement: React.FC = () => {
                         setFormData({ ...formData, password: e.target.value })
                       }
                       placeholder="Minimum 6 characters"
-                      className="w-full px-3 py-2 pr-10 rounded-xl glass-input text-black"
+                      className="w-full px-3 py-2 pr-10 rounded-xl glass-input text-[#111827]"
                       required
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-black focus:outline-none transition-colors"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-[#111827] focus:outline-none transition-colors"
                       title={showPassword ? "Hide password" : "Show password"}
                       aria-label={showPassword ? "Hide password" : "Show password"}
                     >
@@ -938,7 +938,7 @@ export const UserManagement: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-black font-semibold mb-1">
+                  <label className="block text-[#111827] font-semibold mb-1">
                     Role Privilege
                   </label>
                   <select
@@ -949,7 +949,7 @@ export const UserManagement: React.FC = () => {
                         role: e.target.value as UserRole,
                       })
                     }
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                     required
                   >
                     <option value="" disabled hidden>Select Role</option>
@@ -959,15 +959,15 @@ export const UserManagement: React.FC = () => {
                   </select>
                 </div>
                 <div className="relative">
-                  <label className="block text-black font-semibold mb-1">
+                  <label className="block text-[#111827] font-semibold mb-1">
                     Department{(formData.role === "student" || formData.role === "faculty") ? " *" : ""}
                   </label>
                   <button
                     type="button"
                     onClick={() => setDeptDropdownOpen((prev) => !prev)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black flex items-center justify-between gap-2 text-left"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] flex items-center justify-between gap-2 text-left"
                   >
-                    <span className={formData.department ? "text-black truncate" : "text-gray-500"}>
+                    <span className={formData.department ? "text-[#111827] truncate" : "text-gray-500"}>
                       {formData.department || "Select Department"}
                     </span>
                     <ChevronDown className={`w-4 h-4 text-gray-600 shrink-0 transition-transform ${deptDropdownOpen ? "rotate-180" : ""}`} />
@@ -980,7 +980,7 @@ export const UserManagement: React.FC = () => {
                           value={deptDropdownSearch}
                           onChange={(e) => setDeptDropdownSearch(e.target.value)}
                           placeholder="Search departments..."
-                          className="w-full px-2.5 py-1.5 rounded-lg border border-[#D1D5DB] text-xs text-black focus:outline-none focus:border-[#0B1F4A]"
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-[#D1D5DB] text-xs text-[#111827] focus:outline-none focus:border-[#0B1F4A]"
                         />
                       </div>
                       <div className="max-h-48 overflow-y-auto divide-y divide-[#F3F4F6]">
@@ -1013,7 +1013,7 @@ export const UserManagement: React.FC = () => {
                               className={`w-full text-left px-3 py-2 text-xs hover:bg-[#EFF6FF] transition-colors ${
                                 formData.department === dept.name
                                   ? "bg-[#EFF6FF] font-semibold text-[#0B1F4A]"
-                                  : "text-black"
+                                  : "text-[#111827]"
                               }`}
                             >
                               {dept.name}
@@ -1034,7 +1034,7 @@ export const UserManagement: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-black font-semibold mb-1">
+                  <label className="block text-[#111827] font-semibold mb-1">
                     Institution / College
                   </label>
                   <input
@@ -1044,12 +1044,12 @@ export const UserManagement: React.FC = () => {
                       setFormData({ ...formData, institution: e.target.value })
                     }
                     placeholder="KGISL Institute of Technology"
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                   />
                 </div>
                 {formData.role === "student" && (
                   <div>
-                    <label className="block text-black font-semibold mb-1">
+                    <label className="block text-[#111827] font-semibold mb-1">
                       Student Roll Number
                     </label>
                     <input
@@ -1062,7 +1062,7 @@ export const UserManagement: React.FC = () => {
                         })
                       }
                       placeholder="21EC005"
-                      className="w-full px-3 py-2 rounded-xl glass-input text-black font-mono"
+                      className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-mono"
                     />
                   </div>
                 )}
@@ -1071,7 +1071,7 @@ export const UserManagement: React.FC = () => {
               {formData.role === "student" && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-black font-semibold mb-1">
+                    <label className="block text-[#111827] font-semibold mb-1">
                       Student Register Number
                     </label>
                     <input
@@ -1084,11 +1084,11 @@ export const UserManagement: React.FC = () => {
                         })
                       }
                       placeholder="711721UEC01"
-                      className="w-full px-3 py-2 rounded-xl glass-input text-black font-mono"
+                      className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-mono"
                     />
                   </div>
                   <div>
-                    <label className="block text-black font-semibold mb-1">
+                    <label className="block text-[#111827] font-semibold mb-1">
                       Year of Study
                     </label>
                     <select
@@ -1099,7 +1099,7 @@ export const UserManagement: React.FC = () => {
                           year_of_study: e.target.value,
                         })
                       }
-                      className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                      className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                       required
                     >
                       <option value="" disabled hidden>Select Year</option>
@@ -1110,7 +1110,7 @@ export const UserManagement: React.FC = () => {
                     </select>
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="block text-black font-semibold mb-1">
+                    <label className="block text-[#111827] font-semibold mb-1">
                       Batch
                     </label>
                     <select
@@ -1124,7 +1124,7 @@ export const UserManagement: React.FC = () => {
                           batch_name: found?.name || "",
                         });
                       }}
-                      className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                      className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                     >
                       <option value="">-- Select Batch --</option>
                       {batchOptions
@@ -1141,7 +1141,7 @@ export const UserManagement: React.FC = () => {
 
               {formData.role === "faculty" && (
                 <div>
-                  <label className="block text-black font-semibold mb-1">
+                  <label className="block text-[#111827] font-semibold mb-1">
                     Faculty ID
                   </label>
                   <input
@@ -1151,7 +1151,7 @@ export const UserManagement: React.FC = () => {
                       setFormData({ ...formData, faculty_id: e.target.value })
                     }
                     placeholder="FAC-ECE-105"
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black font-mono"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-mono"
                   />
                 </div>
               )}
@@ -1160,7 +1160,7 @@ export const UserManagement: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 text-gray-700 hover:text-black"
+                  className="px-4 py-2 text-gray-700 hover:text-[#111827]"
                 >
                   Cancel
                 </button>
@@ -1182,7 +1182,7 @@ export const UserManagement: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
           <div className="w-full max-w-md bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
-              <h3 className="text-sm font-bold text-black flex items-center gap-2">
+              <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
                 <Eye className="w-4 h-4 text-blue-900" /> User Profile Details
               </h3>
               <button
@@ -1190,7 +1190,7 @@ export const UserManagement: React.FC = () => {
                   setShowDetailsModal(false);
                   setSelectedDetailsUser(null);
                 }}
-                className="p-1 rounded-xl text-gray-700 hover:text-black"
+                className="p-1 rounded-xl text-gray-700 hover:text-[#111827]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1204,7 +1204,7 @@ export const UserManagement: React.FC = () => {
                   alt={selectedDetailsUser.full_name}
                 />
                 <div>
-                  <h4 className="text-sm font-bold text-black">
+                  <h4 className="text-sm font-bold text-[#111827]">
                     {selectedDetailsUser.full_name}
                   </h4>
                   <p className="text-[10px] text-gray-700 capitalize">
@@ -1219,7 +1219,7 @@ export const UserManagement: React.FC = () => {
                     <span className="text-[10px] text-[#6B7280] block">
                       Username
                     </span>
-                    <span className="font-semibold text-black">
+                    <span className="font-semibold text-[#111827]">
                       @{selectedDetailsUser.username || "N/A"}
                     </span>
                   </div>
@@ -1227,7 +1227,7 @@ export const UserManagement: React.FC = () => {
                     <span className="text-[10px] text-[#6B7280] block">
                       Email Address
                     </span>
-                    <span className="font-semibold text-black break-all">
+                    <span className="font-semibold text-[#111827] break-all">
                       {selectedDetailsUser.email}
                     </span>
                   </div>
@@ -1238,7 +1238,7 @@ export const UserManagement: React.FC = () => {
                     <span className="text-[10px] text-[#6B7280] block">
                       Mobile Number
                     </span>
-                    <span className="font-semibold text-black">
+                    <span className="font-semibold text-[#111827]">
                       {selectedDetailsUser.phone || "N/A"}
                     </span>
                   </div>
@@ -1246,7 +1246,7 @@ export const UserManagement: React.FC = () => {
                     <span className="text-[10px] text-[#6B7280] block">
                       Role Privilege
                     </span>
-                    <span className="font-semibold text-black capitalize">
+                    <span className="font-semibold text-[#111827] capitalize">
                       {selectedDetailsUser.role}
                     </span>
                   </div>
@@ -1257,7 +1257,7 @@ export const UserManagement: React.FC = () => {
                     <span className="text-[10px] text-[#6B7280] block">
                       Department
                     </span>
-                    <span className="font-semibold text-black">
+                    <span className="font-semibold text-[#111827]">
                       {selectedDetailsUser.department}
                     </span>
                   </div>
@@ -1265,7 +1265,7 @@ export const UserManagement: React.FC = () => {
                     <span className="text-[10px] text-[#6B7280] block">
                       Institution / College
                     </span>
-                    <span className="font-semibold text-black">
+                    <span className="font-semibold text-[#111827]">
                       {selectedDetailsUser.institution ||
                         "KGISL Institute of Technology"}
                     </span>
@@ -1294,7 +1294,7 @@ export const UserManagement: React.FC = () => {
                             <span className="text-[10px] text-[#6B7280] block">
                               Register Number / Roll No
                             </span>
-                            <span className="font-semibold text-black font-mono">
+                            <span className="font-semibold text-[#111827] font-mono">
                               {selectedDetailsUser.register_number || "N/A"} /{" "}
                               {selectedDetailsUser.roll_number || "N/A"}
                             </span>
@@ -1303,7 +1303,7 @@ export const UserManagement: React.FC = () => {
                             <span className="text-[10px] text-[#6B7280] block">
                               Year of Study / Batch
                             </span>
-                            <span className="font-semibold text-black font-mono">
+                            <span className="font-semibold text-[#111827] font-mono">
                               {selectedDetailsUser.year_of_study || "N/A"}
                               {selectedDetailsUser.batch_name ? ` · ${selectedDetailsUser.batch_name}` : ""}
                             </span>
@@ -1315,7 +1315,7 @@ export const UserManagement: React.FC = () => {
                           <span className="text-[10px] text-[#6B7280] block">
                             Faculty ID
                           </span>
-                          <span className="font-semibold text-black font-mono">
+                          <span className="font-semibold text-[#111827] font-mono">
                             {selectedDetailsUser.faculty_id || "N/A"}
                           </span>
                         </div>
@@ -1326,7 +1326,7 @@ export const UserManagement: React.FC = () => {
                 <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-white border border-white/5 text-[10px]">
                   <div>
                     <span className="text-[#6B7280] block">Joined Date</span>
-                    <span className="text-black font-medium">
+                    <span className="text-[#111827] font-medium">
                       {selectedDetailsUser.created_at
                         ? formatDateOnly(selectedDetailsUser.created_at)
                         : "N/A"}
@@ -1334,7 +1334,7 @@ export const UserManagement: React.FC = () => {
                   </div>
                   <div>
                     <span className="text-[#6B7280] block">Last Updated</span>
-                    <span className="text-black font-medium">
+                    <span className="text-[#111827] font-medium">
                       {selectedDetailsUser.updated_at
                         ? formatTimestamp(selectedDetailsUser.updated_at)
                         : "N/A"}
@@ -1365,7 +1365,7 @@ export const UserManagement: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
           <div className="w-full max-w-sm bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
-              <h3 className="text-sm font-bold text-black flex items-center gap-2">
+              <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
                 <KeyRound className="w-4 h-4 text-amber-900" /> Reset User
                 Password
               </h3>
@@ -1374,7 +1374,7 @@ export const UserManagement: React.FC = () => {
                   setShowResetModal(false);
                   setResetTargetUser(null);
                 }}
-                className="p-1 rounded-xl text-gray-700 hover:text-black"
+                className="p-1 rounded-xl text-gray-700 hover:text-[#111827]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1382,7 +1382,7 @@ export const UserManagement: React.FC = () => {
 
             <p className="text-[11px] text-gray-700 leading-relaxed">
               Are you sure you want to trigger a secure reset link email for{" "}
-              <strong className="text-black">
+              <strong className="text-[#111827]">
                 {resetTargetUser.full_name}
               </strong>
               ?

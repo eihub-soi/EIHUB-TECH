@@ -136,10 +136,10 @@ export const AdminDashboard: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-2xl glass-card border border-[#E5E7EB]">
         <div>
           <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-extrabold text-black tracking-tight">
+            <h1 className="text-2xl font-semibold text-[#111827] tracking-tight">
               Admin Dashboard
             </h1>
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500/20 text-amber-900 border border-gold-500/30">
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-900 border border-gold-500/30">
               System Admin Console
             </span>
           </div>
@@ -152,56 +152,56 @@ export const AdminDashboard: React.FC = () => {
 
       {/* Stock Metrics Panel */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-all duration-300 hover:-translate-y-0.5 text-center space-y-1">
+        <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
           <p className="text-[10px] text-gray-700 font-bold uppercase">
             Total Categories
           </p>
-          <h4 className="text-xl font-extrabold text-black">
+          <h4 className="text-xl font-semibold text-[#111827]">
             {totalCategories}
           </h4>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-all duration-300 hover:-translate-y-0.5 text-center space-y-1">
+        <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
           <p className="text-[10px] text-gray-700 font-bold uppercase">
             Total Components
           </p>
-          <h4 className="text-xl font-extrabold text-black">
+          <h4 className="text-xl font-semibold text-[#111827]">
             {stats.totalComponents}
           </h4>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-all duration-300 hover:-translate-y-0.5 text-center space-y-1">
+        <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
           <p className="text-[10px] text-gray-700 font-bold uppercase">
             Available Stock
           </p>
-          <h4 className="text-xl font-extrabold text-emerald-900">
+          <h4 className="text-xl font-semibold text-emerald-900">
             {stats.availableStock}
           </h4>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-all duration-300 hover:-translate-y-0.5 text-center space-y-1">
+        <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
           <p className="text-[10px] text-gray-700 font-bold uppercase">
             Borrowed Stock
           </p>
-          <h4 className="text-xl font-extrabold text-blue-900">
+          <h4 className="text-xl font-semibold text-blue-900">
             {stats.borrowedStock}
           </h4>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-all duration-300 hover:-translate-y-0.5 text-center space-y-1">
+        <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
           <p className="text-[10px] text-gray-700 font-bold uppercase">
             Low Stock Items
           </p>
-          <h4 className="text-xl font-extrabold text-amber-900">
+          <h4 className="text-xl font-semibold text-amber-900">
             {stats.lowStockItemsCount}
           </h4>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-all duration-300 hover:-translate-y-0.5 text-center space-y-1">
+        <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
           <p className="text-[10px] text-gray-700 font-bold uppercase">
             Out of Stock Items
           </p>
-          <h4 className="text-xl font-extrabold text-rose-900">
+          <h4 className="text-xl font-semibold text-rose-900">
             {stats.outOfStockItemsCount}
           </h4>
         </div>
@@ -263,7 +263,7 @@ export const AdminDashboard: React.FC = () => {
           <div className="flex items-center justify-between">
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-black">System Overview</h3>
+                <h3 className="text-sm font-bold text-[#111827]">System Overview</h3>
                 {isReconnecting && (
                   <span className="flex items-center gap-1.5 text-xs font-medium text-[#B45309] bg-amber-50 px-2.5 py-0.5 rounded-md border border-amber-200">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#B45309]" aria-hidden="true" />
@@ -338,7 +338,7 @@ export const AdminDashboard: React.FC = () => {
         {/* Inventory Summary Donut Chart */}
         <div className="p-6 rounded-2xl glass-card border border-[#E5E7EB] space-y-4">
           <div>
-            <h3 className="text-sm font-bold text-black">Inventory Summary</h3>
+            <h3 className="text-sm font-bold text-[#111827]">Inventory Summary</h3>
             <p className="text-[11px] text-gray-700">
               Stock health status distribution
             </p>
@@ -374,16 +374,16 @@ export const AdminDashboard: React.FC = () => {
           </div>
 
           <div className="space-y-1.5 text-xs pt-2">
-            <div className="flex items-center justify-between text-[11px] text-black">
+            <div className="flex items-center justify-between text-[11px] text-[#111827]">
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />{" "}
                 Total Components
               </span>
-              <span className="font-bold text-black">
+              <span className="font-bold text-[#111827]">
                 {stats.totalComponents}
               </span>
             </div>
-            <div className="flex items-center justify-between text-[11px] text-black">
+            <div className="flex items-center justify-between text-[11px] text-[#111827]">
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />{" "}
                 Available
@@ -392,7 +392,7 @@ export const AdminDashboard: React.FC = () => {
                 {stats.availableStock}
               </span>
             </div>
-            <div className="flex items-center justify-between text-[11px] text-black">
+            <div className="flex items-center justify-between text-[11px] text-[#111827]">
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#60A5FA]" />{" "}
                 Borrowed
@@ -401,7 +401,7 @@ export const AdminDashboard: React.FC = () => {
                 {stats.borrowedStock}
               </span>
             </div>
-            <div className="flex items-center justify-between text-[11px] text-black">
+            <div className="flex items-center justify-between text-[11px] text-[#111827]">
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Low
                 Stock
@@ -410,7 +410,7 @@ export const AdminDashboard: React.FC = () => {
                 {stats.lowStockItemsCount}
               </span>
             </div>
-            <div className="flex items-center justify-between text-[11px] text-black">
+            <div className="flex items-center justify-between text-[11px] text-[#111827]">
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-rose-500" /> Out of
                 Stock

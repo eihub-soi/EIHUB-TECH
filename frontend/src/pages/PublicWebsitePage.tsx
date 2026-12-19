@@ -116,7 +116,7 @@ export const PublicWebsitePage: React.FC = () => {
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 text-xs font-semibold">
             <ShieldCheck className="w-3.5 h-3.5" /> {site.site_title}
           </span>
-          <h1 className="text-3xl sm:text-5xl font-extrabold leading-tight">{site.hero_title}</h1>
+          <h1 className="text-3xl sm:text-5xl font-semibold leading-tight">{site.hero_title}</h1>
           {site.hero_subtitle && <p className="text-sm sm:text-base opacity-90 max-w-2xl mx-auto">{site.hero_subtitle}</p>}
           <div className="pt-2">
             <Link

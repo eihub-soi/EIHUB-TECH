@@ -434,7 +434,7 @@ export const ComponentImport: React.FC = () => {
               <button 
                 disabled={!avail}
                 onClick={() => handleStepClick(s.num)}
-                className={`flex items-center justify-center w-8 h-8 rounded-full border-2 font-bold text-sm transition-all duration-300 ${
+                className={`flex items-center justify-center w-8 h-8 rounded-full border-2 font-bold text-sm transition-colors duration-300 ${
                   step > s.num ? 'bg-green-500 border-green-500 text-white cursor-pointer' : 
                   step === s.num ? 'bg-blue-600 border-blue-600 text-white shadow-md shadow-blue-200 scale-105' : 
                   avail ? 'border-blue-300 text-blue-600 bg-blue-50 cursor-pointer hover:bg-blue-100' : 'border-gray-200 text-gray-400 bg-white cursor-not-allowed'
@@ -442,7 +442,7 @@ export const ComponentImport: React.FC = () => {
               >
                 {step > s.num ? <Check className="w-4 h-4" /> : i + 1}
               </button>
-              <span className={`ml-2 text-xs sm:text-sm font-semibold transition-all duration-300 ${
+              <span className={`ml-2 text-xs sm:text-sm font-semibold transition-colors duration-300 ${
                 step >= s.num ? 'text-gray-900' : 'text-gray-400'
               }`}>{s.name}</span>
               {i < steps.length - 1 && <ChevronRight className="w-4 h-4 mx-3 sm:mx-4 text-gray-300" />}
@@ -457,7 +457,7 @@ export const ComponentImport: React.FC = () => {
     <div className="p-4 sm:p-8 max-w-7xl mx-auto space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight flex items-center gap-2">
+          <h1 className="text-2xl sm:text-3xl font-semibold text-gray-900 tracking-tight flex items-center gap-2">
             <Database className="w-7 h-7 text-blue-600" />
             Smart CSV / Excel Component Import
           </h1>
@@ -483,7 +483,7 @@ export const ComponentImport: React.FC = () => {
           </div>
 
           <div 
-            className="border-2 border-dashed border-gray-300 rounded-2xl p-16 text-center hover:bg-blue-50/30 hover:border-blue-500 transition-all duration-300 cursor-pointer bg-white shadow-sm flex flex-col items-center justify-center"
+            className="border-2 border-dashed border-gray-300 rounded-2xl p-16 text-center hover:bg-blue-50/30 hover:border-blue-500 transition-colors duration-300 cursor-pointer bg-white shadow-sm flex flex-col items-center justify-center"
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault();
@@ -507,21 +507,21 @@ export const ComponentImport: React.FC = () => {
               accept=".csv, .xlsx, .xls" 
               className="hidden" 
             />
-            <div className="w-20 h-20 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mb-5 hover:scale-105 transition-all">
+            <div className="w-20 h-20 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mb-5 transition-colors">
               <Upload className="w-10 h-10" />
             </div>
             {file ? (
               <>
-                <h3 className="text-lg sm:text-xl font-extrabold text-green-700 mb-2">File Selected</h3>
+                <h3 className="text-lg sm:text-xl font-semibold text-green-700 mb-2">File Selected</h3>
                 <p className="text-sm text-gray-800 font-semibold mb-6">{file.name}</p>
               </>
             ) : (
               <>
-                <h3 className="text-lg sm:text-xl font-extrabold text-gray-900 mb-2">Drag and drop your file here</h3>
+                <h3 className="text-lg sm:text-xl font-semibold text-gray-900 mb-2">Drag and drop your file here</h3>
                 <p className="text-xs sm:text-sm text-gray-500 mb-6">Supports .csv, .xlsx, .xls formats (Max 20MB)</p>
               </>
             )}
-            <span className="px-6 py-3 border border-transparent text-sm font-bold rounded-2xl shadow-md text-white bg-blue-600 hover:bg-blue-700 hover:shadow-lg transition-all scale-100 hover:scale-105 active:scale-95">
+            <span className="px-6 py-3 border border-transparent text-sm font-bold rounded-2xl shadow-md text-white bg-blue-600 hover:bg-blue-700 hover:shadow-lg transition-colors scale-100">
               {file ? 'Change File' : 'Browse Files'}
             </span>
           </div>
@@ -531,7 +531,7 @@ export const ComponentImport: React.FC = () => {
             <button 
               onClick={() => { if (file) { setFile(null); } }} 
               disabled={!file}
-              className="px-5 py-2.5 text-gray-500 hover:text-black font-semibold text-sm disabled:opacity-30"
+              className="px-5 py-2.5 text-gray-500 hover:text-[#111827] font-semibold text-sm disabled:opacity-30"
             >
               Cancel
             </button>
@@ -559,23 +559,23 @@ export const ComponentImport: React.FC = () => {
             <div className="p-6 grid grid-cols-2 md:grid-cols-5 gap-4">
               <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100 text-center">
                 <span className="text-xs text-gray-500 font-bold uppercase block">Total Rows</span>
-                <p className="text-2xl font-black text-gray-900 mt-1">{analysisResult.stats.total_rows}</p>
+                <p className="text-2xl font-semibold text-gray-900 mt-1">{analysisResult.stats.total_rows}</p>
               </div>
               <div className="bg-green-50 p-4 rounded-2xl border border-green-100 text-center">
                 <span className="text-xs text-green-700 font-bold uppercase block">Valid Rows</span>
-                <p className="text-2xl font-black text-green-700 mt-1">{analysisResult.stats.valid_components}</p>
+                <p className="text-2xl font-semibold text-green-700 mt-1">{analysisResult.stats.valid_components}</p>
               </div>
               <div className="bg-amber-50 p-4 rounded-2xl border border-amber-100 text-center">
                 <span className="text-xs text-amber-700 font-bold uppercase block">Warnings</span>
-                <p className="text-2xl font-black text-amber-700 mt-1">{analysisResult.stats.invalid_rows}</p>
+                <p className="text-2xl font-semibold text-amber-700 mt-1">{analysisResult.stats.invalid_rows}</p>
               </div>
               <div className="bg-red-50 p-4 rounded-2xl border border-red-100 text-center">
                 <span className="text-xs text-red-700 font-bold uppercase block">Invalid Rows</span>
-                <p className="text-2xl font-black text-red-700 mt-1">{analysisResult.stats.invalid_rows}</p>
+                <p className="text-2xl font-semibold text-red-700 mt-1">{analysisResult.stats.invalid_rows}</p>
               </div>
               <div className="bg-purple-50 p-4 rounded-2xl border border-purple-100 text-center">
                 <span className="text-xs text-purple-700 font-bold uppercase block">Duplicates</span>
-                <p className="text-2xl font-black text-purple-700 mt-1">{analysisResult.stats.duplicates_merged}</p>
+                <p className="text-2xl font-semibold text-purple-700 mt-1">{analysisResult.stats.duplicates_merged}</p>
               </div>
             </div>
           </div>
@@ -614,7 +614,7 @@ export const ComponentImport: React.FC = () => {
                   <div>
                     <h5 className="font-bold text-red-950 text-sm">Required Fields Missing!</h5>
                     <p className="text-xs text-red-700 mt-1">
-                      The file does not contain a mapping for: <span className="font-extrabold">{analysisResult.missing_required.join(', ')}</span>. Please upload a file with these column names or maps.
+                      The file does not contain a mapping for: <span className="font-semibold">{analysisResult.missing_required.join(', ')}</span>. Please upload a file with these column names or maps.
                     </p>
                   </div>
                 </div>
@@ -624,7 +624,7 @@ export const ComponentImport: React.FC = () => {
                 {analysisResult.mapping.map((map) => {
                   const isRequired = ['Category', 'Component Name', 'Total Stock'].includes(map.systemField);
                   return (
-                    <div key={map.systemField} className={`p-4 rounded-2xl border flex items-center justify-between shadow-sm transition-all duration-300 ${
+                    <div key={map.systemField} className={`p-4 rounded-2xl border flex items-center justify-between shadow-sm transition-colors duration-300 ${
                       map.isFound ? 'border-green-200 bg-green-50/30' : isRequired ? 'border-red-200 bg-red-50/30' : 'border-gray-200 bg-gray-50/50'
                     }`}>
                       <div>
@@ -719,23 +719,23 @@ export const ComponentImport: React.FC = () => {
           <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
             <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm">
               <span className="text-xs text-gray-500 font-bold uppercase tracking-wider">Total Rows</span>
-              <p className="text-2xl font-black text-gray-900 mt-1">{rows.length}</p>
+              <p className="text-2xl font-semibold text-gray-900 mt-1">{rows.length}</p>
             </div>
             <div className="bg-green-50 p-4 rounded-2xl border border-green-100 shadow-sm">
               <span className="text-xs text-green-700 font-bold uppercase tracking-wider">Valid Rows</span>
-              <p className="text-2xl font-black text-green-700 mt-1">{rows.filter(r => r.status === 'valid').length}</p>
+              <p className="text-2xl font-semibold text-green-700 mt-1">{rows.filter(r => r.status === 'valid').length}</p>
             </div>
             <div className="bg-amber-50 p-4 rounded-2xl border border-amber-100 shadow-sm">
               <span className="text-xs text-amber-700 font-bold uppercase tracking-wider">Warnings</span>
-              <p className="text-2xl font-black text-amber-700 mt-1">{rows.filter(r => r.status === 'warning').length}</p>
+              <p className="text-2xl font-semibold text-amber-700 mt-1">{rows.filter(r => r.status === 'warning').length}</p>
             </div>
             <div className="bg-red-50 p-4 rounded-2xl border border-red-100 shadow-sm">
               <span className="text-xs text-red-700 font-bold uppercase tracking-wider">Invalid (Errors)</span>
-              <p className="text-2xl font-black text-red-700 mt-1">{rows.filter(r => r.status === 'error').length}</p>
+              <p className="text-2xl font-semibold text-red-700 mt-1">{rows.filter(r => r.status === 'error').length}</p>
             </div>
             <div className="bg-purple-50 p-4 rounded-2xl border border-purple-100 shadow-sm">
               <span className="text-xs text-purple-700 font-bold uppercase tracking-wider">Duplicates Combined</span>
-              <p className="text-2xl font-black text-purple-700 mt-1">{analysisResult?.stats.duplicates_merged || 0}</p>
+              <p className="text-2xl font-semibold text-purple-700 mt-1">{analysisResult?.stats.duplicates_merged || 0}</p>
             </div>
           </div>
 
@@ -1081,7 +1081,7 @@ export const ComponentImport: React.FC = () => {
                 </div>
                 <div className="flex justify-between py-2 border-b border-gray-100 bg-green-50/20 px-3 -mx-3 rounded-xl">
                   <span className="text-green-950 font-bold">Stock units addition:</span>
-                  <span className="font-black text-green-600">
+                  <span className="font-semibold text-green-600">
                     +{rows.filter(r => r.selected).reduce((acc, row) => acc + row.data.total_stock, 0)} units
                   </span>
                 </div>
@@ -1090,7 +1090,7 @@ export const ComponentImport: React.FC = () => {
               <div className="p-6 bg-gray-50 border-t border-gray-100 space-y-3">
                 <button 
                   onClick={() => setShowConfirmModal(true)} 
-                  className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-sm rounded-2xl shadow-md hover:shadow-lg transition flex items-center justify-center gap-2"
+                  className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm rounded-2xl shadow-md hover:shadow-lg transition flex items-center justify-center gap-2"
                 >
                   <CheckCircle2 className="w-4 h-4" /> Confirm Import
                 </button>
@@ -1126,25 +1126,25 @@ export const ComponentImport: React.FC = () => {
             <CheckCircle2 className="w-12 h-12" />
           </div>
           <div>
-            <h2 className="text-2xl sm:text-3xl font-black text-gray-900">Import Completed Successfully</h2>
+            <h2 className="text-2xl sm:text-3xl font-semibold text-gray-900">Import Completed Successfully</h2>
             <p className="text-xs sm:text-sm text-gray-500 mt-1">Cloudflare D1 tables have been updated safely.</p>
           </div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             <div className="bg-blue-50/50 p-4 rounded-2xl border border-blue-100">
-              <span className="text-2xl font-black text-blue-600">{importSummary.imported || 0}</span>
+              <span className="text-2xl font-semibold text-blue-600">{importSummary.imported || 0}</span>
               <p className="text-xs font-bold text-blue-900 uppercase tracking-wide mt-1">Added</p>
             </div>
             <div className="bg-purple-50/50 p-4 rounded-2xl border border-purple-100">
-              <span className="text-2xl font-black text-purple-600">{importSummary.updated || 0}</span>
+              <span className="text-2xl font-semibold text-purple-600">{importSummary.updated || 0}</span>
               <p className="text-xs font-bold text-purple-900 uppercase tracking-wide mt-1">Updated</p>
             </div>
             <div className="bg-green-50/50 p-4 rounded-2xl border border-green-100">
-              <span className="text-2xl font-black text-green-600">{importSummary.stock_units_added || 0}</span>
+              <span className="text-2xl font-semibold text-green-600">{importSummary.stock_units_added || 0}</span>
               <p className="text-xs font-bold text-green-900 uppercase tracking-wide mt-1">Stock Units</p>
             </div>
             <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100">
-              <span className="text-2xl font-black text-gray-600">
+              <span className="text-2xl font-semibold text-gray-600">
                 {rows.filter(r => !r.selected || r.status === 'error').length}
               </span>
               <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mt-1">Skipped</p>
@@ -1154,13 +1154,13 @@ export const ComponentImport: React.FC = () => {
           <div className="flex flex-col sm:flex-row justify-center gap-4 pt-4">
             <button 
               onClick={() => navigate(user?.role === 'admin' ? '/admin/inventory' : '/faculty/inventory')} 
-              className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-2xl shadow-md hover:shadow-lg transition-all scale-100 hover:scale-105 active:scale-95"
+              className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm rounded-2xl shadow-md hover:shadow-lg transition-colors scale-100"
             >
               View Components
             </button>
             <button 
               onClick={resetWizard} 
-              className="px-6 py-3 bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 font-bold text-sm rounded-2xl transition-all scale-100 hover:scale-105 active:scale-95"
+              className="px-6 py-3 bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 font-bold text-sm rounded-2xl transition-colors scale-100"
             >
               Start New Import
             </button>
@@ -1174,7 +1174,7 @@ export const ComponentImport: React.FC = () => {
           <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-6">
             <div className="flex items-center gap-3 text-red-600">
               <AlertCircle className="w-8 h-8 flex-shrink-0" />
-              <h3 className="text-lg font-extrabold text-gray-900">Cancel Import?</h3>
+              <h3 className="text-lg font-semibold text-gray-900">Cancel Import?</h3>
             </div>
             <p className="text-sm text-gray-600 leading-relaxed">
               All uploaded file data, analysis results, mapping changes, preview edits, and verification progress will be discarded.
@@ -1207,7 +1207,7 @@ export const ComponentImport: React.FC = () => {
           <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-6">
             <div className="flex items-center gap-3 text-blue-600">
               <Database className="w-8 h-8 flex-shrink-0" />
-              <h3 className="text-lg font-extrabold text-gray-900">Confirm Import?</h3>
+              <h3 className="text-lg font-semibold text-gray-900">Confirm Import?</h3>
             </div>
             <p className="text-sm text-gray-600 leading-relaxed space-y-2">
               <span>This will permanently update the Components inventory database.</span>

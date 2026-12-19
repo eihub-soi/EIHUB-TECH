@@ -474,7 +474,7 @@ export const generateEnterpriseReportPdf = (
     borrowRows = [[{ content: "No borrow transactions match the selected filters", colSpan: 13, styles: { halign: "center" } }]];
   }
 
-  const t2Widths = normalizeWidths([34, 38, 54, 52, 42, 28, 60, 42, 22, 54, 44, 44, 46].map((w) => w / PT_TO_MM), TABLE_WIDTH);
+  const t2Widths = normalizeWidths([32, 46, 52, 48, 42, 26, 56, 42, 20, 48, 44, 52, 44].map((w) => w / PT_TO_MM), TABLE_WIDTH);
   autoTable(doc, {
     startY: 59,
     head: [["Tx ID", "Req ID", "Date & Time", "Student", "Roll No", "Dept", "Component", "SKU", "Qty", "Purpose", "Faculty", "Status", "Remarks"]],
@@ -522,7 +522,7 @@ export const generateEnterpriseReportPdf = (
     returnRows = [[{ content: "No return transactions match the selected filters", colSpan: 10, styles: { halign: "center" } }]];
   }
 
-  const t3Widths = normalizeWidths([38, 42, 54, 54, 56, 72, 24, 56, 54, 54].map((w) => w / PT_TO_MM), TABLE_WIDTH);
+  const t3Widths = normalizeWidths([44, 46, 52, 52, 54, 70, 22, 54, 54, 52].map((w) => w / PT_TO_MM), TABLE_WIDTH);
   autoTable(doc, {
     startY: 59,
     head: [["Tx ID", "Req ID", "Returned Date", "Borrowed Date", "Student", "Component", "Qty", "Condition", "Verified By", "Remarks"]],
@@ -681,7 +681,8 @@ export const generateEnterpriseReportPdf = (
       doc.setFont("helvetica", "normal");
       doc.setFontSize(6);
       doc.setTextColor(148, 163, 184);
-      doc.text(String(Math.round(maxVal * ratio)), plotX - 2, gridY + 1.5, { align: "right" });
+      const tickLabel = maxVal === 1 && ratio === 0.5 ? "0.5" : String(Math.round(maxVal * ratio));
+      doc.text(tickLabel, plotX - 2, gridY + 1.5, { align: "right" });
     });
 
     const stepX = points.length > 1 ? plotW / (points.length - 1) : 0;

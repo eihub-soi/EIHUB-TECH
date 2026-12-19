@@ -965,7 +965,7 @@ export const PurchaseBillImport: React.FC = () => {
             <ScanText className="w-3.5 h-3.5 text-[#1D4ED8]" aria-hidden="true" />
             Purchase Bill OCR Extraction
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight flex items-center gap-2.5">
+          <h1 className="text-2xl sm:text-3xl font-semibold text-gray-900 tracking-tight flex items-center gap-2.5">
             Import Purchase Bills from PDF &amp; JPG
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 mt-1 max-w-3xl leading-relaxed">
@@ -977,14 +977,14 @@ export const PurchaseBillImport: React.FC = () => {
           <div className="flex items-center gap-2 self-start md:self-auto">
             <button
               onClick={resetWizard}
-              className="px-4 py-2 border border-gray-200 hover:bg-gray-50 text-gray-700 font-bold text-xs rounded-xl shadow-xs transition-all"
+              className="px-4 py-2 border border-gray-200 hover:bg-gray-50 text-gray-700 font-bold text-xs rounded-xl shadow-xs transition-colors"
             >
               Upload Another
             </button>
             <button
               onClick={() => setStep(4)}
               disabled={hasCriticalErrors || lineItems.filter(r => r.selected).length === 0 || (totalMismatch && !acknowledgeMismatch)}
-              className="px-5 py-2 bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center gap-1.5"
+              className="px-5 py-2 bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-sm transition-colors flex items-center gap-1.5"
             >
               Review &amp; Confirm
               <ArrowRight className="w-3.5 h-3.5" />
@@ -1003,7 +1003,7 @@ export const PurchaseBillImport: React.FC = () => {
           { name: "Purchase Register", num: 5 }
         ].map((s, idx) => (
           <div key={s.name} className="flex items-center shrink-0">
-            <div className={`flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 font-bold text-xs sm:text-sm transition-all duration-300 ${
+            <div className={`flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 font-bold text-xs sm:text-sm transition-colors duration-300 ${
               step > s.num ? 'bg-emerald-600 border-emerald-600 text-white' :
               step === s.num ? 'bg-sky-600 border-sky-600 text-white shadow-sm ring-4 ring-sky-100 scale-105' :
               'border-gray-200 text-gray-400 bg-gray-50'
@@ -1035,13 +1035,13 @@ export const PurchaseBillImport: React.FC = () => {
                   fileInputRef.current.click();
                 }
               }}
-              className="group cursor-pointer bg-white rounded-2xl p-6 border-2 border-gray-200 hover:border-sky-500 hover:shadow-md transition-all duration-300 flex flex-col justify-between"
+              className="group cursor-pointer bg-white rounded-2xl p-6 border-2 border-gray-200 hover:border-sky-500 hover:shadow-md transition-colors duration-300 flex flex-col justify-between"
             >
               <div>
-                <div className="w-12 h-12 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+                <div className="w-12 h-12 rounded-2xl bg-sky-50 text-sky-600 flex items-center justify-center mb-4 transition-transform">
                   <FileText className="w-6 h-6" />
                 </div>
-                <h3 className="text-lg font-extrabold text-gray-900 group-hover:text-sky-600 transition-colors">
+                <h3 className="text-lg font-semibold text-gray-900 group-hover:text-sky-600 transition-colors">
                   Supplier PDF Bills
                 </h3>
                 <p className="text-xs text-gray-500 mt-1 leading-relaxed">
@@ -1063,13 +1063,13 @@ export const PurchaseBillImport: React.FC = () => {
                   cameraInputRef.current.click();
                 }
               }}
-              className="group cursor-pointer bg-white rounded-2xl p-6 border-2 border-gray-200 hover:border-sky-500 hover:shadow-md transition-all duration-300 flex flex-col justify-between"
+              className="group cursor-pointer bg-white rounded-2xl p-6 border-2 border-gray-200 hover:border-sky-500 hover:shadow-md transition-colors duration-300 flex flex-col justify-between"
             >
               <div>
-                <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
+                <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-4 transition-transform">
                   <Camera className="w-6 h-6" />
                 </div>
-                <h3 className="text-lg font-extrabold text-gray-900 group-hover:text-emerald-600 transition-colors">
+                <h3 className="text-lg font-semibold text-gray-900 group-hover:text-emerald-600 transition-colors">
                   Camera Photo (JPG/PNG)
                 </h3>
                 <p className="text-xs text-gray-500 mt-1 leading-relaxed">
@@ -1087,7 +1087,7 @@ export const PurchaseBillImport: React.FC = () => {
 
           {/* Drag & Drop Upload Zone */}
           <div
-            className="border-2 border-dashed border-sky-300 bg-sky-50/20 hover:bg-sky-50/40 rounded-2xl p-12 text-center transition-all duration-300 cursor-pointer flex flex-col items-center justify-center shadow-xs"
+            className="border-2 border-dashed border-sky-300 bg-sky-50/20 hover:bg-sky-50/40 rounded-2xl p-12 text-center transition-colors duration-300 cursor-pointer flex flex-col items-center justify-center shadow-xs"
             onDragOver={(e) => e.preventDefault()}
             onDrop={async (e) => {
               e.preventDefault();
@@ -1117,7 +1117,7 @@ export const PurchaseBillImport: React.FC = () => {
             <div className="w-16 h-16 bg-sky-100 text-sky-600 rounded-full flex items-center justify-center mb-4 shadow-xs">
               <Upload className="w-8 h-8" />
             </div>
-            <h3 className="text-lg font-extrabold text-gray-900 mb-1">
+            <h3 className="text-lg font-semibold text-gray-900 mb-1">
               Drag &amp; drop purchase bill here, or browse
             </h3>
             <p className="text-xs text-gray-500 mb-5">
@@ -1130,7 +1130,7 @@ export const PurchaseBillImport: React.FC = () => {
                   e.stopPropagation();
                   fileInputRef.current?.click();
                 }}
-                className="px-6 py-2.5 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all hover:scale-105 active:scale-95"
+                className="px-6 py-2.5 bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs rounded-xl shadow-sm transition-colors"
               >
                 Browse Files
               </button>
@@ -1140,7 +1140,7 @@ export const PurchaseBillImport: React.FC = () => {
                   e.stopPropagation();
                   cameraInputRef.current?.click();
                 }}
-                className="px-5 py-2.5 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 font-bold text-xs rounded-xl shadow-xs transition-all flex items-center gap-2"
+                className="px-5 py-2.5 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center gap-2"
               >
                 <Camera className="w-3.5 h-3.5 text-gray-500" />
                 Capture with Camera
@@ -1174,7 +1174,7 @@ export const PurchaseBillImport: React.FC = () => {
           </div>
 
           <div>
-            <h3 className="text-xl font-extrabold text-gray-900">
+            <h3 className="text-xl font-semibold text-gray-900">
               Intelligent OCR Extraction in Progress...
             </h3>
             <p className="text-xs text-gray-500 mt-1 font-mono">
@@ -1202,7 +1202,7 @@ export const PurchaseBillImport: React.FC = () => {
           <div className="max-w-md mx-auto">
             <div className="w-full bg-gray-100 rounded-full h-2 overflow-hidden">
               <div
-                className="bg-sky-600 h-2 rounded-full transition-all duration-300"
+                className="bg-sky-600 h-2 rounded-full transition-colors duration-300"
                 style={{ width: `${extractionProgress}%` }}
               />
             </div>
@@ -1331,7 +1331,7 @@ export const PurchaseBillImport: React.FC = () => {
               <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 flex items-start gap-3 shadow-xs">
                 <ShieldAlert className="w-5 h-5 text-amber-600 mt-0.5 shrink-0" />
                 <div className="flex-1 min-w-0">
-                  <h5 className="font-extrabold text-amber-900 text-sm flex items-center gap-2">
+                  <h5 className="font-semibold text-amber-900 text-sm flex items-center gap-2">
                     Duplicate Invoice Detected in Database
                   </h5>
                   <p className="text-xs text-amber-800 mt-0.5">
@@ -1356,7 +1356,7 @@ export const PurchaseBillImport: React.FC = () => {
                 <AlertCircle className="w-5 h-5 text-red-600 mt-0.5 shrink-0" />
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h5 className="font-extrabold text-red-950 text-sm flex items-center gap-1.5">
+                    <h5 className="font-semibold text-red-950 text-sm flex items-center gap-1.5">
                       Financial Reconciliation Discrepancy Detected
                     </h5>
                     <span className="font-mono text-xs font-bold text-red-700 bg-red-100 px-2 py-0.5 rounded-full border border-red-200">
@@ -1366,15 +1366,15 @@ export const PurchaseBillImport: React.FC = () => {
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mt-2.5 p-3 bg-white/80 rounded-xl border border-red-100 text-xs font-mono">
                     <div>
                       <span className="text-[10px] text-gray-500 font-sans uppercase font-bold block">Printed on Invoice</span>
-                      <span className="font-black text-gray-900 text-sm">₹{printedGrandTotal.toFixed(2)}</span>
+                      <span className="font-semibold text-gray-900 text-sm">₹{printedGrandTotal.toFixed(2)}</span>
                     </div>
                     <div>
                       <span className="text-[10px] text-gray-500 font-sans uppercase font-bold block">Calculated (Items + Tax)</span>
-                      <span className="font-black text-sky-700 text-sm">₹{calculatedGrandTotal.toFixed(2)}</span>
+                      <span className="font-semibold text-sky-700 text-sm">₹{calculatedGrandTotal.toFixed(2)}</span>
                     </div>
                     <div>
                       <span className="text-[10px] text-gray-500 font-sans uppercase font-bold block">Difference</span>
-                      <span className="font-black text-red-600 text-sm">₹{reconciliationDifference.toFixed(2)}</span>
+                      <span className="font-semibold text-red-600 text-sm">₹{reconciliationDifference.toFixed(2)}</span>
                     </div>
                   </div>
                   {metadata.discrepancies && metadata.discrepancies.length > 0 && (
@@ -1413,7 +1413,7 @@ export const PurchaseBillImport: React.FC = () => {
               <div className="flex items-center justify-between border-b border-gray-100 pb-3">
                 <div className="flex items-center gap-2">
                   <Building2 className="w-4 h-4 text-sky-600" />
-                  <h3 className="text-sm font-extrabold text-gray-900">
+                  <h3 className="text-sm font-semibold text-gray-900">
                     Supplier &amp; Vendor Information
                   </h3>
                 </div>
@@ -1510,7 +1510,7 @@ export const PurchaseBillImport: React.FC = () => {
               <div className="flex items-center justify-between border-b border-gray-100 pb-3">
                 <div className="flex items-center gap-2">
                   <Hash className="w-4 h-4 text-sky-600" />
-                  <h3 className="text-sm font-extrabold text-gray-900">
+                  <h3 className="text-sm font-semibold text-gray-900">
                     Invoice Numbers &amp; Dates
                   </h3>
                 </div>
@@ -1593,7 +1593,7 @@ export const PurchaseBillImport: React.FC = () => {
               {/* Table Toolbar */}
               <div className="p-4 bg-gray-50/80 border-b border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-extrabold text-gray-900">
+                  <h3 className="text-sm font-semibold text-gray-900">
                     Extracted Line Items
                   </h3>
                   <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">
@@ -1906,7 +1906,7 @@ export const PurchaseBillImport: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200/60 pb-2.5">
                   <div className="flex items-center gap-2">
                     <DollarSign className="w-4 h-4 text-emerald-600" />
-                    <h4 className="text-xs font-extrabold uppercase tracking-wider text-gray-800">
+                    <h4 className="text-xs font-semibold uppercase tracking-wider text-gray-800">
                       Tax Breakdown &amp; Financial Totals Summary
                     </h4>
                   </div>
@@ -1942,7 +1942,7 @@ export const PurchaseBillImport: React.FC = () => {
                     </div>
                     <div className="flex items-baseline justify-between pt-1">
                       <span className="text-xs text-gray-600 font-medium">Calculated:</span>
-                      <span className="text-base font-black font-mono text-gray-900">
+                      <span className="text-base font-semibold font-mono text-gray-900">
                         ₹{calculatedTaxableAmount.toFixed(2)}
                       </span>
                     </div>
@@ -2010,7 +2010,7 @@ export const PurchaseBillImport: React.FC = () => {
                                 <span className="text-[10px] text-gray-500 font-bold">%</span>
                               </div>
                             </div>
-                            <span className="font-mono font-black text-gray-900 text-xs">
+                            <span className="font-mono font-semibold text-gray-900 text-xs">
                               ₹{calculatedCgst.toFixed(2)}
                             </span>
                           </div>
@@ -2031,7 +2031,7 @@ export const PurchaseBillImport: React.FC = () => {
                                 <span className="text-[10px] text-gray-500 font-bold">%</span>
                               </div>
                             </div>
-                            <span className="font-mono font-black text-gray-900 text-xs">
+                            <span className="font-mono font-semibold text-gray-900 text-xs">
                               ₹{calculatedSgst.toFixed(2)}
                             </span>
                           </div>
@@ -2055,7 +2055,7 @@ export const PurchaseBillImport: React.FC = () => {
                               <span className="text-[10px] text-gray-500 font-bold">%</span>
                             </div>
                           </div>
-                          <span className="font-mono font-black text-gray-900 text-xs">
+                          <span className="font-mono font-semibold text-gray-900 text-xs">
                             ₹{calculatedIgst.toFixed(2)}
                           </span>
                         </div>
@@ -2064,7 +2064,7 @@ export const PurchaseBillImport: React.FC = () => {
 
                     <div className="flex items-center justify-between text-[11px] pt-1 border-t border-gray-100">
                       <span className="text-gray-500 font-medium">Calculated GST:</span>
-                      <span className="font-mono font-black text-gray-900">₹{calculatedTotalGst.toFixed(2)}</span>
+                      <span className="font-mono font-semibold text-gray-900">₹{calculatedTotalGst.toFixed(2)}</span>
                     </div>
 
                     {printedTotalGst !== null && printedTotalGst > 0 && hasGstMismatch && (
@@ -2116,14 +2116,14 @@ export const PurchaseBillImport: React.FC = () => {
                           step="0.01"
                           value={metadata.grand_total || 0}
                           onChange={e => handleMetadataChange('grand_total', e.target.value)}
-                          className="w-28 px-1.5 py-0.5 font-mono font-black text-sky-800 text-sm border border-transparent hover:border-gray-300 focus:border-sky-500 rounded bg-transparent"
+                          className="w-28 px-1.5 py-0.5 font-mono font-semibold text-sky-800 text-sm border border-transparent hover:border-gray-300 focus:border-sky-500 rounded bg-transparent"
                         />
                       </div>
                     </div>
                     <div className="hidden sm:block h-8 w-px bg-gray-200" />
                     <div>
                       <span className="text-[10px] font-bold text-gray-500 uppercase block">Calculated Total</span>
-                      <span className="font-mono font-black text-gray-900 text-sm">
+                      <span className="font-mono font-semibold text-gray-900 text-sm">
                         ₹{calculatedGrandTotal.toFixed(2)}
                       </span>
                     </div>
@@ -2171,7 +2171,7 @@ export const PurchaseBillImport: React.FC = () => {
                 <AlertCircle className="w-5 h-5 text-amber-600 mt-0.5 shrink-0" />
                 <div className="flex-1 min-w-0">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h5 className="font-extrabold text-amber-950 text-sm flex items-center gap-1.5">
+                    <h5 className="font-semibold text-amber-950 text-sm flex items-center gap-1.5">
                       Financial Reconciliation Discrepancy Detected
                     </h5>
                     <span className="font-mono text-xs font-bold text-amber-800 bg-amber-100 px-2.5 py-0.5 rounded-full border border-amber-200">
@@ -2181,15 +2181,15 @@ export const PurchaseBillImport: React.FC = () => {
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mt-2.5 p-3 bg-white/80 rounded-xl border border-amber-100 text-xs font-mono">
                     <div>
                       <span className="text-[10px] text-gray-500 font-sans uppercase font-bold block">Printed on Invoice</span>
-                      <span className="font-black text-gray-900 text-sm">₹{printedGrandTotal.toFixed(2)}</span>
+                      <span className="font-semibold text-gray-900 text-sm">₹{printedGrandTotal.toFixed(2)}</span>
                     </div>
                     <div>
                       <span className="text-[10px] text-gray-500 font-sans uppercase font-bold block">Calculated (Items + Tax)</span>
-                      <span className="font-black text-sky-700 text-sm">₹{calculatedGrandTotal.toFixed(2)}</span>
+                      <span className="font-semibold text-sky-700 text-sm">₹{calculatedGrandTotal.toFixed(2)}</span>
                     </div>
                     <div>
                       <span className="text-[10px] text-gray-500 font-sans uppercase font-bold block">Difference</span>
-                      <span className="font-black text-amber-700 text-sm">₹{reconciliationDifference.toFixed(2)}</span>
+                      <span className="font-semibold text-amber-700 text-sm">₹{reconciliationDifference.toFixed(2)}</span>
                     </div>
                   </div>
                   <label className="mt-2.5 inline-flex items-center gap-2 text-xs font-bold text-amber-950 cursor-pointer">
@@ -2217,7 +2217,7 @@ export const PurchaseBillImport: React.FC = () => {
               <button
                 onClick={() => setStep(4)}
                 disabled={hasCriticalErrors || lineItems.filter(r => r.selected).length === 0 || (totalMismatch && !acknowledgeMismatch)}
-                className="px-6 py-2.5 bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-md transition-all flex items-center gap-2"
+                className="px-6 py-2.5 bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-md transition-colors flex items-center gap-2"
               >
                 Proceed to Confirmation
                 <ArrowRight className="w-4 h-4" />
@@ -2237,7 +2237,7 @@ export const PurchaseBillImport: React.FC = () => {
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-bold mb-2">
                 <CheckCircle2 className="w-3.5 h-3.5" /> Verification Checklist
               </div>
-              <h3 className="text-xl font-extrabold text-gray-900">
+              <h3 className="text-xl font-semibold text-gray-900">
                 Final Review &amp; Inventory Write Confirmation
               </h3>
               <p className="text-xs text-gray-500 mt-1">
@@ -2257,13 +2257,13 @@ export const PurchaseBillImport: React.FC = () => {
               </div>
               <div className="bg-gray-50 p-3.5 rounded-2xl border border-gray-100 text-center">
                 <span className="text-xs text-gray-500 font-semibold">Total Stock Units</span>
-                <p className="text-sm font-black text-emerald-600 mt-0.5">
+                <p className="text-sm font-semibold text-emerald-600 mt-0.5">
                   +{lineItems.filter(r => r.selected).reduce((acc, r) => acc + r.quantity, 0)} units
                 </p>
               </div>
               <div className="bg-gray-50 p-3.5 rounded-2xl border border-gray-100 text-center">
                 <span className="text-xs text-gray-500 font-semibold">Grand Total</span>
-                <p className="text-sm font-black text-sky-600 font-mono mt-0.5">₹{metadata.grand_total.toFixed(2)}</p>
+                <p className="text-sm font-semibold text-sky-600 font-mono mt-0.5">₹{metadata.grand_total.toFixed(2)}</p>
               </div>
             </div>
 
@@ -2369,7 +2369,7 @@ export const PurchaseBillImport: React.FC = () => {
                   (metadata.is_duplicate && !allowDuplicateCommit) ||
                   lineItems.some(r => r.selected && (!r.category || !r.category.trim() || r.category === 'Select Category'))
                 }
-                className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-extrabold text-xs rounded-xl shadow-md transition-all flex items-center gap-2"
+                className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-semibold text-xs rounded-xl shadow-md transition-colors flex items-center gap-2"
               >
                 {isConfirming ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
                 Confirm &amp; Update Inventory Stock
@@ -2389,7 +2389,7 @@ export const PurchaseBillImport: React.FC = () => {
           </div>
 
           <div>
-            <h2 className="text-2xl font-extrabold text-gray-900">
+            <h2 className="text-2xl font-semibold text-gray-900">
               Purchase Bill Ingested Successfully
             </h2>
             <p className="text-xs text-gray-500 mt-1">
@@ -2399,19 +2399,19 @@ export const PurchaseBillImport: React.FC = () => {
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="bg-sky-50/60 p-4 rounded-2xl border border-sky-100">
-              <span className="text-2xl font-black text-sky-600">{importSummary.imported || 0}</span>
+              <span className="text-2xl font-semibold text-sky-600">{importSummary.imported || 0}</span>
               <p className="text-[10px] font-bold text-sky-900 uppercase tracking-wide mt-1">New Items Added</p>
             </div>
             <div className="bg-purple-50/60 p-4 rounded-2xl border border-purple-100">
-              <span className="text-2xl font-black text-purple-600">{importSummary.updated || 0}</span>
+              <span className="text-2xl font-semibold text-purple-600">{importSummary.updated || 0}</span>
               <p className="text-[10px] font-bold text-purple-900 uppercase tracking-wide mt-1">Existing Updated</p>
             </div>
             <div className="bg-emerald-50/60 p-4 rounded-2xl border border-emerald-100">
-              <span className="text-2xl font-black text-emerald-600">+{importSummary.stock_units_added || 0}</span>
+              <span className="text-2xl font-semibold text-emerald-600">+{importSummary.stock_units_added || 0}</span>
               <p className="text-[10px] font-bold text-emerald-900 uppercase tracking-wide mt-1">Units Added</p>
             </div>
             <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100">
-              <span className="text-2xl font-black text-gray-600 font-mono">₹{metadata.grand_total.toFixed(0)}</span>
+              <span className="text-2xl font-semibold text-gray-600 font-mono">₹{metadata.grand_total.toFixed(0)}</span>
               <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wide mt-1">Total Amount</p>
             </div>
           </div>

@@ -415,7 +415,7 @@ export const PurchaseOrders: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-black tracking-tight">
+          <h1 className="text-2xl font-semibold text-[#111827] tracking-tight">
             Stock Purchase &amp; Procurement Orders
           </h1>
           <p className="text-xs text-gray-700 mt-0.5">
@@ -434,7 +434,7 @@ export const PurchaseOrders: React.FC = () => {
                   : "/faculty/imports?tab=ocr",
               )
             }
-            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs transition-all hover:scale-105 shadow-xs"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs transition-colors shadow-xs"
           >
             <FileText className="w-4 h-4" /> Import Bill (OCR)
           </button>
@@ -451,7 +451,7 @@ export const PurchaseOrders: React.FC = () => {
               setShelf("");
               setShowCreateModal(true);
             }}
-            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs transition-all hover:scale-105"
+            className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs transition-colors"
           >
             <Plus className="w-4 h-4" /> Create Purchase Order
           </button>
@@ -465,7 +465,7 @@ export const PurchaseOrders: React.FC = () => {
             <ShoppingBag className="w-4 h-4 text-blue-900" /> Total Purchase
             Orders
           </p>
-          <h3 className="text-2xl font-extrabold text-black tabular-nums">
+          <h3 className="text-2xl font-semibold text-[#111827] tabular-nums">
             {groupedPurchases.length} Orders
           </h3>
         </div>
@@ -475,7 +475,7 @@ export const PurchaseOrders: React.FC = () => {
             <DollarSign className="w-4 h-4 text-emerald-900" /> Total
             Expenditure
           </p>
-          <h3 className="text-2xl font-extrabold text-emerald-900 tabular-nums">
+          <h3 className="text-2xl font-semibold text-emerald-900 tabular-nums">
             ₹
             {totalCostSum.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
           </h3>
@@ -486,7 +486,7 @@ export const PurchaseOrders: React.FC = () => {
             <TrendingUp className="w-4 h-4 text-amber-900" /> Units Procured &amp;
             Stocked
           </p>
-          <h3 className="text-2xl font-extrabold text-amber-900 tabular-nums">
+          <h3 className="text-2xl font-semibold text-amber-900 tabular-nums">
             +{totalUnitsSum} Units
           </h3>
         </div>
@@ -573,7 +573,7 @@ export const PurchaseOrders: React.FC = () => {
                         </p>
                       )}
                     </td>
-                    <td className="py-4 px-5 text-black font-semibold">
+                    <td className="py-4 px-5 text-[#111827] font-semibold">
                       {group.supplier_name}
                     </td>
                     <td className="py-4 px-5">
@@ -582,16 +582,16 @@ export const PurchaseOrders: React.FC = () => {
                         {group.totalComponents === 1 ? "Component" : "Components"}
                       </span>
                     </td>
-                    <td className="py-4 px-5 font-mono font-extrabold text-emerald-900">
+                    <td className="py-4 px-5 font-mono font-semibold text-emerald-900">
                       +{group.totalQuantity}
                     </td>
-                    <td className="py-4 px-5 font-mono font-bold text-black">
+                    <td className="py-4 px-5 font-mono font-bold text-[#111827]">
                       ₹
                       {group.totalAmount.toLocaleString("en-IN", {
                         minimumFractionDigits: 2,
                       })}
                     </td>
-                    <td className="py-4 px-5 text-black">
+                    <td className="py-4 px-5 text-[#111827]">
                       {group.purchased_by_name}
                     </td>
                     <td className="py-4 px-5 font-mono text-gray-700">
@@ -648,14 +648,14 @@ export const PurchaseOrders: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
           <div className="w-full max-w-lg bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
-              <h3 className="text-sm font-bold text-black flex items-center gap-2">
+              <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
                 <ShoppingBag className="w-4 h-4 text-blue-900" /> New Hardware
                 Purchase Order
               </h3>
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
-                className="p-1 text-gray-700 hover:text-black"
+                className="p-1 text-gray-700 hover:text-[#111827]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -666,13 +666,13 @@ export const PurchaseOrders: React.FC = () => {
               className="space-y-4 text-xs"
             >
               <div>
-                <label className="block text-black font-semibold mb-1">
+                <label className="block text-[#111827] font-semibold mb-1">
                   Select Hardware Component
                 </label>
                 <select
                   value={selectedComponentId}
                   onChange={(e) => handleComponentSelectChange(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                  className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                 >
                   {components.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -685,7 +685,7 @@ export const PurchaseOrders: React.FC = () => {
 
               {selectedComponentId === "custom" && (
                 <div>
-                  <label className="block text-black font-semibold mb-1">
+                  <label className="block text-[#111827] font-semibold mb-1">
                     New Component Name
                   </label>
                   <input
@@ -693,7 +693,7 @@ export const PurchaseOrders: React.FC = () => {
                     value={customComponentName}
                     onChange={(e) => setCustomComponentName(e.target.value)}
                     placeholder="E.g. Raspberry Pi Pico W"
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                     required
                   />
                 </div>
@@ -701,7 +701,7 @@ export const PurchaseOrders: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-black font-semibold mb-1">
+                  <label className="block text-[#111827] font-semibold mb-1">
                     Supplier Name
                   </label>
                   <input
@@ -709,27 +709,27 @@ export const PurchaseOrders: React.FC = () => {
                     value={supplierName}
                     onChange={(e) => setSupplierName(e.target.value)}
                     placeholder="Element14 / Mouser / RS"
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                     required
                   />
                 </div>
 
                 <div>
-                  <label className="block text-black font-semibold mb-1">
+                  <label className="block text-[#111827] font-semibold mb-1">
                     Invoice Ref / Code
                   </label>
                   <input
                     type="text"
                     value={invoiceRef}
                     onChange={(e) => setInvoiceRef(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black font-mono"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-mono"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-black font-semibold mb-1">
+                  <label className="block text-[#111827] font-semibold mb-1">
                     Quantity Purchased
                   </label>
                   <input
@@ -737,13 +737,13 @@ export const PurchaseOrders: React.FC = () => {
                     min={1}
                     value={quantity}
                     onChange={(e) => setQuantity(parseInt(e.target.value) || 1)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black font-bold"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-bold"
                     required
                   />
                 </div>
 
                 <div>
-                  <label className="block text-black font-semibold mb-1">
+                  <label className="block text-[#111827] font-semibold mb-1">
                     Unit Cost (₹ INR)
                   </label>
                   <input
@@ -753,7 +753,7 @@ export const PurchaseOrders: React.FC = () => {
                     onChange={(e) =>
                       setUnitCost(parseFloat(e.target.value) || 0)
                     }
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black font-bold"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-bold"
                     required
                   />
                 </div>
@@ -761,33 +761,33 @@ export const PurchaseOrders: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-black font-semibold mb-1">
+                  <label className="block text-[#111827] font-semibold mb-1">
                     Destination Cabinet
                   </label>
                   <input
                     type="text"
                     value={cabinet}
                     onChange={(e) => setCabinet(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-black font-semibold mb-1">
+                  <label className="block text-[#111827] font-semibold mb-1">
                     Shelf Location
                   </label>
                   <input
                     type="text"
                     value={shelf}
                     onChange={(e) => setShelf(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                   />
                 </div>
               </div>
 
               <div className="p-3 rounded-2xl bg-emerald-950/40 border border-emerald-500/30 text-emerald-900 flex items-center justify-between text-[11px]">
                 <span>Total Purchase Order Cost:</span>
-                <span className="font-extrabold text-sm">
+                <span className="font-semibold text-sm">
                   ₹
                   {(quantity * unitCost).toLocaleString("en-IN", {
                     minimumFractionDigits: 2,
@@ -799,7 +799,7 @@ export const PurchaseOrders: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowCreateModal(false)}
-                  className="px-4 py-2 text-gray-700 hover:text-black"
+                  className="px-4 py-2 text-gray-700 hover:text-[#111827]"
                 >
                   Cancel
                 </button>
@@ -1004,7 +1004,7 @@ export const PurchaseOrders: React.FC = () => {
                   <span className="text-[10px] text-[#4B5565] block">
                     Grand Total Purchase Amount
                   </span>
-                  <span className="text-sm font-extrabold text-[#0B1F4A] font-mono tabular-nums">
+                  <span className="text-sm font-semibold text-[#0B1F4A] font-mono tabular-nums">
                     ₹
                     {selectedDetailsGroup.totalAmount.toLocaleString("en-IN", {
                       minimumFractionDigits: 2,
@@ -1032,14 +1032,14 @@ export const PurchaseOrders: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
           <div className="w-full max-w-2xl bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
-              <h3 className="text-sm font-bold text-black flex items-center gap-2">
+              <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
                 <ShoppingBag className="w-4 h-4 text-blue-900" /> Edit Purchase
                 Order ({editingGroup.po_number})
               </h3>
               <button
                 type="button"
                 onClick={() => setShowEditModal(false)}
-                className="p-1 text-gray-700 hover:text-black"
+                className="p-1 text-gray-700 hover:text-[#111827]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1051,7 +1051,7 @@ export const PurchaseOrders: React.FC = () => {
             >
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-black font-semibold mb-1">
+                  <label className="block text-[#111827] font-semibold mb-1">
                     Supplier Name
                   </label>
                   <input
@@ -1059,20 +1059,20 @@ export const PurchaseOrders: React.FC = () => {
                     value={supplierName}
                     onChange={(e) => setSupplierName(e.target.value)}
                     placeholder="Element14 / Mouser / RS"
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                     required
                   />
                 </div>
 
                 <div>
-                  <label className="block text-black font-semibold mb-1">
+                  <label className="block text-[#111827] font-semibold mb-1">
                     Invoice Ref / Code
                   </label>
                   <input
                     type="text"
                     value={invoiceRef}
                     onChange={(e) => setInvoiceRef(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black font-mono"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-mono"
                   />
                 </div>
               </div>
@@ -1120,7 +1120,7 @@ export const PurchaseOrders: React.FC = () => {
                               parseInt(e.target.value) || 1,
                             )
                           }
-                          className="w-full px-2.5 py-1.5 rounded-lg glass-input text-black font-bold"
+                          className="w-full px-2.5 py-1.5 rounded-lg glass-input text-[#111827] font-bold"
                           required
                         />
                       </div>
@@ -1139,7 +1139,7 @@ export const PurchaseOrders: React.FC = () => {
                               parseFloat(e.target.value) || 0,
                             )
                           }
-                          className="w-full px-2.5 py-1.5 rounded-lg glass-input text-black font-bold"
+                          className="w-full px-2.5 py-1.5 rounded-lg glass-input text-[#111827] font-bold"
                           required
                         />
                       </div>
@@ -1157,7 +1157,7 @@ export const PurchaseOrders: React.FC = () => {
                               e.target.value,
                             )
                           }
-                          className="w-full px-2.5 py-1.5 rounded-lg glass-input text-black"
+                          className="w-full px-2.5 py-1.5 rounded-lg glass-input text-[#111827]"
                         />
                       </div>
                       <div>
@@ -1174,7 +1174,7 @@ export const PurchaseOrders: React.FC = () => {
                               e.target.value,
                             )
                           }
-                          className="w-full px-2.5 py-1.5 rounded-lg glass-input text-black"
+                          className="w-full px-2.5 py-1.5 rounded-lg glass-input text-[#111827]"
                         />
                       </div>
                     </div>
@@ -1186,7 +1186,7 @@ export const PurchaseOrders: React.FC = () => {
                 <span className="font-semibold">
                   Grand Total Purchase Order Cost:
                 </span>
-                <span className="font-extrabold text-sm font-mono">
+                <span className="font-semibold text-sm font-mono">
                   ₹
                   {editGrandTotal.toLocaleString("en-IN", {
                     minimumFractionDigits: 2,
@@ -1198,7 +1198,7 @@ export const PurchaseOrders: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowEditModal(false)}
-                  className="px-4 py-2 text-gray-700 hover:text-black"
+                  className="px-4 py-2 text-gray-700 hover:text-[#111827]"
                 >
                   Cancel
                 </button>

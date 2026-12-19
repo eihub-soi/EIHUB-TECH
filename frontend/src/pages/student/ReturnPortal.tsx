@@ -167,7 +167,7 @@ export const ReturnPortal: React.FC = () => {
     <div className="space-y-6">
       {/* Header */}
       <div>
-        <h1 className="text-2xl font-extrabold text-black tracking-tight">
+        <h1 className="text-2xl font-semibold text-[#111827] tracking-tight">
           Return Portal
         </h1>
         <p className="text-xs text-gray-700 mt-0.5">
@@ -178,7 +178,7 @@ export const ReturnPortal: React.FC = () => {
       {activeLoans.length === 0 ? (
         <div className="p-12 text-center glass-card rounded-xl border border-[#E5E7EB] space-y-3">
           <CheckCircle2 className="w-12 h-12 text-emerald-900 mx-auto" />
-          <h3 className="text-base font-bold text-black">
+          <h3 className="text-base font-bold text-[#111827]">
             No Active Component Loans
           </h3>
           <p className="text-xs text-gray-700">
@@ -205,7 +205,7 @@ export const ReturnPortal: React.FC = () => {
                         <Package className="w-5 h-5 text-[#0B1F4A]" />
                       </div>
                       <div>
-                        <h3 className="text-sm font-bold text-black font-mono">
+                        <h3 className="text-sm font-bold text-[#111827] font-mono">
                           {req.request_code}
                         </h3>
                         <p className="text-[11px] text-gray-700">
@@ -295,7 +295,7 @@ export const ReturnPortal: React.FC = () => {
                 <button
                   onClick={() => openReturnModal(req)}
                   disabled={returnable.length === 0}
-                  className="w-full py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs flex items-center justify-center gap-2 transition-all"
+                  className="w-full py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs flex items-center justify-center gap-2 transition-colors"
                 >
                   <RotateCcw className="w-4 h-4" />
                   {returnable.length === 0 ? "All Outstanding Units Pending Review" : "Select Components to Return"}
@@ -311,7 +311,7 @@ export const ReturnPortal: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
           <div className="w-full max-w-lg bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div>
-              <h3 className="text-sm font-bold text-black flex items-center gap-2">
+              <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
                 <RotateCcw className="w-4 h-4 text-blue-900" /> Return Components ({selectedReq.request_code})
               </h3>
               <p className="text-[11px] text-gray-600 mt-0.5">
@@ -321,7 +321,7 @@ export const ReturnPortal: React.FC = () => {
 
             <form onSubmit={handleProcessReturn} className="space-y-4 text-xs">
               <div className="space-y-2">
-                <label className="block text-black font-semibold">
+                <label className="block text-[#111827] font-semibold">
                   Components with Outstanding Quantities
                 </label>
                 <div className="rounded-xl border border-[#E5E7EB] divide-y divide-[#E5E7EB] max-h-56 overflow-y-auto">
@@ -375,13 +375,13 @@ export const ReturnPortal: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-black font-semibold mb-1">
+                <label className="block text-[#111827] font-semibold mb-1">
                   Component Condition Status
                 </label>
                 <select
                   value={condition}
                   onChange={(e) => setCondition(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                  className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                 >
                   <option value="Good Working Condition">
                     Good Working Condition
@@ -399,7 +399,7 @@ export const ReturnPortal: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-black font-semibold mb-1">
+                <label className="block text-[#111827] font-semibold mb-1">
                   Return Remarks (Optional)
                 </label>
                 <textarea
@@ -407,7 +407,7 @@ export const ReturnPortal: React.FC = () => {
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Describe the component state or details of wear/accessories..."
                   rows={3}
-                  className="w-full px-3 py-2 rounded-xl glass-input text-black resize-none"
+                  className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] resize-none"
                 />
               </div>
 
@@ -424,7 +424,7 @@ export const ReturnPortal: React.FC = () => {
                   type="button"
                   disabled={isSubmitting}
                   onClick={() => setSelectedReq(null)}
-                  className="px-4 py-2 text-gray-700 hover:text-black disabled:opacity-50"
+                  className="px-4 py-2 text-gray-700 hover:text-[#111827] disabled:opacity-50"
                 >
                   Cancel
                 </button>

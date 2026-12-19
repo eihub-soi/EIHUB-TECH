@@ -153,7 +153,7 @@ export const BrowseComponents: React.FC = () => {
       {/* Header & Search Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-black tracking-tight">
+          <h1 className="text-2xl font-semibold text-[#111827] tracking-tight">
             Browse Lab Components
           </h1>
           <p className="text-xs text-gray-700 mt-0.5">
@@ -177,7 +177,7 @@ export const BrowseComponents: React.FC = () => {
           {/* Floating Cart Trigger Button */}
           <button
             onClick={() => navigate("/student/cart")}
-            className="relative flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs transition-all hover:scale-105 shrink-0"
+            className="relative flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs transition-colors shrink-0"
           >
             <ShoppingBag className="w-4 h-4" />
             <span className="hidden sm:inline">Requirements Cart</span>
@@ -196,10 +196,10 @@ export const BrowseComponents: React.FC = () => {
           <button
             key={cat}
             onClick={() => setSelectedCategory(cat)}
-            className={`px-4 py-2 rounded-2xl text-xs font-bold transition-all whitespace-nowrap ${
+            className={`px-4 py-2 rounded-2xl text-xs font-bold transition-colors whitespace-nowrap ${
               selectedCategory === cat
                 ? "bg-[#0B1F4A] text-white shadow-sm"
-                : "bg-white text-gray-700 hover:text-black hover:bg-white border border-white/5"
+                : "bg-white text-gray-700 hover:text-[#111827] hover:bg-white border border-white/5"
             }`}
           >
             {cat}
@@ -244,13 +244,13 @@ export const BrowseComponents: React.FC = () => {
                     alt={comp.name}
                     className="h-full object-contain filter shadow-sm"
                   />
-                  <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-xl text-[10px] font-bold bg-white border border-[#E5E7EB] text-black ">
+                  <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-xl text-[10px] font-bold bg-white border border-[#E5E7EB] text-[#111827] ">
                     {comp.category}
                   </span>
                 </div>
 
                 <div>
-                  <h3 className="text-sm font-bold text-black group-hover:text-indigo-900 transition-colors">
+                  <h3 className="text-sm font-bold text-[#111827] group-hover:text-indigo-900 transition-colors">
                     {comp.name}
                   </h3>
                   <p className="text-[11px] text-gray-700 line-clamp-2 mt-1">
@@ -282,12 +282,12 @@ export const BrowseComponents: React.FC = () => {
                       onClick={() =>
                         updateCartQuantity(comp.id, cartItem.quantity - 1)
                       }
-                      className="px-2.5 py-1 text-black hover:text-black hover:bg-white font-extrabold text-xs transition-all"
+                      className="px-2.5 py-1 text-[#111827] hover:text-[#111827] hover:bg-white font-semibold text-xs transition-colors"
                       title="Decrease quantity"
                     >
                       -
                     </button>
-                    <span className="px-2 font-extrabold text-indigo-900 text-xs">
+                    <span className="px-2 font-semibold text-indigo-900 text-xs">
                       {cartItem.quantity}
                     </span>
                     <button
@@ -296,7 +296,7 @@ export const BrowseComponents: React.FC = () => {
                         updateCartQuantity(comp.id, cartItem.quantity + 1)
                       }
                       disabled={cartItem.quantity >= comp.available_stock}
-                      className="px-2.5 py-1 text-black hover:text-black hover:bg-white font-extrabold text-xs transition-all disabled:opacity-40"
+                      className="px-2.5 py-1 text-[#111827] hover:text-[#111827] hover:bg-white font-semibold text-xs transition-colors disabled:opacity-40"
                       title="Increase quantity"
                     >
                       +
@@ -306,10 +306,10 @@ export const BrowseComponents: React.FC = () => {
                   <button
                     disabled={isOutOfStock}
                     onClick={() => handleAddToCart(comp)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 ${
                       isOutOfStock
                         ? "bg-white text-[#6B7280] cursor-not-allowed"
-                        : "bg-[#0B1F4A] hover:bg-[#163570] text-white hover:scale-105"
+                        : "bg-[#0B1F4A] hover:bg-[#163570] text-white"
                     }`}
                   >
                     <ShoppingBag className="w-3.5 h-3.5" />

@@ -231,7 +231,7 @@ export const StudentDashboard: React.FC = () => {
         <div className="lg:col-span-2 p-6 glass-card border border-[#E5E7EB] space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-sm font-bold text-black">
+              <h3 className="text-sm font-bold text-[#111827]">
                 Borrowing Overview (This Month)
               </h3>
               <p className="text-[11px] text-gray-700">
@@ -284,7 +284,7 @@ export const StudentDashboard: React.FC = () => {
         {/* Recent Notifications List */}
         <div className="p-6 glass-card border border-[#E5E7EB] space-y-4">
           <div className="flex items-center justify-between pb-2 border-b border-[#E5E7EB]">
-            <h3 className="text-sm font-bold text-black flex items-center gap-2">
+            <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
               <Bell className="w-4 h-4 text-blue-900" /> Recent Notifications
             </h3>
             <button
@@ -331,7 +331,7 @@ export const StudentDashboard: React.FC = () => {
                         {formatTimeOnly(n.created_at)}
                       </span>
                     </div>
-                    <p className="text-black text-[11px]">{n.message}</p>
+                    <p className="text-[#111827] text-[11px]">{n.message}</p>
                   </div>
                 );
               })

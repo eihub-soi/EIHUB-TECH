@@ -169,12 +169,12 @@ export const CartPage: React.FC = () => {
             type="button"
             onClick={() => navigate("/student/browse")}
             aria-label="Back to Browse Components"
-            className="p-2 rounded-xl bg-white border border-[#E5E7EB] hover:border-[#60A5FA] text-gray-700 hover:text-black transition-all"
+            className="p-2 rounded-xl bg-white border border-[#E5E7EB] hover:border-[#60A5FA] text-gray-700 hover:text-[#111827] transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div>
-            <h1 className="text-2xl font-extrabold text-black tracking-tight flex items-center gap-2.5">
+            <h1 className="text-2xl font-semibold text-[#111827] tracking-tight flex items-center gap-2.5">
               <ShoppingBag className="w-5 h-5 text-[#1D4ED8]" aria-hidden="true" />{" "}
               Requirements Cart
             </h1>
@@ -197,7 +197,7 @@ export const CartPage: React.FC = () => {
         <div className="p-4 rounded-2xl bg-white border border-[#1D4ED8]/25 shadow-card space-y-3">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end text-xs">
             <div className="md:col-span-4">
-              <label className="block text-black font-semibold mb-1">Search Inventory</label>
+              <label className="block text-[#111827] font-semibold mb-1">Search Inventory</label>
               <div className="relative">
                 <Search className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
@@ -205,16 +205,16 @@ export const CartPage: React.FC = () => {
                   value={pickerSearch}
                   onChange={(e) => setPickerSearch(e.target.value)}
                   placeholder="Filter by name, category, SKU..."
-                  className="w-full pl-8 pr-3 py-2 rounded-xl glass-input text-black"
+                  className="w-full pl-8 pr-3 py-2 rounded-xl glass-input text-[#111827]"
                 />
               </div>
             </div>
             <div className="md:col-span-5">
-              <label className="block text-black font-semibold mb-1">Select Component</label>
+              <label className="block text-[#111827] font-semibold mb-1">Select Component</label>
               <select
                 value={selectedCompId}
                 onChange={(e) => setSelectedCompId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl glass-input text-black"
+                className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
               >
                 <option value="">-- Choose Component --</option>
                 {filteredInventory.map((c) => (
@@ -225,13 +225,13 @@ export const CartPage: React.FC = () => {
               </select>
             </div>
             <div className="md:col-span-1">
-              <label className="block text-black font-semibold mb-1">Qty</label>
+              <label className="block text-[#111827] font-semibold mb-1">Qty</label>
               <input
                 type="number"
                 min={1}
                 value={selectedQty}
                 onChange={(e) => setSelectedQty(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                className="w-full px-2.5 py-2 rounded-xl glass-input text-black font-bold"
+                className="w-full px-2.5 py-2 rounded-xl glass-input text-[#111827] font-bold"
               />
             </div>
             <div className="md:col-span-2">
@@ -253,7 +253,7 @@ export const CartPage: React.FC = () => {
             <ShoppingBag className="w-8 h-8" />
           </div>
           <div>
-            <p className="text-black text-sm font-bold">
+            <p className="text-[#111827] text-sm font-bold">
               Your requirements cart is empty
             </p>
             <p className="text-xs text-slate-450 mt-1">
@@ -263,7 +263,7 @@ export const CartPage: React.FC = () => {
           </div>
           <button
             onClick={() => navigate("/student/browse")}
-            className="px-5 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white text-xs font-bold transition-all flex items-center gap-2 mx-auto"
+            className="px-5 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white text-xs font-bold transition-colors flex items-center gap-2 mx-auto"
           >
             <Boxes className="w-4 h-4" />
             <span>Browse Components</span>
@@ -285,7 +285,7 @@ export const CartPage: React.FC = () => {
                     className="w-14 h-14 rounded-xl object-cover bg-white p-1 border border-white/5"
                   />
                   <div>
-                    <h3 className="text-xs font-bold text-black">
+                    <h3 className="text-xs font-bold text-[#111827]">
                       {item.component.name}
                     </h3>
                     <p className="text-[10px] text-gray-700 mt-0.5">
@@ -305,11 +305,11 @@ export const CartPage: React.FC = () => {
                       onClick={() =>
                         updateCartQuantity(item.component.id, item.quantity - 1)
                       }
-                      className="px-3 py-1 text-gray-700 hover:text-black hover:bg-slate-855 font-extrabold text-xs transition-all"
+                      className="px-3 py-1 text-gray-700 hover:text-[#111827] hover:bg-slate-855 font-semibold text-xs transition-colors"
                     >
                       -
                     </button>
-                    <span className="px-2.5 font-extrabold text-black text-xs">
+                    <span className="px-2.5 font-semibold text-[#111827] text-xs">
                       {item.quantity}
                     </span>
                     <button
@@ -318,7 +318,7 @@ export const CartPage: React.FC = () => {
                         updateCartQuantity(item.component.id, item.quantity + 1)
                       }
                       disabled={item.quantity >= item.component.available_stock}
-                      className="px-3 py-1 text-gray-700 hover:text-black hover:bg-slate-855 font-extrabold text-xs transition-all disabled:opacity-40"
+                      className="px-3 py-1 text-gray-700 hover:text-[#111827] hover:bg-slate-855 font-semibold text-xs transition-colors disabled:opacity-40"
                     >
                       +
                     </button>
@@ -326,7 +326,7 @@ export const CartPage: React.FC = () => {
 
                   <button
                     onClick={() => removeFromCart(item.component.id)}
-                    className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-450 border border-rose-500/20 transition-all"
+                    className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-450 border border-rose-500/20 transition-colors"
                     title="Remove from cart"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -338,7 +338,7 @@ export const CartPage: React.FC = () => {
             <div className="flex items-center justify-between pt-2">
               <button
                 onClick={clearCart}
-                className="px-4 py-2 rounded-xl bg-white border border-[#E5E7EB] hover:border-slate-500 text-gray-700 hover:text-black text-xs font-bold transition-all"
+                className="px-4 py-2 rounded-xl bg-white border border-[#E5E7EB] hover:border-slate-500 text-gray-700 hover:text-[#111827] text-xs font-bold transition-colors"
               >
                 Clear Cart
               </button>
@@ -359,7 +359,7 @@ export const CartPage: React.FC = () => {
 
             <form onSubmit={handleSubmitRequest} className="space-y-4 text-xs">
               <div>
-                <label className="block text-black font-semibold mb-1">
+                <label className="block text-[#111827] font-semibold mb-1">
                   Project Purpose / Topic
                 </label>
                 <input
@@ -367,52 +367,52 @@ export const CartPage: React.FC = () => {
                   value={purpose}
                   onChange={(e) => setPurpose(e.target.value)}
                   placeholder="E.g. Smart IoT Irrigation Circuit"
-                  className="w-full px-3 py-2.5 rounded-xl glass-input text-black font-semibold"
+                  className="w-full px-3 py-2.5 rounded-xl glass-input text-[#111827] font-semibold"
                   required
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block text-black font-semibold mb-1 flex items-center gap-1 text-[11px] whitespace-nowrap">
+                  <label className="block text-[#111827] font-semibold mb-1 flex items-center gap-1 text-[11px] whitespace-nowrap">
                     <Calendar className="w-3.5 h-3.5 text-blue-900" /> From Date
                   </label>
                   <input
                     type="date"
                     value={fromDate}
                     onChange={(e) => setFromDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black font-semibold text-xs"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-semibold text-xs"
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-black font-semibold mb-1 flex items-center gap-1 text-[11px] whitespace-nowrap">
+                  <label className="block text-[#111827] font-semibold mb-1 flex items-center gap-1 text-[11px] whitespace-nowrap">
                     <Calendar className="w-3.5 h-3.5 text-blue-900" /> To Date
                   </label>
                   <input
                     type="date"
                     value={toDate}
                     onChange={(e) => setToDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black font-semibold text-xs"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-semibold text-xs"
                     required
                   />
                 </div>
                 <div>
-                  <label className="block text-black font-semibold mb-1 flex items-center gap-1 text-[11px] whitespace-nowrap">
+                  <label className="block text-[#111827] font-semibold mb-1 flex items-center gap-1 text-[11px] whitespace-nowrap">
                     <Clock className="w-3.5 h-3.5 text-indigo-900" /> To Time
                   </label>
                   <input
                     type="time"
                     value={toTime}
                     onChange={(e) => setToTime(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-black font-semibold text-xs"
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-semibold text-xs"
                     required
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-black font-semibold mb-1 flex items-center gap-1">
+                <label className="block text-[#111827] font-semibold mb-1 flex items-center gap-1">
                   <User className="w-3.5 h-3.5 text-emerald-900" /> Project
                   Guide
                 </label>
@@ -422,7 +422,7 @@ export const CartPage: React.FC = () => {
                   value={projectGuide}
                   onChange={(e) => setProjectGuide(e.target.value)}
                   placeholder="Type project guide (e.g. Prof. Robert Chen)"
-                  className="w-full px-3 py-2.5 rounded-xl glass-input text-black font-semibold"
+                  className="w-full px-3 py-2.5 rounded-xl glass-input text-[#111827] font-semibold"
                   required
                 />
                 <datalist id="faculty-guides-list">
@@ -436,7 +436,7 @@ export const CartPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-black font-semibold mb-1 flex items-center gap-1">
+                <label className="block text-[#111827] font-semibold mb-1 flex items-center gap-1">
                   <FileText className="w-3.5 h-3.5 text-amber-900" /> Description
                   & Hardware Notes
                 </label>
@@ -445,7 +445,7 @@ export const CartPage: React.FC = () => {
                   value={projectDescription}
                   onChange={(e) => setProjectDescription(e.target.value)}
                   placeholder="Circuit description or component usage pinouts..."
-                  className="w-full px-3 py-2.5 rounded-xl glass-input text-black resize-none"
+                  className="w-full px-3 py-2.5 rounded-xl glass-input text-[#111827] resize-none"
                   required
                 />
               </div>

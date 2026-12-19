@@ -233,7 +233,7 @@ export const ApprovalHistory: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-black tracking-tight flex items-center gap-2.5">
+          <h1 className="text-2xl font-semibold text-[#111827] tracking-tight flex items-center gap-2.5">
             <ClipboardList className="w-6 h-6 text-blue-900" /> Approval &
             Return History
           </h1>
@@ -269,7 +269,7 @@ export const ApprovalHistory: React.FC = () => {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search by student, component, guide, status..."
-            className="w-full pl-10 pr-4 py-2.5 rounded-2xl glass-input text-xs text-black"
+            className="w-full pl-10 pr-4 py-2.5 rounded-2xl glass-input text-xs text-[#111827]"
           />
         </div>
 
@@ -278,7 +278,7 @@ export const ApprovalHistory: React.FC = () => {
           <select
             value={selectedStatus}
             onChange={(e) => setSelectedStatus(e.target.value)}
-            className="w-full px-4 py-2.5 rounded-2xl glass-input text-xs text-black cursor-pointer appearance-none bg-white/80 border border-white/5 focus:outline-none"
+            className="w-full px-4 py-2.5 rounded-2xl glass-input text-xs text-[#111827] cursor-pointer appearance-none bg-white/80 border border-white/5 focus:outline-none"
           >
             <option value="all">All Statuses</option>
             <option value="approved">Approved</option>
@@ -304,7 +304,7 @@ export const ApprovalHistory: React.FC = () => {
           <select
             value={selectedGuide}
             onChange={(e) => setSelectedGuide(e.target.value)}
-            className="w-full px-4 py-2.5 rounded-2xl glass-input text-xs text-black cursor-pointer appearance-none bg-white/80 border border-white/5 focus:outline-none"
+            className="w-full px-4 py-2.5 rounded-2xl glass-input text-xs text-[#111827] cursor-pointer appearance-none bg-white/80 border border-white/5 focus:outline-none"
           >
             <option value="all">All Project Guides</option>
             {uniqueGuides.map((guide) => (
@@ -347,7 +347,7 @@ export const ApprovalHistory: React.FC = () => {
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-gray-700">
                     <CheckCircle2 className="w-10 h-10 text-[#6B7280] mx-auto mb-2 opacity-40" />
-                    <p className="font-bold text-black text-sm">
+                    <p className="font-bold text-[#111827] text-sm">
                       No History Records
                     </p>
                     <p className="text-xs text-[#6B7280] mt-1">
@@ -368,25 +368,25 @@ export const ApprovalHistory: React.FC = () => {
                         {req.request_code}
                       </td>
                       <td className="py-4 px-6">
-                        <p className="font-bold text-black">
+                        <p className="font-bold text-[#111827]">
                           {req.student_name}
                         </p>
                         <p className="text-[10px] text-gray-700 font-mono">
                           Reg: {req.student_register_no}
                         </p>
                       </td>
-                      <td className="py-4 px-6 font-semibold text-black">
+                      <td className="py-4 px-6 font-semibold text-[#111827]">
                         {req.items && req.items.length > 1
                           ? `${req.items[0].component_name || req.component_name} (+${req.items.length - 1} more)`
                           : req.component_name}
                       </td>
-                      <td className="py-4 px-6 font-extrabold text-indigo-900">
+                      <td className="py-4 px-6 font-semibold text-indigo-900">
                         {req.total_requested_qty ?? req.quantity}
                       </td>
-                      <td className="py-4 px-6 text-black max-w-xs truncate">
+                      <td className="py-4 px-6 text-[#111827] max-w-xs truncate">
                         {rowDetails.purpose || req.purpose}
                       </td>
-                      <td className="py-4 px-6 text-black font-semibold">
+                      <td className="py-4 px-6 text-[#111827] font-semibold">
                         {rowDetails.projectGuide || "N/A"}
                       </td>
                       <td className="py-4 px-6 text-gray-700 text-[10px]">
@@ -432,7 +432,7 @@ export const ApprovalHistory: React.FC = () => {
                       <td className="py-4 px-6 text-center">
                         <button
                           onClick={() => setDetailReq(req)}
-                          className="p-2 rounded-xl bg-white border border-[#E5E7EB] hover:border-slate-500 text-slate-450 hover:text-black transition-all"
+                          className="p-2 rounded-xl bg-white border border-[#E5E7EB] hover:border-slate-500 text-slate-450 hover:text-[#111827] transition-colors"
                           title="View workflow history"
                         >
                           <Eye className="w-3.5 h-3.5" />
@@ -453,7 +453,7 @@ export const ApprovalHistory: React.FC = () => {
           <div className="w-full max-w-lg bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
               <div>
-                <h3 className="text-sm font-bold text-black flex items-center gap-2">
+                <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
                   <ClipboardList className="w-4 h-4 text-blue-900" /> Request
                   Details ({selectedReq.request_code})
                 </h3>
@@ -463,7 +463,7 @@ export const ApprovalHistory: React.FC = () => {
               </div>
               <button
                 onClick={() => setSelectedReq(null)}
-                className="p-1 rounded-xl text-gray-700 hover:text-black"
+                className="p-1 rounded-xl text-gray-700 hover:text-[#111827]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -473,7 +473,7 @@ export const ApprovalHistory: React.FC = () => {
               <div className="grid grid-cols-2 gap-4 p-4 rounded-2xl bg-white border border-white/5">
                 <div>
                   <p className="text-gray-700 text-[10px]">Student Name</p>
-                  <p className="font-bold text-black">
+                  <p className="font-bold text-[#111827]">
                     {selectedReq.student_name}
                   </p>
                   <p className="text-[10px] text-gray-700 font-mono">
@@ -482,7 +482,7 @@ export const ApprovalHistory: React.FC = () => {
                 </div>
                 <div>
                   <p className="text-gray-700 text-[10px]">Component Name</p>
-                  <p className="font-bold text-black">
+                  <p className="font-bold text-[#111827]">
                     {selectedReq.component_name}
                   </p>
                   <p className="text-[10px] text-gray-700">
@@ -491,13 +491,13 @@ export const ApprovalHistory: React.FC = () => {
                 </div>
                 <div>
                   <p className="text-gray-700 text-[10px]">Quantity</p>
-                  <p className="font-bold text-black">
+                  <p className="font-bold text-[#111827]">
                     {selectedReq.quantity} units
                   </p>
                 </div>
                 <div>
                   <p className="text-gray-700 text-[10px]">Project Guide</p>
-                  <p className="font-bold text-black">
+                  <p className="font-bold text-[#111827]">
                     {details?.projectGuide || "N/A"}
                   </p>
                 </div>
@@ -530,13 +530,13 @@ export const ApprovalHistory: React.FC = () => {
                   <p className="text-gray-700 text-[10px]">
                     Project Purpose / Topic
                   </p>
-                  <p className="font-bold text-black">
+                  <p className="font-bold text-[#111827]">
                     {details?.purpose || selectedReq.purpose}
                   </p>
                 </div>
                 <div>
                   <p className="text-gray-700 text-[10px]">From Date</p>
-                  <p className="font-bold text-black">
+                  <p className="font-bold text-[#111827]">
                     {details?.fromDate
                       ? formatDateOnly(details.fromDate)
                       : "N/A"}
@@ -544,7 +544,7 @@ export const ApprovalHistory: React.FC = () => {
                 </div>
                 <div>
                   <p className="text-gray-700 text-[10px]">To Date</p>
-                  <p className="font-bold text-black">
+                  <p className="font-bold text-[#111827]">
                     {details?.toDate ? formatDateOnly(details.toDate) : "N/A"}
                   </p>
                 </div>
@@ -552,7 +552,7 @@ export const ApprovalHistory: React.FC = () => {
                   <p className="text-gray-700 text-[10px]">
                     Description & Hardware Notes
                   </p>
-                  <p className="font-bold text-black whitespace-pre-wrap">
+                  <p className="font-bold text-[#111827] whitespace-pre-wrap">
                     {details?.description || "N/A"}
                   </p>
                 </div>
@@ -569,7 +569,7 @@ export const ApprovalHistory: React.FC = () => {
                     1
                   </div>
                   <div>
-                    <p className="font-bold text-black">Submitted by Student</p>
+                    <p className="font-bold text-[#111827]">Submitted by Student</p>
                     <p className="text-[10px] text-gray-700">
                       {formatTimestamp(selectedReq.requested_at)}
                     </p>
@@ -582,7 +582,7 @@ export const ApprovalHistory: React.FC = () => {
                       2
                     </div>
                     <div>
-                      <p className="font-bold text-black">
+                      <p className="font-bold text-[#111827]">
                         Approved by Faculty (
                         {selectedReq.approved_by_name || "Prof. Robert Chen"})
                       </p>
@@ -608,7 +608,7 @@ export const ApprovalHistory: React.FC = () => {
                       2
                     </div>
                     <div>
-                      <p className="font-bold text-black">
+                      <p className="font-bold text-[#111827]">
                         Rejected by Faculty (
                         {selectedReq.approved_by_name || "Prof. Robert Chen"})
                       </p>
@@ -629,7 +629,7 @@ export const ApprovalHistory: React.FC = () => {
                       3
                     </div>
                     <div>
-                      <p className="font-bold text-black">
+                      <p className="font-bold text-[#111827]">
                         Return Requested by Student
                       </p>
                       <p className="text-[10px] text-gray-700">
@@ -645,7 +645,7 @@ export const ApprovalHistory: React.FC = () => {
                       4
                     </div>
                     <div>
-                      <p className="font-bold text-black">
+                      <p className="font-bold text-[#111827]">
                         Returned & Verified
                       </p>
                       <p className="text-[10px] text-gray-700">
@@ -666,7 +666,7 @@ export const ApprovalHistory: React.FC = () => {
                         </p>
                         <p className="text-gray-700">
                           Remarks:{" "}
-                          <span className="text-black font-semibold">
+                          <span className="text-[#111827] font-semibold">
                             {selectedReq.return_remarks || "None"}
                           </span>
                         </p>
@@ -680,7 +680,7 @@ export const ApprovalHistory: React.FC = () => {
             <div className="pt-3 border-t border-[#E5E7EB] flex items-center justify-end">
               <button
                 onClick={() => setSelectedReq(null)}
-                className="px-4 py-2 rounded-xl bg-white text-black hover:text-black text-xs"
+                className="px-4 py-2 rounded-xl bg-white text-[#111827] hover:text-[#111827] text-xs"
               >
                 Close
               </button>

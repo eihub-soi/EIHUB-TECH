@@ -520,7 +520,7 @@ export const ReportsAnalytics: React.FC = () => {
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-black tracking-tight">
+          <h1 className="text-2xl font-semibold text-[#111827] tracking-tight">
             Reports &amp; Analytics
           </h1>
           <p className="text-xs text-gray-700 mt-0.5">
@@ -640,7 +640,7 @@ export const ReportsAnalytics: React.FC = () => {
             <select
               value={reportType}
               onChange={(e) => setReportType(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-black"
+              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-[#111827]"
             >
               <option value="Inventory Report">Inventory Report</option>
               <option value="Transaction Report">Transaction Report</option>
@@ -657,7 +657,7 @@ export const ReportsAnalytics: React.FC = () => {
             <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-black"
+              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-[#111827]"
             >
               <option value="All">All Categories</option>
               {filterOptions.categories.map((cat) => (
@@ -673,7 +673,7 @@ export const ReportsAnalytics: React.FC = () => {
             <select
               value={componentFilter}
               onChange={(e) => setComponentFilter(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-black"
+              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-[#111827]"
             >
               <option value="All">All Components</option>
               {filterOptions.componentNames.map((name) => (
@@ -689,7 +689,7 @@ export const ReportsAnalytics: React.FC = () => {
             <select
               value={departmentFilter}
               onChange={(e) => setDepartmentFilter(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-black"
+              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-[#111827]"
             >
               <option value="All">All Departments</option>
               {filterOptions.departments.map((d) => (
@@ -705,7 +705,7 @@ export const ReportsAnalytics: React.FC = () => {
             <select
               value={studentFilter}
               onChange={(e) => setStudentFilter(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-black"
+              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-[#111827]"
             >
               <option value="All">All Students</option>
               {filterOptions.students.map((s) => (
@@ -721,7 +721,7 @@ export const ReportsAnalytics: React.FC = () => {
             <select
               value={facultyFilter}
               onChange={(e) => setFacultyFilter(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-black"
+              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-[#111827]"
             >
               <option value="All">All Faculty</option>
               {filterOptions.faculty.map((f) => (
@@ -737,7 +737,7 @@ export const ReportsAnalytics: React.FC = () => {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-black"
+              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-[#111827]"
             >
               <option value="All">All Statuses</option>
               {filterOptions.statuses.map((st) => (
@@ -756,7 +756,7 @@ export const ReportsAnalytics: React.FC = () => {
                   type="date"
                   value={fromDate}
                   onChange={(e) => setFromDate(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl glass-input text-black"
+                  className="w-full px-2.5 py-2 rounded-xl glass-input text-[#111827]"
                 />
               </div>
               <div className="flex-1">
@@ -767,7 +767,7 @@ export const ReportsAnalytics: React.FC = () => {
                   type="date"
                   value={toDate}
                   onChange={(e) => setToDate(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl glass-input text-black"
+                  className="w-full px-2.5 py-2 rounded-xl glass-input text-[#111827]"
                 />
               </div>
               <button
@@ -804,7 +804,7 @@ export const ReportsAnalytics: React.FC = () => {
               className="w-14 h-14 rounded-2xl object-contain bg-white p-1"
             />
             <div>
-              <h2 className="text-xl font-black tracking-tight text-black">
+              <h2 className="text-xl font-semibold tracking-tight text-[#111827]">
                 EI HUB — INNOVATION SOI
               </h2>
               <p className="text-xs text-[#0B1F4A] font-bold">
@@ -827,24 +827,24 @@ export const ReportsAnalytics: React.FC = () => {
         {/* 11 Live KPI Cards matching PDF Page 1 */}
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
           {[
-            { label: "CATEGORIES", val: analytics.kpis.totalCategories, cls: "border-blue-600 text-black" },
-            { label: "COMPONENTS", val: analytics.kpis.totalComponents, cls: "border-emerald-600 text-black" },
+            { label: "CATEGORIES", val: analytics.kpis.totalCategories, cls: "border-blue-600 text-[#111827]" },
+            { label: "COMPONENTS", val: analytics.kpis.totalComponents, cls: "border-emerald-600 text-[#111827]" },
             { label: "AVAILABLE", val: analytics.kpis.availableStock, cls: "border-emerald-600 text-emerald-900" },
             { label: "BORROWED", val: analytics.kpis.borrowedStock, cls: "border-amber-500 text-amber-900" },
             { label: "RETURNED", val: analytics.kpis.totalReturnTransactions, cls: "border-amber-500 text-amber-900" },
             { label: "LOW STOCK", val: analytics.kpis.lowStockCount, cls: "border-amber-500 text-amber-900" },
             { label: "OUT OF STOCK", val: analytics.kpis.outOfStockCount, cls: "border-rose-600 text-rose-900" },
-            { label: "PENDING REQ", val: analytics.kpis.pendingRequests, cls: "border-sky-500 text-black" },
+            { label: "PENDING REQ", val: analytics.kpis.pendingRequests, cls: "border-sky-500 text-[#111827]" },
             { label: "APPROVED REQ", val: analytics.kpis.approvedRequests, cls: "border-emerald-600 text-emerald-900" },
             { label: "REJECTED REQ", val: analytics.kpis.rejectedRequests, cls: "border-rose-600 text-rose-900" },
-            { label: "TOTAL TRANS", val: analytics.kpis.totalRequests, cls: "border-blue-600 text-black" },
+            { label: "TOTAL TRANS", val: analytics.kpis.totalRequests, cls: "border-blue-600 text-[#111827]" },
           ].map((k) => (
             <div
               key={k.label}
               className={`p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] border-l-4 text-center ${k.cls}`}
             >
               <p className="text-[10px] text-gray-600 font-bold uppercase">{k.label}</p>
-              <h4 className="text-xl font-extrabold mt-0.5 tabular-nums">{k.val}</h4>
+              <h4 className="text-xl font-semibold mt-0.5 tabular-nums">{k.val}</h4>
             </div>
           ))}
         </div>
@@ -899,13 +899,13 @@ export const ReportsAnalytics: React.FC = () => {
                       className="w-2.5 h-2.5 rounded-full shrink-0"
                       style={{ backgroundColor: item.color }}
                     />
-                    <span className="font-bold text-black truncate">{item.name}</span>
+                    <span className="font-bold text-[#111827] truncate">{item.name}</span>
                   </div>
                   <div className="flex justify-between items-baseline mt-1">
                     <span className="text-[10px] text-gray-700 font-semibold">
                       {item.value} units
                     </span>
-                    <span className="text-xs font-extrabold text-black">{item.percentage}%</span>
+                    <span className="text-xs font-semibold text-[#111827]">{item.percentage}%</span>
                   </div>
                 </div>
               ))}
@@ -917,19 +917,19 @@ export const ReportsAnalytics: React.FC = () => {
         <div className="border-t border-[#E5E7EB] pt-6 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
           <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E5E7EB]">
             <p className="text-[10px] text-gray-600 font-bold uppercase">Borrow Transactions</p>
-            <p className="text-lg font-extrabold text-[#0B1F4A] mt-1">
+            <p className="text-lg font-semibold text-[#0B1F4A] mt-1">
               {analytics.borrowTransactions.length}
             </p>
           </div>
           <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E5E7EB]">
             <p className="text-[10px] text-gray-600 font-bold uppercase">Return Transactions</p>
-            <p className="text-lg font-extrabold text-emerald-700 mt-1">
+            <p className="text-lg font-semibold text-emerald-700 mt-1">
               {analytics.returnTransactions.length}
             </p>
           </div>
           <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E5E7EB]">
             <p className="text-[10px] text-gray-600 font-bold uppercase">Estimated Inventory Value</p>
-            <p className="text-lg font-extrabold text-[#0B1F4A] mt-1 font-mono">
+            <p className="text-lg font-semibold text-[#0B1F4A] mt-1 font-mono">
               ₹{analytics.kpis.estimatedInventoryValue.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
           </div>
@@ -939,11 +939,11 @@ export const ReportsAnalytics: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between border-t border-[#E5E7EB] pt-6 text-xs text-gray-700 gap-4">
           <div>
             <p>
-              <span className="font-bold text-black">Generated By:</span>{" "}
+              <span className="font-bold text-[#111827]">Generated By:</span>{" "}
               {user?.full_name || "EI HUB Institutional Engine"} ({user?.role || "admin"})
             </p>
             <p>
-              <span className="font-bold text-black">Generated On:</span>{" "}
+              <span className="font-bold text-[#111827]">Generated On:</span>{" "}
               {formatTimestamp(new Date())}
             </p>
           </div>
@@ -953,7 +953,7 @@ export const ReportsAnalytics: React.FC = () => {
               <QrCode className="w-9 h-9 text-slate-950" />
             </div>
             <div>
-              <p className="text-[10px] font-bold text-black">INSTITUTIONAL REPORT</p>
+              <p className="text-[10px] font-bold text-[#111827]">INSTITUTIONAL REPORT</p>
               <p className="text-[9px] text-gray-700">
                 Click Preview Report to inspect all pages
               </p>
@@ -1005,7 +1005,7 @@ export const ReportsAnalytics: React.FC = () => {
                     setPreviewPdfUrl(null);
                   }}
                   aria-label="Close report preview"
-                  className="p-1.5 rounded-lg text-gray-500 hover:text-black hover:bg-gray-100"
+                  className="p-1.5 rounded-lg text-gray-500 hover:text-[#111827] hover:bg-gray-100"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1025,7 +1025,7 @@ export const ReportsAnalytics: React.FC = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
           <div className="bg-white rounded-2xl border border-[#111827]/10 max-w-md w-full p-6 sm:p-8 shadow-dialog space-y-6 text-left">
             <div>
-              <h2 className="text-xl font-black text-black">Select Report Attachments</h2>
+              <h2 className="text-xl font-semibold text-[#111827]">Select Report Attachments</h2>
               <p className="text-xs text-gray-500 font-semibold mt-1">
                 Select report formats to attach to your email
               </p>
@@ -1043,7 +1043,7 @@ export const ReportsAnalytics: React.FC = () => {
                   }}
                   className="w-4 h-4 rounded text-blue-600 bg-white border-[#E5E7EB] focus:ring-blue-500"
                 />
-                <span className="text-xs font-bold text-black">Select All Formats</span>
+                <span className="text-xs font-bold text-[#111827]">Select All Formats</span>
               </label>
 
               <label className="flex items-center gap-3 cursor-pointer">
@@ -1053,7 +1053,7 @@ export const ReportsAnalytics: React.FC = () => {
                   onChange={(e) => setExportPdf(e.target.checked)}
                   className="w-4 h-4 rounded text-blue-600 bg-white border-[#E5E7EB] focus:ring-blue-500"
                 />
-                <span className="text-xs font-bold text-black flex items-center gap-1.5">
+                <span className="text-xs font-bold text-[#111827] flex items-center gap-1.5">
                   <FileText className="w-4 h-4 text-red-500" /> PDF Report
                 </span>
               </label>
@@ -1065,7 +1065,7 @@ export const ReportsAnalytics: React.FC = () => {
                   onChange={(e) => setExportCsv(e.target.checked)}
                   className="w-4 h-4 rounded text-blue-600 bg-white border-[#E5E7EB] focus:ring-blue-500"
                 />
-                <span className="text-xs font-bold text-black flex items-center gap-1.5">
+                <span className="text-xs font-bold text-[#111827] flex items-center gap-1.5">
                   <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> CSV Report
                 </span>
               </label>
@@ -1075,14 +1075,14 @@ export const ReportsAnalytics: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setIsExportModalOpen(false)}
-                className="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs transition-all"
+                className="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleEmailSelected}
-                className="flex-1 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-all flex items-center justify-center gap-1.5"
+                className="flex-1 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-colors flex items-center justify-center gap-1.5"
               >
                 Continue
               </button>

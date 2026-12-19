@@ -79,7 +79,7 @@ export const ForgotPasswordPage: React.FC = () => {
         {!isSent ? (
           <form onSubmit={handleSendLink} className="space-y-5 text-xs">
             <div className="space-y-1.5">
-              <label className="block text-black font-semibold mb-1">
+              <label className="block text-[#111827] font-semibold mb-1">
                 Email Address
               </label>
               <div className="relative">
@@ -122,7 +122,7 @@ export const ForgotPasswordPage: React.FC = () => {
                     }
                   }}
                   placeholder="yourname@kgkite.ac.in"
-                  className="w-full pl-10 pr-4 py-2.5 rounded-2xl glass-input text-black text-xs font-medium"
+                  className="w-full pl-10 pr-4 py-2.5 rounded-2xl glass-input text-[#111827] text-xs font-medium"
                   required
                   disabled={isLoading}
                   autoFocus
@@ -169,7 +169,7 @@ export const ForgotPasswordPage: React.FC = () => {
               <button
                 onClick={handleSendLink}
                 disabled={isLoading}
-                className="w-full py-3 rounded-2xl bg-white border border-[#E5E7EB] hover:border-slate-500 disabled:border-[#E5E7EB] disabled:text-slate-600 text-black font-bold text-xs flex items-center justify-center gap-2 transition-all"
+                className="w-full py-3 rounded-2xl bg-white border border-[#E5E7EB] hover:border-slate-500 disabled:border-[#E5E7EB] disabled:text-slate-600 text-[#111827] font-bold text-xs flex items-center justify-center gap-2 transition-colors"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`}
@@ -182,7 +182,7 @@ export const ForgotPasswordPage: React.FC = () => {
 
         <button
           onClick={() => navigate("/")}
-          className="w-full py-3 rounded-2xl bg-[#E6F0FF] border border-[#E5E7EB] hover:bg-[#E6F0FF] text-black hover:text-black font-bold text-xs flex items-center justify-center gap-2 transition-all"
+          className="w-full py-3 rounded-2xl bg-[#E6F0FF] border border-[#E5E7EB] hover:bg-[#E6F0FF] text-[#111827] hover:text-[#111827] font-bold text-xs flex items-center justify-center gap-2 transition-colors"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Back to Login</span>

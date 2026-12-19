@@ -822,7 +822,7 @@ export const EmailSendingPage: React.FC = () => {
             <CheckCircle2 className="w-8 h-8 text-emerald-600" />
           </div>
           <div className="space-y-2">
-            <h2 className="text-2xl font-black text-black">Email Sent Successfully</h2>
+            <h2 className="text-2xl font-semibold text-[#111827]">Email Sent Successfully</h2>
             <p className="text-xs text-gray-500">
               The {reportType.toLowerCase()} has been emailed to {to.join(", ")}.
             </p>
@@ -831,32 +831,32 @@ export const EmailSendingPage: React.FC = () => {
           <div className="bg-slate-50 rounded-2xl p-4 text-left text-xs space-y-2 border border-[#E5E7EB]">
             <div className="flex justify-between items-center">
               <span className="text-gray-500 font-semibold">Sender Profile</span>
-              <span className="text-black font-bold">eihubsoi@gmail.com</span>
+              <span className="text-[#111827] font-bold">eihubsoi@gmail.com</span>
             </div>
             <div className="flex justify-between items-center">
               <span className="text-gray-500 font-semibold">Subject</span>
-              <span className="text-black font-bold truncate max-w-[250px]">{subject}</span>
+              <span className="text-[#111827] font-bold truncate max-w-[250px]">{subject}</span>
             </div>
             <div className="flex justify-between items-center">
               <span className="text-gray-500 font-semibold">Date Range</span>
-              <span className="text-black font-bold">{dateRangeText}</span>
+              <span className="text-[#111827] font-bold">{dateRangeText}</span>
             </div>
             <div className="flex justify-between items-center">
               <span className="text-gray-500 font-semibold">Attachments Sent</span>
-              <span className="text-black font-bold">{attachments.length} files</span>
+              <span className="text-[#111827] font-bold">{attachments.length} files</span>
             </div>
           </div>
 
           <div className="flex gap-3 justify-center">
             <button
               onClick={() => setIsSuccess(false)}
-              className="px-6 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs transition-all"
+              className="px-6 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs transition-colors"
             >
               Compose Another
             </button>
             <button
               onClick={() => navigate(-1)}
-              className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-all"
+              className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-colors"
             >
               Return to Reports
             </button>
@@ -871,7 +871,7 @@ export const EmailSendingPage: React.FC = () => {
       {/* Back button */}
       <button
         onClick={() => navigate(-1)}
-        className="flex items-center gap-1.5 text-xs text-blue-600 hover:text-blue-700 font-bold transition-all focus:outline-none"
+        className="flex items-center gap-1.5 text-xs text-blue-600 hover:text-blue-700 font-bold transition-colors focus:outline-none"
       >
         <ArrowLeft className="w-4 h-4" /> Back to Reports
       </button>
@@ -882,7 +882,7 @@ export const EmailSendingPage: React.FC = () => {
           <Send className="w-5 h-5 text-blue-600" />
         </div>
         <div>
-          <h1 className="text-xl font-extrabold text-black tracking-tight">
+          <h1 className="text-xl font-semibold text-[#111827] tracking-tight">
             Email Sending
           </h1>
           <p className="text-xs text-gray-700 mt-0.5">
@@ -899,21 +899,21 @@ export const EmailSendingPage: React.FC = () => {
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
           <div>
             <p className="text-gray-500">Report Type</p>
-            <p className="font-bold text-black">{reportType}</p>
+            <p className="font-bold text-[#111827]">{reportType}</p>
           </div>
           <div>
             <p className="text-gray-500">Date Range</p>
-            <p className="font-bold text-black">{dateRangeText}</p>
+            <p className="font-bold text-[#111827]">{dateRangeText}</p>
           </div>
           <div>
             <p className="text-gray-500">Generated On</p>
-            <p className="font-bold text-black">
+            <p className="font-bold text-[#111827]">
               {loadingData ? "Loading..." : new Date().toLocaleString()}
             </p>
           </div>
           <div>
             <p className="text-gray-500">Summary Statistics</p>
-            <p className="font-bold text-black">
+            <p className="font-bold text-[#111827]">
               {loadingData ? (
                 "Loading..."
               ) : reportType === "Inventory Report" ? (
@@ -992,7 +992,7 @@ export const EmailSendingPage: React.FC = () => {
                   handleAddEmail("to", toInput, setToInput, setToError, to, setTo)
                 }
                 placeholder={to.length === 0 ? "Enter recipient email(s)..." : ""}
-                className="flex-1 min-w-[150px] bg-transparent outline-none text-xs text-black placeholder:text-gray-400"
+                className="flex-1 min-w-[150px] bg-transparent outline-none text-xs text-[#111827] placeholder:text-gray-400"
               />
             </div>
             {toError && (
@@ -1045,7 +1045,7 @@ export const EmailSendingPage: React.FC = () => {
                   handleAddEmail("cc", ccInput, setCcInput, setCcError, cc, setCc)
                 }
                 placeholder={cc.length === 0 ? "Enter CC email(s)..." : ""}
-                className="flex-1 min-w-[150px] bg-transparent outline-none text-xs text-black placeholder:text-gray-400"
+                className="flex-1 min-w-[150px] bg-transparent outline-none text-xs text-[#111827] placeholder:text-gray-400"
               />
             </div>
             {ccError && (
@@ -1098,7 +1098,7 @@ export const EmailSendingPage: React.FC = () => {
                   handleAddEmail("bcc", bccInput, setBccInput, setBccError, bcc, setBcc)
                 }
                 placeholder={bcc.length === 0 ? "Enter BCC email(s)..." : ""}
-                className="flex-1 min-w-[150px] bg-transparent outline-none text-xs text-black placeholder:text-gray-400"
+                className="flex-1 min-w-[150px] bg-transparent outline-none text-xs text-[#111827] placeholder:text-gray-400"
               />
             </div>
             {bccError && (
@@ -1120,7 +1120,7 @@ export const EmailSendingPage: React.FC = () => {
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
               required
-              className="w-full p-2.5 rounded-xl bg-slate-50 border border-[#E5E7EB] focus:border-blue-500 text-xs text-black focus:outline-none transition-colors font-semibold"
+              className="w-full p-2.5 rounded-xl bg-slate-50 border border-[#E5E7EB] focus:border-blue-500 text-xs text-[#111827] focus:outline-none transition-colors font-semibold"
               placeholder="Report subject..."
             />
           </div>
@@ -1137,7 +1137,7 @@ export const EmailSendingPage: React.FC = () => {
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               required
-              className="w-full p-3 rounded-xl bg-slate-50 border border-[#E5E7EB] focus:border-blue-500 text-xs text-black focus:outline-none transition-colors resize-none font-medium leading-relaxed"
+              className="w-full p-3 rounded-xl bg-slate-50 border border-[#E5E7EB] focus:border-blue-500 text-xs text-[#111827] focus:outline-none transition-colors resize-none font-medium leading-relaxed"
               placeholder="Email body content..."
             />
           </div>
@@ -1167,7 +1167,7 @@ export const EmailSendingPage: React.FC = () => {
                           {getAttachmentIcon(att.type)}
                         </div>
                         <div className="overflow-hidden">
-                          <p className="font-extrabold text-black truncate text-xs">
+                          <p className="font-semibold text-[#111827] truncate text-xs">
                             {att.name}
                           </p>
                           <p className="text-[10px] text-gray-500 mt-0.5">
@@ -1176,7 +1176,7 @@ export const EmailSendingPage: React.FC = () => {
                         </div>
                       </div>
                       
-                      <div className="flex gap-4 text-xs font-extrabold border-t border-slate-100 pt-2.5">
+                      <div className="flex gap-4 text-xs font-semibold border-t border-slate-100 pt-2.5">
                         <button
                           type="button"
                           onClick={() => handlePreviewClick(att)}
@@ -1214,7 +1214,7 @@ export const EmailSendingPage: React.FC = () => {
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
-              className={`p-6 rounded-2xl border-2 border-dashed text-center transition-all cursor-pointer ${
+              className={`p-6 rounded-2xl border-2 border-dashed text-center transition-colors cursor-pointer ${
                 dragOver
                   ? "border-blue-500 bg-blue-50/50"
                   : "border-[#E5E7EB] hover:border-blue-400 bg-slate-50"
@@ -1229,7 +1229,7 @@ export const EmailSendingPage: React.FC = () => {
                 onChange={handleFileChange}
               />
               <Upload className="w-6 h-6 text-blue-500 mx-auto mb-2" />
-              <p className="text-xs font-bold text-black">
+              <p className="text-xs font-bold text-[#111827]">
                 Drag and drop files here or click to browse
               </p>
               <p className="text-[10px] text-gray-500 mt-1">
@@ -1252,7 +1252,7 @@ export const EmailSendingPage: React.FC = () => {
           <button
             type="submit"
             disabled={isSending || preparingFiles}
-            className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white font-bold text-xs transition-all shadow-sm"
+            className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white font-bold text-xs transition-colors shadow-sm"
           >
             {isSending ? (
               <>
@@ -1275,7 +1275,7 @@ export const EmailSendingPage: React.FC = () => {
             {/* Modal Header */}
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-4 mb-6">
               <div>
-                <h3 className="text-lg font-black text-black truncate max-w-[280px] md:max-w-lg">{previewContent.name}</h3>
+                <h3 className="text-lg font-semibold text-[#111827] truncate max-w-[280px] md:max-w-lg">{previewContent.name}</h3>
                 <p className="text-xs text-gray-500 font-semibold mt-0.5">File Preview</p>
               </div>
               <button
@@ -1314,7 +1314,7 @@ export const EmailSendingPage: React.FC = () => {
 
               {previewContent.type === "csv" && (
                 <div className="overflow-auto max-h-[60vh] border border-slate-200 rounded-2xl">
-                  <table className="w-full border-collapse text-left text-xs bg-white text-black">
+                  <table className="w-full border-collapse text-left text-xs bg-white text-[#111827]">
                     <thead className="bg-slate-100 font-bold sticky top-0">
                       <tr>
                         {previewContent.headers?.map((h, idx) => (
@@ -1343,7 +1343,7 @@ export const EmailSendingPage: React.FC = () => {
                       navigator.clipboard.writeText(previewContent.text || "");
                       toast.success("Content copied to clipboard!");
                     }}
-                    className="absolute top-3 right-3 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition-all shadow"
+                    className="absolute top-3 right-3 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold transition-colors shadow"
                   >
                     Copy Text
                   </button>
@@ -1356,7 +1356,7 @@ export const EmailSendingPage: React.FC = () => {
               {previewContent.type === "unsupported" && (
                 <div className="flex flex-col items-center justify-center p-12 text-center bg-slate-50 rounded-2xl border border-dashed border-slate-200">
                   <AlertCircle className="w-12 h-12 text-amber-500 mb-4" />
-                  <h4 className="font-extrabold text-black text-sm">{previewContent.error}</h4>
+                  <h4 className="font-semibold text-[#111827] text-sm">{previewContent.error}</h4>
                   <p className="text-xs text-gray-500 mt-1">Preview is not supported for this specific file format.</p>
                 </div>
               )}
@@ -1372,7 +1372,7 @@ export const EmailSendingPage: React.FC = () => {
                   }
                   setPreviewContent(null);
                 }}
-                className="px-6 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs transition-all"
+                className="px-6 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs transition-colors"
               >
                 Close
               </button>
