@@ -228,6 +228,59 @@ assert.ok(xlsxRes.blob && xlsxRes.blob.size > 3000, "Generated Enterprise Excel 
 // 4. Verify Download Component List button & single-sheet current component snapshot export
 assert.ok(reportsSrc.includes("Download Component List"), "Download Component List button must exist");
 assert.ok(reportsSrc.includes('fetchAllPaginated("/api/components")'), "Download Component List must fetch live /api/components");
+
+// 5. Verify large-dataset multi-page PDF pagination (65+ components, 65+ requests/returns)
+const manyComponents = Array.from({ length: 65 }, (_, i) => ({
+  id: `comp_pg_${i + 1}`,
+  sku: `SKU-${String(i + 1).padStart(3, "0")}`,
+  name: `Test Microcontroller Module #${i + 1}`,
+  category: i % 2 === 0 ? "Microcontrollers" : "Sensors",
+  total_stock: 20,
+  available_stock: 15,
+  borrowed_stock: 5,
+  location: `Lab A, Shelf ${(i % 5) + 1}`,
+  cabinet: "Lab A",
+  shelf: `Shelf ${(i % 5) + 1}`,
+  unit_cost: 250,
+}));
+const manyRequests = Array.from({ length: 65 }, (_, i) => ({
+  id: `req_pg_${i + 1}`,
+  request_code: `REQ-${7000 + i}`,
+  student_id: `stu_${i + 1}`,
+  student_name: `Student ${i + 1}`,
+  student_register_no: `24CS${String(i + 1).padStart(3, "0")}`,
+  student_department: "CSE",
+  component_id: `comp_pg_${(i % 65) + 1}`,
+  component_name: `Test Microcontroller Module #${(i % 65) + 1}`,
+  component_sku: `SKU-${String((i % 65) + 1).padStart(3, "0")}`,
+  component_category: "Microcontrollers",
+  quantity: 2,
+  status: i % 3 === 0 ? "returned" : "approved",
+  purpose: `Project Purpose: IoT Sensor Node #${i + 1}\nTo Date: 2026-12-30`,
+  requested_at: "2026-12-10T10:00:00Z",
+  approved_at: "2026-12-10T11:00:00Z",
+  approved_by_name: "Dr. Meena",
+  returned_at: i % 3 === 0 ? "2026-12-15T12:00:00Z" : null,
+  return_reviewed_by_name: i % 3 === 0 ? "Admin User" : "",
+  return_condition: i % 3 === 0 ? "Good Working Condition" : "",
+  created_at: "2026-12-10T10:00:00Z",
+}));
+const largePdf = generateEnterpriseReportPdf(
+  "Complete Inventory & Transaction Report",
+  manyComponents,
+  manyRequests,
+  { totalComponents: 1300, availableStock: 975, borrowedStock: 325, activeUsers: 100, totalStudents: 80, totalFaculty: 20, pendingRequests: 0, approvedRequests: 65 },
+  "admin",
+  false,
+  "All Time (First to Latest)",
+  { generatedBy: "Admin User (admin)", filtersSummary: "None", filename: "large-test.pdf" },
+);
+const totalLargePages = largePdf.getNumberOfPages();
+assert.ok(totalLargePages >= 10, `Expected multi-page PDF (>= 10 pages) for 65+ records across sections, got ${totalLargePages}`);
+const page1Text = JSON.stringify(largePdf.internal.pages[1] || []);
+const lastPageText = JSON.stringify(largePdf.internal.pages[totalLargePages] || []);
+assert.ok(page1Text.includes(`Page 1 of ${totalLargePages}`), "Page 1 footer must show Page 1 of total");
+assert.ok(lastPageText.includes(`Page ${totalLargePages} of ${totalLargePages}`), "Last page footer must show Page N of total");
 assert.ok(reportsSrc.includes("exportLaboratoryComponentListExcel"), "Download Component List must use exportLaboratoryComponentListExcel");
 
 const compListRes = exportLaboratoryComponentListExcel(components, { download: false });

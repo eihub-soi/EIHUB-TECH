@@ -5,6 +5,8 @@ import { BorrowRequest, ComponentItem, Profile } from "../../types";
 import { formatDateOnly, parseUTCDate } from "../../utils/timestamp";
 import { extractDueDate, parsePurpose } from "../../utils/purposeParser";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { usePagination } from "../../hooks/usePagination";
+import { PaginationBar } from "../../components/common/PaginationBar";
 import {
   AlertTriangle,
   Boxes,
@@ -257,6 +259,16 @@ export const OutstandingComponents: React.FC = () => {
     });
   }, [outstandingRows, filter, searchQuery]);
 
+  const {
+    currentPage,
+    totalPages,
+    totalItems,
+    pageSize,
+    pageItems: pagedRows,
+    goPrev,
+    goNext,
+  } = usePagination(filteredRows, [filter, searchQuery]);
+
   const renderStatusBadge = (row: OutstandingLineRow) => {
     if (row.isOverdue) {
       return (
@@ -399,7 +411,7 @@ export const OutstandingComponents: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#111827]/8 text-xs">
-                {filteredRows.map((row) => (
+                {pagedRows.map((row) => (
                   <tr key={row.rowKey} className="hover:bg-[#F9FAFB] transition-colors">
                     <td className="py-3 px-3">
                       <div className="flex items-center gap-2.5">
@@ -486,6 +498,15 @@ export const OutstandingComponents: React.FC = () => {
                 ))}
               </tbody>
             </table>
+            <PaginationBar
+              currentPage={currentPage}
+              totalPages={totalPages}
+              totalItems={totalItems}
+              pageSize={pageSize}
+              onPrev={goPrev}
+              onNext={goNext}
+              itemLabel="outstanding items"
+            />
           </div>
         )}
       </div>

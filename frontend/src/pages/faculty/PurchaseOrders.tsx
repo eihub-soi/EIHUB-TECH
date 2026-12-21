@@ -5,8 +5,10 @@ import { useAuth } from "../../contexts/AuthContext";
 import { formatDateOnly, parseUTCDate } from "../../utils/timestamp";
 import { PurchaseOrder, ComponentCategory } from "../../types";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
+import { PaginationBar } from "../../components/common/PaginationBar";
 import { toast } from "sonner";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { usePagination } from "../../hooks/usePagination";
 import {
   ShoppingBag,
   Plus,
@@ -215,6 +217,16 @@ export const PurchaseOrders: React.FC = () => {
       );
     });
   }, [groupedPurchases, searchQuery, statusFilter]);
+
+  const {
+    currentPage,
+    totalPages,
+    totalItems,
+    pageSize,
+    pageItems: pagedGroups,
+    goPrev,
+    goNext,
+  } = usePagination(filteredGroups, [searchQuery, statusFilter]);
 
   const statusCounts = useMemo(
     () => ({
@@ -558,7 +570,7 @@ export const PurchaseOrders: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredGroups.map((group) => (
+                pagedGroups.map((group) => (
                   <tr
                     key={group.groupKey}
                     className="hover:bg-[#F9FAFB] transition-colors"
@@ -645,6 +657,15 @@ export const PurchaseOrders: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          pageSize={pageSize}
+          onPrev={goPrev}
+          onNext={goNext}
+          itemLabel="purchase orders"
+        />
       </div>
 
       {/* Create Purchase Order Modal */}

@@ -1310,14 +1310,20 @@ export async function handleWorkflowRoute(
     const scope = isFacultyOrAdmin
       ? `return-requests:all:${statusFilter || "all"}`
       : `return-requests:stu:${user.id}:${statusFilter || "all"}`;
-    const { limit, cursor } = await parseTimestampPagination(
-      reqUrl,
-      tenantCtx.tenantId,
-      scope,
-      env,
-      200,
-      500,
-    );
+    const pageParam = Number(reqUrl.searchParams.get("page"));
+    const usePagePagination = Number.isInteger(pageParam) && pageParam >= 1;
+    const rawPageLimit = Number(reqUrl.searchParams.get("limit"));
+    const pageLimit = Number.isInteger(rawPageLimit) && rawPageLimit >= 1 && rawPageLimit <= 100 ? rawPageLimit : 10;
+    const { limit, cursor } = usePagePagination
+      ? { limit: pageLimit, cursor: null }
+      : await parseTimestampPagination(
+          reqUrl,
+          tenantCtx.tenantId,
+          scope,
+          env,
+          200,
+          500,
+        );
     const whereParts: string[] = [isFacultyOrAdmin ? "tenant_id = ?" : "tenant_id = ? AND student_id = ?"];
     const baseParams: unknown[] = isFacultyOrAdmin ? [tenantCtx.tenantId] : [tenantCtx.tenantId, user.id];
     if (statusFilter === "completed") {
@@ -1331,12 +1337,23 @@ export async function handleWorkflowRoute(
       whereParts.push("(COALESCE(submitted_at, ''), id) < (?, ?)");
       baseParams.push(cursor.ts, cursor.id);
     }
-    const fetched = await tdb.all<Record<string, unknown>>(
-      `SELECT * FROM return_requests WHERE ${whereParts.join(" AND ")} ORDER BY submitted_at DESC, id DESC LIMIT ?`,
-      [...baseParams, limit + 1],
-    ).catch(() => []);
-    const hasMore = fetched.length > limit;
-    const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
+    const offset = usePagePagination ? (pageParam - 1) * pageLimit : 0;
+    const [countRow, fetched] = await Promise.all([
+      usePagePagination
+        ? tdb.first<{ total: number }>(
+            `SELECT COUNT(*) AS total FROM return_requests WHERE ${whereParts.join(" AND ")}`,
+            baseParams,
+          ).catch(() => null)
+        : Promise.resolve(null),
+      tdb.all<Record<string, unknown>>(
+        `SELECT * FROM return_requests WHERE ${whereParts.join(" AND ")} ORDER BY submitted_at DESC, id DESC LIMIT ?${usePagePagination ? " OFFSET ?" : ""}`,
+        usePagePagination ? [...baseParams, pageLimit, offset] : [...baseParams, limit + 1],
+      ).catch(() => []),
+    ]);
+    const total = usePagePagination ? Number(countRow?.total ?? fetched.length) : undefined;
+    const totalPages = usePagePagination && total !== undefined ? Math.max(1, Math.ceil(total / pageLimit)) : undefined;
+    const hasMore = usePagePagination ? pageParam < (totalPages ?? 1) : fetched.length > limit;
+    const pageRows = usePagePagination ? fetched : hasMore ? fetched.slice(0, limit) : fetched;
     const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
     const nextCursor =
       hasMore && lastRow
@@ -1527,7 +1544,18 @@ export async function handleWorkflowRoute(
         return_remarks: rr.faculty_remarks ?? "",
       };
     });
-    return json({ items: enriched, next_cursor: nextCursor, nextCursor, has_more: hasMore, hasMore, limit }, 200);
+    return json(
+      {
+        items: enriched,
+        next_cursor: nextCursor,
+        nextCursor,
+        has_more: hasMore,
+        hasMore,
+        limit,
+        ...(usePagePagination ? { page: pageParam, total, total_pages: totalPages } : {}),
+      },
+      200,
+    );
   }
 
   const approvePartialReturnById = async (

@@ -10,7 +10,9 @@ import {
 } from "../../utils/purposeParser";
 import { formatDateOnly, formatTimestamp, parseUTCDate } from "../../utils/timestamp";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { PaginationBar } from "./PaginationBar";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { usePagination } from "../../hooks/usePagination";
 import { toast } from "sonner";
 import {
   AlertCircle,
@@ -129,6 +131,16 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
       .catch(() => {
         // Fallback to detailReq fields already present
       });
+
+  const {
+    currentPage,
+    totalPages,
+    totalItems,
+    pageSize,
+    pageItems: pagedReturnItems,
+    goPrev,
+    goNext,
+  } = usePagination(filteredItems, [statusFilter, q]);
     return () => {
       active = false;
     };
@@ -141,6 +153,16 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
     const unsubscribe = mockEngine.subscribe(() => {
       setRequests(mockEngine.getRequests());
     });
+
+  const {
+    currentPage,
+    totalPages,
+    totalItems,
+    pageSize,
+    pageItems: pagedReturnItems,
+    goPrev,
+    goNext,
+  } = usePagination(filteredItems, [statusFilter, q]);
     const onFocus = () => {
       refreshFromServer();
     };
@@ -214,6 +236,16 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
       Boolean(req.return_items?.some((ri) => (ri.component_name || "").toLowerCase().includes(q)))
     );
   });
+
+  const {
+    currentPage,
+    totalPages,
+    totalItems,
+    pageSize,
+    pageItems: pagedReturnItems,
+    goPrev,
+    goNext,
+  } = usePagination(filteredItems, [statusFilter, q]);
 
   const handleConfirmReviewAction = async (inputRemarks?: string) => {
     if (!reviewAction) return;
@@ -305,6 +337,16 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
           restock: shouldRestock,
           condition: inspectionCondition,
         });
+
+  const {
+    currentPage,
+    totalPages,
+    totalItems,
+    pageSize,
+    pageItems: pagedReturnItems,
+    goPrev,
+    goNext,
+  } = usePagination(filteredItems, [statusFilter, q]);
         await refreshFromServer();
       } else {
         await mockEngine.processReturnComponent(
@@ -497,7 +539,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                   </td>
                 </tr>
               ) : (
-                filteredItems.map(({ req, returnStatus }) => (
+                pagedReturnItems.map(({ req, returnStatus }) => (
                   <tr key={req.id} className="hover:bg-[#F6F7F9]/70 transition-colors align-top">
                     <td className="py-3.5 px-4 whitespace-nowrap">
                       <span className="font-mono font-semibold text-[#0B1F4A] tabular-nums block">
@@ -672,6 +714,15 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          pageSize={pageSize}
+          onPrev={goPrev}
+          onNext={goNext}
+          itemLabel="return requests"
+        />
       </div>
 
       {/* View Return Details Modal */}

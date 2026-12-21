@@ -10,6 +10,8 @@ import {
 } from "../../utils/timestamp";
 import { BorrowRequest, RequestStatus } from "../../types";
 import { RequestDetailsModal } from "../../components/common/RequestDetailsModal";
+import { PaginationBar } from "../../components/common/PaginationBar";
+import { usePagination } from "../../hooks/usePagination";
 import { generateStudentReceiptPdf } from "../../utils/pdfGenerator";
 import { toast } from "sonner";
 import {
@@ -159,6 +161,16 @@ export const MyRequests: React.FC = () => {
       .toLowerCase();
     return haystack.includes(q);
   });
+
+  const {
+    currentPage,
+    totalPages,
+    totalItems,
+    pageSize,
+    pageItems: pagedRequests,
+    goPrev,
+    goNext,
+  } = usePagination(filteredRequests, [statusFilter, q, isHistoryPage]);
 
   const details = selectedReq ? parsePurpose(selectedReq.purpose) : null;
 
@@ -357,7 +369,7 @@ export const MyRequests: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                filteredRequests.map((req) => {
+                pagedRequests.map((req) => {
                   const rowDetails = parsePurpose(req.purpose);
                   return (
                     <tr
@@ -435,6 +447,15 @@ export const MyRequests: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          pageSize={pageSize}
+          onPrev={goPrev}
+          onNext={goNext}
+          itemLabel={isHistoryPage ? "history records" : "requests"}
+        />
       </div>
 
       {/* Request Details Timeline Modal */}

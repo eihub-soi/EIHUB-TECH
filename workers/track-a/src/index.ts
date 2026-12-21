@@ -553,6 +553,50 @@ function sanitizeImageUrl(val: unknown): string {
       // Components
       if (path === "/api/components" && request.method === "GET") {
         const search = (url.searchParams.get("search") || "").trim();
+        const category = (url.searchParams.get("category") || "").trim();
+        const pageParam = Number(url.searchParams.get("page"));
+        if (Number.isInteger(pageParam) && pageParam >= 1) {
+          const rawLimit = Number(url.searchParams.get("limit"));
+          const pageLimit = Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 100 ? rawLimit : 10;
+          const offset = (pageParam - 1) * pageLimit;
+          const whereParts = ["tenant_id = ?"];
+          const params: unknown[] = [tenantCtx.tenantId];
+          if (search) {
+            whereParts.push("(LOWER(name) LIKE ? OR LOWER(category) LIKE ?)");
+            params.push(`%${search.toLowerCase()}%`, `%${search.toLowerCase()}%`);
+          }
+          if (category && category.toLowerCase() !== "all") {
+            whereParts.push("LOWER(category) = ?");
+            params.push(category.toLowerCase());
+          }
+          const [countRow, pageRows, outstandingMap] = await Promise.all([
+            tdb.first<{ total: number }>(
+              `SELECT COUNT(*) AS total FROM components WHERE ${whereParts.join(" AND ")}`,
+              params,
+            ),
+            tdb.all<Record<string, unknown>>(
+              `SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at FROM components WHERE ${whereParts.join(" AND ")} ORDER BY name ASC, id ASC LIMIT ? OFFSET ?`,
+              [...params, pageLimit, offset],
+            ),
+            computeTenantOutstandingByComponent(tdb, tenantCtx.tenantId),
+          ]);
+          const total = Number(countRow?.total ?? pageRows.length);
+          const totalPages = Math.max(1, Math.ceil(total / pageLimit));
+          return jsonResponse(
+            {
+              items: pageRows.map((r) => formatComponentRow(r, outstandingMap)),
+              page: pageParam,
+              limit: pageLimit,
+              total,
+              total_pages: totalPages,
+              has_more: pageParam < totalPages,
+              hasMore: pageParam < totalPages,
+            },
+            200,
+            cors,
+          );
+        }
+
         const hasPaginationParam = url.searchParams.has("limit") || url.searchParams.has("cursor");
         if (hasPaginationParam) {
           const { limit, cursor } = await parseTimestampPagination(
@@ -814,6 +858,45 @@ function sanitizeImageUrl(val: unknown): string {
         enrichRequestRowsForTenant(env.DB, tdb, tenantCtx.tenantId, rows);
 
       if (path === "/api/requests" && request.method === "GET") {
+        const pageParam = Number(url.searchParams.get("page"));
+        if (Number.isInteger(pageParam) && pageParam >= 1) {
+          const rawLimit = Number(url.searchParams.get("limit"));
+          const pageLimit = Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 100 ? rawLimit : 10;
+          const offset = (pageParam - 1) * pageLimit;
+          const statusParam = (url.searchParams.get("status") || "").trim().toLowerCase();
+          const whereParts: string[] = [isFacultyOrAdmin ? "tenant_id = ?" : "tenant_id = ? AND student_id = ?"];
+          const baseParams: unknown[] = isFacultyOrAdmin ? [tenantCtx.tenantId] : [tenantCtx.tenantId, user.id];
+          if (statusParam && statusParam !== "all") {
+            whereParts.push("LOWER(COALESCE(status, 'pending')) = ?");
+            baseParams.push(statusParam);
+          }
+          const [countRow, pageRows] = await Promise.all([
+            tdb.first<{ total: number }>(
+              `SELECT COUNT(*) AS total FROM requests WHERE ${whereParts.join(" AND ")}`,
+              baseParams,
+            ),
+            tdb.all<Record<string, unknown>>(
+              `SELECT * FROM requests WHERE ${whereParts.join(" AND ")} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
+              [...baseParams, pageLimit, offset],
+            ),
+          ]);
+          const total = Number(countRow?.total ?? pageRows.length);
+          const totalPages = Math.max(1, Math.ceil(total / pageLimit));
+          return jsonResponse(
+            {
+              items: await enrichRequestRows(pageRows),
+              page: pageParam,
+              limit: pageLimit,
+              total,
+              total_pages: totalPages,
+              has_more: pageParam < totalPages,
+              hasMore: pageParam < totalPages,
+            },
+            200,
+            cors,
+          );
+        }
+
         const { limit, cursor } = await parseTimestampPagination(
           url,
           tenantCtx.tenantId,
@@ -1216,6 +1299,38 @@ function sanitizeImageUrl(val: unknown): string {
       // Purchase Orders
       if (path === "/api/purchase-orders" && request.method === "GET") {
         if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+        const pageParam = Number(url.searchParams.get("page"));
+        if (Number.isInteger(pageParam) && pageParam >= 1) {
+          const rawLimit = Number(url.searchParams.get("limit"));
+          const pageLimit = Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 100 ? rawLimit : 10;
+          const offset = (pageParam - 1) * pageLimit;
+          const [countRow, pageRows] = await Promise.all([
+            tdb.first<{ total: number }>(
+              "SELECT COUNT(*) AS total FROM purchase_orders WHERE tenant_id = ?",
+              [tenantCtx.tenantId],
+            ),
+            tdb.all<Record<string, unknown>>(
+              "SELECT * FROM purchase_orders WHERE tenant_id = ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
+              [tenantCtx.tenantId, pageLimit, offset],
+            ),
+          ]);
+          const total = Number(countRow?.total ?? pageRows.length);
+          const totalPages = Math.max(1, Math.ceil(total / pageLimit));
+          return jsonResponse(
+            {
+              items: pageRows,
+              page: pageParam,
+              limit: pageLimit,
+              total,
+              total_pages: totalPages,
+              has_more: pageParam < totalPages,
+              hasMore: pageParam < totalPages,
+            },
+            200,
+            cors,
+          );
+        }
+
         const { limit, cursor } = await parseTimestampPagination(
           url,
           tenantCtx.tenantId,
@@ -1399,6 +1514,48 @@ function sanitizeImageUrl(val: unknown): string {
       }
 
       if (path === "/api/notifications" && request.method === "GET") {
+        const pageParam = Number(url.searchParams.get("page"));
+        if (Number.isInteger(pageParam) && pageParam >= 1) {
+          const rawLimit = Number(url.searchParams.get("limit"));
+          const pageLimit = Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 100 ? rawLimit : 10;
+          const offset = (pageParam - 1) * pageLimit;
+          const unreadOnly = url.searchParams.get("unread") === "true";
+          const whereSql = unreadOnly
+            ? "tenant_id = ? AND user_id = ? AND is_read = 0"
+            : "tenant_id = ? AND user_id = ?";
+          const [countRow, pageRows] = await Promise.all([
+            tdb.first<{ total: number }>(
+              `SELECT COUNT(*) AS total FROM notifications WHERE ${whereSql}`,
+              [tenantCtx.tenantId, user.id],
+            ),
+            tdb.all<Record<string, unknown>>(
+              `SELECT * FROM notifications WHERE ${whereSql} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
+              [tenantCtx.tenantId, user.id, pageLimit, offset],
+            ),
+          ]);
+          const enrichedRows = await enrichNotificationsWithMetadata(
+            env,
+            tenantCtx.tenantId,
+            pageRows,
+            user.role,
+          );
+          const total = Number(countRow?.total ?? pageRows.length);
+          const totalPages = Math.max(1, Math.ceil(total / pageLimit));
+          return jsonResponse(
+            {
+              items: enrichedRows,
+              page: pageParam,
+              limit: pageLimit,
+              total,
+              total_pages: totalPages,
+              has_more: pageParam < totalPages,
+              hasMore: pageParam < totalPages,
+            },
+            200,
+            cors,
+          );
+        }
+
         const { limit, cursor } = await parseTimestampPagination(
           url,
           tenantCtx.tenantId,

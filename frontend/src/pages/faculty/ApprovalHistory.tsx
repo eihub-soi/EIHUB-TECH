@@ -3,6 +3,8 @@ import { mockEngine } from "../../services/mockEngine";
 import { BorrowRequest } from "../../types";
 import { RequestDetailsModal } from "../../components/common/RequestDetailsModal";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { usePagination } from "../../hooks/usePagination";
+import { PaginationBar } from "../../components/common/PaginationBar";
 import {
   formatTimestamp,
   formatDateOnly,
@@ -151,6 +153,16 @@ export const ApprovalHistory: React.FC = () => {
     const unsub = mockEngine.subscribe(() => {
       setRequests(mockEngine.getRequests());
     });
+
+  const {
+    currentPage,
+    totalPages,
+    totalItems,
+    pageSize,
+    pageItems: pagedHistory,
+    goPrev,
+    goNext,
+  } = usePagination(historyRequests, [searchQuery, selectedStatus, selectedGuide]);
     return unsub;
   }, []);
   const [searchQuery, setSearchQuery] = useState("");
@@ -225,6 +237,16 @@ export const ApprovalHistory: React.FC = () => {
 
     return true;
   });
+
+  const {
+    currentPage,
+    totalPages,
+    totalItems,
+    pageSize,
+    pageItems: pagedHistory,
+    goPrev,
+    goNext,
+  } = usePagination(historyRequests, [searchQuery, selectedStatus, selectedGuide]);
 
   const details = selectedReq ? parsePurpose(selectedReq.purpose) : null;
 
@@ -356,7 +378,7 @@ export const ApprovalHistory: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                historyRequests.map((req) => {
+                pagedHistory.map((req) => {
                   const rowDetails = parsePurpose(req.purpose);
                   const effectiveStatus = getEffectiveStatus(req);
                   return (
@@ -445,6 +467,15 @@ export const ApprovalHistory: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          pageSize={pageSize}
+          onPrev={goPrev}
+          onNext={goNext}
+          itemLabel="history records"
+        />
       </div>
 
       {/* Request Details Timeline Modal */}

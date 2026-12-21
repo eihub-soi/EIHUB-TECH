@@ -21,6 +21,8 @@ import {
 } from "../../services/adminProfilesCache";
 import { normalizeListResponse } from "../../utils/apiResponse";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { usePagination } from "../../hooks/usePagination";
+import { PaginationBar } from "../../components/common/PaginationBar";
 import {
   firebaseConfig,
   isFirebaseConfigured,
@@ -245,6 +247,16 @@ export const UserManagement: React.FC = () => {
       ),
     [profiles, roleFilter, batchFilter, statusFilter, searchQuery],
   );
+
+  const {
+    currentPage,
+    totalPages,
+    totalItems,
+    pageSize,
+    pageItems: pagedUsers,
+    goPrev,
+    goNext,
+  } = usePagination(filteredUsers, [roleFilter, batchFilter, statusFilter, searchQuery]);
 
   const handleOpenAdd = () => {
     setEditingUser(null);
@@ -719,7 +731,13 @@ export const UserManagement: React.FC = () => {
                     Loading user records...
                   </td>
                 </tr>
-              ) : filteredUsers.map((u) => (
+              ) : filteredUsers.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-8 px-6 text-center text-gray-600">
+                    No matching users found.
+                  </td>
+                </tr>
+              ) : pagedUsers.map((u) => (
                 <tr key={u.id} className="hover:bg-white transition-colors">
                   <td className="py-4 px-6">
                     <div className="flex items-center gap-3">
@@ -789,6 +807,15 @@ export const UserManagement: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          pageSize={pageSize}
+          onPrev={goPrev}
+          onNext={goNext}
+          itemLabel="users"
+        />
       </div>
 
       {/* Add / Edit User Modal */}

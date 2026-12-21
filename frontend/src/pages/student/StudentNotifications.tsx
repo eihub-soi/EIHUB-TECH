@@ -4,6 +4,8 @@ import { mockEngine } from "../../services/mockEngine";
 import { useAuth } from "../../contexts/AuthContext";
 import { formatTimestamp, parseUTCDate } from "../../utils/timestamp";
 import { NotificationItem } from "../../types";
+import { PaginationBar } from "../../components/common/PaginationBar";
+import { usePagination } from "../../hooks/usePagination";
 import {
   fetchNotificationPreferences,
   getActivePushSubscription,
@@ -81,6 +83,16 @@ export const StudentNotifications: React.FC = () => {
   );
 
   const filteredNotifs = sortedNotifs.filter((n) => filter === "All" || !n.is_read);
+
+  const {
+    currentPage,
+    totalPages,
+    totalItems,
+    pageSize,
+    pageItems: pagedNotifs,
+    goPrev,
+    goNext,
+  } = usePagination(filteredNotifs, [filter, user?.id]);
 
   const handleMarkAsRead = async (id: string) => {
     if (isUpdating) return;
@@ -305,7 +317,8 @@ export const StudentNotifications: React.FC = () => {
             <p className="text-xs text-[#4B5565]">You are all caught up.</p>
           </div>
         ) : (
-          filteredNotifs.map((n) => (
+          <>
+          {pagedNotifs.map((n) => (
             <div
               key={n.id}
               onClick={() => handleOpenNotification(n)}
@@ -367,7 +380,19 @@ export const StudentNotifications: React.FC = () => {
                 </button>
               )}
             </div>
-          ))
+          ))}
+          <div className="rounded-xl bg-white border border-[#111827]/8 shadow-card overflow-hidden">
+            <PaginationBar
+              currentPage={currentPage}
+              totalPages={totalPages}
+              totalItems={totalItems}
+              pageSize={pageSize}
+              onPrev={goPrev}
+              onNext={goNext}
+              itemLabel="notifications"
+            />
+          </div>
+          </>
         )}
       </div>
     </div>

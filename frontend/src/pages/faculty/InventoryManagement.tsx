@@ -4,6 +4,8 @@ import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { useAuth } from "../../contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { usePagination } from "../../hooks/usePagination";
+import { PaginationBar } from "../../components/common/PaginationBar";
 import { ComponentItem, ComponentCategory } from "../../types";
 import { toast } from "sonner";
 import {
@@ -77,6 +79,16 @@ export const InventoryManagement: React.FC = () => {
       c.cabinet.toLowerCase().includes(searchQuery.toLowerCase());
     return matchesCategory && matchesLocation && matchesSearch;
   });
+
+  const {
+    currentPage,
+    totalPages,
+    totalItems,
+    pageSize,
+    pageItems: pagedComponents,
+    goPrev,
+    goNext,
+  } = usePagination(filteredComponents, [categoryFilter, locationFilter, searchQuery]);
 
   const handleOpenAddModal = () => {
     setFormData({
@@ -276,7 +288,7 @@ export const InventoryManagement: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-              filteredComponents.map((comp) => (
+              pagedComponents.map((comp) => (
                 <tr key={comp.id} className="hover:bg-white transition-colors">
                   <td className="py-4 px-6">
                     <div className="flex items-center gap-3">
@@ -353,6 +365,15 @@ export const InventoryManagement: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          pageSize={pageSize}
+          onPrev={goPrev}
+          onNext={goNext}
+          itemLabel="components"
+        />
       </div>
 
       {/* Restock Modal */}

@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { mockEngine } from "../../services/mockEngine";
 import { useAuth } from "../../contexts/AuthContext";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { usePagination } from "../../hooks/usePagination";
+import { PaginationBar } from "../../components/common/PaginationBar";
 import { extractDueDate } from "../../utils/purposeParser";
 import { formatDateOnly } from "../../utils/timestamp";
 import { BorrowRequest, RequestItem } from "../../types";
@@ -100,6 +102,16 @@ export const ReturnPortal: React.FC = () => {
 
   useEscapeKey(() => setSelectedReq(null), !!selectedReq);
 
+  const {
+    currentPage,
+    totalPages,
+    totalItems,
+    pageSize,
+    pageItems: pagedLoans,
+    goPrev,
+    goNext,
+  } = usePagination(activeLoans, [user?.id]);
+
   const openReturnModal = (req: BorrowRequest) => {
     const returnable = getReturnableItems(req);
     const initial: Record<string, number> = {};
@@ -196,8 +208,9 @@ export const ReturnPortal: React.FC = () => {
           </p>
         </div>
       ) : (
+        <>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {activeLoans.map((req) => {
+          {pagedLoans.map((req) => {
             const returnable = getReturnableItems(req);
             const displayItems =
               req.items && req.items.length > 0
@@ -321,6 +334,18 @@ export const ReturnPortal: React.FC = () => {
             );
           })}
         </div>
+        <div className="rounded-xl bg-white border border-[#111827]/8 shadow-card overflow-hidden">
+          <PaginationBar
+            currentPage={currentPage}
+            totalPages={totalPages}
+            totalItems={totalItems}
+            pageSize={pageSize}
+            onPrev={goPrev}
+            onNext={goNext}
+            itemLabel="active loans"
+          />
+        </div>
+        </>
       )}
 
       {/* Component-wise Partial Return Modal */}

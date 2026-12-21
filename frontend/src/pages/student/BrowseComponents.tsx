@@ -4,6 +4,8 @@ import { mockEngine } from "../../services/mockEngine";
 import { useAuth } from "../../contexts/AuthContext";
 import { useCart } from "../../contexts/CartContext";
 import { ComponentItem, ComponentCategory } from "../../types";
+import { PaginationBar } from "../../components/common/PaginationBar";
+import { usePagination } from "../../hooks/usePagination";
 import { toast } from "sonner";
 import {
   Search,
@@ -97,6 +99,16 @@ export const BrowseComponents: React.FC = () => {
       (getStudentComponentDescription(comp.description) || "").toLowerCase().includes(searchQuery.trim().toLowerCase());
     return matchesCategory && matchesSearch;
   });
+
+  const {
+    currentPage,
+    totalPages,
+    totalItems: totalFilteredComponents,
+    pageSize,
+    pageItems: pagedComponents,
+    goPrev,
+    goNext,
+  } = usePagination(filteredComponents, [selectedCategory, searchQuery]);
 
   const handleAddToCart = (comp: ComponentItem) => {
     if (comp.available_stock <= 0) {
@@ -245,8 +257,9 @@ export const BrowseComponents: React.FC = () => {
           )}
         </div>
       ) : (
+      <>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        {filteredComponents.map((comp) => {
+        {pagedComponents.map((comp) => {
           const isOutOfStock = comp.available_stock <= 0;
           const cartItem = cart.find((item) => item.component.id === comp.id);
 
@@ -347,6 +360,18 @@ export const BrowseComponents: React.FC = () => {
           );
         })}
       </div>
+      <div className="rounded-xl bg-white border border-[#111827]/8 shadow-card overflow-hidden">
+        <PaginationBar
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={totalFilteredComponents}
+          pageSize={pageSize}
+          onPrev={goPrev}
+          onNext={goNext}
+          itemLabel="components"
+        />
+      </div>
+      </>
       )}
     </div>
   );

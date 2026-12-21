@@ -10,6 +10,8 @@ import {
 import { BorrowRequest } from "../../types";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { RequestDetailsModal } from "../../components/common/RequestDetailsModal";
+import { PaginationBar } from "../../components/common/PaginationBar";
+import { usePagination } from "../../hooks/usePagination";
 import { toast } from "sonner";
 import { Search, Check, X, Clock, CheckCircle2, Eye } from "lucide-react";
 
@@ -124,6 +126,16 @@ export const PendingRequests: React.FC = () => {
     mode: "single" | "bulk";
     req?: BorrowRequest;
   } | null>(null);
+
+  const {
+    currentPage,
+    totalPages,
+    totalItems,
+    pageSize,
+    pageItems: pagedPending,
+    goPrev,
+    goNext,
+  } = usePagination(pendingRequests, [searchQuery]);
 
   const handleApprove = (req: BorrowRequest) => {
     setApprovalDialog({ mode: "single", req });
@@ -264,7 +276,7 @@ export const PendingRequests: React.FC = () => {
                   </td>
                 </tr>
               ) : (
-                pendingRequests.map((req) => {
+                pagedPending.map((req) => {
                   const rowDetails = parsePurpose(req.purpose);
                   return (
                     <tr
@@ -352,6 +364,15 @@ export const PendingRequests: React.FC = () => {
             </tbody>
           </table>
         </div>
+        <PaginationBar
+          currentPage={currentPage}
+          totalPages={totalPages}
+          totalItems={totalItems}
+          pageSize={pageSize}
+          onPrev={goPrev}
+          onNext={goNext}
+          itemLabel="pending requests"
+        />
       </div>
 
       {/* Reject Modal */}

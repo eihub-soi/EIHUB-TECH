@@ -432,10 +432,12 @@ export const generateEnterpriseReportPdf = (
     return bottomStartY + bottomLines.length * 3.6 + 2;
   };
 
+  let lastHeaderBottomY = 52;
   const addOrientedPage = (orientation: "portrait" | "landscape") => {
     doc.addPage("a4", orientation);
     const pageNum = doc.getNumberOfPages();
     const headerBottomY = drawPageHeader(pageNum);
+    lastHeaderBottomY = headerBottomY;
     return { pageNum, headerBottomY };
   };
 
@@ -446,7 +448,11 @@ export const generateEnterpriseReportPdf = (
     showHead: "everyPage" as const,
     didDrawPage: (data: any) => {
       if (data.pageNumber > 1) {
-        drawPageHeader(data.pageNumber);
+        const currentDocPage =
+          typeof (doc as any).getCurrentPageInfo === "function"
+            ? (doc as any).getCurrentPageInfo().pageNumber
+            : doc.getNumberOfPages();
+        drawPageHeader(currentDocPage);
       }
     },
     styles: {
@@ -571,15 +577,14 @@ export const generateEnterpriseReportPdf = (
     const prevFinalY = (doc as any).lastAutoTable?.finalY ?? 0;
     const { pageW, pageH, contentW } = getPageMetrics();
     const isCurrentlyLandscape = pageW > pageH;
-    let headerBottomY = 52;
-    let headingY = 55;
+    let headerBottomY = lastHeaderBottomY;
+    let headingY = headerBottomY + 3;
 
     if (preferNewPage || !isCurrentlyLandscape || prevFinalY + 52 > pageH - 20) {
       const next = addOrientedPage("landscape");
       headerBottomY = next.headerBottomY;
       headingY = headerBottomY + 3;
     } else {
-      headerBottomY = 52;
       headingY = prevFinalY + 10;
     }
 
