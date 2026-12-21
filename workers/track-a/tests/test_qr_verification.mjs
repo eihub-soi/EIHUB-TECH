@@ -109,8 +109,9 @@ const compBody = await resCompById.json();
 assert.equal(compBody.type, "component");
 assert.equal(compBody.component.name, "ESP32 DevKit");
 assert.equal(compBody.component.total_stock, 10);
-assert.equal(compBody.component.available_stock, 7);
-assert.equal(compBody.component.borrowed_stock, 3);
+assert.equal(compBody.component.available_stock, 10);
+assert.equal(compBody.component.borrowed_stock, 0);
+assert.equal(compBody.component.outstanding_stock, 0);
 assert.equal(compBody.component.stock_status, "in_stock");
 
 const resCompViaReqRoute = await worker.fetch(

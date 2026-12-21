@@ -8,7 +8,7 @@ import {
 } from "../types";
 import { apiRequest, fetchAllPaginated } from "../utils/api";
 import { normalizeListResponse } from "../utils/apiResponse";
-import { calculateOutstandingStock } from "../utils/inventoryStats";
+import { calculateOutstandingStock, calculateOutstandingStockBreakdown } from "../utils/inventoryStats";
 import { auth as firebaseAuth } from "../firebase/client";
 import { generateStudentReceiptPdf } from "../utils/pdfGenerator";
 
@@ -258,44 +258,17 @@ class MockEngine {
   public getComponents(): ComponentItem[] {
     const comps = this.readStoredList<ComponentItem>(STORAGE_KEYS.COMPONENTS);
     const requests = this.getRequests();
+    const { byComponentId } = calculateOutstandingStockBreakdown(requests);
 
     return comps.map((c) => {
-      const totalStock = Number(c.total_stock ?? 0);
-      if (typeof c.available_stock === "number" && Number.isFinite(c.available_stock)) {
-        const availableStock = Math.max(0, Math.min(totalStock, c.available_stock));
-        const borrowedStock =
-          typeof c.borrowed_stock === "number" && Number.isFinite(c.borrowed_stock)
-            ? Math.max(0, c.borrowed_stock)
-            : Math.max(0, totalStock - availableStock);
-        return {
-          ...c,
-          total_stock: totalStock,
-          borrowed_stock: borrowedStock,
-          available_stock: availableStock,
-        };
-      }
-
-      const activeBorrowedQty = requests
-        .filter(
-          (r) =>
-            r.component_id === c.id &&
-            (r.status === "approved" ||
-              r.status === "overdue" ||
-              r.status === "partially-returned" ||
-              r.status === "return-pending" ||
-              r.status === "return-requested" ||
-              r.status === "return_requested" ||
-              r.status === "return-approved" ||
-              r.status === "return-rejected") &&
-            !r.returned_at,
-        )
-        .reduce((acc, r) => acc + r.quantity, 0);
-
+      const totalStock = Math.max(0, Number(c.total_stock ?? 0));
+      const outstanding = byComponentId.get(c.id) ?? 0;
+      const availableStock = Math.max(0, totalStock - outstanding);
       return {
         ...c,
         total_stock: totalStock,
-        borrowed_stock: activeBorrowedQty,
-        available_stock: Math.max(0, totalStock - activeBorrowedQty),
+        borrowed_stock: outstanding,
+        available_stock: availableStock,
       };
     });
   }
@@ -594,11 +567,19 @@ class MockEngine {
     return res;
   }
 
-  public async approvePartialReturn(returnId: string, remarks: string = ""): Promise<void> {
+  public async approvePartialReturn(
+    returnId: string,
+    remarks: string = "",
+    options?: { restock?: boolean; condition?: string },
+  ): Promise<void> {
     this.requireAuthSession();
     await apiRequest(`/api/return-requests/${returnId}/approve`, {
       method: "POST",
-      body: JSON.stringify({ remarks }),
+      body: JSON.stringify({
+        remarks,
+        restock: options?.restock,
+        condition: options?.condition,
+      }),
     });
     await this.syncWithD1(true);
     this.notify();
@@ -863,15 +844,13 @@ class MockEngine {
     const totalFaculty = profiles.filter((p) => p.role === "faculty").length;
     const totalAdmins = profiles.filter((p) => p.role === "admin").length;
 
-    const availableStock = components.reduce(
-      (acc, c) => acc + c.available_stock,
-      0,
-    );
-    const borrowedStock = components.reduce(
-      (acc, c) => acc + c.borrowed_stock,
+    const totalComponents = components.reduce(
+      (acc, c) => acc + c.total_stock,
       0,
     );
     const outstandingStock = calculateOutstandingStock(requests);
+    const availableStock = Math.max(0, totalComponents - outstandingStock);
+    const borrowedStock = outstandingStock;
     const lowStockItemsCount = components.filter(
       (c) => c.available_stock > 0 && c.available_stock <= 5,
     ).length;
@@ -913,7 +892,7 @@ class MockEngine {
       totalStudents,
       totalFaculty,
       totalAdmins,
-      totalComponents: components.reduce((acc, c) => acc + c.total_stock, 0),
+      totalComponents,
       availableStock,
       borrowedStock,
       outstandingStock,

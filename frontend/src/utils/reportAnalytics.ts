@@ -132,9 +132,9 @@ export function computeReportAnalytics(
   const { totalOutstanding, byComponentId } = calculateOutstandingStockBreakdown(nonPartialRequests);
 
   const inventoryRows = components.map((c) => {
-    const total = Number(c.total_stock ?? 0);
-    const available = Number(c.available_stock ?? 0);
+    const total = Math.max(0, Number(c.total_stock ?? 0));
     const outstanding = byComponentId.get(c.id) ?? 0;
+    const available = Math.max(0, total - outstanding);
     const returned = returnedByComp.get(c.id) ?? 0;
     const damaged = damagedByComp.get(c.id) ?? 0;
     const reserved = 0;

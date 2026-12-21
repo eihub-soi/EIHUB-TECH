@@ -91,8 +91,22 @@ assert.equal(calculateOutstandingStock(excluded), 3);
 const adminSrc = fs.readFileSync(path.join(__dirname, "pages", "admin", "AdminDashboard.tsx"), "utf8");
 const facultySrc = fs.readFileSync(path.join(__dirname, "pages", "faculty", "FacultyDashboard.tsx"), "utf8");
 assert.equal(adminSrc.includes("Borrowed Stock"), false, "AdminDashboard must not show Borrowed Stock card label");
+assert.equal(adminSrc.includes('"Borrowed"'), false, "AdminDashboard donut chart must not show Borrowed");
 assert.equal(facultySrc.includes("Borrowed Stock"), false, "FacultyDashboard must not show Borrowed Stock card label");
 assert.ok(adminSrc.includes("Outstanding Stock") && adminSrc.includes("stats.outstandingStock"));
+assert.ok(adminSrc.includes('"Outstanding"') && adminSrc.includes("stats.outstandingStock"));
 assert.ok(facultySrc.includes("Outstanding Stock") && facultySrc.includes("stats.outstandingStock"));
+
+// 6. Total 205, Outstanding 2 -> Available 203 reconciliation check
+const prodSnapshotReqs = [
+  { id: "r1", status: "returned", component_id: "c1", quantity: 1, returned_at: "2026-12-18T11:26:09Z" },
+  { id: "r2", status: "return-pending", component_id: "c2", quantity: 1, items: [{ id: "ri1", component_id: "c2", approved_qty: 1, returned_qty: 0, status: "approved" }] },
+  { id: "r3", status: "approved", component_id: "c3", quantity: 2, items: [{ id: "ri2", component_id: "c3", approved_qty: 0, returned_qty: 0, status: "rejected" }, { id: "ri3", component_id: "c4", approved_qty: 1, returned_qty: 0, status: "approved" }] },
+];
+const totalStock = 205;
+const outstanding = calculateOutstandingStock(prodSnapshotReqs);
+const available = Math.max(0, totalStock - outstanding);
+assert.equal(outstanding, 2);
+assert.equal(available, 203);
 
 console.log("ALL OUTSTANDING STOCK TESTS PASSED");

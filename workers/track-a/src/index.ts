@@ -307,15 +307,10 @@ export default {
         if (!comp) {
           throw new HttpError(404, isComponentVerifyRoute ? "Component not found." : "Receipt or component not found.");
         }
-        const total = Number(comp.total_stock ?? 0);
-        const available =
-          typeof comp.available_stock === "number" && Number.isFinite(comp.available_stock)
-            ? Math.max(0, Math.min(total, comp.available_stock))
-            : total;
-        const borrowed =
-          typeof comp.borrowed_stock === "number" && Number.isFinite(comp.borrowed_stock)
-            ? Math.max(0, comp.borrowed_stock)
-            : Math.max(0, total - available);
+        const outstandingMap = await computeTenantOutstandingByComponent(tdb, tenantCtx.tenantId);
+        const total = Math.max(0, Number(comp.total_stock ?? 0));
+        const outstanding = outstandingMap.get(String(comp.id)) ?? 0;
+        const available = Math.max(0, total - outstanding);
         const stockStatus = available <= 0 ? "out_of_stock" : available <= 5 ? "low_stock" : "in_stock";
         return jsonResponse(
           {
@@ -328,7 +323,8 @@ export default {
               sku: comp.sku || comp.id,
               total_stock: total,
               available_stock: available,
-              borrowed_stock: borrowed,
+              borrowed_stock: outstanding,
+              outstanding_stock: outstanding,
               stock_status: stockStatus,
             },
           },
@@ -513,17 +509,27 @@ function sanitizeImageUrl(val: unknown): string {
         return fallback;
       }
 
-      function formatComponentRow(row: Record<string, unknown>): Record<string, unknown> {
+      function formatComponentRow(
+        row: Record<string, unknown>,
+        outstandingByComp?: Map<string, number>,
+      ): Record<string, unknown> {
         const loc = String(row.location ?? "");
-        const tot = Number(row.total_stock ?? 0);
-        const avail = Number(row.available_stock ?? 0);
+        const tot = Math.max(0, Number(row.total_stock ?? 0));
+        const compId = String(row.id ?? "");
+        const outstanding = outstandingByComp
+          ? (outstandingByComp.get(compId) ?? 0)
+          : Math.max(0, tot - Number(row.available_stock ?? 0));
+        const avail = outstandingByComp
+          ? Math.max(0, tot - outstanding)
+          : Math.max(0, Math.min(tot, Number(row.available_stock ?? 0)));
         const parts = loc.split(",");
         return {
           ...row,
           total_stock: tot,
           available_stock: avail,
-          borrowed_stock: Math.max(0, tot - avail),
-          sku: String(row.sku || `COMP-${String(row.id || "").slice(0, 4).toUpperCase()}`),
+          borrowed_stock: outstanding,
+          outstanding_stock: outstanding,
+          sku: String(row.sku || `COMP-${compId.slice(0, 4).toUpperCase()}`),
           cabinet: loc.includes(",") ? parts[0].trim() : loc || "Lab A",
           shelf: loc.includes(",") ? parts.slice(1).join(",").trim() : "Shelf 1",
           unit: String(row.unit || "pcs"),
@@ -554,10 +560,13 @@ function sanitizeImageUrl(val: unknown): string {
             whereParts.push("(COALESCE(created_at, ''), id) < (?, ?)");
             params.push(cursor.ts, cursor.id);
           }
-          const fetched = await tdb.all<Record<string, unknown>>(
-            `SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at FROM components WHERE ${whereParts.join(" AND ")} ORDER BY created_at DESC, id DESC LIMIT ?`,
-            [...params, limit + 1],
-          );
+          const [fetched, outstandingMap] = await Promise.all([
+            tdb.all<Record<string, unknown>>(
+              `SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at FROM components WHERE ${whereParts.join(" AND ")} ORDER BY created_at DESC, id DESC LIMIT ?`,
+              [...params, limit + 1],
+            ),
+            computeTenantOutstandingByComponent(tdb, tenantCtx.tenantId),
+          ]);
           const hasMore = fetched.length > limit;
           const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
           const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
@@ -573,7 +582,7 @@ function sanitizeImageUrl(val: unknown): string {
               : null;
           return jsonResponse(
             {
-              items: pageRows.map(formatComponentRow),
+              items: pageRows.map((r) => formatComponentRow(r, outstandingMap)),
               next_cursor: nextCursor,
               nextCursor,
               has_more: hasMore,
@@ -585,16 +594,19 @@ function sanitizeImageUrl(val: unknown): string {
           );
         }
 
-        const rows = search
-          ? await tdb.all<Record<string, unknown>>(
-              "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at FROM components WHERE tenant_id = ? AND name LIKE ? ORDER BY name ASC",
-              [tenantCtx.tenantId, `%${search}%`],
-            )
-          : await tdb.all<Record<string, unknown>>(
-              "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at FROM components WHERE tenant_id = ? ORDER BY name ASC",
-              [tenantCtx.tenantId],
-            );
-        return jsonResponse({ items: rows.map(formatComponentRow) }, 200, cors);
+        const [rows, outstandingMap] = await Promise.all([
+          search
+            ? tdb.all<Record<string, unknown>>(
+                "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at FROM components WHERE tenant_id = ? AND name LIKE ? ORDER BY name ASC",
+                [tenantCtx.tenantId, `%${search}%`],
+              )
+            : tdb.all<Record<string, unknown>>(
+                "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at FROM components WHERE tenant_id = ? ORDER BY name ASC",
+                [tenantCtx.tenantId],
+              ),
+          computeTenantOutstandingByComponent(tdb, tenantCtx.tenantId),
+        ]);
+        return jsonResponse({ items: rows.map((r) => formatComponentRow(r, outstandingMap)) }, 200, cors);
       }
 
       if (path === "/api/components" && request.method === "POST") {
@@ -1362,7 +1374,77 @@ function sanitizeImageUrl(val: unknown): string {
   },
 };
 
-export async function enrichRequestRowsForTenant(
+export const EXCLUDED_OUTSTANDING_STATUSES = new Set(["pending", "rejected", "cancelled", "canceled"]);
+const ACTIVE_OR_RETURNED_STATUSES = new Set([
+  "approved",
+  "overdue",
+  "partially-returned",
+  "return-pending",
+  "return-requested",
+  "return_requested",
+  "return-approved",
+  "return-rejected",
+  "returned",
+]);
+
+async function computeTenantOutstandingByComponent(
+  tdb: TenantScopedDB,
+  tenantId: string,
+): Promise<Map<string, number>> {
+  const [reqRows, itemRows] = await Promise.all([
+    tdb.all<{ id: string; component_id?: string; quantity?: number; status?: string; returned_at?: string | null }>(
+      "SELECT id, component_id, quantity, status, returned_at FROM requests WHERE tenant_id = ?",
+      [tenantId],
+    ),
+    tdb
+      .all<{ request_id: string; component_id?: string; approved_qty?: number; returned_qty?: number; status?: string }>(
+        "SELECT request_id, component_id, approved_qty, returned_qty, status FROM request_items WHERE tenant_id = ?",
+        [tenantId],
+      )
+      .catch(() => []),
+  ]);
+
+  const itemsByReq = new Map<string, typeof itemRows>();
+  for (const it of itemRows) {
+    const arr = itemsByReq.get(it.request_id) ?? [];
+    arr.push(it);
+    itemsByReq.set(it.request_id, arr);
+  }
+
+  const out = new Map<string, number>();
+  const addQty = (cid: string | undefined, qty: number) => {
+    if (!cid || qty <= 0) return;
+    out.set(cid, (out.get(cid) ?? 0) + qty);
+  };
+
+  for (const r of reqRows) {
+    const rStatus = String(r.status || "").toLowerCase();
+    if (EXCLUDED_OUTSTANDING_STATUSES.has(rStatus) || !ACTIVE_OR_RETURNED_STATUSES.has(rStatus)) {
+      continue;
+    }
+    const items = itemsByReq.get(r.id);
+    if (items && items.length > 0) {
+      for (const it of items) {
+        const itStatus = String(it.status || rStatus).toLowerCase();
+        if (EXCLUDED_OUTSTANDING_STATUSES.has(itStatus)) continue;
+        const issued = Math.max(0, Number(it.approved_qty ?? 0));
+        if (issued <= 0) continue;
+        const rawRet = Math.max(0, Number(it.returned_qty ?? 0));
+        const acceptedRet = rStatus === "returned" && rawRet === 0 ? issued : Math.min(issued, rawRet);
+        addQty(it.component_id || r.component_id, Math.max(0, issued - acceptedRet));
+      }
+      continue;
+    }
+    const issued = Math.max(0, Number(r.quantity ?? 0));
+    if (issued <= 0) continue;
+    const acceptedRet = rStatus === "returned" || Boolean(r.returned_at) ? issued : 0;
+    addQty(r.component_id, Math.max(0, issued - acceptedRet));
+  }
+
+  return out;
+}
+
+async function enrichRequestRowsForTenant(
   db: D1Database,
   tdb: TenantScopedDB,
   tenantId: string,

@@ -260,17 +260,34 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
     setIsSubmitting(true);
     try {
       const reviewerId = user?.id || (mode === "admin" ? "usr-admin-1" : "usr-faculty-1");
-      const inspectRow = inspectReq as BorrowRequest & { is_partial_return?: boolean; return_record_id?: string; original_request_code?: string };
-      if (inspectRow.is_partial_return && inspectRow.return_record_id) {
+      const inspectRow = inspectReq as BorrowRequest & {
+        is_partial_return?: boolean;
+        is_partial_return_record?: boolean;
+        return_record_id?: string;
+        original_request_code?: string;
+      };
+      const condLower = inspectionCondition.toLowerCase();
+      const shouldRestock = !(
+        condLower.includes("damaged") ||
+        condLower.includes("missing") ||
+        condLower.includes("lost") ||
+        Boolean(damagedDetails.trim()) ||
+        Boolean(missingDetails.trim())
+      );
+      if (inspectRow.is_partial_return_record || (inspectRow.is_partial_return && inspectRow.return_record_id)) {
+        const retRecordId = inspectRow.return_record_id || inspectRow.id;
         const inspectNote = [
           inspectionCondition ? `Condition: ${inspectionCondition}` : "",
           missingDetails ? `Missing: ${missingDetails}` : "",
           damagedDetails ? `Damaged: ${damagedDetails}` : "",
-          remarks || "Return approved & restocked",
+          remarks || (shouldRestock ? "Return approved & restocked" : "Return accepted without restocking"),
         ]
           .filter(Boolean)
           .join(" | ");
-        await mockEngine.approvePartialReturn(inspectRow.return_record_id, inspectNote);
+        await mockEngine.approvePartialReturn(retRecordId, inspectNote, {
+          restock: shouldRestock,
+          condition: inspectionCondition,
+        });
         await refreshFromServer();
       } else {
         await mockEngine.processReturnComponent(
@@ -462,43 +479,53 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                         {req.original_request_code ? `Orig: ${req.original_request_code}` : `#${req.id.slice(0, 8)}`}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4">
+                    <td className="py-3.5 px-4 min-w-[170px]">
                       <p className="font-semibold text-[#111827]">
-                        {req.student_name || "Student"}
+                        {req.student_name || "Unknown Student"}
                       </p>
-                      <p className="font-mono text-[11px] text-[#6B7280] tabular-nums">
-                        {req.student_register_no || req.student_id}
-                      </p>
+                      {req.student_register_no && (
+                        <p className="font-mono text-[11px] text-[#4B5565] tabular-nums">
+                          {req.student_register_no}
+                        </p>
+                      )}
+                      {(req.student_department || req.student_year) && (
+                        <p className="text-[11px] text-[#6B7280] mt-0.5">
+                          {[req.student_department, req.student_year].filter(Boolean).join(" · ")}
+                        </p>
+                      )}
                     </td>
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-2.5">
+                    <td className="py-3.5 px-4 min-w-[240px]">
+                      <div className="flex items-start gap-2.5">
                         {req.component_image ? (
                           <img
                             src={req.component_image}
                             alt=""
-                            className="w-8 h-8 rounded-lg object-cover border border-[#111827]/8 shrink-0"
+                            className="w-8 h-8 rounded-lg object-cover border border-[#111827]/8 shrink-0 mt-0.5"
                           />
                         ) : (
-                          <div className="w-8 h-8 rounded-lg bg-[#ECEFF3] flex items-center justify-center text-[#6B7280] shrink-0">
+                          <div className="w-8 h-8 rounded-lg bg-[#ECEFF3] flex items-center justify-center text-[#6B7280] shrink-0 mt-0.5">
                             <Boxes className="w-4 h-4" aria-hidden="true" />
                           </div>
                         )}
-                        <div className="min-w-0">
+                        <div className="min-w-0 space-y-1.5">
                           {req.return_items && req.return_items.length > 0 ? (
-                            <>
-                              <p className="font-semibold text-[#111827]">
-                                {req.return_items.length === 1
-                                  ? `${req.return_items[0].component_name || req.component_name} ×${req.return_items[0].return_qty}`
-                                  : `${req.return_items[0].component_name || "Component"} (+${req.return_items.length - 1} more)`}
-                              </p>
-                              <p className="text-[11px] text-[#6B7280]">
-                                {req.return_items.reduce((s, i) => s + (i.return_qty || 0), 0)} unit(s) returning
-                              </p>
-                            </>
+                            req.return_items.map((ri) => (
+                              <div key={ri.id} className="text-[11px] leading-snug">
+                                <p className="font-semibold text-[#111827]">
+                                  {ri.component_name || req.component_name || "Lab Component"}{" "}
+                                  <span className="font-mono text-[#0B1F4A] tabular-nums">
+                                    ×{ri.return_qty}
+                                  </span>
+                                </p>
+                                <p className="text-[10px] text-[#6B7280]">
+                                  {ri.component_category || "Lab Hardware"} · Issued: {ri.issued_qty ?? "—"} · Prev: {ri.previously_returned_qty ?? 0} · Outst: {ri.outstanding_qty ?? "—"}
+                                </p>
+                              </div>
+                            ))
                           ) : (
                             <>
                               <p className="font-semibold text-[#111827]">
-                                {req.component_name || "Component"}{" "}
+                                {req.component_name || "Lab Component"}{" "}
                                 <span className="font-mono text-[#0B1F4A] tabular-nums">
                                   ×{req.quantity}
                                 </span>
@@ -513,17 +540,28 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap space-y-0.5 text-[11px]">
                       <p className="text-[#111827]">
-                        <span className="text-[#6B7280]">Requested:</span>{" "}
+                        <span className="text-[#6B7280]">Submitted:</span>{" "}
                         <span className="font-mono tabular-nums">
                           {req.return_requested_at ? formatDateOnly(req.return_requested_at) : "—"}
                         </span>
                       </p>
                       <p className="text-[#4B5565]">
-                        <span className="text-[#6B7280]">Expected:</span>{" "}
+                        <span className="text-[#6B7280]">Due Date:</span>{" "}
                         <span className="font-mono tabular-nums">
-                          {req.expected_return_at ? formatDateOnly(req.expected_return_at) : "—"}
+                          {(() => {
+                            const due = extractDueDate(req);
+                            return due ? formatDateOnly(due) : "—";
+                          })()}
                         </span>
                       </p>
+                      {req.approved_at && (
+                        <p className="text-[#6B7280]">
+                          Issued:{" "}
+                          <span className="font-mono tabular-nums">
+                            {formatDateOnly(req.approved_at)}
+                          </span>
+                        </p>
+                      )}
                     </td>
                     <td className="py-3.5 px-4 max-w-[230px]">
                       <p className="font-medium text-[#111827] truncate" title={req.return_condition}>
@@ -640,27 +678,59 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="p-3 rounded-lg bg-[#F6F7F9] border border-[#111827]/6 space-y-1">
                 <p className="text-[#6B7280] font-medium">Student</p>
-                <p className="font-semibold text-[#111827]">{detailReq.student_name || "N/A"}</p>
-                <p className="font-mono text-[#4B5565]">{detailReq.student_register_no || detailReq.student_id}</p>
+                <p className="font-semibold text-[#111827]">
+                  {detailReq.student_name || detailOriginalReq?.student_name || "N/A"}
+                </p>
+                {(detailReq.student_register_no || detailOriginalReq?.student_register_no) && (
+                  <p className="font-mono text-[#4B5565]">
+                    {detailReq.student_register_no || detailOriginalReq?.student_register_no}
+                  </p>
+                )}
+                {(detailReq.student_department || detailOriginalReq?.student_department || detailReq.student_year || detailOriginalReq?.student_year) && (
+                  <p className="text-[#4B5565]">
+                    {[
+                      detailReq.student_department || detailOriginalReq?.student_department,
+                      detailReq.student_year || detailOriginalReq?.student_year,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                )}
               </div>
               <div className="p-3 rounded-lg bg-[#F6F7F9] border border-[#111827]/6 space-y-1">
-                <p className="text-[#6B7280] font-medium">Hardware Item</p>
+                <p className="text-[#6B7280] font-medium">Hardware Summary</p>
                 <p className="font-semibold text-[#111827]">
                   {detailReq.quantity}× {detailReq.component_name}
                 </p>
                 <p className="text-[#4B5565]">{detailReq.component_category || "Lab Hardware"}</p>
               </div>
               <div className="p-3 rounded-lg bg-[#F6F7F9] border border-[#111827]/6 space-y-1">
-                <p className="text-[#6B7280] font-medium">Return Requested At</p>
-                <p className="font-mono text-[#111827]">
-                  {detailReq.return_requested_at ? formatTimestamp(detailReq.return_requested_at) : "—"}
+                <p className="text-[#6B7280] font-medium">Timeline</p>
+                <p className="text-[#111827]">
+                  Issued:{" "}
+                  <span className="font-mono">
+                    {detailReq.approved_at || detailOriginalReq?.approved_at
+                      ? formatDateOnly((detailReq.approved_at || detailOriginalReq?.approved_at)!)
+                      : "—"}
+                  </span>
                 </p>
+                <p className="text-[#111827]">
+                  Submitted:{" "}
+                  <span className="font-mono">
+                    {detailReq.return_requested_at ? formatTimestamp(detailReq.return_requested_at) : "—"}
+                  </span>
+                </p>
+                {detailReq.returned_at && (
+                  <p className="text-emerald-700">
+                    Completed: <span className="font-mono">{formatDateOnly(detailReq.returned_at)}</span>
+                  </p>
+                )}
               </div>
               <div className="p-3 rounded-lg bg-[#F6F7F9] border border-[#111827]/6 space-y-1">
                 <p className="text-[#6B7280] font-medium">Due Date</p>
                 <p className="font-mono text-[#111827]">
                   {(() => {
-                    const due = extractDueDate(detailReq);
+                    const due = extractDueDate(detailReq) || (detailOriginalReq ? extractDueDate(detailOriginalReq) : null);
                     return due ? formatDateOnly(due) : "—";
                   })()}
                 </p>

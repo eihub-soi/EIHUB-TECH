@@ -1347,13 +1347,177 @@ export async function handleWorkflowRoute(
             env,
           )
         : null;
+
+    // Enrich with original requests, student/reviewer profiles, request_items, return_request_items, and components
+    const retIds = pageRows.map((rr) => String(rr.id || "")).filter(Boolean);
+    const origReqIds = Array.from(new Set(pageRows.map((rr) => String(rr.original_request_id || "")).filter(Boolean)));
+
+    const origReqById = new Map<string, Record<string, unknown>>();
+    for (let i = 0; i < origReqIds.length; i += 80) {
+      const chunk = origReqIds.slice(i, i + 80);
+      const ph = chunk.map(() => "?").join(",");
+      const rows = await tdb
+        .all<Record<string, unknown>>(
+          `SELECT id, request_code, student_id, component_id, quantity, status, notes, requested_at, reviewed_by, reviewed_at, returned_at, return_reviewed_by, created_at FROM requests WHERE tenant_id = ? AND id IN (${ph})`,
+          [tenantCtx.tenantId, ...chunk],
+        )
+        .catch(() => []);
+      for (const r of rows) origReqById.set(String(r.id), r);
+    }
+
+    const rriByRetId = new Map<string, Array<Record<string, unknown>>>();
+    for (let i = 0; i < retIds.length; i += 80) {
+      const chunk = retIds.slice(i, i + 80);
+      const ph = chunk.map(() => "?").join(",");
+      const rows = await tdb
+        .all<Record<string, unknown>>(
+          `SELECT id, return_request_id, request_item_id, component_id, return_qty, approved_qty FROM return_request_items WHERE tenant_id = ? AND return_request_id IN (${ph})`,
+          [tenantCtx.tenantId, ...chunk],
+        )
+        .catch(() => []);
+      for (const rri of rows) {
+        const rid = String(rri.return_request_id || "");
+        const arr = rriByRetId.get(rid) ?? [];
+        arr.push(rri);
+        rriByRetId.set(rid, arr);
+      }
+    }
+
+    const reqItemById = new Map<string, Record<string, unknown>>();
+    for (let i = 0; i < origReqIds.length; i += 80) {
+      const chunk = origReqIds.slice(i, i + 80);
+      const ph = chunk.map(() => "?").join(",");
+      const rows = await tdb
+        .all<Record<string, unknown>>(
+          `SELECT id, request_id, component_id, requested_qty, approved_qty, returned_qty, status FROM request_items WHERE tenant_id = ? AND request_id IN (${ph})`,
+          [tenantCtx.tenantId, ...chunk],
+        )
+        .catch(() => []);
+      for (const ri of rows) reqItemById.set(String(ri.id), ri);
+    }
+
+    const profileIds = Array.from(
+      new Set(
+        [
+          ...pageRows.map((rr) => String(rr.student_id || "")),
+          ...pageRows.map((rr) => String(rr.reviewed_by || "")),
+          ...Array.from(origReqById.values()).map((r) => String(r.student_id || "")),
+          ...Array.from(origReqById.values()).map((r) => String(r.reviewed_by || "")),
+        ].filter(Boolean),
+      ),
+    );
+    const profById = new Map<string, Record<string, unknown>>();
+    for (let i = 0; i < profileIds.length; i += 80) {
+      const chunk = profileIds.slice(i, i + 80);
+      const ph = chunk.map(() => "?").join(",");
+      const rows = await tdb
+        .all<Record<string, unknown>>(
+          `SELECT id, full_name, email, register_number, roll_number, department, year_of_study, batch_name FROM profiles WHERE tenant_id = ? AND id IN (${ph})`,
+          [tenantCtx.tenantId, ...chunk],
+        )
+        .catch(() => []);
+      for (const p of rows) profById.set(String(p.id), p);
+    }
+
+    const compIds = Array.from(
+      new Set(
+        [
+          ...Array.from(rriByRetId.values()).flatMap((arr) => arr.map((rri) => String(rri.component_id || ""))),
+          ...Array.from(origReqById.values()).map((r) => String(r.component_id || "")),
+        ].filter(Boolean),
+      ),
+    );
+    const compById = new Map<string, Record<string, unknown>>();
+    for (let i = 0; i < compIds.length; i += 80) {
+      const chunk = compIds.slice(i, i + 80);
+      const ph = chunk.map(() => "?").join(",");
+      const rows = await tdb
+        .all<Record<string, unknown>>(
+          `SELECT id, name, category, image_url, location FROM components WHERE tenant_id = ? AND id IN (${ph})`,
+          [tenantCtx.tenantId, ...chunk],
+        )
+        .catch(() => []);
+      for (const c of rows) compById.set(String(c.id), c);
+    }
+
+    const extractDueFromNotes = (notesVal: unknown): string | null => {
+      if (!notesVal) return null;
+      const m = String(notesVal).match(/(?:^|\r?\n)\s*To Date:\s*(\d{4}-\d{2}-\d{2})\b/i);
+      return m ? m[1] : null;
+    };
+
     const enriched = pageRows.map((rr) => {
+      const rrId = String(rr.id || "");
+      const orig = origReqById.get(String(rr.original_request_id || ""));
+      const stuId = String(rr.student_id || orig?.student_id || "");
+      const stu = profById.get(stuId);
+      const retRev = rr.reviewed_by ? profById.get(String(rr.reviewed_by)) : undefined;
+      const origApp = orig?.reviewed_by ? profById.get(String(orig.reviewed_by)) : undefined;
       const st = String(rr.status || "pending").toLowerCase();
       const retStatus = st === "approved" || st === "completed" ? "completed" : st === "rejected" ? "rejected" : "pending";
+
+      const rawItems = rriByRetId.get(rrId) ?? [];
+      const enrichedItems = rawItems.map((rri) => {
+        const ri = reqItemById.get(String(rri.request_item_id || ""));
+        const cid = String(rri.component_id || ri?.component_id || orig?.component_id || "");
+        const comp = compById.get(cid);
+        const issuedQty = Number(ri?.approved_qty ?? ri?.requested_qty ?? 0);
+        const totalReturnedNow = Number(ri?.returned_qty ?? 0);
+        const returnQty = Number(rri.return_qty ?? 0);
+        const approvedHere = Number(rri.approved_qty ?? 0);
+        const prevReturned =
+          retStatus === "completed"
+            ? Math.max(0, totalReturnedNow - (approvedHere || returnQty))
+            : totalReturnedNow;
+        const outstandingQty = Math.max(0, issuedQty - totalReturnedNow);
+        return {
+          ...rri,
+          component_id: cid,
+          component_name: comp?.name ?? "Lab Component",
+          component_category: comp?.category ?? "Lab Hardware",
+          component_image: comp?.image_url ?? "",
+          issued_qty: issuedQty,
+          previously_returned_qty: prevReturned,
+          outstanding_qty: outstandingQty,
+          return_qty: returnQty,
+        };
+      });
+
+      const primaryCompId = String(enrichedItems[0]?.component_id || orig?.component_id || "");
+      const primaryComp = compById.get(primaryCompId);
+      const totalReturnQty = enrichedItems.reduce((s, it) => s + Number(it.return_qty || 0), 0) || Number(orig?.quantity ?? 1);
+      const origNotes = String(orig?.notes || "");
+      const dueDate = extractDueFromNotes(origNotes);
+
       return {
         ...rr,
         is_partial_return_record: true,
+        return_record_id: rrId,
         request_code: rr.original_request_code,
+        student_id: stuId,
+        student_name: stu?.full_name ?? "Student",
+        student_register_no: stu?.register_number ?? stu?.roll_number ?? "",
+        student_email: stu?.email ?? "",
+        student_department: stu?.department ?? "",
+        student_year: stu?.year_of_study ?? "",
+        student_batch_name: stu?.batch_name ?? "",
+        component_id: primaryCompId,
+        component_name:
+          enrichedItems.length > 1
+            ? `${enrichedItems[0].component_name} (+${enrichedItems.length - 1} more)`
+            : enrichedItems[0]?.component_name ?? primaryComp?.name ?? "Lab Component",
+        component_category: enrichedItems[0]?.component_category ?? primaryComp?.category ?? "Lab Hardware",
+        component_image: enrichedItems[0]?.component_image ?? primaryComp?.image_url ?? "",
+        quantity: totalReturnQty,
+        return_items: enrichedItems,
+        requested_at: orig?.requested_at ?? orig?.created_at ?? null,
+        approved_at: orig?.reviewed_at ?? null,
+        approved_by_name: origApp?.full_name ?? "",
+        expected_return_at: dueDate,
+        returned_at: retStatus === "completed" ? (rr.reviewed_at ?? orig?.returned_at ?? null) : (orig?.returned_at ?? null),
+        return_reviewed_by_name: retRev?.full_name ?? "",
+        purpose: origNotes,
+        notes: origNotes,
         return_status: retStatus,
         return_requested_at: rr.submitted_at,
         return_condition: rr.condition ?? "",
@@ -1364,7 +1528,11 @@ export async function handleWorkflowRoute(
     return json({ items: enriched, next_cursor: nextCursor, nextCursor, has_more: hasMore, hasMore, limit }, 200);
   }
 
-  const approvePartialReturnById = async (retId: string, rem: string) => {
+  const approvePartialReturnById = async (
+    retId: string,
+    rem: string,
+    options?: { restock?: boolean; condition?: string },
+  ) => {
     const rr = await tdb.getById<{ id: string; original_request_id: string; original_request_code: string; return_code: string; status: string }>("return_requests", retId);
     if (!rr) return null;
     if ((rr.status || "").toLowerCase() !== "pending") throw new HttpError(400, "Return request already processed.");
@@ -1372,6 +1540,11 @@ export async function handleWorkflowRoute(
       "SELECT id, request_item_id, component_id, return_qty FROM return_request_items WHERE return_request_id = ? AND tenant_id = ?",
       [retId, tenantCtx.tenantId],
     );
+    const condLower = String(options?.condition || rem || "").toLowerCase();
+    const shouldRestock =
+      options?.restock !== undefined
+        ? options.restock
+        : !(condLower.includes("damaged") || condLower.includes("lost") || condLower.includes("missing"));
     const nowIso = new Date().toISOString();
     const ch = await tdb.run(
       "UPDATE return_requests SET status = 'approved', faculty_remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND status = 'pending'",
@@ -1387,11 +1560,13 @@ export async function handleWorkflowRoute(
             sql: "UPDATE request_items SET returned_qty = returned_qty + ?, status = CASE WHEN returned_qty + ? >= approved_qty THEN 'returned' ELSE 'partially-returned' END, updated_at = ? WHERE id = ? AND tenant_id = ?",
             params: [rri.return_qty, rri.return_qty, nowIso, rri.request_item_id, tenantCtx.tenantId],
           },
-          {
+        );
+        if (shouldRestock) {
+          itemStmts.push({
             sql: "UPDATE components SET available_stock = MIN(total_stock, available_stock + ?), updated_at = ? WHERE id = ? AND tenant_id = ?",
             params: [rri.return_qty, nowIso, rri.component_id, tenantCtx.tenantId],
-          },
-        );
+          });
+        }
       }
       await tdb.batch(itemStmts);
     }
@@ -1406,15 +1581,15 @@ export async function handleWorkflowRoute(
       "UPDATE requests SET status = ?, returned_at = CASE WHEN ? = 'returned' THEN ? ELSE returned_at END, return_reviewed_by = ? WHERE id = ? AND tenant_id = ?",
       [nextParent, nextParent, nowIso, user.id, rr.original_request_id, tenantCtx.tenantId],
     );
-    return { id: retId, status: "approved", return_status: "completed", parent_status: nextParent };
+    return { id: retId, status: "approved", return_status: "completed", parent_status: nextParent, restocked: shouldRestock };
   };
 
   if (path.startsWith("/api/return-requests/") && path.endsWith("/approve") && method === "POST") {
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
     const retId = path.slice("/api/return-requests/".length, -"/approve".length);
-    const body = (await request.json().catch(() => ({}))) as { remarks?: string; notes?: string };
+    const body = (await request.json().catch(() => ({}))) as { remarks?: string; notes?: string; restock?: boolean; condition?: string };
     const rem = sanitizeText(body.remarks || body.notes || "Return approved & restocked", 500);
-    const result = await approvePartialReturnById(retId, rem);
+    const result = await approvePartialReturnById(retId, rem, { restock: body.restock, condition: body.condition });
     if (!result) throw new HttpError(404, "Return request not found.");
     return json(result, 200);
   }

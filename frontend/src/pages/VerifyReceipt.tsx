@@ -510,7 +510,7 @@ export const VerifyReceipt: React.FC = () => {
             </div>
             <div className="p-3.5 rounded-lg bg-amber-50/60 border border-amber-200">
               <span className="text-[10px] uppercase tracking-wider text-[#B45309] font-semibold block">
-                Borrowed Quantity
+                Outstanding Quantity
               </span>
               <span className="text-lg font-semibold text-[#B45309] tabular-nums">
                 {componentItem.borrowed_stock} {componentItem.unit || "pcs"}

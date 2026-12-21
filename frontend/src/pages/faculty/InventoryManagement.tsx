@@ -263,7 +263,7 @@ export const InventoryManagement: React.FC = () => {
                 <th className="py-3.5 px-6">Category</th>
                 <th className="py-3.5 px-6">Total Stock</th>
                 <th className="py-3.5 px-6">Available</th>
-                <th className="py-3.5 px-6">Borrowed</th>
+                <th className="py-3.5 px-6">Outstanding</th>
                 <th className="py-3.5 px-6">Location</th>
                 <th className="py-3.5 px-6 text-right">Actions</th>
               </tr>

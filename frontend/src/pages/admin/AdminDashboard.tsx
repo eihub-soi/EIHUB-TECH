@@ -121,7 +121,7 @@ export const AdminDashboard: React.FC = () => {
 
   const inventorySummaryDonut = [
     { name: "Available", value: stats.availableStock, color: "#10B981" },
-    { name: "Borrowed", value: stats.borrowedStock, color: "#6366F1" },
+    { name: "Outstanding", value: stats.outstandingStock, color: "#6366F1" },
     { name: "Low Stock", value: stats.lowStockItemsCount, color: "#F59E0B" },
     {
       name: "Out of Stock",
@@ -395,10 +395,10 @@ export const AdminDashboard: React.FC = () => {
             <div className="flex items-center justify-between text-[11px] text-[#111827]">
               <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#60A5FA]" />{" "}
-                Borrowed
+                Outstanding
               </span>
               <span className="font-bold text-indigo-900">
-                {stats.borrowedStock}
+                {stats.outstandingStock}
               </span>
             </div>
             <div className="flex items-center justify-between text-[11px] text-[#111827]">
