@@ -21,6 +21,26 @@ import {
   Sparkles,
 } from "lucide-react";
 
+export function getStudentComponentDescription(raw?: string | null): string | null {
+  if (!raw) return null;
+  let cleaned = String(raw).trim();
+  if (!cleaned) return null;
+
+  // Strip appended "[Imported Metadata] ..." block if present after a real description
+  cleaned = cleaned.split(/\s*\|\s*\[Imported Metadata\]/i)[0].trim();
+
+  if (
+    !cleaned ||
+    /^\[Imported Metadata\]/i.test(cleaned) ||
+    /^Imported via Purchase Bill OCR\b/i.test(cleaned) ||
+    /^Invoice Item:\s*/i.test(cleaned) ||
+    /\b(OCR CONFIDENCE|VERIFIED NEW|Price:\s*\d|Features:\s*)/i.test(cleaned)
+  ) {
+    return null;
+  }
+  return cleaned;
+}
+
 export const BrowseComponents: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -71,9 +91,10 @@ export const BrowseComponents: React.FC = () => {
     const matchesCategory =
       selectedCategory === "All" || comp.category === selectedCategory;
     const matchesSearch =
-      comp.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      comp.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      comp.category.toLowerCase().includes(searchQuery.toLowerCase());
+      (comp.name || "").toLowerCase().includes(searchQuery.trim().toLowerCase()) ||
+      (comp.sku || "").toLowerCase().includes(searchQuery.trim().toLowerCase()) ||
+      (comp.category || "").toLowerCase().includes(searchQuery.trim().toLowerCase()) ||
+      (getStudentComponentDescription(comp.description) || "").toLowerCase().includes(searchQuery.trim().toLowerCase());
     return matchesCategory && matchesSearch;
   });
 
@@ -251,9 +272,14 @@ export const BrowseComponents: React.FC = () => {
                   <h3 className="text-sm font-bold text-[#111827] group-hover:text-indigo-900 transition-colors">
                     {comp.name}
                   </h3>
-                  <p className="text-[11px] text-gray-700 line-clamp-2 mt-1">
-                    {comp.description}
-                  </p>
+                  {(() => {
+                    const cleanDesc = getStudentComponentDescription(comp.description);
+                    return cleanDesc ? (
+                      <p className="text-[11px] text-gray-700 line-clamp-2 mt-1">
+                        {cleanDesc}
+                      </p>
+                    ) : null;
+                  })()}
                 </div>
               </div>
 
@@ -270,7 +296,9 @@ export const BrowseComponents: React.FC = () => {
                       {comp.available_stock}
                     </span>
                   )}
-                  <p className="text-[10px] text-[#6B7280]">{comp.cabinet}</p>
+                  {(comp.location || comp.cabinet) && (
+                    <p className="text-[10px] text-[#6B7280]">{comp.location || comp.cabinet}</p>
+                  )}
                 </div>
 
                 {cartItem ? (

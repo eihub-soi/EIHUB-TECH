@@ -145,14 +145,10 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
       refreshFromServer();
     };
     window.addEventListener("focus", onFocus);
-    const interval = setInterval(() => {
-      refreshFromServer();
-    }, 30000);
 
     return () => {
       unsubscribe();
       window.removeEventListener("focus", onFocus);
-      clearInterval(interval);
     };
   }, [refreshFromServer]);
 

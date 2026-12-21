@@ -85,13 +85,8 @@ export const AdminDashboard: React.FC = () => {
         setSyncTick((t) => t + 1);
       });
 
-      const interval = setInterval(() => {
-        fetchOverview(false);
-      }, 30000);
-
       return () => {
         unsubscribe();
-        clearInterval(interval);
       };
     }
   }, [fetchOverview, isAuthLoading, user]);

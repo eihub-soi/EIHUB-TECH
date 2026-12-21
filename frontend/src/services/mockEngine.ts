@@ -12,6 +12,11 @@ import { calculateOutstandingStock, calculateOutstandingStockBreakdown } from ".
 import { auth as firebaseAuth } from "../firebase/client";
 import { generateStudentReceiptPdf } from "../utils/pdfGenerator";
 
+const IS_DEV = Boolean(
+  typeof import.meta !== "undefined" &&
+    (import.meta as { env?: { DEV?: boolean } }).env?.DEV,
+);
+
 const STORAGE_KEYS = {
   COMPONENTS: "ei_hub_components_v2",
   PROFILES: "ei_hub_profiles_v2",
@@ -81,7 +86,7 @@ class MockEngine {
   }
 
   /**
-   * Synchronizes local storage data with the Python FastAPI backend
+   * Synchronizes local cache with the Cloudflare Worker / D1 backend
    */
   public async syncWithD1(force = false): Promise<void> {
     // Check if an authenticated session exists before trying to sync to prevent 401 spam when logged out
@@ -101,9 +106,9 @@ class MockEngine {
       this.notify();
       try {
         this.lastSyncTime = Date.now();
-        console.log(
-          "[MockEngine] Synchronizing datasets with Python Backend...",
-        );
+        if (this.isMockEnabled() && IS_DEV) {
+          console.debug("[D1Sync] Synchronizing datasets...");
+        }
 
         const isAuthedNotif =
           typeof window !== "undefined" &&
@@ -129,8 +134,8 @@ class MockEngine {
             list.push(profile);
           }
           localStorage.setItem(STORAGE_KEYS.PROFILES, JSON.stringify(list));
-        } else if (profileRes.status === "rejected") {
-          console.warn("[MockEngine] Failed to sync current user profile:", profileRes.reason);
+        } else if (profileRes.status === "rejected" && IS_DEV) {
+          console.warn("[D1Sync] Failed to sync current user profile:", profileRes.reason);
         }
 
         const coreErrors: string[] = [];
@@ -138,11 +143,11 @@ class MockEngine {
           const comps = normalizeListResponse(compsRes.value);
           if (comps !== null) {
             localStorage.setItem(STORAGE_KEYS.COMPONENTS, JSON.stringify(comps));
-          } else {
-            console.warn("[MockEngine] Unexpected /api/components response shape.");
+          } else if (IS_DEV) {
+            console.warn("[D1Sync] Unexpected /api/components response shape.");
           }
         } else {
-          console.warn("[MockEngine] Failed to sync components:", compsRes.reason);
+          if (IS_DEV) console.warn("[D1Sync] Failed to sync components:", compsRes.reason);
           coreErrors.push(compsRes.reason?.message || "Failed to load inventory");
         }
 
@@ -150,11 +155,11 @@ class MockEngine {
           const reqs = normalizeListResponse(reqsRes.value);
           if (reqs !== null) {
             localStorage.setItem(STORAGE_KEYS.REQUESTS, JSON.stringify(reqs));
-          } else {
-            console.warn("[MockEngine] Unexpected /api/requests response shape.");
+          } else if (IS_DEV) {
+            console.warn("[D1Sync] Unexpected /api/requests response shape.");
           }
         } else {
-          console.warn("[MockEngine] Failed to sync requests:", reqsRes.reason);
+          if (IS_DEV) console.warn("[D1Sync] Failed to sync requests:", reqsRes.reason);
           coreErrors.push(reqsRes.reason?.message || "Failed to load requests");
         }
 
@@ -163,11 +168,11 @@ class MockEngine {
             const notifications = normalizeListResponse(notifsRes.value);
             if (notifications !== null) {
               localStorage.setItem(STORAGE_KEYS.NOTIFS, JSON.stringify(notifications));
-            } else {
-              console.warn("[MockEngine] Unexpected /api/notifications response shape.");
+            } else if (IS_DEV) {
+              console.warn("[D1Sync] Unexpected /api/notifications response shape.");
             }
           } else if (notifsRes.status === "rejected") {
-            console.warn("[MockEngine] Failed to sync notifications:", notifsRes.reason);
+            if (IS_DEV) console.warn("[D1Sync] Failed to sync notifications:", notifsRes.reason);
             coreErrors.push(notifsRes.reason?.message || "Failed to load notifications");
           }
         }
@@ -183,11 +188,11 @@ class MockEngine {
             const purchases = normalizeListResponse(poRes.value);
             if (purchases !== null) {
               localStorage.setItem(STORAGE_KEYS.PURCHASES, JSON.stringify(purchases));
-            } else {
-              console.warn("[MockEngine] Unexpected /api/purchase-orders response shape.");
+            } else if (IS_DEV) {
+              console.warn("[D1Sync] Unexpected /api/purchase-orders response shape.");
             }
-          } else {
-            console.warn("[MockEngine] Failed to sync purchase orders:", poRes.reason);
+          } else if (IS_DEV) {
+            console.warn("[D1Sync] Failed to sync purchase orders:", poRes.reason);
           }
 
           if (isAdminRole) {
@@ -195,11 +200,11 @@ class MockEngine {
               const logs = normalizeListResponse(logsRes.value);
               if (logs !== null) {
                 localStorage.setItem(STORAGE_KEYS.LOGS, JSON.stringify(logs));
-              } else {
-                console.warn("[MockEngine] Unexpected /api/activity-logs response shape.");
+              } else if (IS_DEV) {
+                console.warn("[D1Sync] Unexpected /api/activity-logs response shape.");
               }
-            } else {
-              console.warn("[MockEngine] Failed to sync activity logs:", logsRes.reason);
+            } else if (IS_DEV) {
+              console.warn("[D1Sync] Failed to sync activity logs:", logsRes.reason);
             }
           }
         }
@@ -210,10 +215,9 @@ class MockEngine {
         }
       } catch (e: any) {
         this.lastSyncError = e?.message || "Failed to synchronize with backend";
-        console.warn(
-          "[MockEngine] Connection to FastAPI backend failed:",
-          e,
-        );
+        if (IS_DEV) {
+          console.warn("[D1Sync] Connection to backend failed:", e);
+        }
       } finally {
         this.isSyncing = false;
         this.syncPromise = null;
