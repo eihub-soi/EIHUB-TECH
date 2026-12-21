@@ -2,10 +2,22 @@ import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { mockEngine } from "../../services/mockEngine";
 import { generateEnterpriseReportPdf } from "../../utils/pdfGenerator";
-import { exportEnterpriseReportExcel } from "../../utils/excelExport";
+import {
+  exportEnterpriseReportExcel,
+  exportLaboratoryComponentListExcel,
+} from "../../utils/excelExport";
+import { fetchAllPaginated } from "../../utils/api";
 import { computeReportAnalytics } from "../../utils/reportAnalytics";
-import { downloadReportCsv, downloadReportSql } from "../../services/reportService";
-import { formatTimestamp, parseUTCDate } from "../../utils/timestamp";
+import {
+  type DatePreset,
+  filterReportComponents,
+  filterReportRequests,
+  formatReportDateRangeText,
+  formatReportFiltersSummary,
+  getReportFilename,
+  resolveDatePresetRange,
+} from "../../utils/reportFilters";
+import { formatTimestamp } from "../../utils/timestamp";
 import { useAuth } from "../../contexts/AuthContext";
 import { toast } from "sonner";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
@@ -15,7 +27,7 @@ import {
   Printer,
   Mail,
   FileSpreadsheet,
-  FileCode,
+  Download,
   QrCode,
   Filter,
   RotateCcw,
@@ -29,54 +41,13 @@ import {
   Tooltip as ChartTooltip,
 } from "recharts";
 
-type DatePreset =
-  | "all"
-  | "today"
-  | "last7"
-  | "last30"
-  | "thisMonth"
-  | "thisYear"
-  | "custom";
-
-const getReportFilename = (
-  reportType: string,
-  format: "pdf" | "xlsx" | "csv" | "sql",
-  fromDate?: string,
-  toDate?: string,
-) => {
-  const formatDateForName = (dateStr?: string) => {
-    if (!dateStr) return "";
-    const parts = dateStr.split("-");
-    if (parts.length !== 3) return "";
-    return `${parts[2]}-${parts[1]}-${parts[0]}`;
-  };
-
-  const prefix = reportType.includes("Inventory")
-    ? "EIHUB_Enterprise_Report"
-    : "EIHUB_Transaction_Report";
-  const formattedFrom = formatDateForName(fromDate);
-  const formattedTo = formatDateForName(toDate);
-  if (formattedFrom && formattedTo) {
-    return `${prefix}_(${formattedFrom}_to_${formattedTo}).${format}`;
-  }
-  const todayIso = new Date().toISOString().split("T")[0];
-  return `${prefix}_${todayIso}.${format}`;
-};
-
-const toIsoDateInput = (d: Date) => {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-};
-
 export const ReportsAnalytics: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
 
   const [reportType, setReportType] = useState("Inventory Report");
   const [exportingFormat, setExportingFormat] = useState<
-    "pdf" | "xlsx" | "csv" | "sql" | null
+    "pdf" | "xlsx" | "components" | null
   >(null);
 
   // Date & Attribute Filters
@@ -95,7 +66,7 @@ export const ReportsAnalytics: React.FC = () => {
 
   // Modals
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
-  const [exportCsv, setExportCsv] = useState(true);
+  const [exportExcel, setExportExcel] = useState(true);
   const [exportPdf, setExportPdf] = useState(true);
   const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
 
@@ -124,51 +95,12 @@ export const ReportsAnalytics: React.FC = () => {
 
   const handleSelectDatePreset = (preset: DatePreset) => {
     setDatePreset(preset);
-    const now = new Date();
-    if (preset === "all") {
-      setFromDate("");
-      setToDate("");
-      setAppliedFromDate("");
-      setAppliedToDate("");
-    } else if (preset === "today") {
-      const today = toIsoDateInput(now);
-      setFromDate(today);
-      setToDate(today);
-      setAppliedFromDate(today);
-      setAppliedToDate(today);
-    } else if (preset === "last7") {
-      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
-      const from = toIsoDateInput(start);
-      const to = toIsoDateInput(now);
-      setFromDate(from);
-      setToDate(to);
-      setAppliedFromDate(from);
-      setAppliedToDate(to);
-    } else if (preset === "last30") {
-      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
-      const from = toIsoDateInput(start);
-      const to = toIsoDateInput(now);
-      setFromDate(from);
-      setToDate(to);
-      setAppliedFromDate(from);
-      setAppliedToDate(to);
-    } else if (preset === "thisMonth") {
-      const start = new Date(now.getFullYear(), now.getMonth(), 1);
-      const from = toIsoDateInput(start);
-      const to = toIsoDateInput(now);
-      setFromDate(from);
-      setToDate(to);
-      setAppliedFromDate(from);
-      setAppliedToDate(to);
-    } else if (preset === "thisYear") {
-      const start = new Date(now.getFullYear(), 0, 1);
-      const from = toIsoDateInput(start);
-      const to = toIsoDateInput(now);
-      setFromDate(from);
-      setToDate(to);
-      setAppliedFromDate(from);
-      setAppliedToDate(to);
-    }
+    if (preset === "custom") return;
+    const { fromDate: nextFrom, toDate: nextTo } = resolveDatePresetRange(preset);
+    setFromDate(nextFrom);
+    setToDate(nextTo);
+    setAppliedFromDate(nextFrom);
+    setAppliedToDate(nextTo);
   };
 
   const handleResetFilters = () => {
@@ -213,124 +145,53 @@ export const ReportsAnalytics: React.FC = () => {
     return { categories, componentNames, students, departments, faculty, statuses };
   }, [rawComponents, rawRequests]);
 
-  const filterByDate = (items: any[], dateField: string) => {
-    if (!appliedFromDate && !appliedToDate) return items;
-    return items.filter((item) => {
-      const val = item[dateField];
-      if (!val) return false;
-      const itemDate = parseUTCDate(val);
-      if (Number.isNaN(itemDate.getTime())) return false;
+  const activeFilters = useMemo(
+    () => ({
+      fromDate: appliedFromDate,
+      toDate: appliedToDate,
+      category: categoryFilter,
+      component: componentFilter,
+      student: studentFilter,
+      department: departmentFilter,
+      faculty: facultyFilter,
+      status: statusFilter,
+    }),
+    [
+      appliedFromDate,
+      appliedToDate,
+      categoryFilter,
+      componentFilter,
+      studentFilter,
+      departmentFilter,
+      facultyFilter,
+      statusFilter,
+    ],
+  );
 
-      if (appliedFromDate) {
-        const from = new Date(appliedFromDate);
-        from.setHours(0, 0, 0, 0);
-        if (itemDate < from) return false;
-      }
-      if (appliedToDate) {
-        const to = new Date(appliedToDate);
-        to.setHours(23, 59, 59, 999);
-        if (itemDate > to) return false;
-      }
-      return true;
-    });
-  };
+  const filteredComponents = useMemo(
+    () => filterReportComponents(rawComponents, activeFilters),
+    [rawComponents, activeFilters],
+  );
 
-  const filteredComponents = useMemo(() => {
-    const dateFiltered = filterByDate(rawComponents, "created_at");
-    return dateFiltered
-      .filter((c) => {
-        if (categoryFilter !== "All" && c.category !== categoryFilter) return false;
-        if (componentFilter !== "All" && c.name !== componentFilter) return false;
-        return true;
-      })
-      .map((c) => {
-        const total = Number(c.total_stock ?? 0);
-        const avail =
-          typeof c.available_stock === "number" && Number.isFinite(c.available_stock)
-            ? Math.max(0, Math.min(total, c.available_stock))
-            : total;
-        const borrowed =
-          typeof c.borrowed_stock === "number" && Number.isFinite(c.borrowed_stock)
-            ? Math.max(0, c.borrowed_stock)
-            : Math.max(0, total - avail);
-        return {
-          ...c,
-          total_stock: total,
-          available_stock: avail,
-          borrowed_stock: borrowed,
-        };
-      });
-  }, [rawComponents, appliedFromDate, appliedToDate, categoryFilter, componentFilter]);
-
-  const filteredRequests = useMemo(() => {
-    const dateFiltered = filterByDate(rawRequests, "requested_at");
-    return dateFiltered.filter((r) => {
-      if (categoryFilter !== "All" && r.component_category !== categoryFilter) return false;
-      if (componentFilter !== "All" && r.component_name !== componentFilter) return false;
-      if (studentFilter !== "All" && r.student_name !== studentFilter) return false;
-      if (departmentFilter !== "All" && r.student_department !== departmentFilter) return false;
-      if (
-        facultyFilter !== "All" &&
-        r.approved_by_name !== facultyFilter &&
-        r.return_reviewed_by_name !== facultyFilter
-      ) {
-        return false;
-      }
-      if (statusFilter !== "All" && (r.status || "").toLowerCase() !== statusFilter) {
-        return false;
-      }
-      return true;
-    });
-  }, [
-    rawRequests,
-    appliedFromDate,
-    appliedToDate,
-    categoryFilter,
-    componentFilter,
-    studentFilter,
-    departmentFilter,
-    facultyFilter,
-    statusFilter,
-  ]);
+  const filteredRequests = useMemo(
+    () => filterReportRequests(rawRequests, activeFilters),
+    [rawRequests, activeFilters],
+  );
 
   const analytics = useMemo(
     () => computeReportAnalytics(filteredComponents, filteredRequests),
     [filteredComponents, filteredRequests],
   );
 
-  const dateRangeText = useMemo(() => {
-    if (!appliedFromDate && !appliedToDate) return "All Time (First to Latest)";
-    const formatDt = (d: string) =>
-      new Intl.DateTimeFormat("en-GB", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      }).format(new Date(d));
-    if (appliedFromDate && appliedToDate) {
-      return `${formatDt(appliedFromDate)} – ${formatDt(appliedToDate)}`;
-    }
-    return appliedFromDate
-      ? `From ${formatDt(appliedFromDate)}`
-      : `Until ${formatDt(appliedToDate)}`;
-  }, [appliedFromDate, appliedToDate]);
+  const dateRangeText = useMemo(
+    () => formatReportDateRangeText(appliedFromDate, appliedToDate),
+    [appliedFromDate, appliedToDate],
+  );
 
-  const filtersSummary = useMemo(() => {
-    const parts: string[] = [];
-    if (categoryFilter !== "All") parts.push(`Cat: ${categoryFilter}`);
-    if (componentFilter !== "All") parts.push(`Comp: ${componentFilter}`);
-    if (studentFilter !== "All") parts.push(`Student: ${studentFilter}`);
-    if (departmentFilter !== "All") parts.push(`Dept: ${departmentFilter}`);
-    if (facultyFilter !== "All") parts.push(`Faculty: ${facultyFilter}`);
-    if (statusFilter !== "All") parts.push(`Status: ${statusFilter}`);
-    return parts.length > 0 ? parts.join(", ") : "None";
-  }, [
-    categoryFilter,
-    componentFilter,
-    studentFilter,
-    departmentFilter,
-    facultyFilter,
-    statusFilter,
-  ]);
+  const filtersSummary = useMemo(
+    () => formatReportFiltersSummary(activeFilters),
+    [activeFilters],
+  );
 
   const stats = useMemo(
     () => ({
@@ -405,6 +266,21 @@ export const ReportsAnalytics: React.FC = () => {
     }
   };
 
+  const handleDownloadComponentList = async () => {
+    if (exportingFormat) return;
+    setExportingFormat("components");
+    try {
+      const liveComponents = await fetchAllPaginated("/api/components");
+      const list = Array.isArray(liveComponents) ? liveComponents : [];
+      exportLaboratoryComponentListExcel(list);
+      toast.success(`Downloaded Laboratory Component List (${list.length} components)!`);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to download component list.");
+    } finally {
+      setExportingFormat(null);
+    }
+  };
+
   const handlePrintReport = () => {
     try {
       const doc = buildPdfDoc(false);
@@ -420,74 +296,32 @@ export const ReportsAnalytics: React.FC = () => {
     }
   };
 
-  const handleExportCsv = async () => {
-    if (exportingFormat) return;
-    setExportingFormat("csv");
-    toast.info("Generating CSV report...");
-    try {
-      const url = await downloadReportCsv(reportType, {
-        from_date: appliedFromDate,
-        to_date: appliedToDate,
-      });
-      const link = document.createElement("a");
-      link.setAttribute("href", url);
-      link.setAttribute(
-        "download",
-        getReportFilename(reportType, "csv", appliedFromDate, appliedToDate),
-      );
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(url);
-      toast.success(`Exported ${reportType} CSV successfully!`);
-    } catch (err: any) {
-      toast.error(err.message || "Failed to export CSV.");
-    } finally {
-      setExportingFormat(null);
-    }
-  };
-
-  const handleExportSql = async () => {
-    if (exportingFormat) return;
-    setExportingFormat("sql");
-    toast.info("Generating SQL report...");
-    try {
-      const url = await downloadReportSql(reportType, {
-        from_date: appliedFromDate,
-        to_date: appliedToDate,
-      });
-      const link = document.createElement("a");
-      link.setAttribute("href", url);
-      link.setAttribute(
-        "download",
-        getReportFilename(reportType, "sql", appliedFromDate, appliedToDate),
-      );
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(url);
-      toast.success(`Exported ${reportType} SQL successfully!`);
-    } catch (err: any) {
-      toast.error(err.message || "Failed to export SQL.");
-    } finally {
-      setExportingFormat(null);
-    }
-  };
-
   const handleEmailSelected = () => {
     if (!user) {
       toast.error("You must be logged in to email reports.");
       return;
     }
-    if (!exportCsv && !exportPdf) {
+    if (!exportExcel && !exportPdf) {
       toast.error("Please select at least one format to email.");
       return;
     }
     const rolePath = user.role === "admin" ? "admin" : "faculty";
     setIsExportModalOpen(false);
-    navigate(
-      `/${rolePath}/reports/email?reportType=${reportType}&from_date=${appliedFromDate}&to_date=${appliedToDate}&attach_pdf=${exportPdf ? "1" : "0"}&attach_csv=${exportCsv ? "1" : "0"}&attach_sql=0`,
-    );
+    const params = new URLSearchParams({
+      reportType,
+      date_preset: datePreset,
+      from_date: appliedFromDate,
+      to_date: appliedToDate,
+      category: categoryFilter,
+      component: componentFilter,
+      department: departmentFilter,
+      student: studentFilter,
+      faculty: facultyFilter,
+      status: statusFilter,
+      attach_pdf: exportPdf ? "1" : "0",
+      attach_xlsx: exportExcel ? "1" : "0",
+    });
+    navigate(`/${rolePath}/reports/email?${params.toString()}`);
   };
 
   const COLORS = [
@@ -524,7 +358,7 @@ export const ReportsAnalytics: React.FC = () => {
             Reports &amp; Analytics
           </h1>
           <p className="text-xs text-gray-700 mt-0.5">
-            Generate institutional 9-section inventory &amp; transaction reports (PDF, Excel, CSV, Print) from live Cloudflare D1 data
+            Generate institutional 9-section inventory &amp; transaction reports (PDF, Excel, Print, Email) from live Cloudflare D1 data
           </p>
         </div>
 
@@ -561,30 +395,24 @@ export const ReportsAnalytics: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={handleExportCsv}
-            disabled={exportingFormat !== null}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#111827]/12 bg-white hover:bg-[#ECEFF3] disabled:opacity-50 text-[#111827] font-semibold text-xs transition-colors"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" /> CSV
-          </button>
-          <button
-            type="button"
-            onClick={handleExportSql}
-            disabled={exportingFormat !== null}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#111827]/12 bg-white hover:bg-[#ECEFF3] disabled:opacity-50 text-[#111827] font-semibold text-xs transition-colors"
-          >
-            <FileCode className="w-3.5 h-3.5" /> SQL
-          </button>
-          <button
-            type="button"
             onClick={() => {
-              setExportCsv(true);
+              setExportExcel(true);
               setExportPdf(true);
               setIsExportModalOpen(true);
             }}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-colors"
           >
             <Mail className="w-3.5 h-3.5" /> Email
+          </button>
+          <span className="hidden sm:inline-block h-6 w-px bg-[#E5E7EB] mx-0.5" aria-hidden="true" />
+          <button
+            type="button"
+            onClick={handleDownloadComponentList}
+            disabled={exportingFormat !== null}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-emerald-900 font-bold text-xs transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />{" "}
+            {exportingFormat === "components" ? "Downloading..." : "Download Component List"}
           </button>
         </div>
       </div>
@@ -1035,10 +863,10 @@ export const ReportsAnalytics: React.FC = () => {
               <label className="flex items-center gap-3 cursor-pointer pb-2 border-b border-dashed border-gray-200">
                 <input
                   type="checkbox"
-                  checked={exportCsv && exportPdf}
+                  checked={exportExcel && exportPdf}
                   onChange={(e) => {
                     const checked = e.target.checked;
-                    setExportCsv(checked);
+                    setExportExcel(checked);
                     setExportPdf(checked);
                   }}
                   className="w-4 h-4 rounded text-blue-600 bg-white border-[#E5E7EB] focus:ring-blue-500"
@@ -1061,12 +889,12 @@ export const ReportsAnalytics: React.FC = () => {
               <label className="flex items-center gap-3 cursor-pointer">
                 <input
                   type="checkbox"
-                  checked={exportCsv}
-                  onChange={(e) => setExportCsv(e.target.checked)}
+                  checked={exportExcel}
+                  onChange={(e) => setExportExcel(e.target.checked)}
                   className="w-4 h-4 rounded text-blue-600 bg-white border-[#E5E7EB] focus:ring-blue-500"
                 />
                 <span className="text-xs font-bold text-[#111827] flex items-center gap-1.5">
-                  <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> CSV Report
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> Excel Report (.xlsx)
                 </span>
               </label>
             </div>

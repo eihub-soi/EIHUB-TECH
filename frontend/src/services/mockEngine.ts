@@ -8,6 +8,7 @@ import {
 } from "../types";
 import { apiRequest, fetchAllPaginated } from "../utils/api";
 import { normalizeListResponse } from "../utils/apiResponse";
+import { calculateOutstandingStock } from "../utils/inventoryStats";
 import { auth as firebaseAuth } from "../firebase/client";
 import { generateStudentReceiptPdf } from "../utils/pdfGenerator";
 
@@ -870,6 +871,7 @@ class MockEngine {
       (acc, c) => acc + c.borrowed_stock,
       0,
     );
+    const outstandingStock = calculateOutstandingStock(requests);
     const lowStockItemsCount = components.filter(
       (c) => c.available_stock > 0 && c.available_stock <= 5,
     ).length;
@@ -914,6 +916,7 @@ class MockEngine {
       totalComponents: components.reduce((acc, c) => acc + c.total_stock, 0),
       availableStock,
       borrowedStock,
+      outstandingStock,
       lowStockItemsCount,
       outOfStockItemsCount,
       pendingRequestsCount,

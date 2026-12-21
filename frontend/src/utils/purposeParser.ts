@@ -29,13 +29,28 @@ export function parsePurpose(notes?: string | null): string {
 }
 
 /**
+ * Extracts the Due Date (expected return date) from `expected_return_at` or
+ * falls back to `To Date: YYYY-MM-DD` inside `purpose` / `notes`.
+ */
+export function extractDueDate(req: BorrowRequestLike): string | null {
+  if (req.expected_return_at) return req.expected_return_at;
+  for (const raw of [req.purpose, req.notes]) {
+    if (!raw) continue;
+    const match = String(raw).match(/(?:^|\r?\n)\s*To Date:\s*(\d{4}-\d{2}-\d{2})\b/i);
+    if (match) return match[1];
+  }
+  return null;
+}
+
+/**
  * Computes effective display status for a borrow request, promoting active
- * "approved" loans whose expected return timestamp is in the past to "overdue".
+ * "approved" loans whose due date timestamp is in the past to "overdue".
  */
 export function getEffectiveStatus(req: BorrowRequestLike, nowMs: number = Date.now()): string {
   const status = (req.status || "pending").toLowerCase();
-  if (status === "approved" && req.expected_return_at) {
-    const dueMs = new Date(req.expected_return_at).getTime();
+  const dueDate = extractDueDate(req);
+  if (status === "approved" && dueDate) {
+    const dueMs = new Date(dueDate).getTime();
     if (!Number.isNaN(dueMs) && dueMs < nowMs) {
       return "overdue";
     }

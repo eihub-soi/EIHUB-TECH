@@ -18,15 +18,26 @@ import {
 } from "lucide-react";
 import { useAuth } from "../../contexts/AuthContext";
 import { mockEngine } from "../../services/mockEngine";
-import { previewReport, sendReportEmail } from "../../services/reportService";
-import { getAuthHeaders, buildApiUrl } from "../../utils/api";
+import { sendReportEmail } from "../../services/reportService";
+import { generateEnterpriseReportPdf } from "../../utils/pdfGenerator";
+import { exportEnterpriseReportExcel } from "../../utils/excelExport";
+import { computeReportAnalytics } from "../../utils/reportAnalytics";
+import {
+  type DatePreset,
+  filterReportComponents,
+  filterReportRequests,
+  formatReportDateRangeText,
+  formatReportFiltersSummary,
+  getReportFilename,
+  resolveDatePresetRange,
+} from "../../utils/reportFilters";
 import { formatTimestamp } from "../../utils/timestamp";
 
 interface EmailAttachment {
   name: string;
   content: string; // Base64 encoded
   size: number; // In bytes
-  type: "pdf" | "csv" | "sql" | "other";
+  type: "pdf" | "xlsx" | "csv" | "sql" | "other";
 }
 
 // Convert base64 string to Blob
@@ -74,60 +85,36 @@ const parseCSV = (csvText: string) => {
   return { headers, data };
 };
 
-const getReportFilename = (
-  reportType: string,
-  format: "pdf" | "csv" | "sql",
-  fromDate?: string,
-  toDate?: string
-) => {
-  const formatDateForName = (dateStr?: string) => {
-    if (!dateStr) return "";
-    const parts = dateStr.split("-");
-    if (parts.length !== 3) return "";
-    const year = parts[0];
-    const month = parts[1];
-    const day = parts[2];
-    if (
-      isNaN(Number(year)) ||
-      isNaN(Number(month)) ||
-      isNaN(Number(day)) ||
-      year.length !== 4 ||
-      month.length !== 2 ||
-      day.length !== 2
-    ) {
-      return "";
-    }
-    return `${day}-${month}-${year}`;
-  };
-
-  const prefix = reportType.includes("Inventory") ? "Inventory_Reports" : "Transaction_Reports";
-  const formattedFrom = formatDateForName(fromDate);
-  const formattedTo = formatDateForName(toDate);
-
-  const hasValidRange = formattedFrom && formattedTo;
-  const suffix = format.toUpperCase();
-
-  if (hasValidRange) {
-    return `${prefix}_(${formattedFrom}_to_${formattedTo})_${suffix}.${format}`;
-  } else {
-    return `${prefix}_${suffix}.${format}`;
-  }
-};
-
 export const EmailSendingPage: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
   // Query Params
-  const reportType = searchParams.get("reportType") || "Transaction Report";
+  const reportType = searchParams.get("reportType") || "Inventory Report";
+  const datePresetParam = (searchParams.get("date_preset") || "all") as DatePreset;
   const rawFrom = searchParams.get("from_date");
   const rawTo = searchParams.get("to_date");
-  const fromDateParam = rawFrom === "null" || rawFrom === "undefined" ? "" : rawFrom || "";
-  const toDateParam = rawTo === "null" || rawTo === "undefined" ? "" : rawTo || "";
+  const cleanParam = (v: string | null) =>
+    v === "null" || v === "undefined" ? "" : v || "";
+  const explicitFrom = cleanParam(rawFrom);
+  const explicitTo = cleanParam(rawTo);
+  const resolvedPreset =
+    !explicitFrom && !explicitTo && datePresetParam !== "all" && datePresetParam !== "custom"
+      ? resolveDatePresetRange(datePresetParam)
+      : { fromDate: explicitFrom, toDate: explicitTo };
+  const fromDateParam = resolvedPreset.fromDate;
+  const toDateParam = resolvedPreset.toDate;
+
+  const categoryParam = searchParams.get("category") || "All";
+  const componentParam = searchParams.get("component") || "All";
+  const departmentParam = searchParams.get("department") || "All";
+  const studentParam = searchParams.get("student") || "All";
+  const facultyParam = searchParams.get("faculty") || "All";
+  const statusParam = searchParams.get("status") || "All";
+
   const attachPdf = searchParams.get("attach_pdf") !== "0";
-  const attachCsv = searchParams.get("attach_csv") !== "0";
-  const attachSql = false; // Disabled for automated email attachments workflow
+  const attachXlsx = searchParams.get("attach_xlsx") === "1";
 
   // Component State
   const [rawRequests, setRawRequests] = useState<any[]>([]);
@@ -226,54 +213,27 @@ export const EmailSendingPage: React.FC = () => {
     });
   };
 
-  // String to base64 helper
-  const stringToBase64 = (str: string) => {
-    const bytes = new TextEncoder().encode(str);
-    let binary = "";
-    const len = bytes.byteLength;
-    for (let i = 0; i < len; i++) {
-      binary += String.fromCharCode(bytes[i]);
-    }
-    return window.btoa(binary);
+  const activeFilters = {
+    fromDate: fromDateParam,
+    toDate: toDateParam,
+    category: categoryParam,
+    component: componentParam,
+    department: departmentParam,
+    student: studentParam,
+    faculty: facultyParam,
+    status: statusParam,
   };
 
-  // Date Formatter: "01 Aug 2026"
-  const formatDateLabel = (dateStr: string) => {
-    if (!dateStr) return "";
-    const d = new Date(dateStr);
-    if (isNaN(d.getTime())) return dateStr;
-    const day = String(d.getDate()).padStart(2, "0");
-    const monthNames = [
-      "Jan",
-      "Feb",
-      "Mar",
-      "Apr",
-      "May",
-      "Jun",
-      "Jul",
-      "Aug",
-      "Sep",
-      "Oct",
-      "Nov",
-      "Dec",
-    ];
-    return `${day} ${monthNames[d.getMonth()]} ${d.getFullYear()}`;
-  };
+  const dateRangeText = formatReportDateRangeText(fromDateParam, toDateParam);
+  const filtersSummary = formatReportFiltersSummary(activeFilters);
 
-  const dateRangeText =
-    fromDateParam && toDateParam
-      ? `${formatDateLabel(fromDateParam)} to ${formatDateLabel(toDateParam)}`
-      : reportType === "Inventory Report"
-      ? "All Time (First to Latest)"
-      : "All Transactions";
-
-  // 1. Fetch transaction requests and components on mount
+  // 1. Fetch live transaction requests and components on mount
   useEffect(() => {
     const loadData = async () => {
       try {
         setRawRequests(mockEngine.getRequests());
         setRawComponents(mockEngine.getComponents());
-        await mockEngine.syncWithD1();
+        await mockEngine.syncWithD1(true);
         setRawRequests(mockEngine.getRequests());
         setRawComponents(mockEngine.getComponents());
       } catch (err) {
@@ -285,312 +245,96 @@ export const EmailSendingPage: React.FC = () => {
     loadData();
   }, []);
 
-  // 2. Filter data by date range
-  const filterByDate = (items: any[], dateField: string) => {
-    if (!fromDateParam && !toDateParam) return items;
-    return items.filter((item) => {
-      const val = item[dateField];
-      if (!val) return false;
-      const itemDate = new Date(val);
-      if (isNaN(itemDate.getTime())) return false;
+  // 2. Apply exact same filtering & analytics logic as ReportsAnalytics
+  const filteredComponents = filterReportComponents(rawComponents, activeFilters);
+  const filteredRequests = filterReportRequests(rawRequests, activeFilters);
+  const analytics = computeReportAnalytics(filteredComponents, filteredRequests);
 
-      if (fromDateParam) {
-        const from = new Date(fromDateParam);
-        from.setHours(0, 0, 0, 0);
-        if (itemDate < from) return false;
-      }
-      if (toDateParam) {
-        const to = new Date(toDateParam);
-        to.setHours(23, 59, 59, 999);
-        if (itemDate > to) return false;
-      }
-      return true;
-    });
+  const stats = {
+    ...mockEngine.getSystemStats(),
+    totalComponents: analytics.kpis.totalComponents,
+    availableStock: analytics.kpis.availableStock,
+    borrowedStock: analytics.kpis.borrowedStock,
   };
 
-  const filteredRequests = filterByDate(rawRequests, "requested_at");
-  const filteredComps = filterByDate(rawComponents, "created_at");
-
-  // Compute components with accurate stock metrics
-  const components = filteredComps.map((c) => {
-    const activeBorrowedQty = filteredRequests
-      .filter(
-        (r) =>
-          r.component_id === c.id &&
-          r.status === "approved" &&
-          !r.returned_at
-      )
-      .reduce((acc, r) => acc + r.quantity, 0);
-
-    return {
-      ...c,
-      borrowed_stock: activeBorrowedQty,
-      available_stock: Math.max(0, c.total_stock - activeBorrowedQty),
-    };
-  });
-
-  // Compute metrics
-  const totalTransactions = filteredRequests.length;
-  const totalBorrowed = filteredRequests.filter(
-    (r) => r.status === "approved" || r.status === "active"
-  ).length;
-  const totalReturned = filteredRequests.filter(
-    (r) => r.status === "returned"
-  ).length;
-  const totalPending = filteredRequests.filter(
-    (r) => r.status === "pending"
-  ).length;
-
-  const totalCategories = new Set(components.map((c) => c.category)).size;
-  const totalUnits = components.reduce((acc, c) => acc + c.total_stock, 0);
-  const availableUnits = components.reduce(
-    (acc, c) => acc + c.available_stock,
-    0
-  );
-  const borrowedUnits = components.reduce(
-    (acc, c) => acc + c.borrowed_stock,
-    0
-  );
-  const lowStockCount = components.filter(
-    (c) => c.available_stock > 0 && c.available_stock <= 5
-  ).length;
-  const outOfStockCount = components.filter(
-    (c) => c.available_stock === 0
-  ).length;
-
-  // 3. Auto-populate subject, message & attachments
+  // 3. Auto-populate subject, message & full enterprise attachments
   useEffect(() => {
     if (loadingData) return;
 
-    // Generate Subject & Message dynamically based on Report Type
-    let generatedSubject = "";
-    let generatedMessage = "";
-
-    if (reportType === "Inventory Report") {
-      generatedSubject = `Inventory Report - ${dateRangeText}`;
-      generatedMessage = `Dear Team,\n\nPlease find attached the Inventory Report generated from EI HUB Innoventry.\n\nReport details:\n- Report Type: Inventory Report\n- Date Range: ${dateRangeText}\n- Total Categories: ${totalCategories}\n- Total Components: ${totalUnits}\n- Available Stock: ${availableUnits}\n- Borrowed Stock: ${borrowedUnits}\n- Low Stock Items: ${lowStockCount}\n- Out of Stock Items: ${outOfStockCount}\n- Generated On: ${formatTimestamp(new Date())}\n\nRegards,\nEI HUB Innoventry System`;
-    } else {
-      generatedSubject = `${reportType} - ${dateRangeText}`;
-      generatedMessage = `Dear Team,\n\nPlease find attached the ${reportType} generated from EI HUB Innoventry.\n\nReport details:\n- Report Type: ${reportType}\n- Date Range: ${dateRangeText}\n- Total Transactions: ${totalTransactions}\n- Total Borrowed: ${totalBorrowed}\n- Total Returned: ${totalReturned}\n- Total Pending: ${totalPending}\n- Generated On: ${formatTimestamp(new Date())}\n\nRegards,\nEI HUB Innoventry System`;
-    }
+    const generatedSubject = `${reportType} - ${dateRangeText}`;
+    const generatedMessage =
+      reportType === "Inventory Report"
+        ? `Dear Team,\n\nPlease find attached the ${reportType} generated from EI HUB TECH.\n\nReport details:\n- Report Type: ${reportType}\n- Date Range: ${dateRangeText}\n- Applied Filters: ${filtersSummary}\n- Total Categories: ${analytics.kpis.totalCategories}\n- Total Components: ${analytics.kpis.totalComponents}\n- Available Stock: ${analytics.kpis.availableStock}\n- Borrowed Stock: ${analytics.kpis.borrowedStock}\n- Low Stock Items: ${analytics.kpis.lowStockCount}\n- Out of Stock Items: ${analytics.kpis.outOfStockCount}\n- Total Transactions: ${analytics.kpis.totalRequests}\n- Generated On: ${formatTimestamp(new Date())}\n\nRegards,\nEI HUB TECH System`
+        : `Dear Team,\n\nPlease find attached the ${reportType} generated from EI HUB TECH.\n\nReport details:\n- Report Type: ${reportType}\n- Date Range: ${dateRangeText}\n- Applied Filters: ${filtersSummary}\n- Total Requests: ${analytics.kpis.totalRequests}\n- Approved: ${analytics.kpis.approvedRequests}\n- Pending: ${analytics.kpis.pendingRequests}\n- Rejected: ${analytics.kpis.rejectedRequests}\n- Total Borrow Transactions: ${analytics.kpis.totalBorrowTransactions}\n- Total Return Transactions: ${analytics.kpis.totalReturnTransactions}\n- Generated On: ${formatTimestamp(new Date())}\n\nRegards,\nEI HUB TECH System`;
 
     setSubject(generatedSubject);
     setMessage(generatedMessage);
 
-    // Prepare Auto Attachments
     const prepareAttachments = async () => {
       setPreparingFiles(true);
       const list: EmailAttachment[] = [];
+      const generatedBy = user?.full_name
+        ? `${user.full_name} (${user.role})`
+        : "Authorized User";
 
-      // A. Generate CSV (if attachCsv is true)
-      if (attachCsv) {
-        try {
-          let csvContent = "";
-          if (reportType === "Inventory Report") {
-            csvContent +=
-              "ID,SKU,Name,Category,Description,Total Stock,Available Stock,Borrowed Stock,Cabinet,Shelf,Location Details,Unit Cost\n";
-            components.forEach((c) => {
-              const row = [
-                c.id,
-                `"${c.sku}"`,
-                `"${c.name.replace(/"/g, '""')}"`,
-                `"${c.category.replace(/"/g, '""')}"`,
-                `"${c.description.replace(/"/g, '""')}"`,
-                c.total_stock,
-                c.available_stock,
-                c.borrowed_stock,
-                `"${c.cabinet.replace(/"/g, '""')}"`,
-                `"${c.shelf.replace(/"/g, '""')}"`,
-                `"${c.location_details?.replace(/"/g, '""') || ""}"`,
-                c.unit_cost,
-              ].join(",");
-              csvContent += row + "\n";
-            });
-          } else {
-            csvContent +=
-              "Transaction ID,Request Code,Transaction Type,Student ID,Student Name,Student Email,Student Register Number,Student Roll Number,Student Phone,Student Department,Student Year of Study,Institution,Component ID,Component Name,Component Category,Component SKU,Quantity,Purpose,Status,Requested At,Approved/Rejected By ID,Approved/Rejected By Name,Approved/Rejected At,Approved/Rejected Notes / Reason,Expected Return At,Return Requested At,Returned At,Return Reviewed By ID,Return Reviewed By Name,Return Condition,Return Description,Return Remarks\n";
-            filteredRequests.forEach((r) => {
-              const row = [
-                r.id,
-                `"${r.request_code || ""}"`,
-                `"${r.returned_at ? "Return" : "Borrow"}"`,
-                `"${r.student_id || ""}"`,
-                `"${(r.student_name || "").replace(/"/g, '""')}"`,
-                `"${r.student_email || ""}"`,
-                `"${r.student_register_no || ""}"`,
-                `"${r.student_roll_no || ""}"`,
-                `"${r.student_phone || ""}"`,
-                `"${r.student_department || ""}"`,
-                `"${r.student_year || ""}"`,
-                `"${r.student_institution || ""}"`,
-                `"${r.component_id || ""}"`,
-                `"${(r.component_name || "").replace(/"/g, '""')}"`,
-                `"${r.component_category || ""}"`,
-                `"${r.component_sku || ""}"`,
-                r.quantity,
-                `"${(r.purpose || "").replace(/"/g, '""')}"`,
-                `"${r.status || ""}"`,
-                `"${r.requested_at || ""}"`,
-                `"${r.approved_by || ""}"`,
-                `"${(r.approved_by_name || r.approver_name || "").replace(/"/g, '""')}"`,
-                `"${r.approved_at || ""}"`,
-                `"${(r.rejection_reason || "").replace(/"/g, '""')}"`,
-                `"${r.expected_return_at || ""}"`,
-                `"${r.return_requested_at || ""}"`,
-                `"${r.returned_at || ""}"`,
-                `"${r.return_reviewed_by || ""}"`,
-                `"${(r.return_reviewed_by_name || "").replace(/"/g, '""')}"`,
-                `"${(r.return_condition || "").replace(/"/g, '""')}"`,
-                `"${(r.return_description || "").replace(/"/g, '""')}"`,
-                `"${(r.return_remarks || "").replace(/"/g, '""')}"`,
-              ].join(",");
-              csvContent += row + "\n";
-            });
-          }
-          const filename = getReportFilename(reportType, "csv", fromDateParam, toDateParam);
-          const csvBlob = new Blob([csvContent], { type: "text/csv" });
-          list.push({
-            name: filename,
-            content: stringToBase64(csvContent),
-            size: csvBlob.size,
-            type: "csv",
-          });
-        } catch (err) {
-          console.error("Failed to generate CSV attachment:", err);
-        }
-      }
-
-      // B. Generate SQL (if attachSql is true)
-      if (attachSql) {
-        try {
-          let sqlContent = `-- EI HUB ENTERPRISE SYSTEM EXPORT\n`;
-          sqlContent += `-- Generated On: ${formatTimestamp(new Date())}\n`;
-          sqlContent += `-- Report Type: ${reportType}\n`;
-          sqlContent += `-- Date Range: ${dateRangeText}\n\n`;
-
-          const esc = (val: any) => {
-            if (val === null || val === undefined || val === "") return "NULL";
-            return `'${String(val).replace(/'/g, "''")}'`;
-          };
-
-          const escNum = (val: any) => {
-            if (val === null || val === undefined || val === "") return "NULL";
-            return String(val);
-          };
-
-          if (reportType === "Inventory Report") {
-            sqlContent += `CREATE TABLE IF NOT EXISTS components (\n`;
-            sqlContent += ` id VARCHAR(255) PRIMARY KEY,\n`;
-            sqlContent += ` sku VARCHAR(255),\n`;
-            sqlContent += ` name VARCHAR(255),\n`;
-            sqlContent += ` category VARCHAR(255),\n`;
-            sqlContent += ` description TEXT,\n`;
-            sqlContent += ` total_stock INT,\n`;
-            sqlContent += ` available_stock INT,\n`;
-            sqlContent += ` borrowed_stock INT,\n`;
-            sqlContent += ` cabinet VARCHAR(255),\n`;
-            sqlContent += ` shelf VARCHAR(255),\n`;
-            sqlContent += ` location_details VARCHAR(255),\n`;
-            sqlContent += ` unit_cost DECIMAL(10, 2)\n`;
-            sqlContent += `);\n\n`;
-
-            components.forEach((c) => {
-              sqlContent += `INSERT INTO components (id, sku, name, category, description, total_stock, available_stock, borrowed_stock, cabinet, shelf, location_details, unit_cost) VALUES (\n`;
-              sqlContent += `  ${esc(c.id)}, ${esc(c.sku)}, ${esc(c.name)}, ${esc(c.category)}, ${esc(c.description)}, \n`;
-              sqlContent += `  ${escNum(c.total_stock)}, ${escNum(c.available_stock)}, ${escNum(c.borrowed_stock)}, ${esc(c.cabinet)}, ${esc(c.shelf)}, ${esc(c.location_details)}, ${escNum(c.unit_cost)}\n`;
-              sqlContent += `);\n`;
-            });
-          } else {
-            sqlContent += `CREATE TABLE IF NOT EXISTS borrow_requests (\n`;
-            sqlContent += ` id VARCHAR(255) PRIMARY KEY,\n`;
-            sqlContent += ` request_code VARCHAR(255),\n`;
-            sqlContent += ` transaction_type VARCHAR(255),\n`;
-            sqlContent += ` student_id VARCHAR(255),\n`;
-            sqlContent += ` student_name VARCHAR(255),\n`;
-            sqlContent += ` student_email VARCHAR(255),\n`;
-            sqlContent += ` student_register_no VARCHAR(255),\n`;
-            sqlContent += ` student_roll_no VARCHAR(255),\n`;
-            sqlContent += ` student_phone VARCHAR(255),\n`;
-            sqlContent += ` student_department VARCHAR(255),\n`;
-            sqlContent += ` student_year VARCHAR(255),\n`;
-            sqlContent += ` institution VARCHAR(255),\n`;
-            sqlContent += ` component_id VARCHAR(255),\n`;
-            sqlContent += ` component_name VARCHAR(255),\n`;
-            sqlContent += ` component_category VARCHAR(255),\n`;
-            sqlContent += ` component_sku VARCHAR(255),\n`;
-            sqlContent += ` quantity INT,\n`;
-            sqlContent += ` purpose TEXT,\n`;
-            sqlContent += ` status VARCHAR(255),\n`;
-            sqlContent += ` requested_at TIMESTAMP,\n`;
-            sqlContent += ` approved_by_id VARCHAR(255),\n`;
-            sqlContent += ` approved_by_name VARCHAR(255),\n`;
-            sqlContent += ` approved_at TIMESTAMP,\n`;
-            sqlContent += ` approved_rejected_notes TEXT,\n`;
-            sqlContent += ` expected_return_at TIMESTAMP,\n`;
-            sqlContent += ` return_requested_at TIMESTAMP,\n`;
-            sqlContent += ` returned_at TIMESTAMP,\n`;
-            sqlContent += ` return_reviewed_by_id VARCHAR(255),\n`;
-            sqlContent += ` return_reviewed_by_name VARCHAR(255),\n`;
-            sqlContent += ` return_condition VARCHAR(255),\n`;
-            sqlContent += ` return_description TEXT,\n`;
-            sqlContent += ` return_remarks TEXT\n`;
-            sqlContent += `);\n\n`;
-
-            filteredRequests.forEach((r) => {
-              sqlContent += `INSERT INTO borrow_requests (id, request_code, transaction_type, student_id, student_name, student_email, student_register_no, student_roll_no, student_phone, student_department, student_year, institution, component_id, component_name, component_category, component_sku, quantity, purpose, status, requested_at, approved_by_id, approved_by_name, approved_at, approved_rejected_notes, expected_return_at, return_requested_at, returned_at, return_reviewed_by_id, return_reviewed_by_name, return_condition, return_description, return_remarks) VALUES (\n`;
-              sqlContent += `  ${esc(r.id)}, ${esc(r.request_code)}, ${esc(r.returned_at ? "Return" : "Borrow")}, ${esc(r.student_id)}, ${esc(r.student_name)}, ${esc(r.student_email)}, ${esc(r.student_register_no)}, ${esc(r.student_roll_no)}, ${esc(r.student_phone)}, ${esc(r.student_department)}, ${esc(r.student_year)}, ${esc(r.student_institution)}, ${esc(r.component_id)}, ${esc(r.component_name)}, ${esc(r.component_category)}, ${esc(r.component_sku)}, ${escNum(r.quantity)}, ${esc(r.purpose)}, ${esc(r.status)}, ${esc(r.requested_at)}, ${esc(r.approved_by)}, ${esc(r.approved_by_name || r.approver_name)}, ${esc(r.approved_at)}, ${esc(r.rejection_reason)}, ${esc(r.expected_return_at)}, ${esc(r.return_requested_at)}, ${esc(r.returned_at)}, ${esc(r.return_reviewed_by)}, ${esc(r.return_reviewed_by_name)}, ${esc(r.return_condition)}, ${esc(r.return_description)}, ${esc(r.return_remarks)}\n`;
-              sqlContent += `);\n`;
-            });
-          }
-          const filename = getReportFilename(reportType, "sql", fromDateParam, toDateParam);
-          const sqlBlob = new Blob([sqlContent], { type: "text/plain" });
-          list.push({
-            name: filename,
-            content: stringToBase64(sqlContent),
-            size: sqlBlob.size,
-            type: "sql",
-          });
-        } catch (err) {
-          console.error("Failed to generate SQL attachment:", err);
-        }
-      }
-
-      // C. Fetch PDF (if attachPdf is true)
       if (attachPdf) {
         try {
-          const headers = await getAuthHeaders();
-          const query = new URLSearchParams();
-          const apiReportType = reportType === "Transaction Report" ? "Transaction Log" : reportType;
-          query.append("reportType", apiReportType);
-          if (fromDateParam) query.append("from_date", fromDateParam);
-          if (toDateParam) query.append("to_date", toDateParam);
-
-          const res = await fetch(
-            buildApiUrl(`/api/admin/reports/preview-pdf?${query.toString()}`),
-            { headers }
+          const filename = getReportFilename(reportType, "pdf", fromDateParam, toDateParam);
+          const doc = generateEnterpriseReportPdf(
+            reportType,
+            filteredComponents,
+            filteredRequests,
+            stats,
+            user?.role || "admin",
+            false,
+            dateRangeText,
+            {
+              generatedBy,
+              filtersSummary,
+              filename,
+            },
           );
-          if (res.ok) {
-            const pdfBlob = await res.blob();
-            const base64Pdf = await blobToBase64(pdfBlob);
-            const filename = getReportFilename(reportType, "pdf", fromDateParam, toDateParam);
-            list.unshift({
+          const pdfBlob = doc.output("blob");
+          const base64Pdf = await blobToBase64(pdfBlob);
+          list.push({
+            name: filename,
+            content: base64Pdf,
+            size: pdfBlob.size,
+            type: "pdf",
+          });
+        } catch (err) {
+          console.error("Failed to generate Enterprise PDF attachment:", err);
+          toast.error("Failed to generate PDF report attachment.");
+        }
+      }
+
+      if (attachXlsx) {
+        try {
+          const filename = getReportFilename(reportType, "xlsx", fromDateParam, toDateParam);
+          const { blob } = exportEnterpriseReportExcel(
+            reportType,
+            filteredComponents,
+            filteredRequests,
+            {
+              generatedBy,
+              dateRangeText,
+              filtersSummary,
+              filename,
+              download: false,
+            },
+          );
+          if (blob) {
+            const base64Xlsx = await blobToBase64(blob);
+            list.push({
               name: filename,
-              content: base64Pdf,
-              size: pdfBlob.size,
-              type: "pdf",
+              content: base64Xlsx,
+              size: blob.size,
+              type: "xlsx",
             });
-          } else {
-            let errDetail = `HTTP ${res.status}`;
-            try {
-              const errData = await res.json();
-              errDetail = errData.detail || errDetail;
-            } catch {
-              /* ignore JSON parse error */
-            }
-            console.error(`Failed to fetch PDF preview blob (${errDetail})`);
           }
         } catch (err) {
-          console.error("Failed to prepare PDF attachment:", err);
+          console.error("Failed to generate Excel attachment:", err);
+          toast.error("Failed to generate Excel report attachment.");
         }
       }
 
@@ -664,6 +408,7 @@ export const EmailSendingPage: React.FC = () => {
         const extension = file.name.split(".").pop()?.toLowerCase();
         let attType: EmailAttachment["type"] = "other";
         if (extension === "pdf") attType = "pdf";
+        else if (extension === "xlsx") attType = "xlsx";
         else if (extension === "csv") attType = "csv";
         else if (extension === "sql") attType = "sql";
 
@@ -771,6 +516,11 @@ export const EmailSendingPage: React.FC = () => {
       toast.error("Please select at least one report attachment before sending.");
       return;
     }
+    const oversized = attachments.find((att) => att.size > 10 * 1024 * 1024);
+    if (oversized) {
+      toast.error(`Attachment "${oversized.name}" exceeds the 10 MB size limit.`);
+      return;
+    }
 
     setIsSending(true);
     try {
@@ -805,6 +555,7 @@ export const EmailSendingPage: React.FC = () => {
     switch (type) {
       case "pdf":
         return <FileText className="w-5 h-5 text-red-500" />;
+      case "xlsx":
       case "csv":
         return <FileSpreadsheet className="w-5 h-5 text-emerald-600" />;
       case "sql":
@@ -918,11 +669,11 @@ export const EmailSendingPage: React.FC = () => {
                 "Loading..."
               ) : reportType === "Inventory Report" ? (
                 <span>
-                  {totalUnits} Units ({availableUnits} Available, {borrowedUnits} Borrowed, {lowStockCount} Low Stock)
+                  {analytics.kpis.totalComponents} Units ({analytics.kpis.availableStock} Available, {analytics.kpis.borrowedStock} Borrowed, {analytics.kpis.lowStockCount} Low Stock)
                 </span>
               ) : (
                 <span>
-                  {totalTransactions} Total ({totalBorrowed} Borrowed, {totalReturned} Returned, {totalPending} Pending)
+                  {analytics.kpis.totalRequests} Total ({analytics.kpis.approvedRequests} Approved, {analytics.kpis.returnedUnits} Returned Units, {analytics.kpis.pendingRequests} Pending)
                 </span>
               )}
             </p>

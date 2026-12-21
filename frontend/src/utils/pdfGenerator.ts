@@ -3,6 +3,7 @@ import autoTable from "jspdf-autotable";
 import QRCode from "qrcode";
 import { BorrowRequest, ComponentItem, SystemOverviewStats } from "../types";
 import { formatDateOnly, formatTimestamp } from "./timestamp";
+import { extractDueDate } from "./purposeParser";
 import { pdfBannerBase64 } from "./pdfBanner";
 import { computeReportAnalytics } from "./reportAnalytics";
 
@@ -91,11 +92,12 @@ export const generateStudentReceiptPdf = async (
   const cardTopY = 57.5;
   const rowStep = 6.2;
 
+  const dueDate = extractDueDate(request);
   const leftFields: Array<[string, string]> = [
     ["Transaction Ref", (request.request_code || request.id).toUpperCase()],
     ["Requested Date", request.requested_at ? formatDateOnly(request.requested_at) : "N/A"],
     ["Approved Date", request.approved_at ? formatDateOnly(request.approved_at) : "Pending"],
-    ["Expected Return", request.expected_return_at ? formatDateOnly(request.expected_return_at) : "N/A"],
+    ["Due Date", dueDate ? formatDateOnly(dueDate) : "N/A"],
   ];
   if (request.returned_at) {
     leftFields.push(["Returned Date", formatDateOnly(request.returned_at)]);

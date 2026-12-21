@@ -3,6 +3,7 @@ import { mockEngine } from "../../services/mockEngine";
 import { useAuth } from "../../contexts/AuthContext";
 import { BorrowRequest } from "../../types";
 import {
+  extractDueDate,
   getReturnLifecycleStatus,
   parsePurpose,
   ReturnLifecycleStatus,
@@ -656,9 +657,12 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                 </p>
               </div>
               <div className="p-3 rounded-lg bg-[#F6F7F9] border border-[#111827]/6 space-y-1">
-                <p className="text-[#6B7280] font-medium">Expected Return Date</p>
+                <p className="text-[#6B7280] font-medium">Due Date</p>
                 <p className="font-mono text-[#111827]">
-                  {detailReq.expected_return_at ? formatDateOnly(detailReq.expected_return_at) : "—"}
+                  {(() => {
+                    const due = extractDueDate(detailReq);
+                    return due ? formatDateOnly(due) : "—";
+                  })()}
                 </p>
               </div>
             </div>

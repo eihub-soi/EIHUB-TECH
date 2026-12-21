@@ -210,6 +210,7 @@ export interface SystemOverviewStats {
   totalComponents: number;
   availableStock: number;
   borrowedStock: number;
+  outstandingStock: number;
   lowStockItemsCount: number;
   outOfStockItemsCount: number;
   pendingRequestsCount: number;

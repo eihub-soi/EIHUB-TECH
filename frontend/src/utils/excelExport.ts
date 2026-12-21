@@ -11,8 +11,9 @@ export function exportEnterpriseReportExcel(
     dateRangeText?: string;
     filtersSummary?: string;
     filename?: string;
+    download?: boolean;
   },
-) {
+): { filename: string; blob: Blob | null } {
   const analytics = computeReportAnalytics(components, requests);
   const wb = XLSX.utils.book_new();
 
@@ -166,5 +167,84 @@ export function exportEnterpriseReportExcel(
   XLSX.utils.book_append_sheet(wb, wsAnalytics, "Analytics");
 
   const currDate = new Date().toISOString().split("T")[0];
-  XLSX.writeFile(wb, options?.filename || `EIHUB_Enterprise_Report_${currDate}.xlsx`);
+  const filename = options?.filename || `EIHUB_Enterprise_Report_${currDate}.xlsx`;
+  if (options?.download === false) {
+    const buffer = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+    return {
+      filename,
+      blob: new Blob([buffer], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      }),
+    };
+  }
+  XLSX.writeFile(wb, filename);
+  return { filename, blob: null };
+}
+
+/**
+ * Export ONLY the current Laboratory Component inventory snapshot as a single-sheet Excel workbook.
+ * Excludes request/return history, student/faculty details, and report analytics.
+ */
+export function exportLaboratoryComponentListExcel(
+  components: ComponentItem[],
+  options?: {
+    filename?: string;
+    download?: boolean;
+  },
+): { filename: string; blob: Blob | null; sheetNames: string[] } {
+  const wb = XLSX.utils.book_new();
+  const rows = components.map((c) => {
+    const total = Number(c.total_stock ?? 0);
+    const available =
+      typeof c.available_stock === "number" && Number.isFinite(c.available_stock)
+        ? Math.max(0, Math.min(total, c.available_stock))
+        : total;
+    const borrowed =
+      typeof c.borrowed_stock === "number" && Number.isFinite(c.borrowed_stock)
+        ? Math.max(0, c.borrowed_stock)
+        : Math.max(0, total - available);
+
+    return {
+      "Component ID": c.id || "",
+      SKU: c.sku || c.id || "",
+      "Component Name": c.name || "",
+      Category: c.category || "",
+      Description: c.description || "",
+      "Total Quantity": total,
+      "Available Quantity": available,
+      "Borrowed Quantity": borrowed,
+      Unit: c.unit || "pcs",
+      "Unit Cost (INR)": Number(Number(c.unit_cost ?? 0).toFixed(2)),
+      Cabinet: c.cabinet || "",
+      Shelf: c.shelf || "",
+      Location: c.location || "",
+      "Location Details": c.location_details || "",
+      "Last Updated": c.updated_at || c.created_at || "",
+    };
+  });
+
+  const ws = XLSX.utils.json_to_sheet(
+    rows.length > 0 ? rows : [{ Notice: "No laboratory components found" }],
+  );
+  ws["!cols"] = [
+    { wch: 20 }, { wch: 16 }, { wch: 30 }, { wch: 20 }, { wch: 32 },
+    { wch: 14 }, { wch: 16 }, { wch: 16 }, { wch: 10 }, { wch: 14 },
+    { wch: 14 }, { wch: 12 }, { wch: 20 }, { wch: 24 }, { wch: 24 },
+  ];
+  XLSX.utils.book_append_sheet(wb, ws, "Laboratory Component List");
+
+  const currDate = new Date().toISOString().split("T")[0];
+  const filename = options?.filename || `EIHUB_Laboratory_Component_List_${currDate}.xlsx`;
+  if (options?.download === false) {
+    const buffer = XLSX.write(wb, { bookType: "xlsx", type: "array" });
+    return {
+      filename,
+      blob: new Blob([buffer], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      }),
+      sheetNames: wb.SheetNames,
+    };
+  }
+  XLSX.writeFile(wb, filename);
+  return { filename, blob: null, sheetNames: wb.SheetNames };
 }

@@ -115,6 +115,7 @@ export const AppRoutes: React.FC = () => {
 
         {/* Public Receipt Verification */}
         <Route path="/verify-receipt/:requestCode" element={<VerifyReceipt />} />
+        <Route path="/verify-component/:requestCode" element={<VerifyReceipt />} />
 
         {/* Public Tenant Website */}
         <Route path="/site" element={<PublicWebsitePage />} />

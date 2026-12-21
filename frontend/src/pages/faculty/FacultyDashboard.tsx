@@ -260,10 +260,10 @@ export const FacultyDashboard: React.FC = () => {
 
         <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-green-500/60 shadow-sm hover:shadow-md hover:border-green-400 hover:border-t-green-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
           <p className="text-[10px] text-gray-700 font-bold uppercase">
-            Borrowed Stock
+            Outstanding Stock
           </p>
           <h4 className="text-xl font-semibold text-blue-900">
-            {stats.borrowedStock}
+            {stats.outstandingStock}
           </h4>
         </div>
 

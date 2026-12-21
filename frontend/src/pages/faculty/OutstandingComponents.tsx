@@ -3,7 +3,7 @@ import { mockEngine } from "../../services/mockEngine";
 import { StatCard } from "../../components/common/StatCard";
 import { BorrowRequest, ComponentItem, Profile } from "../../types";
 import { formatDateOnly, parseUTCDate } from "../../utils/timestamp";
-import { parsePurpose } from "../../utils/purposeParser";
+import { extractDueDate, parsePurpose } from "../../utils/purposeParser";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import {
   AlertTriangle,
@@ -325,7 +325,7 @@ export const OutstandingComponents: React.FC = () => {
         <StatCard
           title="Overdue Items"
           value={counts.overdueCount}
-          subtitle="Past expected return date"
+          subtitle="Past due date"
           icon={AlertTriangle}
           colorVariant="rose"
         />
@@ -582,11 +582,12 @@ export const OutstandingComponents: React.FC = () => {
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[#6B7280]">Expected Return Date</span>
+                <span className="text-[#6B7280]">Due Date</span>
                 <span className={`font-mono ${selectedRow.isOverdue ? "text-[#DC2626] font-semibold" : "text-[#111827]"}`}>
-                  {selectedRow.request.expected_return_at
-                    ? formatDateOnly(selectedRow.request.expected_return_at)
-                    : "—"}
+                  {(() => {
+                    const due = extractDueDate(selectedRow.request);
+                    return due ? formatDateOnly(due) : "—";
+                  })()}
                 </span>
               </div>
               {selectedRow.request.approved_by_name && (

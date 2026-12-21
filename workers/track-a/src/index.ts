@@ -231,8 +231,11 @@ export default {
         }
       }
 
-      if (path.startsWith("/api/requests/verify/") && request.method === "GET") {
-        const rawCode = path.slice("/api/requests/verify/".length);
+      if ((path.startsWith("/api/requests/verify/") || path.startsWith("/api/components/verify/")) && request.method === "GET") {
+        const isComponentVerifyRoute = path.startsWith("/api/components/verify/");
+        const rawCode = path.slice(
+          isComponentVerifyRoute ? "/api/components/verify/".length : "/api/requests/verify/".length,
+        );
         let codeOrToken = "";
         try {
           codeOrToken = decodeURIComponent(rawCode).trim();
@@ -240,43 +243,94 @@ export default {
           codeOrToken = rawCode.trim();
         }
         if (!codeOrToken) throw new HttpError(400, "Verification reference is required.");
-        let row = await tdb.first<Record<string, unknown>>(
-          "SELECT * FROM requests WHERE tenant_id = ? AND verification_token = ? LIMIT 1",
-          [tenantCtx.tenantId, codeOrToken],
-        );
-        if (!row) {
-          row = await tdb.first<Record<string, unknown>>(
-            "SELECT * FROM requests WHERE tenant_id = ? AND request_code = ? LIMIT 1",
-            [tenantCtx.tenantId, codeOrToken],
-          );
-        }
-        if (!row) throw new HttpError(404, "Receipt not found.");
-        const [enriched] = await enrichRequestRowsForTenant(env.DB, tdb, tenantCtx.tenantId, [row]);
+
         const hasAuthHeader = Boolean(request.headers.get("authorization"));
         const caller = hasAuthHeader
           ? await authenticateRequest(request, tenantCtx, tdb, env.DB, env).catch(() => null)
           : null;
         const isCallerStaff = caller?.role === "faculty" || caller?.role === "admin";
-        const isCallerOwner = Boolean(caller && caller.id === enriched.student_id);
-        const canViewPii = isCallerStaff || isCallerOwner;
-        const payload = canViewPii
-          ? enriched
-          : {
-              ...enriched,
-              student_id: "",
-              student_name: "Protected (Sign in to view)",
-              student_register_no: "Protected",
-              student_email: "Protected",
-              student_department: enriched.student_department ? "Protected" : undefined,
-              purpose: "Protected (Sign in to view)",
-              notes: "Protected (Sign in to view)",
-            };
+
+        if (!isComponentVerifyRoute) {
+          let row = await tdb.first<Record<string, unknown>>(
+            "SELECT * FROM requests WHERE tenant_id = ? AND verification_token = ? LIMIT 1",
+            [tenantCtx.tenantId, codeOrToken],
+          );
+          if (!row) {
+            row = await tdb.first<Record<string, unknown>>(
+              "SELECT * FROM requests WHERE tenant_id = ? AND request_code = ? LIMIT 1",
+              [tenantCtx.tenantId, codeOrToken],
+            );
+          }
+          if (row) {
+            const [enriched] = await enrichRequestRowsForTenant(env.DB, tdb, tenantCtx.tenantId, [row]);
+            const isCallerOwner = Boolean(caller && caller.id === enriched.student_id);
+            const canViewPii = isCallerStaff || isCallerOwner;
+            const payload = canViewPii
+              ? enriched
+              : {
+                  ...enriched,
+                  student_id: "",
+                  student_name: "Protected (Sign in to view)",
+                  student_register_no: "Protected",
+                  student_email: "Protected",
+                  student_roll_no: undefined,
+                  student_phone: undefined,
+                  student_department: enriched.student_department ? "Protected" : undefined,
+                  purpose: "Protected (Sign in to view)",
+                  notes: "Protected (Sign in to view)",
+                };
+            return jsonResponse(
+              {
+                verified: true,
+                type: "request",
+                viewer_role: caller?.role ?? null,
+                can_update_status: isCallerStaff,
+                request: payload,
+              },
+              200,
+              cors,
+            );
+          }
+        }
+
+        // Component QR lookup (by id or sku within active tenant, avoiding OR predicate for TenantScopedDB)
+        let comp = await tdb.first<Record<string, unknown>>(
+          "SELECT id, sku, name, category, description, total_stock, available_stock, borrowed_stock, cabinet, shelf, location, location_details, unit, image_url, created_at, updated_at FROM components WHERE tenant_id = ? AND id = ? LIMIT 1",
+          [tenantCtx.tenantId, codeOrToken],
+        );
+        if (!comp) {
+          comp = await tdb.first<Record<string, unknown>>(
+            "SELECT id, sku, name, category, description, total_stock, available_stock, borrowed_stock, cabinet, shelf, location, location_details, unit, image_url, created_at, updated_at FROM components WHERE tenant_id = ? AND LOWER(COALESCE(sku, '')) = LOWER(?) LIMIT 1",
+            [tenantCtx.tenantId, codeOrToken],
+          );
+        }
+        if (!comp) {
+          throw new HttpError(404, isComponentVerifyRoute ? "Component not found." : "Receipt or component not found.");
+        }
+        const total = Number(comp.total_stock ?? 0);
+        const available =
+          typeof comp.available_stock === "number" && Number.isFinite(comp.available_stock)
+            ? Math.max(0, Math.min(total, comp.available_stock))
+            : total;
+        const borrowed =
+          typeof comp.borrowed_stock === "number" && Number.isFinite(comp.borrowed_stock)
+            ? Math.max(0, comp.borrowed_stock)
+            : Math.max(0, total - available);
+        const stockStatus = available <= 0 ? "out_of_stock" : available <= 5 ? "low_stock" : "in_stock";
         return jsonResponse(
           {
             verified: true,
+            type: "component",
             viewer_role: caller?.role ?? null,
-            can_update_status: isCallerStaff,
-            request: payload,
+            can_update_status: false,
+            component: {
+              ...comp,
+              sku: comp.sku || comp.id,
+              total_stock: total,
+              available_stock: available,
+              borrowed_stock: borrowed,
+              stock_status: stockStatus,
+            },
           },
           200,
           cors,
