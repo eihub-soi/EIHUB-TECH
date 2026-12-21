@@ -7,6 +7,7 @@ import { Avatar } from "./Avatar";
 import { useCurrentTime } from "../../hooks/useCurrentTime";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { formatTimestamp, formatTimeOnly, parseUTCDate } from "../../utils/timestamp";
+import { resolveSafeNotificationRoute } from "../../utils/pushNotifications";
 import {
   AlertTriangle,
   Bell,
@@ -175,9 +176,31 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
                   <h4 className="font-semibold text-sm text-[#111827] flex items-center gap-2">
                     <Bell className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" /> Notifications
                   </h4>
-                  <span className="text-xs font-mono text-[#6B7280] tabular-nums">
-                    {notifications.length} total
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await mockEngine.markAllNotificationsAsRead();
+                          setRefreshTick((t) => t + 1);
+                        }}
+                        className="text-[11px] font-semibold text-[#1D4ED8] hover:underline"
+                      >
+                        Mark all read
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowNotifications(false);
+                        const prefix = role === "admin" ? "/admin" : role === "faculty" ? "/faculty" : "/student";
+                        navigate(`${prefix}/notifications`);
+                      }}
+                      className="text-[11px] font-semibold text-[#4B5565] hover:text-[#111827]"
+                    >
+                      View all
+                    </button>
+                  </div>
                 </div>
                 <div className="mt-3 space-y-2 max-h-80 overflow-y-auto pr-1">
                   {notifications.length === 0 ? (
@@ -188,8 +211,13 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
                         type="button"
                         key={n.id}
                         onClick={async () => {
-                          await mockEngine.markNotificationAsRead(n.id);
+                          if (!n.is_read) {
+                            await mockEngine.markNotificationAsRead(n.id);
+                          }
+                          setShowNotifications(false);
                           setRefreshTick((t) => t + 1);
+                          const dest = resolveSafeNotificationRoute(n.link || n.link_url, role);
+                          navigate(dest);
                         }}
                         className={`w-full text-left p-3 rounded-lg border text-xs transition-colors ${
                           n.is_read
@@ -211,7 +239,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
                             <p className="font-semibold text-[#111827]">{n.title}</p>
                             <p className="text-[#4B5565] text-xs mt-0.5 leading-relaxed">{n.message}</p>
                             <span className="text-[11px] font-mono text-[#6B7280] block mt-1 tabular-nums">
-                              {formatTimeOnly(n.created_at)}
+                              {formatTimestamp(n.created_at)}
                             </span>
                           </div>
                         </div>

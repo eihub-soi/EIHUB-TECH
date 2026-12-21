@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { mockEngine } from "../../services/mockEngine";
 import { useAuth } from "../../contexts/AuthContext";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
@@ -20,6 +20,7 @@ import {
   Clock,
   AlertTriangle,
   RotateCcw,
+  Search,
   X,
   FileText,
 } from "lucide-react";
@@ -88,6 +89,8 @@ const parsePurpose = (purposeStr: string) => {
 export const MyRequests: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const isHistoryPage = location.pathname.endsWith("/history");
   const [requests, setRequests] = useState<BorrowRequest[]>(
     mockEngine
       .getRequests()
@@ -111,6 +114,7 @@ export const MyRequests: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<RequestStatus | "All">(
     "All",
   );
+  const [searchQuery, setSearchQuery] = useState("");
   const [selectedReq, setSelectedReq] = useState<BorrowRequest | null>(null);
   const [detailReq, setDetailReq] = useState<BorrowRequest | null>(null);
 
@@ -122,9 +126,39 @@ export const MyRequests: React.FC = () => {
     return dateB - dateA;
   });
 
-  const filteredRequests = sortedRequests.filter(
-    (r) => statusFilter === "All" || r.status === statusFilter,
-  );
+  const q = searchQuery.trim().toLowerCase();
+  const filteredRequests = sortedRequests.filter((r) => {
+    if (statusFilter !== "All" && r.status !== statusFilter) return false;
+    if (!q) return true;
+    const statusAliases =
+      r.status === "approved" || r.status === "partially-returned" || r.status === "overdue"
+        ? `${r.status} issued`
+        : r.status === "return-pending" || r.status === "return-requested" || r.status === "return_requested"
+          ? `${r.status} return pending`
+          : r.status || "";
+    const haystack = [
+      r.request_code,
+      r.id,
+      r.return_code,
+      r.component_name,
+      r.component_category,
+      statusAliases,
+      r.return_status,
+      r.approved_by_name,
+      r.return_reviewed_by_name,
+      ...(r.items || []).flatMap((it) => [it.component_name, it.component_category, it.status]),
+      ...(r.return_history || []).flatMap((ret) => [
+        ret.return_code,
+        ret.status,
+        ret.reviewed_by_name,
+        ...(ret.items || []).map((ri) => ri.component_name),
+      ]),
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    return haystack.includes(q);
+  });
 
   const details = selectedReq ? parsePurpose(selectedReq.purpose) : null;
 
@@ -216,10 +250,12 @@ export const MyRequests: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-[#111827] tracking-tight">
-            My Requests
+            {isHistoryPage ? "Request & Return History" : "My Requests"}
           </h1>
           <p className="text-xs text-gray-700 mt-0.5">
-            Track borrowing requests and download transaction receipts
+            {isHistoryPage
+              ? "Search past borrowing requests, return transactions, and download receipts"
+              : "Track borrowing requests and download transaction receipts"}
           </p>
         </div>
 
@@ -252,6 +288,38 @@ export const MyRequests: React.FC = () => {
         </div>
       </div>
 
+      {/* Search Bar */}
+      <div className="p-3.5 rounded-xl bg-white border border-[#111827]/8 shadow-card">
+        <div className="relative">
+          <Search
+            className="w-4 h-4 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            aria-hidden="true"
+          />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={
+              isHistoryPage
+                ? "Search by request ID, return ID, component or status..."
+                : "Search by request ID, component or status..."
+            }
+            aria-label={isHistoryPage ? "Search request and return history" : "Search my requests"}
+            className="w-full pl-10 pr-9 py-2 rounded-lg glass-input text-xs"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[#6B7280] hover:text-[#111827] hover:bg-[#ECEFF3] transition-colors"
+            >
+              <X className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Data Table matching preview UI */}
       <div className="bg-white rounded-xl border border-[#111827]/8 shadow-card overflow-hidden">
         <div className="overflow-x-auto">
@@ -269,8 +337,23 @@ export const MyRequests: React.FC = () => {
             <tbody className="divide-y divide-white/5 text-xs">
               {filteredRequests.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-gray-700">
-                    No requests found matching criteria.
+                  <td colSpan={6} className="py-10 text-center text-gray-700">
+                    <p className="font-semibold text-[#111827]">
+                      {q
+                        ? isHistoryPage
+                          ? "No matching history records found"
+                          : "No matching requests found"
+                        : "No requests found matching criteria."}
+                    </p>
+                    {q && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery("")}
+                        className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EFF6FF] text-[#0B1F4A] text-xs font-semibold hover:bg-[#DBEAFE] transition-colors"
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" /> Clear Search
+                      </button>
+                    )}
                   </td>
                 </tr>
               ) : (

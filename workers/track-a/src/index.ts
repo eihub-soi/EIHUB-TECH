@@ -1,6 +1,16 @@
 import { authenticateRequest } from "./auth.ts";
 import { sendTrackAEmail } from "./email.ts";
-import { processComponentReturnReminders } from "./reminders.ts";
+import {
+  enrichNotificationsWithMetadata,
+  getStaffRecipientsForDepartment,
+  getUserNotificationPrefs,
+  listUserPushSubscriptions,
+  notifyUsers,
+  removeUserPushSubscription,
+  saveUserNotificationPrefs,
+  upsertUserPushSubscription,
+} from "./notifications.ts";
+import { getIstDateString, processComponentReturnReminders } from "./reminders.ts";
 import {
   handleKvCleanupOrphans,
   handleKvDelete,
@@ -52,6 +62,9 @@ export interface Env {
   AUTH_FAIL_LIMIT?: string;
   DEV_JWKS_JSON?: string;
   DEV_REVOKED_UIDS?: string;
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
 }
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
@@ -912,6 +925,45 @@ function sanitizeImageUrl(val: unknown): string {
         }
         await tdb.batch(stmts);
         await writeAuditLog(tdb, user.id, "request.submit", "request", id);
+
+        const stuProf = await tdb
+          .getById<{ full_name?: string; department?: string }>("profiles", user.id)
+          .catch(() => null);
+        const staffRecipients = await getStaffRecipientsForDepartment(tdb, tenantCtx.tenantId, stuProf?.department);
+        await notifyUsers({
+          tdb,
+          env,
+          tenantId: tenantCtx.tenantId,
+          recipients: [{ userId: user.id, link: `/student/requests?requestId=${encodeURIComponent(id)}` }],
+          title: "Request Submitted",
+          message: `Your component request ${code} has been submitted successfully.`,
+          type: "info",
+          eventType: "request_submitted",
+          category: "request",
+          defaultLink: `/student/requests?requestId=${encodeURIComponent(id)}`,
+          requestId: id,
+          dedupKey: `req_submit:${id}`,
+        });
+        if (staffRecipients.length > 0) {
+          await notifyUsers({
+            tdb,
+            env,
+            tenantId: tenantCtx.tenantId,
+            recipients: staffRecipients.map((s) => ({
+              userId: s.id,
+              link: s.role === "admin" ? "/admin/pending-requests" : "/faculty/pending-requests",
+            })),
+            title: "New Component Request",
+            message: `${stuProf?.full_name || "A student"} submitted request ${code} (${totalQty} unit${totalQty === 1 ? "" : "s"}).`,
+            type: "info",
+            eventType: "request_awaiting_approval",
+            category: "request",
+            defaultLink: "/faculty/pending-requests",
+            requestId: id,
+            dedupKey: `req_staff:${id}`,
+          });
+        }
+
         return jsonResponse({ id, request_code: code, status: "pending", component_id: primaryCid, quantity: totalQty, notes: notesText, items: createdItems }, 201, cors);
       }
 
@@ -988,6 +1040,70 @@ function sanitizeImageUrl(val: unknown): string {
             throw new HttpError(400, "Cannot approve: request already processed.");
           }
           await writeAuditLog(tdb, user.id, "request.approve", "request", reqId);
+
+          const fullReq = await tdb
+            .first<{ student_id: string; request_code?: string; notes?: string }>(
+              "SELECT student_id, request_code, notes FROM requests WHERE id = ? AND tenant_id = ? LIMIT 1",
+              [reqId, tenantCtx.tenantId],
+            )
+            .catch(() => null);
+          if (fullReq?.student_id) {
+            const reqCode = fullReq.request_code || reqId;
+            const dueMatch = String(fullReq.notes || "").match(/(?:^|\r?\n)\s*To Date:\s*(\d{4}-\d{2}-\d{2})\b/i);
+            const dueText = dueMatch ? ` Due Date: ${dueMatch[1]}.` : "";
+            const isPartialApp = rejectedItems.length > 0;
+            await notifyUsers({
+              tdb,
+              env,
+              tenantId: tenantCtx.tenantId,
+              recipients: [{ userId: fullReq.student_id, link: `/student/requests?requestId=${encodeURIComponent(reqId)}` }],
+              title: isPartialApp ? "Request Partially Approved" : "Request Approved",
+              message: isPartialApp
+                ? `Your request ${reqCode} has been partially approved.${dueText} Please check your request details.`
+                : `Your request ${reqCode} has been approved.${dueText} Please check your request details.`,
+              type: "success",
+              eventType: isPartialApp ? "request_partially_approved" : "request_approved",
+              category: "request",
+              defaultLink: `/student/requests?requestId=${encodeURIComponent(reqId)}`,
+              requestId: reqId,
+              dedupKey: `req_approve:${reqId}`,
+            });
+          }
+
+          // Low-stock / out-of-stock alerts after stock decrement
+          const affectedCids = Array.from(new Set(approvedItems.map((a) => a.component_id)));
+          const todayIst = getIstDateString();
+          const allStaff = await getStaffRecipientsForDepartment(tdb, tenantCtx.tenantId);
+          for (const cid of affectedCids) {
+            const comp = await tdb
+              .getById<{ id: string; name?: string; available_stock?: number }>("components", cid)
+              .catch(() => null);
+            if (!comp) continue;
+            const avail = Number(comp.available_stock ?? 0);
+            if (avail <= 5 && allStaff.length > 0) {
+              const isOut = avail <= 0;
+              await notifyUsers({
+                tdb,
+                env,
+                tenantId: tenantCtx.tenantId,
+                recipients: allStaff.map((s) => ({
+                  userId: s.id,
+                  link: s.role === "admin" ? "/admin/inventory" : "/faculty/inventory",
+                })),
+                title: isOut ? "Out of Stock Alert" : "Low Stock Alert",
+                message: isOut
+                  ? `${comp.name || cid} is now out of stock (0 available).`
+                  : `${comp.name || cid} is running low (${avail} available).`,
+                type: "warning",
+                eventType: isOut ? "out_of_stock" : "low_stock",
+                category: "inventory",
+                defaultLink: "/faculty/inventory",
+                componentName: comp.name || cid,
+                dedupKey: `stock_alert:${cid}:${isOut ? "out" : "low"}:${todayIst}`,
+              });
+            }
+          }
+
           return jsonResponse({ id: reqId, status: nextParentStatus }, 200, cors);
         }
 
@@ -1011,6 +1127,31 @@ function sanitizeImageUrl(val: unknown): string {
           throw new HttpError(400, "Cannot approve: stock depleted or request already processed.");
         }
         await writeAuditLog(tdb, user.id, "request.approve", "request", reqId);
+        const fullSingleReq = await tdb
+          .first<{ student_id: string; request_code?: string; notes?: string }>(
+            "SELECT student_id, request_code, notes FROM requests WHERE id = ? AND tenant_id = ? LIMIT 1",
+            [reqId, tenantCtx.tenantId],
+          )
+          .catch(() => null);
+        if (fullSingleReq?.student_id) {
+          const reqCode = fullSingleReq.request_code || reqId;
+          const dueMatch = String(fullSingleReq.notes || "").match(/(?:^|\r?\n)\s*To Date:\s*(\d{4}-\d{2}-\d{2})\b/i);
+          const dueText = dueMatch ? ` Due Date: ${dueMatch[1]}.` : "";
+          await notifyUsers({
+            tdb,
+            env,
+            tenantId: tenantCtx.tenantId,
+            recipients: [{ userId: fullSingleReq.student_id, link: `/student/requests?requestId=${encodeURIComponent(reqId)}` }],
+            title: "Request Approved",
+            message: `Your request ${reqCode} has been approved.${dueText} Please check your request details.`,
+            type: "success",
+            eventType: "request_approved",
+            category: "request",
+            defaultLink: `/student/requests?requestId=${encodeURIComponent(reqId)}`,
+            requestId: reqId,
+            dedupKey: `req_approve:${reqId}`,
+          });
+        }
         return jsonResponse({ id: reqId, status: "approved" }, 200, cors);
       }
 
@@ -1035,6 +1176,29 @@ function sanitizeImageUrl(val: unknown): string {
           [reason, user.id, nowIso, nowIso, reqId, tenantCtx.tenantId],
         ).catch(() => 0);
         await writeAuditLog(tdb, user.id, "request.reject", "request", reqId);
+        const rejReq = await tdb
+          .first<{ student_id: string; request_code?: string }>(
+            "SELECT student_id, request_code FROM requests WHERE id = ? AND tenant_id = ? LIMIT 1",
+            [reqId, tenantCtx.tenantId],
+          )
+          .catch(() => null);
+        if (rejReq?.student_id) {
+          const reqCode = rejReq.request_code || reqId;
+          await notifyUsers({
+            tdb,
+            env,
+            tenantId: tenantCtx.tenantId,
+            recipients: [{ userId: rejReq.student_id, link: `/student/requests?requestId=${encodeURIComponent(reqId)}` }],
+            title: "Request Rejected",
+            message: `Your request ${reqCode} has been rejected. Reason: ${reason || "Rejected by lab staff"}.`,
+            type: "error",
+            eventType: "request_rejected",
+            category: "request",
+            defaultLink: `/student/requests?requestId=${encodeURIComponent(reqId)}`,
+            requestId: reqId,
+            dedupKey: `req_reject:${reqId}`,
+          });
+        }
         return jsonResponse({ id: reqId, status: "rejected", reject_reason: reason, rejection_reason: reason }, 200, cors);
       }
 
@@ -1152,7 +1316,88 @@ function sanitizeImageUrl(val: unknown): string {
         return jsonResponse(created ?? { id, po_number: poNum, component_id: targetCompId, status: "delivered" }, 201, cors);
       }
 
-      // Notifications & Audit Logs
+      // Notifications & Push Subscriptions & Preferences
+      if (path === "/api/notifications/vapid-public-key" && request.method === "GET") {
+        const pub = String(env.VAPID_PUBLIC_KEY || "").trim();
+        const priv = String(env.VAPID_PRIVATE_KEY || "").trim();
+        return jsonResponse(
+          {
+            configured: Boolean(pub && priv),
+            publicKey: pub || null,
+          },
+          200,
+          cors,
+        );
+      }
+
+      if (path === "/api/notifications/preferences" && request.method === "GET") {
+        const prefs = await getUserNotificationPrefs(env, tenantCtx.tenantId, user.id);
+        return jsonResponse(prefs, 200, cors);
+      }
+
+      if (path === "/api/notifications/preferences" && (request.method === "PUT" || request.method === "POST")) {
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const updated = await saveUserNotificationPrefs(env, tenantCtx.tenantId, user.id, body);
+        return jsonResponse(updated, 200, cors);
+      }
+
+      if (path === "/api/notifications/push-subscriptions" && request.method === "GET") {
+        const subs = await listUserPushSubscriptions(env, tenantCtx.tenantId, user.id);
+        return jsonResponse(
+          {
+            items: subs.map((s) => ({
+              id: s.id,
+              endpoint: s.endpoint,
+              deviceLabel: s.deviceLabel,
+              createdAt: s.createdAt,
+              updatedAt: s.updatedAt,
+            })),
+          },
+          200,
+          cors,
+        );
+      }
+
+      if (path === "/api/notifications/push-subscribe" && request.method === "POST") {
+        const body = (await request.json().catch(() => ({}))) as {
+          endpoint?: string;
+          keys?: { p256dh?: string; auth?: string };
+          deviceLabel?: string;
+        };
+        const endpoint = String(body.endpoint || "").trim();
+        const p256dh = String(body.keys?.p256dh || "").trim();
+        const auth = String(body.keys?.auth || "").trim();
+        if (!endpoint || !p256dh || !auth) {
+          throw new HttpError(400, "Valid push subscription endpoint and keys are required.");
+        }
+        try {
+          const parsedUrl = new URL(endpoint);
+          if (parsedUrl.protocol !== "https:") throw new Error("HTTPS required");
+        } catch {
+          throw new HttpError(400, "Push subscription endpoint must be a valid HTTPS URL.");
+        }
+        const subs = await upsertUserPushSubscription(env, tenantCtx.tenantId, user.id, {
+          endpoint,
+          keys: { p256dh, auth },
+          deviceLabel: sanitizeText(body.deviceLabel || "", 80) || undefined,
+          userAgent: sanitizeText(request.headers.get("user-agent") || "", 160) || undefined,
+        });
+        return jsonResponse({ subscribed: true, device_count: subs.length }, 200, cors);
+      }
+
+      if (
+        (path === "/api/notifications/push-unsubscribe" && request.method === "POST") ||
+        (path === "/api/notifications/push-subscribe" && request.method === "DELETE")
+      ) {
+        const body = (await request.json().catch(() => ({}))) as { endpoint?: string; id?: string };
+        const target = String(body.endpoint || body.id || "").trim();
+        if (!target) {
+          throw new HttpError(400, "Subscription endpoint or id is required.");
+        }
+        const subs = await removeUserPushSubscription(env, tenantCtx.tenantId, user.id, target);
+        return jsonResponse({ unsubscribed: true, device_count: subs.length }, 200, cors);
+      }
+
       if (path === "/api/notifications" && request.method === "GET") {
         const { limit, cursor } = await parseTimestampPagination(
           url,
@@ -1172,6 +1417,12 @@ function sanitizeImageUrl(val: unknown): string {
         );
         const hasMore = fetched.length > limit;
         const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
+        const enrichedRows = await enrichNotificationsWithMetadata(
+          env,
+          tenantCtx.tenantId,
+          pageRows,
+          user.role,
+        );
         const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
         const nextCursor =
           hasMore && lastRow
@@ -1185,7 +1436,7 @@ function sanitizeImageUrl(val: unknown): string {
             : null;
         return jsonResponse(
           {
-            items: pageRows,
+            items: enrichedRows,
             next_cursor: nextCursor,
             nextCursor,
             has_more: hasMore,
@@ -1688,8 +1939,13 @@ async function enrichRequestRowsForTenant(
     const compDisplay = items.length > 1
       ? `${String(items[0].component_name || "Component")} (+${items.length - 1} more)`
       : (comp?.name ?? r.component_name ?? null);
+    const rawNotes = String(r.notes ?? "");
+    const rawPurpose = String(r.purpose ?? "");
+    const dueMatch = (rawNotes || rawPurpose).match(/(?:^|\r?\n)\s*To Date:\s*(\d{4}-\d{2}-\d{2})\b/i);
+    const expectedReturnAt = (r.expected_return_at as string | null | undefined) || (dueMatch ? dueMatch[1] : null);
     return {
       ...r,
+      expected_return_at: expectedReturnAt,
       student_name: stu?.full_name ?? r.student_name ?? null,
       student_register_no: stu?.register_number ?? r.student_register_no ?? null,
       student_email: stu?.email ?? r.student_email ?? null,

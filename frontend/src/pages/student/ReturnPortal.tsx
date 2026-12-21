@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { mockEngine } from "../../services/mockEngine";
 import { useAuth } from "../../contexts/AuthContext";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { extractDueDate } from "../../utils/purposeParser";
 import { formatDateOnly } from "../../utils/timestamp";
 import { BorrowRequest, RequestItem } from "../../types";
 import { toast } from "sonner";
@@ -224,7 +225,10 @@ export const ReturnPortal: React.FC = () => {
                       </div>
                     </div>
                     <span className="px-2.5 py-1 rounded-xl text-[10px] font-bold bg-amber-500/20 text-amber-900 border border-amber-500/30 shrink-0">
-                      Due: {formatDateOnly(req.expected_return_at)}
+                      {(() => {
+                        const dueDate = extractDueDate(req);
+                        return dueDate ? `Due: ${formatDateOnly(dueDate)}` : "Due date not assigned";
+                      })()}
                     </span>
                   </div>
 

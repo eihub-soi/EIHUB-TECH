@@ -64,8 +64,9 @@ insertItem.run("ri_over_1", "req_over", "c1", 5, 5, 2, "partially-returned", now
 insertItem.run("ri_over_2", "req_over", "c2", 2, 2, 0, "approved", nowIso, nowIso);           // 2 outstanding
 insertItem.run("ri_over_3", "req_over", "c3", 1, 1, 1, "returned", nowIso, nowIso);           // 0 outstanding (excluded)
 
-// 5. Should NOT send: 3 days before (too early), rejected, pending, fully returned
+// 5. Should NOT send: 4 days before (too early), rejected, pending, fully returned. 3 days before SHOULD send.
 insertReq.run("req_3d", "REQ-3D", "tok_3d", "stu_1", "c1", 1, "approved", "To Date: 2026-12-24", null, nowIso);
+insertReq.run("req_4d", "REQ-4D", "tok_4d", "stu_1", "c1", 1, "approved", "To Date: 2026-12-25", null, nowIso);
 insertReq.run("req_rej", "REQ-REJ", "tok_rej", "stu_1", "c1", 1, "rejected", "To Date: 2026-12-21", null, nowIso);
 insertReq.run("req_pen", "REQ-PEN", "tok_pen", "stu_1", "c1", 1, "pending", "To Date: 2026-12-21", null, nowIso);
 insertReq.run("req_ret", "REQ-RET", "tok_ret", "stu_1", "c1", 1, "returned", "To Date: 2026-12-21", nowIso, nowIso);
@@ -111,24 +112,24 @@ globalThis.fetch = async (input, init = {}) => {
 };
 
 try {
-  // Run 1: Test Brevo failure on first call -> 1 failed, 3 sent, retry recovers the failed one
+  // Run 1: Test Brevo failure on first call -> 1 failed, 4 sent (req_3d, req_2d, req_1d, req_0d, req_over = 5 total), retry recovers the failed one
   failNextBrevoCall = true;
   const run1 = await processComponentReturnReminders(d1, env, nowDate);
   assert.equal(run1.date_ist, "2026-12-21");
-  assert.equal(run1.sent, 3);
+  assert.equal(run1.sent, 4);
   assert.equal(run1.failed, 1);
 
-  // Run 2 (same day retry): should retry ONLY the 1 failed request and skip the 3 already-sent ones
+  // Run 2 (same day retry): should retry ONLY the 1 failed request and skip the 4 already-sent ones
   const run2 = await processComponentReturnReminders(d1, env, nowDate);
   assert.equal(run2.sent, 1);
-  assert.equal(run2.skipped_duplicate, 3);
+  assert.equal(run2.skipped_duplicate, 4);
   assert.equal(run2.failed, 0);
-  assert.equal(sentPayloads.length, 4);
+  assert.equal(sentPayloads.length, 5);
 
-  // Run 3 (duplicate cron execution same day): 0 sent, 4 skipped_duplicate
+  // Run 3 (duplicate cron execution same day): 0 sent, 5 skipped_duplicate
   const run3 = await processComponentReturnReminders(d1, env, nowDate);
   assert.equal(run3.sent, 0);
-  assert.equal(run3.skipped_duplicate, 4);
+  assert.equal(run3.skipped_duplicate, 5);
 
   // Verify email contents (Subject, Student Name, Email, Request ID, Components, Outstanding Qty, Overdue Days)
   for (const p of sentPayloads) {
@@ -151,8 +152,8 @@ try {
   const nextDay = new Date("2026-12-22T04:00:00Z"); // 2026-12-22 IST
   const runNextDay = await processComponentReturnReminders(d1, env, nextDay);
   assert.equal(runNextDay.date_ist, "2026-12-22");
-  // Eligible on 2026-12-22: req_2d (1d left), req_1d (due today), req_over (4d overdue), req_3d (2d left). req_0d stopped!
-  assert.equal(runNextDay.sent, 4);
+  // Eligible on 2026-12-22: req_2d (1d left), req_1d (due today), req_over (4d overdue), req_3d (2d left), req_4d (3d left). req_0d stopped!
+  assert.equal(runNextDay.sent, 5);
   assert.ok(!sentPayloads.some((p) => p.textContent.includes("REQ-0D")));
   const overDay4 = sentPayloads.find((p) => p.textContent.includes("REQ-OVER"));
   assert.ok(overDay4.textContent.includes("Overdue Days: 4"));

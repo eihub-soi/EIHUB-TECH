@@ -1,4 +1,10 @@
 import { sendTrackAEmail, type EmailEnv } from "./email.ts";
+import {
+  getStaffRecipientsForDepartment,
+  getUserNotificationPrefs,
+  notifyUsers,
+  type NotificationEnv,
+} from "./notifications.ts";
 import { TenantScopedDB } from "./tenant.ts";
 
 export const REMINDER_SUBJECT = "Reminder: Return Your Components to EI HUB";
@@ -88,7 +94,10 @@ function buildReminderEmailContent(params: {
 
   let timingHeadline = "Component Return Reminder";
   let timingNote = `Your borrowed components are due for return on <strong>${escapeHtml(returnDate)}</strong>.`;
-  if (diffDays === 2) {
+  if (diffDays === 3) {
+    timingHeadline = "3 Days Remaining Before Return Date";
+    timingNote = `This is a friendly reminder that your borrowed components are due back in <strong>3 days</strong> (${escapeHtml(returnDate)}).`;
+  } else if (diffDays === 2) {
     timingHeadline = "2 Days Remaining Before Return Date";
     timingNote = `This is a friendly reminder that your borrowed components are due back in <strong>2 days</strong> (${escapeHtml(returnDate)}).`;
   } else if (diffDays === 1) {
@@ -150,7 +159,9 @@ function buildReminderEmailContent(params: {
     "",
     `Dear ${studentName},`,
     "",
-    diffDays === 2
+    diffDays === 3
+      ? `Friendly reminder: your borrowed components are due for return in 3 days (${returnDate}).`
+      : diffDays === 2
       ? `Friendly reminder: your borrowed components are due for return in 2 days (${returnDate}).`
       : diffDays === 1
         ? `Reminder: your borrowed components are due for return tomorrow (${returnDate}).`
@@ -179,7 +190,7 @@ function buildReminderEmailContent(params: {
  */
 export async function processComponentReturnReminders(
   db: D1Database,
-  env: EmailEnv,
+  env: EmailEnv & NotificationEnv,
   now: Date = new Date(),
 ): Promise<ReminderRunSummary> {
   const todayIst = getIstDateString(now);
@@ -309,8 +320,8 @@ export async function processComponentReturnReminders(
     }
 
     const diffDays = diffDaysYmd(returnDate, todayIst);
-    // Schedule: 2 days before (2), 1 day before (1), on return date (0), or overdue (< 0)
-    if (diffDays > 2) {
+    // Schedule: 3 days before (3), 2 days before (2), 1 day before (1), on return date (0), or overdue (< 0)
+    if (diffDays > 3) {
       summary.skipped_schedule++;
       continue;
     }
@@ -374,26 +385,95 @@ export async function processComponentReturnReminders(
       items: outstandingItems,
     });
 
-    const res = await sendTrackAEmail(
-      tdb,
-      db,
-      env,
-      studentEmail,
-      REMINDER_SUBJECT,
-      html,
-      reminderKey,
-      { textContent: text, existingLogId: claimId },
-    );
-
-    if (res.sent) {
-      alreadySentKeys.add(reminderKey);
-      summary.sent++;
-    } else {
+    const studentPrefs = await getUserNotificationPrefs(env, row.tenant_id, row.student_id);
+    if (!studentPrefs.emailUpdates) {
       await tdb.run(
-        "UPDATE email_logs SET status = ? WHERE id = ? AND tenant_id = ? AND status = 'sending'",
-        [`failed_${res.status}`, claimId, row.tenant_id],
+        "UPDATE email_logs SET status = 'skipped_pref' WHERE id = ? AND tenant_id = ? AND status = 'sending'",
+        [claimId, row.tenant_id],
       );
-      summary.failed++;
+    } else {
+      const res = await sendTrackAEmail(
+        tdb,
+        db,
+        env,
+        studentEmail,
+        REMINDER_SUBJECT,
+        html,
+        reminderKey,
+        { textContent: text, existingLogId: claimId },
+      );
+
+      if (res.sent) {
+        alreadySentKeys.add(reminderKey);
+        summary.sent++;
+      } else {
+        await tdb.run(
+          "UPDATE email_logs SET status = ? WHERE id = ? AND tenant_id = ? AND status = 'sending'",
+          [`failed_${res.status}`, claimId, row.tenant_id],
+        );
+        summary.failed++;
+      }
+    }
+
+    const totalOutstandingQty = outstandingItems.reduce((s, it) => s + Number(it.quantity || 0), 0);
+    const primaryItemName =
+      outstandingItems.length > 1
+        ? `${outstandingItems[0].name} (+${outstandingItems.length - 1} more)`
+        : outstandingItems[0]?.name || "Lab Component";
+    const isOverdue = diffDays < 0;
+    const overdueDays = isOverdue ? Math.abs(diffDays) : 0;
+    const studentNotifTitle = isOverdue
+      ? `Overdue Return (${overdueDays}d)`
+      : diffDays === 0
+        ? "Component Due Today"
+        : "Upcoming Return Reminder";
+    const studentNotifMsg = isOverdue
+      ? `Your ${primaryItemName} (${requestCode}) is overdue. Due Date: ${returnDate}. Outstanding quantity: ${totalOutstandingQty}.`
+      : diffDays === 0
+        ? `Your ${primaryItemName} (${requestCode}) is due for return today. Please return it to the laboratory.`
+        : `Reminder: Your ${primaryItemName} (${requestCode}) is due for return on ${returnDate}.`;
+
+    await notifyUsers({
+      tdb,
+      env,
+      tenantId: row.tenant_id,
+      recipients: [{ userId: row.student_id, link: `/student/returns?requestId=${encodeURIComponent(row.id)}` }],
+      title: studentNotifTitle,
+      message: studentNotifMsg,
+      type: "warning",
+      eventType: isOverdue ? "overdue" : diffDays === 0 ? "due_today" : "due_reminder",
+      category: isOverdue ? "overdue" : "due",
+      defaultLink: `/student/returns?requestId=${encodeURIComponent(row.id)}`,
+      requestId: row.id,
+      componentName: primaryItemName,
+      dedupKey: `reminder:${row.id}:${todayIst}`,
+    });
+
+    if (isOverdue) {
+      const stuProf = await tdb
+        .getById<{ department?: string | null }>("profiles", row.student_id)
+        .catch(() => null);
+      const staffRecs = await getStaffRecipientsForDepartment(tdb, row.tenant_id, stuProf?.department);
+      if (staffRecs.length > 0) {
+        await notifyUsers({
+          tdb,
+          env,
+          tenantId: row.tenant_id,
+          recipients: staffRecs.map((s) => ({
+            userId: s.id,
+            link: s.role === "admin" ? "/admin/outstanding" : "/faculty/outstanding",
+          })),
+          title: "Overdue Component Alert",
+          message: `${studentName} has ${totalOutstandingQty} overdue unit(s) of ${primaryItemName} (${requestCode}, due ${returnDate}).`,
+          type: "warning",
+          eventType: "overdue",
+          category: "overdue",
+          defaultLink: "/faculty/outstanding",
+          requestId: row.id,
+          componentName: primaryItemName,
+          dedupKey: `staff_overdue:${row.id}:${todayIst}`,
+        });
+      }
     }
   }
 

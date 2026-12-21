@@ -16,6 +16,7 @@ import {
 import { BorrowRequest } from "../../types";
 import { mockEngine } from "../../services/mockEngine";
 import { formatDateOnly, formatTimestamp } from "../../utils/timestamp";
+import { extractDueDate } from "../../utils/purposeParser";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { toast } from "sonner";
 
@@ -233,7 +234,13 @@ export const RequestDetailsModal: React.FC<RequestDetailsModalProps> = ({
                 Submitted: <span className="font-mono font-medium text-[#111827]">{formatTimestamp(detail.requested_at)}</span>
               </p>
               <p className="text-[#4B5565]">
-                Required Return Date: <span className="font-mono font-semibold text-[#B45309]">{detail.expected_return_at ? formatDateOnly(detail.expected_return_at) : "14 days from issue"}</span>
+                Required Return Date:{" "}
+                <span className="font-mono font-semibold text-[#B45309]">
+                  {(() => {
+                    const due = extractDueDate(detail);
+                    return due ? formatDateOnly(due) : "Due date not assigned";
+                  })()}
+                </span>
               </p>
               {detail.approved_by_name && (
                 <p className="text-[#4B5565]">

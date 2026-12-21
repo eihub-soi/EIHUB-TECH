@@ -77,7 +77,7 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,ttf}'],
         navigateFallback: '/index.html',
         navigateFallbackAllowlist: [/^(?!\/api)/],
-        importScripts: ['/sw-env.js'],
+        importScripts: ['/sw-env.js', '/sw-push.js'],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

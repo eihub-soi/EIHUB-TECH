@@ -197,9 +197,14 @@ export interface NotificationItem {
   user_id: string;
   title: string;
   message: string;
-  type: "info" | "success" | "warning" | "danger";
+  type: "info" | "success" | "warning" | "danger" | "error";
   is_read: boolean;
+  link?: string;
   link_url?: string;
+  event_type?: string;
+  request_id?: string;
+  return_id?: string;
+  component_name?: string;
   created_at: string;
 }
 

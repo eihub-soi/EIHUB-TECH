@@ -8,6 +8,7 @@ import {
   lookupFirebaseUser,
   parseServiceAccount,
 } from "./firebase_admin.ts";
+import { getStaffRecipientsForDepartment, notifyUsers } from "./notifications.ts";
 import { buildTimestampCursor, parseTimestampPagination } from "./pagination.ts";
 import { generateReportPdfBytes } from "./pdf.ts";
 import { DEFAULT_TENANT_ID, HttpError, TenantScopedDB, sanitizeText, timingSafeHexEqual, type TenantContext } from "./tenant.ts";
@@ -1601,6 +1602,39 @@ export async function handleWorkflowRoute(
     });
     await tdb.batch(atomicStmts);
 
+    const rrFull = await tdb
+      .first<{ student_id: string; return_code: string }>(
+        "SELECT student_id, return_code FROM return_requests WHERE id = ? AND tenant_id = ? LIMIT 1",
+        [retId, tenantCtx.tenantId],
+      )
+      .catch(() => null);
+    if (rrFull?.student_id) {
+      const acceptedTotal = rriRows.reduce((s, r) => s + Number(r.return_qty ?? 0), 0);
+      const remainingOut = Math.max(0, totApp - totRet);
+      const isFullyCompleted = nextParent === "returned";
+      const retCode = rrFull.return_code || retId;
+      const msg = isFullyCompleted
+        ? `Your component return (${retCode}) has been completed successfully.${shouldRestock ? " Inventory stock has been updated." : ""}`
+        : remainingOut > 0
+          ? `Your return (${retCode}) was partially accepted. Accepted: ${acceptedTotal} unit${acceptedTotal === 1 ? "" : "s"}. Remaining outstanding: ${remainingOut} unit${remainingOut === 1 ? "" : "s"}.`
+          : `Your returned component (${retCode}) has been accepted. Accepted quantity: ${acceptedTotal}.`;
+      await notifyUsers({
+        tdb,
+        env,
+        tenantId: tenantCtx.tenantId,
+        recipients: [{ userId: rrFull.student_id, link: `/student/returns?returnId=${encodeURIComponent(retId)}` }],
+        title: isFullyCompleted ? "Return Completed" : remainingOut > 0 ? "Partial Return Accepted" : "Return Accepted",
+        message: msg,
+        type: "success",
+        eventType: isFullyCompleted ? "return_completed" : remainingOut > 0 ? "return_partially_accepted" : "return_accepted",
+        category: "return",
+        defaultLink: `/student/returns?returnId=${encodeURIComponent(retId)}`,
+        requestId: rr.original_request_id,
+        returnId: retId,
+        dedupKey: `ret_approve:${retId}`,
+      });
+    }
+
     return {
       id: retId,
       status: "approved",
@@ -1645,6 +1679,29 @@ export async function handleWorkflowRoute(
       "UPDATE requests SET status = ?, return_reviewed_by = ? WHERE id = ? AND tenant_id = ? AND LOWER(COALESCE(status, '')) IN ('return-pending', 'return-requested', 'return_requested')",
       [nextParent, user.id, rr.original_request_id, tenantCtx.tenantId],
     );
+    const rrFull = await tdb
+      .first<{ student_id: string; return_code: string }>(
+        "SELECT student_id, return_code FROM return_requests WHERE id = ? AND tenant_id = ? LIMIT 1",
+        [retId, tenantCtx.tenantId],
+      )
+      .catch(() => null);
+    if (rrFull?.student_id) {
+      await notifyUsers({
+        tdb,
+        env,
+        tenantId: tenantCtx.tenantId,
+        recipients: [{ userId: rrFull.student_id, link: `/student/returns?returnId=${encodeURIComponent(retId)}` }],
+        title: "Return Request Rejected",
+        message: `Your return request ${rrFull.return_code || retId} was rejected. Reason: ${rem || "Rejected during review"}.`,
+        type: "error",
+        eventType: "return_rejected",
+        category: "return",
+        defaultLink: `/student/returns?returnId=${encodeURIComponent(retId)}`,
+        requestId: rr.original_request_id,
+        returnId: retId,
+        dedupKey: `ret_reject:${retId}`,
+      });
+    }
     return json({ id: retId, status: "rejected", return_record_status: "rejected", return_status: "rejected", parent_status: nextParent }, 200);
   }
 
@@ -1718,6 +1775,45 @@ export async function handleWorkflowRoute(
         );
       }
       await tdb.run("UPDATE requests SET status = 'return-pending', return_requested_at = COALESCE(return_requested_at, ?) WHERE id = ? AND tenant_id = ?", [nowIso, reqId, tenantCtx.tenantId]);
+      const stuProf = await tdb
+        .getById<{ full_name?: string; department?: string }>("profiles", row.student_id)
+        .catch(() => null);
+      await notifyUsers({
+        tdb,
+        env,
+        tenantId: tenantCtx.tenantId,
+        recipients: [{ userId: row.student_id, link: `/student/returns?returnId=${encodeURIComponent(retId)}` }],
+        title: "Return Request Submitted",
+        message: `Your return request ${retCode} has been submitted and is awaiting inspection.`,
+        type: "info",
+        eventType: "return_submitted",
+        category: "return",
+        defaultLink: `/student/returns?returnId=${encodeURIComponent(retId)}`,
+        requestId: reqId,
+        returnId: retId,
+        dedupKey: `ret_submit:${retId}`,
+      });
+      const staffRecs = await getStaffRecipientsForDepartment(tdb, tenantCtx.tenantId, stuProf?.department);
+      if (staffRecs.length > 0) {
+        await notifyUsers({
+          tdb,
+          env,
+          tenantId: tenantCtx.tenantId,
+          recipients: staffRecs.map((s) => ({
+            userId: s.id,
+            link: s.role === "admin" ? "/admin/return-approvals" : "/faculty/return-approvals",
+          })),
+          title: "Return Awaiting Inspection",
+          message: `${stuProf?.full_name || "A student"} submitted return ${retCode} for ${row.request_code || reqId}.`,
+          type: "info",
+          eventType: "return_awaiting_inspection",
+          category: "return",
+          defaultLink: "/faculty/return-approvals",
+          requestId: reqId,
+          returnId: retId,
+          dedupKey: `ret_staff:${retId}`,
+        });
+      }
       return json({ id: retId, return_code: retCode, original_request_id: reqId, original_request_code: row.request_code || reqId, status: "return-pending", return_status: "pending" }, 200);
     }
 

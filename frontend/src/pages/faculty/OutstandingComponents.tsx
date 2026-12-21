@@ -126,7 +126,8 @@ export const OutstandingComponents: React.FC = () => {
       const studentEmail = req.student_email || profile?.email || "";
       const studentPhone = profile?.phone || "";
 
-      const expectedDate = req.expected_return_at ? parseUTCDate(req.expected_return_at) : null;
+      const dueStr = extractDueDate(req);
+      const expectedDate = dueStr ? parseUTCDate(dueStr) : null;
       const isOverdue =
         st === "overdue" || (expectedDate !== null && !Number.isNaN(expectedDate.getTime()) && expectedDate < now);
       const isReturnPending = RETURN_PENDING_STATUSES.has(st);
@@ -210,8 +211,10 @@ export const OutstandingComponents: React.FC = () => {
 
     return rows.sort((a, b) => {
       if (a.isOverdue !== b.isOverdue) return a.isOverdue ? -1 : 1;
-      const da = a.request.expected_return_at ? new Date(a.request.expected_return_at).getTime() : Number.MAX_SAFE_INTEGER;
-      const db = b.request.expected_return_at ? new Date(b.request.expected_return_at).getTime() : Number.MAX_SAFE_INTEGER;
+      const daStr = extractDueDate(a.request);
+      const dbStr = extractDueDate(b.request);
+      const da = daStr ? new Date(daStr).getTime() : Number.MAX_SAFE_INTEGER;
+      const db = dbStr ? new Date(dbStr).getTime() : Number.MAX_SAFE_INTEGER;
       return da - db;
     });
   }, [requests, components, profiles]);
@@ -461,9 +464,10 @@ export const OutstandingComponents: React.FC = () => {
                     </td>
 
                     <td className="py-3 px-3 font-mono text-[#111827]">
-                      {row.request.expected_return_at
-                        ? formatDateOnly(row.request.expected_return_at)
-                        : "—"}
+                      {(() => {
+                        const due = extractDueDate(row.request);
+                        return due ? formatDateOnly(due) : "Due date not assigned";
+                      })()}
                     </td>
 
                     <td className="py-3 px-3">{renderStatusBadge(row)}</td>
