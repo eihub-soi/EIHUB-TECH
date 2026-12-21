@@ -75,12 +75,16 @@ sqlite.exec(`
   INSERT INTO return_requests (id, tenant_id, return_code, original_request_id, original_request_code, student_id, status, condition, student_remarks, submitted_at, created_at, updated_at) VALUES
     ('ret_1', 't1', 'RET-1001', 'req_1', 'REQ-5001', 'p_stu', 'pending', 'Good Working Condition', 'Returning 2 Arduino + 1 DHT22', '2026-12-21T10:00:00Z', '2026-12-21T10:00:00Z', '2026-12-21T10:00:00Z'),
     ('ret_2', 't1', 'RET-1002', 'req_1', 'REQ-5001', 'p_stu', 'pending', 'Damaged', '1 DHT22 damaged pin', '2026-12-21T11:00:00Z', '2026-12-21T11:00:00Z', '2026-12-21T11:00:00Z'),
-    ('ret_3', 't1', 'RET-1003', 'req_1', 'REQ-5001', 'p_stu', 'pending', 'Good', 'Wrong submission', '2026-12-21T12:00:00Z', '2026-12-21T12:00:00Z', '2026-12-21T12:00:00Z');
+    ('ret_3', 't1', 'RET-1003', 'req_1', 'REQ-5001', 'p_stu', 'pending', 'Good', 'Wrong submission', '2026-12-21T12:00:00Z', '2026-12-21T12:00:00Z', '2026-12-21T12:00:00Z'),
+    ('ret_4', 't1', 'RET-1004', 'req_1', 'REQ-5001', 'p_stu', 'pending', 'Good', 'Remaining 2 Arduino', '2026-12-21T13:00:00Z', '2026-12-21T13:00:00Z', '2026-12-21T13:00:00Z'),
+    ('ret_over', 't1', 'RET-1005', 'req_1', 'REQ-5001', 'p_stu', 'pending', 'Good', 'Over-quantity test', '2026-12-21T14:00:00Z', '2026-12-21T14:00:00Z', '2026-12-21T14:00:00Z');
   INSERT INTO return_request_items (id, tenant_id, return_request_id, request_item_id, component_id, return_qty, approved_qty, created_at) VALUES
     ('rri_1', 't1', 'ret_1', 'ri_1', 'c1', 2, 0, '2026-12-21T10:00:00Z'),
     ('rri_2', 't1', 'ret_1', 'ri_2', 'c2', 1, 0, '2026-12-21T10:00:00Z'),
     ('rri_3', 't1', 'ret_2', 'ri_2', 'c2', 1, 0, '2026-12-21T11:00:00Z'),
-    ('rri_4', 't1', 'ret_3', 'ri_1', 'c1', 1, 0, '2026-12-21T12:00:00Z');
+    ('rri_4', 't1', 'ret_3', 'ri_1', 'c1', 1, 0, '2026-12-21T12:00:00Z'),
+    ('rri_5', 't1', 'ret_4', 'ri_1', 'c1', 2, 0, '2026-12-21T13:00:00Z'),
+    ('rri_over', 't1', 'ret_over', 'ri_1', 'c1', 99, 0, '2026-12-21T14:00:00Z');
 `);
 
 const wrapStmt = (sql) => ({
@@ -120,6 +124,8 @@ for (const jwt of [facJwt, admJwt]) {
   const body = await res.json();
   const ret1 = body.items.find((x) => x.id === "ret_1");
   assert.ok(ret1);
+  assert.equal(ret1.return_record_status, "pending");
+  assert.equal(ret1.return_status, "pending");
   assert.equal(ret1.student_name, "Aarav Sharma");
   assert.equal(ret1.student_register_no, "24CS001");
   assert.equal(ret1.student_department, "CSE");
@@ -197,5 +203,57 @@ const rejRes = await worker.fetch(
 assert.equal(rejRes.status, 200);
 assert.equal(sqlite.prepare("SELECT available_stock FROM components WHERE id = 'c1'").get().available_stock, 8);
 assert.equal(sqlite.prepare("SELECT status, faculty_remarks FROM return_requests WHERE id = 'ret_3'").get().status, "rejected");
+
+// 6. Verify GET /api/return-requests now reflects approved/completed and rejected in return_record_status
+const listAfterRes = await worker.fetch(
+  new Request("https://testcase-ei.vercel.app/api/return-requests", {
+    headers: { ...signEdge("GET", "/api/return-requests"), authorization: `Bearer ${admJwt}` },
+  }),
+  env,
+);
+assert.equal(listAfterRes.status, 200);
+const listAfter = await listAfterRes.json();
+const ret1After = listAfter.items.find((x) => x.id === "ret_1");
+const ret3After = listAfter.items.find((x) => x.id === "ret_3");
+assert.equal(ret1After.return_record_status, "approved");
+assert.equal(ret1After.return_status, "completed");
+assert.equal(ret3After.return_record_status, "rejected");
+assert.equal(ret3After.return_status, "rejected");
+
+// 7. Over-quantity return request is rejected with 400 and does not alter stock
+const overRes = await worker.fetch(
+  new Request("https://testcase-ei.vercel.app/api/return-requests/ret_over/approve", {
+    method: "POST",
+    headers: { ...signEdge("POST", "/api/return-requests/ret_over/approve"), authorization: `Bearer ${admJwt}`, "content-type": "application/json" },
+    body: JSON.stringify({ remarks: "Should fail" }),
+  }),
+  env,
+);
+assert.equal(overRes.status, 400);
+assert.equal(sqlite.prepare("SELECT available_stock FROM components WHERE id = 'c1'").get().available_stock, 8);
+
+// 8. Concurrent Approve + Restock on ret_4: exactly 1 succeeds (200) and 1 fails (400), restoring stock once (+2 -> 10)
+const [concA, concB] = await Promise.all([
+  worker.fetch(
+    new Request("https://testcase-ei.vercel.app/api/return-requests/ret_4/approve", {
+      method: "POST",
+      headers: { ...signEdge("POST", "/api/return-requests/ret_4/approve"), authorization: `Bearer ${facJwt}`, "content-type": "application/json" },
+      body: JSON.stringify({ remarks: "Approve click" }),
+    }),
+    env,
+  ),
+  worker.fetch(
+    new Request("https://testcase-ei.vercel.app/api/return-requests/ret_4/approve", {
+      method: "POST",
+      headers: { ...signEdge("POST", "/api/return-requests/ret_4/approve"), authorization: `Bearer ${admJwt}`, "content-type": "application/json" },
+      body: JSON.stringify({ remarks: "Restock click", restock: true }),
+    }),
+    env,
+  ),
+]);
+const statuses = [concA.status, concB.status].sort((a, b) => a - b);
+assert.deepEqual(statuses, [200, 400]);
+assert.equal(sqlite.prepare("SELECT available_stock FROM components WHERE id = 'c1'").get().available_stock, 10);
+assert.equal(sqlite.prepare("SELECT status FROM requests WHERE id = 'req_1'").get().status, "returned");
 
 console.log("ALL RETURN APPROVAL TESTS PASSED");

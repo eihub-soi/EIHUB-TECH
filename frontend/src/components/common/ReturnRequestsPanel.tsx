@@ -42,6 +42,18 @@ const STATUS_PRIORITY: Record<ReturnLifecycleStatus, number> = {
   completed: 3,
 };
 
+function getPartialReturnLifecycleStatus(req: BorrowRequest): ReturnLifecycleStatus {
+  const st = (req.return_record_status || req.return_status || req.status || "pending").toLowerCase();
+  if (st === "approved" || st === "completed") return "completed";
+  if (st === "rejected") return "rejected";
+  return "pending";
+}
+
+function isAlreadyProcessedError(err: unknown): boolean {
+  const msg = String((err as { message?: unknown })?.message || err || "").toLowerCase();
+  return msg.includes("already processed") || msg.includes("only pending");
+}
+
 export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
   mode,
   title = "Student Return Requests",
@@ -54,6 +66,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<FilterTab>("all");
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [hasLoadedReturns, setHasLoadedReturns] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
 
   // Modals & Action state
@@ -93,6 +106,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
       }
       setRequests(mockEngine.getRequests());
       setPartialReturnRecords(returnRows.filter((r) => r.is_partial_return_record));
+      setHasLoadedReturns(true);
     } catch (err: any) {
       setSyncError(err?.message || "Failed to refresh return requests");
     } finally {
@@ -132,7 +146,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
     };
     window.addEventListener("focus", onFocus);
     const interval = setInterval(() => {
-      mockEngine.syncWithD1(true);
+      refreshFromServer();
     }, 30000);
 
     return () => {
@@ -149,27 +163,27 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
   );
 
   const mappedPartialItems: Array<{ req: BorrowRequest; returnStatus: ReturnLifecycleStatus }> =
-    partialReturnRecords.map((req) => {
-      const st = (req.return_record_status || "pending").toLowerCase();
-      const returnStatus: ReturnLifecycleStatus =
-        st === "approved" || st === "completed"
-          ? "completed"
-          : st === "rejected"
-            ? "rejected"
-            : "pending";
-      return { req, returnStatus };
-    });
-
-  const legacyReturnItems = requests
-    .filter((req) => !partialParentIds.has(req.id))
-    .map((req) => ({
+    partialReturnRecords.map((req) => ({
       req,
-      returnStatus: getReturnLifecycleStatus(req),
-    }))
-    .filter(
-      (entry): entry is { req: BorrowRequest; returnStatus: ReturnLifecycleStatus } =>
-        entry.returnStatus !== null,
-    );
+      returnStatus: getPartialReturnLifecycleStatus(req),
+    }));
+
+  const legacyReturnItems = hasLoadedReturns
+    ? requests
+        .filter((req) => {
+          if (partialParentIds.has(req.id)) return false;
+          const st = (req.status || "").toLowerCase();
+          return st !== "return-pending" && st !== "partially-returned";
+        })
+        .map((req) => ({
+          req,
+          returnStatus: getReturnLifecycleStatus(req),
+        }))
+        .filter(
+          (entry): entry is { req: BorrowRequest; returnStatus: ReturnLifecycleStatus } =>
+            entry.returnStatus !== null,
+        )
+    : [];
 
   const allReturnItems = [...mappedPartialItems, ...legacyReturnItems].sort((a, b) => {
     const prioDiff = STATUS_PRIORITY[a.returnStatus] - STATUS_PRIORITY[b.returnStatus];
@@ -248,7 +262,14 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
       setReviewAction(null);
       setDetailReq(null);
     } catch (err: any) {
-      toast.error(err?.message || `Failed to ${reviewAction.type} return request`);
+      if (isAlreadyProcessedError(err)) {
+        setReviewAction(null);
+        setDetailReq(null);
+        await refreshFromServer().catch(() => {});
+        toast.info("This return request was already processed. Synced latest status from server.");
+      } else {
+        toast.error(err?.message || `Failed to ${reviewAction.type} return request`);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -299,14 +320,25 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
           remarks,
         );
       }
-      toast.success(`Completed return for ${inspectRow.original_request_code || inspectReq.request_code} (${inspectReq.component_name}). Inventory stock restored.`);
+      toast.success(
+        shouldRestock
+          ? `Completed return for ${inspectRow.original_request_code || inspectReq.request_code} (${inspectReq.component_name}). Inventory stock restored.`
+          : `Completed return for ${inspectRow.original_request_code || inspectReq.request_code} (${inspectReq.component_name}) without restocking damaged/missing items.`,
+      );
       setRequests(mockEngine.getRequests());
       setInspectReq(null);
       setMissingDetails("");
       setDamagedDetails("");
       setRemarks("");
     } catch (err: any) {
-      toast.error(err?.message || "Failed to complete physical return");
+      if (isAlreadyProcessedError(err)) {
+        setInspectReq(null);
+        setDetailReq(null);
+        await refreshFromServer().catch(() => {});
+        toast.info("This return request was already processed. Synced latest status from server.");
+      } else {
+        toast.error(err?.message || "Failed to complete physical return");
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -819,20 +851,22 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#111827]/8">
               {(detailReq.is_partial_return_record
-                ? (detailReq.return_record_status || "pending") === "pending"
+                ? getPartialReturnLifecycleStatus(detailReq) === "pending"
                 : getReturnLifecycleStatus(detailReq) === "pending") && (
                 <>
                   <button
                     type="button"
+                    disabled={isSubmitting}
                     onClick={() => setReviewAction({ type: "approve", req: detailReq })}
-                    className="px-3.5 py-2 rounded-lg bg-[#16A34A] hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
+                    className="px-3.5 py-2 rounded-lg bg-[#16A34A] hover:bg-emerald-700 text-white text-xs font-semibold transition-colors disabled:opacity-50"
                   >
                     Approve Return
                   </button>
                   <button
                     type="button"
+                    disabled={isSubmitting}
                     onClick={() => setReviewAction({ type: "reject", req: detailReq })}
-                    className="px-3.5 py-2 rounded-lg bg-[#DC2626] hover:bg-red-700 text-white text-xs font-semibold transition-colors"
+                    className="px-3.5 py-2 rounded-lg bg-[#DC2626] hover:bg-red-700 text-white text-xs font-semibold transition-colors disabled:opacity-50"
                   >
                     Reject Return
                   </button>

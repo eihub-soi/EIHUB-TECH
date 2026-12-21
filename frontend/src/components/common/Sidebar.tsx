@@ -162,11 +162,13 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
     (r) =>
       r.status === "return-requested" ||
       r.status === "return_requested" ||
+      r.status === "return-pending" ||
       (Boolean(r.return_requested_at) &&
         !r.returned_at &&
         r.status !== "returned" &&
         r.status !== "return-approved" &&
         r.status !== "return-rejected" &&
+        r.status !== "partially-returned" &&
         r.status !== "rejected"),
   ).length;
   const notifications = user ? mockEngine.getNotifications(user.id) : [];

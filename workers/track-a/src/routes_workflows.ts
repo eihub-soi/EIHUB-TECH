@@ -1493,6 +1493,7 @@ export async function handleWorkflowRoute(
         ...rr,
         is_partial_return_record: true,
         return_record_id: rrId,
+        return_record_status: String(rr.status || "pending").toLowerCase(),
         request_code: rr.original_request_code,
         student_id: stuId,
         student_name: stu?.full_name ?? "Student",
@@ -1540,6 +1541,21 @@ export async function handleWorkflowRoute(
       "SELECT id, request_item_id, component_id, return_qty FROM return_request_items WHERE return_request_id = ? AND tenant_id = ?",
       [retId, tenantCtx.tenantId],
     );
+    const reqItemRows = await tdb.all<{ id: string; approved_qty: number; returned_qty: number; status: string }>(
+      "SELECT id, approved_qty, returned_qty, status FROM request_items WHERE request_id = ? AND tenant_id = ?",
+      [rr.original_request_id, tenantCtx.tenantId],
+    );
+    const reqItemMap = new Map(reqItemRows.map((ri) => [ri.id, ri]));
+    for (const rri of rriRows) {
+      const ri = reqItemMap.get(rri.request_item_id);
+      if (ri) {
+        const qty = Number(rri.return_qty ?? 0);
+        const outstanding = Math.max(0, Number(ri.approved_qty ?? 0) - Number(ri.returned_qty ?? 0));
+        if (!Number.isInteger(qty) || qty <= 0 || qty > outstanding) {
+          throw new HttpError(400, "Return quantity exceeds remaining outstanding quantity.");
+        }
+      }
+    }
     const condLower = String(options?.condition || rem || "").toLowerCase();
     const shouldRestock =
       options?.restock !== undefined
@@ -1547,41 +1563,52 @@ export async function handleWorkflowRoute(
         : !(condLower.includes("damaged") || condLower.includes("lost") || condLower.includes("missing"));
     const nowIso = new Date().toISOString();
     const ch = await tdb.run(
-      "UPDATE return_requests SET status = 'approved', faculty_remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND status = 'pending'",
+      "UPDATE return_requests SET status = 'approved', faculty_remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND LOWER(COALESCE(status, 'pending')) = 'pending'",
       [rem, user.id, nowIso, nowIso, retId, tenantCtx.tenantId],
     );
     if (ch === 0) throw new HttpError(400, "Return request already processed.");
-    if (rriRows.length > 0) {
-      const itemStmts: Array<{ sql: string; params: unknown[] }> = [];
-      for (const rri of rriRows) {
-        itemStmts.push(
-          { sql: "UPDATE return_request_items SET approved_qty = ? WHERE id = ? AND tenant_id = ?", params: [rri.return_qty, rri.id, tenantCtx.tenantId] },
-          {
-            sql: "UPDATE request_items SET returned_qty = returned_qty + ?, status = CASE WHEN returned_qty + ? >= approved_qty THEN 'returned' ELSE 'partially-returned' END, updated_at = ? WHERE id = ? AND tenant_id = ?",
-            params: [rri.return_qty, rri.return_qty, nowIso, rri.request_item_id, tenantCtx.tenantId],
-          },
-        );
-        if (shouldRestock) {
-          itemStmts.push({
-            sql: "UPDATE components SET available_stock = MIN(total_stock, available_stock + ?), updated_at = ? WHERE id = ? AND tenant_id = ?",
-            params: [rri.return_qty, nowIso, rri.component_id, tenantCtx.tenantId],
-          });
-        }
+
+    const returnedDeltaByItem = new Map<string, number>();
+    const atomicStmts: Array<{ sql: string; params: unknown[] }> = [];
+    for (const rri of rriRows) {
+      const qty = Number(rri.return_qty ?? 0);
+      returnedDeltaByItem.set(rri.request_item_id, (returnedDeltaByItem.get(rri.request_item_id) ?? 0) + qty);
+      atomicStmts.push(
+        { sql: "UPDATE return_request_items SET approved_qty = ? WHERE id = ? AND tenant_id = ?", params: [qty, rri.id, tenantCtx.tenantId] },
+        {
+          sql: "UPDATE request_items SET returned_qty = returned_qty + ?, status = CASE WHEN returned_qty + ? >= approved_qty THEN 'returned' ELSE 'partially-returned' END, updated_at = ? WHERE id = ? AND tenant_id = ?",
+          params: [qty, qty, nowIso, rri.request_item_id, tenantCtx.tenantId],
+        },
+      );
+      if (shouldRestock) {
+        atomicStmts.push({
+          sql: "UPDATE components SET available_stock = MIN(total_stock, available_stock + ?), updated_at = ? WHERE id = ? AND tenant_id = ?",
+          params: [qty, nowIso, rri.component_id, tenantCtx.tenantId],
+        });
       }
-      await tdb.batch(itemStmts);
     }
-    const items = await tdb.all<{ approved_qty: number; returned_qty: number }>(
-      "SELECT approved_qty, returned_qty FROM request_items WHERE request_id = ? AND tenant_id = ? AND status != 'rejected'",
-      [rr.original_request_id, tenantCtx.tenantId],
+
+    const activeItems = reqItemRows.filter((ri) => String(ri.status || "").toLowerCase() !== "rejected");
+    const totApp = activeItems.reduce((a, b) => a + Number(b.approved_qty ?? 0), 0);
+    const totRet = activeItems.reduce(
+      (a, b) => a + Number(b.returned_qty ?? 0) + (returnedDeltaByItem.get(b.id) ?? 0),
+      0,
     );
-    const totApp = items.reduce((a, b) => a + Number(b.approved_qty ?? 0), 0);
-    const totRet = items.reduce((a, b) => a + Number(b.returned_qty ?? 0), 0);
     const nextParent = totApp > 0 && totRet >= totApp ? "returned" : totRet > 0 ? "partially-returned" : "approved";
-    await tdb.run(
-      "UPDATE requests SET status = ?, returned_at = CASE WHEN ? = 'returned' THEN ? ELSE returned_at END, return_reviewed_by = ? WHERE id = ? AND tenant_id = ?",
-      [nextParent, nextParent, nowIso, user.id, rr.original_request_id, tenantCtx.tenantId],
-    );
-    return { id: retId, status: "approved", return_status: "completed", parent_status: nextParent, restocked: shouldRestock };
+    atomicStmts.push({
+      sql: "UPDATE requests SET status = ?, returned_at = CASE WHEN ? = 'returned' THEN ? ELSE returned_at END, return_reviewed_by = ? WHERE id = ? AND tenant_id = ?",
+      params: [nextParent, nextParent, nowIso, user.id, rr.original_request_id, tenantCtx.tenantId],
+    });
+    await tdb.batch(atomicStmts);
+
+    return {
+      id: retId,
+      status: "approved",
+      return_record_status: "approved",
+      return_status: "completed",
+      parent_status: nextParent,
+      restocked: shouldRestock,
+    };
   };
 
   if (path.startsWith("/api/return-requests/") && path.endsWith("/approve") && method === "POST") {
@@ -1604,11 +1631,21 @@ export async function handleWorkflowRoute(
     const rem = sanitizeText(body.remarks || body.reason || body.notes || "Return request rejected", 500);
     const nowIso = new Date().toISOString();
     const ch = await tdb.run(
-      "UPDATE return_requests SET status = 'rejected', faculty_remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND status = 'pending'",
+      "UPDATE return_requests SET status = 'rejected', faculty_remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND LOWER(COALESCE(status, 'pending')) = 'pending'",
       [rem, user.id, nowIso, nowIso, retId, tenantCtx.tenantId],
     );
     if (ch === 0) throw new HttpError(400, "Return request already processed.");
-    return json({ id: retId, status: "rejected", return_status: "rejected" }, 200);
+    const items = await tdb.all<{ returned_qty: number }>(
+      "SELECT returned_qty FROM request_items WHERE request_id = ? AND tenant_id = ? AND status != 'rejected'",
+      [rr.original_request_id, tenantCtx.tenantId],
+    );
+    const totRet = items.reduce((a, b) => a + Number(b.returned_qty ?? 0), 0);
+    const nextParent = totRet > 0 ? "partially-returned" : "return-rejected";
+    await tdb.run(
+      "UPDATE requests SET status = ?, return_reviewed_by = ? WHERE id = ? AND tenant_id = ? AND LOWER(COALESCE(status, '')) IN ('return-pending', 'return-requested', 'return_requested')",
+      [nextParent, user.id, rr.original_request_id, tenantCtx.tenantId],
+    );
+    return json({ id: retId, status: "rejected", return_record_status: "rejected", return_status: "rejected", parent_status: nextParent }, 200);
   }
 
   if (path.startsWith("/api/requests/") && path.endsWith("/return-request") && method === "POST") {
