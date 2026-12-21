@@ -4,6 +4,7 @@ import { StatCard } from "../../components/common/StatCard";
 import { BorrowRequest, ComponentItem, Profile } from "../../types";
 import { formatDateOnly, parseUTCDate } from "../../utils/timestamp";
 import { parsePurpose } from "../../utils/purposeParser";
+import { useEscapeKey } from "../../hooks/useEscapeKey";
 import {
   AlertTriangle,
   Boxes,
@@ -70,6 +71,8 @@ export const OutstandingComponents: React.FC = () => {
   const [filter, setFilter] = useState<OutstandingFilter>("all");
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [selectedRow, setSelectedRow] = useState<OutstandingLineRow | null>(null);
+
+  useEscapeKey(() => setSelectedRow(null), !!selectedRow);
 
   const syncLocalState = useCallback(() => {
     setRequests(mockEngine.getRequests());

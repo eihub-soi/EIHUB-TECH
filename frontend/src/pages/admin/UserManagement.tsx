@@ -407,6 +407,7 @@ export const UserManagement: React.FC = () => {
           }
 
           mockEngine.notify();
+          void mockEngine.syncWithD1(true);
 
           toast.success(`Updated profile for ${updatedUser.full_name}`);
           setShowAddModal(false);

@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { AlertTriangle, X } from "lucide-react";
+import { useEscapeKey } from "../../hooks/useEscapeKey";
 
 export interface ConfirmDialogProps {
   isOpen: boolean;
@@ -39,6 +40,10 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   const inputId = useId();
   const titleId = useId();
   const [inputValue, setInputValue] = useState(defaultInputValue);
+
+  useEscapeKey(() => {
+    if (!isSubmitting) onCancel();
+  }, isOpen);
 
   useEffect(() => {
     setInputValue(defaultInputValue);

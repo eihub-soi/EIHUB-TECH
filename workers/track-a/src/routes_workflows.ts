@@ -1,6 +1,13 @@
 import type { AuthenticatedUser } from "./auth.ts";
 import { sendTrackAEmail, type EmailAttachment } from "./email.ts";
-import { deleteFirebaseUser, deleteFirestoreUserDoc, isValidFirebaseUid, lookupFirebaseUser, parseServiceAccount } from "./firebase_admin.ts";
+import {
+  deleteFirebaseUser,
+  deleteFirestoreUserDoc,
+  generateFirebasePasswordResetLink,
+  isValidFirebaseUid,
+  lookupFirebaseUser,
+  parseServiceAccount,
+} from "./firebase_admin.ts";
 import { buildTimestampCursor, parseTimestampPagination } from "./pagination.ts";
 import { generateReportPdfBytes } from "./pdf.ts";
 import { DEFAULT_TENANT_ID, HttpError, TenantScopedDB, sanitizeText, timingSafeHexEqual, type TenantContext } from "./tenant.ts";
@@ -269,36 +276,98 @@ export async function handlePublicAuthRoute(
       return json(generic, 200);
     }
 
-    if (env.DISABLE_EMAIL_SENDING === "true" || !env.FIREBASE_API_KEY) {
+    if (env.DISABLE_EMAIL_SENDING === "true") {
       await sendTrackAEmail(
         tdb,
         db,
         env,
         emailClean,
         "EI HUB - Password Reset",
-        "<p>Password reset requested (Firebase OOB unavailable in sandbox/disabled mode).</p>",
+        "<p>Password reset requested (sandbox mode — live email disabled).</p>",
         "password_reset",
+        { textContent: "Password reset requested (sandbox mode — live email disabled)." },
       );
       return json(generic, 200);
     }
 
-    let resp: Response;
+    // Prevent accidental duplicate sends within a 60-second window
+    const cooldownIso = new Date(Date.now() - 60_000).toISOString();
+    const recentReset = await tdb
+      .first<{ id: string }>(
+        "SELECT id FROM email_logs WHERE tenant_id = ? AND recipient_email = ? AND template_type = 'password_reset' AND status IN ('sent', 'sandbox_logged') AND created_at > ? LIMIT 1",
+        [tenantCtx.tenantId, emailClean, cooldownIso],
+      )
+      .catch(() => null);
+    if (recentReset) {
+      return json(generic, 200);
+    }
+
+    const sa = parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+    const continueUrl = tenantCtx.hostname
+      ? `https://${tenantCtx.hostname}/reset-password`
+      : undefined;
+
+    let linkResult: { oobLink: string | null; emailNotFound: boolean };
     try {
-      resp = await fetch(
-        `https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${encodeURIComponent(env.FIREBASE_API_KEY)}`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ requestType: "PASSWORD_RESET", email: emailClean }),
-        },
+      linkResult = await generateFirebasePasswordResetLink(
+        env.FIREBASE_PROJECT_ID || "",
+        emailClean,
+        continueUrl,
+        sa,
       );
-    } catch {
-      console.warn("[reset-link] upstream_oob_network_error");
+    } catch (err) {
+      console.warn("[reset-link] firebase_oob_link_failed", err instanceof Error ? err.message : String(err));
       throw new HttpError(502, "Unable to dispatch password reset request.");
     }
-    if (!resp.ok) {
-      console.warn(`[reset-link] upstream_oob_failed status=${resp.status}`);
-      throw new HttpError(502, "Unable to dispatch password reset request.");
+
+    // Do not reveal whether the email is registered in Firebase Auth
+    if (linkResult.emailNotFound || !linkResult.oobLink) {
+      return json(generic, 200);
+    }
+
+    const safeHref = linkResult.oobLink
+      .replace(/&/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+    const htmlContent = `
+      <div style="font-family: Arial, sans-serif; color: #111827; max-width: 560px; margin: 0 auto; line-height: 1.6;">
+        <h2 style="color: #0B1F4A; margin-bottom: 12px;">EI HUB — Password Reset Request</h2>
+        <p>We received a request to reset the password for your EI HUB account (<strong>${emailClean}</strong>).</p>
+        <p style="margin: 20px 0;">
+          <a href="${safeHref}" style="display: inline-block; background-color: #0B1F4A; color: #FFFFFF; text-decoration: none; padding: 10px 18px; border-radius: 6px; font-weight: 600;">
+            Reset Your Password
+          </a>
+        </p>
+        <p style="font-size: 13px; color: #4B5565;">If the button above does not work, copy and paste this link into your browser:</p>
+        <p style="font-size: 12px; word-break: break-all; color: #1D4ED8;">${safeHref}</p>
+        <p style="font-size: 12px; color: #6B7280; margin-top: 20px;">If you did not request a password reset, you can safely ignore this email.</p>
+      </div>
+    `.trim();
+    const textContent = [
+      "EI HUB — Password Reset Request",
+      "",
+      `We received a request to reset the password for your EI HUB account (${emailClean}).`,
+      "",
+      "Reset your password using the link below:",
+      linkResult.oobLink,
+      "",
+      "If you did not request a password reset, you can safely ignore this email.",
+    ].join("\n");
+
+    const mailRes = await sendTrackAEmail(
+      tdb,
+      db,
+      env,
+      emailClean,
+      "EI HUB — Password Reset Request",
+      htmlContent,
+      "password_reset",
+      { textContent },
+    );
+    if (!mailRes.sent) {
+      console.warn(`[reset-link] brevo_delivery_failed status=${mailRes.status}`);
+      throw new HttpError(502, "Unable to deliver password reset email.");
     }
 
     return json(generic, 200);
@@ -380,6 +449,12 @@ export async function handlePublicAuthRoute(
       throw new HttpError(502, "Failed to deliver verification email.");
     }
 
+    // Invalidate any previous unused OTPs for this email so only the newest OTP is valid
+    await tdb.run(
+      "UPDATE otp_verifications SET is_used = 1 WHERE tenant_id = ? AND email = ? AND id != ? AND is_used = 0",
+      [tenantCtx.tenantId, emailClean, otpId],
+    );
+
     return json({ status: "success", message: "Verification code sent to your student email." }, 200);
   }
 
@@ -419,10 +494,14 @@ export async function handlePublicAuthRoute(
 
     const submittedHash = await hmacOtpHex(otpSecret, tenantCtx.tenantId, emailClean, codeClean);
     if (!timingSafeHexEqual(submittedHash, rec.otp_hash || "")) {
+      const nextAttempts = Number(rec.attempts) + 1;
       await tdb.run(
-        "UPDATE otp_verifications SET attempts = attempts + 1 WHERE id = ? AND tenant_id = ? AND is_used = 0 AND attempts < 5",
+        "UPDATE otp_verifications SET attempts = attempts + 1, is_used = CASE WHEN attempts + 1 >= 5 THEN 1 ELSE is_used END WHERE id = ? AND tenant_id = ? AND is_used = 0 AND attempts < 5",
         [rec.id, tenantCtx.tenantId],
       );
+      if (nextAttempts >= 5) {
+        throw new HttpError(400, "Too many invalid attempts. This verification code has been invalidated.");
+      }
       throw new HttpError(400, "Invalid verification code. Please check and try again.");
     }
 
@@ -1362,8 +1441,20 @@ export async function handleWorkflowRoute(
     const row = await tdb.getById<{ id: string; student_id: string; status: string; request_code?: string; component_id?: string; quantity?: number }>("requests", reqId);
     if (!row) throw new HttpError(404, "Request not found.");
     if (!isFacultyOrAdmin && row.student_id !== user.id) throw new HttpError(403, "Access denied.");
-    if (!["approved", "overdue", "partially-returned", "return-pending", "return-rejected", "return-requested", "return_requested"].includes((row.status || "").toLowerCase())) {
+    if (!["approved", "overdue", "partially-returned", "return-rejected"].includes((row.status || "").toLowerCase())) {
       throw new HttpError(400, "Only approved requests can be requested for return.");
+    }
+    const existingReturn = await tdb
+      .first<{ id: string; return_code: string; status: string }>(
+        "SELECT id, return_code, status FROM return_requests WHERE tenant_id = ? AND original_request_id = ? AND LOWER(COALESCE(status, 'pending')) != 'rejected' LIMIT 1",
+        [tenantCtx.tenantId, reqId],
+      )
+      .catch(() => null);
+    if (existingReturn) {
+      throw new HttpError(
+        409,
+        `A return request (${existingReturn.return_code}) has already been submitted for this original request.`,
+      );
     }
     const body = (await request.json().catch(() => ({}))) as {
       condition?: string;

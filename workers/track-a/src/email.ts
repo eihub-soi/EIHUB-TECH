@@ -15,6 +15,8 @@ export interface SendEmailOptions {
   cc?: string[];
   bcc?: string[];
   attachments?: EmailAttachment[];
+  textContent?: string;
+  existingLogId?: string;
 }
 
 const BREVO_DAILY_CAP = 300;
@@ -45,12 +47,23 @@ export async function sendTrackAEmail(
   const now = new Date().toISOString();
   const loggedRecipient = toList.join(",").slice(0, 200);
 
-  if (env.DISABLE_EMAIL_SENDING === "true" || !env.BREVO_API_KEY) {
-    await tdb.run(
-      "INSERT INTO email_logs (id, tenant_id, recipient_email, subject, template_type, status, created_at) VALUES (?, ?, ?, ?, ?, 'sandbox_logged', ?)",
-      [id, tdb.tenantId, loggedRecipient, safeSubject, templateType, now],
-    );
+  if (env.DISABLE_EMAIL_SENDING === "true") {
+    if (options.existingLogId) {
+      await tdb.run(
+        "UPDATE email_logs SET status = 'sandbox_logged', created_at = ? WHERE id = ? AND tenant_id = ?",
+        [now, options.existingLogId, tdb.tenantId],
+      );
+    } else {
+      await tdb.run(
+        "INSERT INTO email_logs (id, tenant_id, recipient_email, subject, template_type, status, created_at) VALUES (?, ?, ?, ?, ?, 'sandbox_logged', ?)",
+        [id, tdb.tenantId, loggedRecipient, safeSubject, templateType, now],
+      );
+    }
     return { sent: true, mode: "sandbox", status: "sandbox_logged" };
+  }
+
+  if (!env.BREVO_API_KEY) {
+    return { sent: false, mode: "live", status: "missing_api_key" };
   }
 
   const senderEmail = (env.BREVO_SENDER_EMAIL || "").trim();
@@ -64,6 +77,7 @@ export async function sendTrackAEmail(
     subject: safeSubject,
     htmlContent,
   };
+  if (options.textContent) payload.textContent = options.textContent;
   if (options.cc?.length) payload.cc = options.cc.map((email) => ({ email }));
   if (options.bcc?.length) payload.bcc = options.bcc.map((email) => ({ email }));
   if (options.attachments?.length) payload.attachment = options.attachments;
@@ -79,9 +93,16 @@ export async function sendTrackAEmail(
   });
 
   const status = resp.ok ? "sent" : `failed_${resp.status}`;
-  await tdb.run(
-    "INSERT INTO email_logs (id, tenant_id, recipient_email, subject, template_type, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    [id, tdb.tenantId, loggedRecipient, safeSubject, templateType, status, now],
-  );
+  if (options.existingLogId) {
+    await tdb.run(
+      "UPDATE email_logs SET status = ?, created_at = ? WHERE id = ? AND tenant_id = ?",
+      [status, now, options.existingLogId, tdb.tenantId],
+    );
+  } else {
+    await tdb.run(
+      "INSERT INTO email_logs (id, tenant_id, recipient_email, subject, template_type, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      [id, tdb.tenantId, loggedRecipient, safeSubject, templateType, status, now],
+    );
+  }
   return { sent: resp.ok, mode: "live", status };
 }

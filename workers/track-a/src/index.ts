@@ -1,5 +1,6 @@
 import { authenticateRequest } from "./auth.ts";
 import { sendTrackAEmail } from "./email.ts";
+import { processComponentReturnReminders } from "./reminders.ts";
 import {
   handleKvCleanupOrphans,
   handleKvDelete,
@@ -231,13 +232,55 @@ export default {
       }
 
       if (path.startsWith("/api/requests/verify/") && request.method === "GET") {
-        const code = path.slice("/api/requests/verify/".length);
-        const row = await tdb.first(
-          "SELECT id, request_code, status, notes AS purpose, created_at FROM requests WHERE tenant_id = ? AND request_code = ? LIMIT 1",
-          [tenantCtx.tenantId, code],
+        const rawCode = path.slice("/api/requests/verify/".length);
+        let codeOrToken = "";
+        try {
+          codeOrToken = decodeURIComponent(rawCode).trim();
+        } catch {
+          codeOrToken = rawCode.trim();
+        }
+        if (!codeOrToken) throw new HttpError(400, "Verification reference is required.");
+        let row = await tdb.first<Record<string, unknown>>(
+          "SELECT * FROM requests WHERE tenant_id = ? AND verification_token = ? LIMIT 1",
+          [tenantCtx.tenantId, codeOrToken],
         );
+        if (!row) {
+          row = await tdb.first<Record<string, unknown>>(
+            "SELECT * FROM requests WHERE tenant_id = ? AND request_code = ? LIMIT 1",
+            [tenantCtx.tenantId, codeOrToken],
+          );
+        }
         if (!row) throw new HttpError(404, "Receipt not found.");
-        return jsonResponse({ verified: true, request: row }, 200, cors);
+        const [enriched] = await enrichRequestRowsForTenant(env.DB, tdb, tenantCtx.tenantId, [row]);
+        const hasAuthHeader = Boolean(request.headers.get("authorization"));
+        const caller = hasAuthHeader
+          ? await authenticateRequest(request, tenantCtx, tdb, env.DB, env).catch(() => null)
+          : null;
+        const isCallerStaff = caller?.role === "faculty" || caller?.role === "admin";
+        const isCallerOwner = Boolean(caller && caller.id === enriched.student_id);
+        const canViewPii = isCallerStaff || isCallerOwner;
+        const payload = canViewPii
+          ? enriched
+          : {
+              ...enriched,
+              student_id: "",
+              student_name: "Protected (Sign in to view)",
+              student_register_no: "Protected",
+              student_email: "Protected",
+              student_department: enriched.student_department ? "Protected" : undefined,
+              purpose: "Protected (Sign in to view)",
+              notes: "Protected (Sign in to view)",
+            };
+        return jsonResponse(
+          {
+            verified: true,
+            viewer_role: caller?.role ?? null,
+            can_update_status: isCallerStaff,
+            request: payload,
+          },
+          200,
+          cors,
+        );
       }
 
       if (path.startsWith("/api/storage/public/") && request.method === "GET") {
@@ -292,7 +335,6 @@ export default {
       if (pubAuthRes) return pubAuthRes;
 
       // Cron endpoints (CRON_SECRET protected, constant-time verified)
-      // Note: /api/cron/check-reminders is intentionally a documented no-op (no reminder emails sent or jobs created).
       if (path === "/api/cron/check-reminders" || path === "/api/cron/process-account-deletions") {
         const secret = (env.CRON_SECRET || "").trim();
         if (!secret) throw new HttpError(500, "CRON_SECRET configuration missing.");
@@ -308,8 +350,8 @@ export default {
           );
           return jsonResponse({ status: "ok", job: path, ...summary, ran_at: new Date().toISOString() }, 200, cors);
         }
-        // Intentionally no-op: return 200 status without sending reminders or mutating DB state.
-        return jsonResponse({ status: "ok", job: path, noop: true, ran_at: new Date().toISOString() }, 200, cors);
+        const reminderSummary = await processComponentReturnReminders(env.DB, env);
+        return jsonResponse({ status: "ok", job: path, ...reminderSummary, ran_at: new Date().toISOString() }, 200, cors);
       }
 
       // Authenticated endpoints
@@ -613,6 +655,13 @@ function sanitizeImageUrl(val: unknown): string {
         const imageUrlParam = hasImageUrl ? sanitizeImageUrl(body.image_url) : String(existingComp.image_url ?? "");
         const nextName = body.name !== undefined ? sanitizeText(body.name, 120) : String(existingComp.name ?? "");
         if (!nextName) throw new HttpError(400, "Component name cannot be empty.");
+        if (nextName.toLowerCase() !== String(existingComp.name ?? "").toLowerCase()) {
+          const dupComp = await tdb.first<{ id: string }>(
+            "SELECT id FROM components WHERE LOWER(name) = LOWER(?) AND tenant_id = ? AND id != ? LIMIT 1",
+            [nextName, tenantCtx.tenantId, compId],
+          );
+          if (dupComp) throw new HttpError(400, "A component with this name already exists.");
+        }
         const nextCat = body.category !== undefined ? sanitizeText(body.category, 80) : String(existingComp.category ?? "General");
         const nextDesc = body.description !== undefined ? sanitizeText(body.description, 1000) : String(existingComp.description ?? "");
         const nextLoc = composeComponentLocation(body, String(existingComp.location ?? "Lab A, Shelf 1"));
@@ -647,10 +696,7 @@ function sanitizeImageUrl(val: unknown): string {
         if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
         const compId = path.slice("/api/components/".length);
         const activeReq = await tdb.first<{ id: string }>(
-          `SELECT id FROM requests WHERE component_id = ? AND tenant_id = ? AND (
-            status IN ('pending', 'approved', 'overdue', 'partially-returned', 'return-pending', 'return-requested', 'return_requested', 'return-approved', 'return-rejected')
-            OR (return_requested_at IS NOT NULL AND returned_at IS NULL AND status NOT IN ('returned', 'rejected'))
-          ) LIMIT 1`,
+          "SELECT id FROM requests WHERE component_id = ? AND tenant_id = ? AND status NOT IN ('returned', 'rejected') LIMIT 1",
           [compId, tenantCtx.tenantId],
         );
         if (activeReq) {
@@ -1258,6 +1304,7 @@ function sanitizeImageUrl(val: unknown): string {
     const nowSec = Math.floor(Date.now() / 1000);
     await env.DB.prepare("DELETE FROM edge_nonces WHERE expires_at < ?").bind(nowSec).run();
     await processPendingAccountDeletions(env.DB, env as unknown as Record<string, string | undefined>);
+    await processComponentReturnReminders(env.DB, env);
   },
 };
 

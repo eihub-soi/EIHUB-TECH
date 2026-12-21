@@ -12,17 +12,16 @@ export const registerEscapeHandler = (handler: EscapeHandler): () => void => {
 };
 
 if (typeof window !== "undefined") {
-  window.addEventListener("keydown", (e: KeyboardEvent) => {
-    if (e.key === "Escape") {
-      if (stack.length > 0) {
-        // Prevent default browser actions
+  window.addEventListener(
+    "keydown",
+    (e: KeyboardEvent) => {
+      if (e.key === "Escape" && stack.length > 0) {
         e.preventDefault();
         e.stopPropagation();
-        
-        // Execute the topmost handler
         const topHandler = stack[stack.length - 1];
         topHandler();
       }
-    }
-  });
+    },
+    true,
+  );
 }

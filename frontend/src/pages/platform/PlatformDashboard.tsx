@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { apiRequest } from "../../utils/api";
+import { useEscapeKey } from "../../hooks/useEscapeKey";
 
 interface TenantRow {
   id: string;
@@ -65,6 +66,10 @@ export const PlatformDashboard: React.FC = () => {
   const [selectedTenant, setSelectedTenant] = useState<any | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<TenantRow | null>(null);
+
+  useEscapeKey(() => setShowCreateModal(false), showCreateModal);
+  useEscapeKey(() => setSelectedTenant(null), !!selectedTenant);
+  useEscapeKey(() => setDeleteTarget(null), !!deleteTarget);
   const [confirmSlug, setConfirmSlug] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -690,7 +695,7 @@ export const PlatformDashboard: React.FC = () => {
                 <h3 className="text-lg font-bold text-[#111827]">{selectedTenant.tenant?.name}</h3>
                 <p className="text-[#6B7280] font-mono">{selectedTenant.tenant?.id}</p>
               </div>
-              <button onClick={() => setSelectedTenant(null)} className="px-3 py-1 rounded-lg border border-[#E5E7EB]">
+              <button type="button" onClick={() => setSelectedTenant(null)} className="px-3 py-1 rounded-lg border border-[#E5E7EB]">
                 Close
               </button>
             </div>
@@ -753,7 +758,7 @@ export const PlatformDashboard: React.FC = () => {
               className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB]"
             />
             <div className="flex justify-end gap-2">
-              <button onClick={() => setDeleteTarget(null)} className="px-3 py-2 rounded-xl border">
+              <button type="button" onClick={() => setDeleteTarget(null)} className="px-3 py-2 rounded-xl border">
                 Cancel
               </button>
               <button

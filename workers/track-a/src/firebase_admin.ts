@@ -228,3 +228,47 @@ export async function lookupFirebaseUser(
   const u = data.users[0] as { disabled?: boolean } | undefined;
   return { exists: Boolean(u), disabled: Boolean(u?.disabled) };
 }
+
+/**
+ * Generate a genuine Firebase password-reset action link via Identity Toolkit Admin API
+ * with returnOobLink=true so Firebase does NOT send its own email.
+ */
+export async function generateFirebasePasswordResetLink(
+  projectId: string,
+  email: string,
+  continueUrl: string | undefined,
+  sa: ServiceAccountCreds,
+): Promise<{ oobLink: string | null; emailNotFound: boolean }> {
+  if (!projectId || projectId.startsWith("REPLACE_WITH_")) {
+    throw new HttpError(503, "FIREBASE_PROJECT_ID not configured.");
+  }
+  const token = await getGoogleAccessToken(sa);
+  const body: Record<string, unknown> = {
+    requestType: "PASSWORD_RESET",
+    email,
+    returnOobLink: true,
+  };
+  if (continueUrl) {
+    body.continueUrl = continueUrl;
+  }
+  const resp = await fetchWithTimeoutAndRetry(
+    `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:sendOobCode`,
+    {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => "");
+    if (resp.status === 400 && errText.includes("EMAIL_NOT_FOUND")) {
+      return { oobLink: null, emailNotFound: true };
+    }
+    throw new HttpError(502, `Firebase password reset link generation failed (${resp.status}).`);
+  }
+  const data = (await resp.json().catch(() => null)) as { oobLink?: unknown } | null;
+  if (!data || typeof data.oobLink !== "string" || !data.oobLink.startsWith("https://")) {
+    throw new HttpError(502, "Firebase password reset response missing valid oobLink.");
+  }
+  return { oobLink: data.oobLink, emailNotFound: false };
+}

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { mockEngine } from '../services/mockEngine';
@@ -134,6 +134,7 @@ export const LoginPage: React.FC = () => {
   const [showOtpModal, setShowOtpModal] = useState(false);
   const [inputOtp, setInputOtp] = useState('');
   const [otpTimer, setOtpTimer] = useState(60);
+  const isVerifyingOtpRef = useRef(false);
 
   useEscapeKey(() => setShowOtpModal(false), showOtpModal);
 
@@ -159,6 +160,7 @@ export const LoginPage: React.FC = () => {
     } catch (err: any) {
       toast.error(err?.message || 'Failed to resend OTP.');
     } finally {
+      isVerifyingOtpRef.current = false;
       setIsLoading(false);
     }
   };
@@ -219,6 +221,7 @@ export const LoginPage: React.FC = () => {
         setLoginError("Invalid ID/password");
       }
     } finally {
+      isVerifyingOtpRef.current = false;
       setIsLoading(false);
     }
   };
@@ -265,12 +268,14 @@ export const LoginPage: React.FC = () => {
       console.error('[Brevo Error] Failed sending verification email:', err?.message || err);
       toast.error(err?.message || 'Failed to send verification email. Please try again or contact your administrator.');
     } finally {
+      isVerifyingOtpRef.current = false;
       setIsLoading(false);
     }
   };
 
   const handleVerifyOtpSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading || isVerifyingOtpRef.current) return;
     if (!inputOtp.trim() || inputOtp.trim().length !== 6) {
       toast.error('Please enter a valid 6-digit OTP code.');
       return;
@@ -287,6 +292,7 @@ export const LoginPage: React.FC = () => {
       return;
     }
 
+    isVerifyingOtpRef.current = true;
     setIsLoading(true);
     try {
       await verifyBrevoOtp(regEmail, inputOtp.trim());
@@ -377,6 +383,7 @@ export const LoginPage: React.FC = () => {
       console.error('Registration error:', err);
       toast.error('Registration failed. Please check your credentials and try again.');
     } finally {
+      isVerifyingOtpRef.current = false;
       setIsLoading(false);
     }
   };
@@ -1063,9 +1070,10 @@ export const LoginPage: React.FC = () => {
               <div>
                 <input
                   type="text"
+                  inputMode="numeric"
                   maxLength={6}
                   value={inputOtp}
-                  onChange={(e) => setInputOtp(e.target.value)}
+                  onChange={(e) => setInputOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   placeholder="ENTER 6 DIGIT OTP"
                   className="w-full text-center tracking-[1em] placeholder:tracking-normal text-xl font-mono py-3 rounded-2xl bg-white border border-[#D8E4E8] text-[#475569] font-semibold placeholder:text-xs placeholder:text-[#475569] placeholder:font-sans focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none"
                   autoFocus

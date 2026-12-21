@@ -19,6 +19,7 @@ import { apiRequest } from "../../utils/api";
 import { mockEngine } from "../../services/mockEngine";
 import { invalidateAdminProfilesCache } from "../../services/adminProfilesCache";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { useEscapeKey } from "../../hooks/useEscapeKey";
 
 export interface DepartmentRecord {
   id: string;
@@ -113,6 +114,8 @@ export const AcademicSettingsPanels: React.FC = () => {
     total_students: number;
     loading: boolean;
   } | null>(null);
+
+  useEscapeKey(() => setViewBatchDetails(null), !!viewBatchDetails);
 
   const loadAll = useCallback(async () => {
     setLoading(true);

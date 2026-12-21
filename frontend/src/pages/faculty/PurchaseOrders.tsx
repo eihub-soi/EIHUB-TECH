@@ -615,24 +615,28 @@ export const PurchaseOrders: React.FC = () => {
                         >
                           <Eye className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEdit(group)}
-                          className="p-1.5 rounded-lg bg-[#EFF6FF] border border-blue-200 text-[#0B1F4A] hover:text-white hover:bg-[#0B1F4A] transition-colors"
-                          title="Edit Purchase Order"
-                          aria-label={`Edit ${group.po_number}`}
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeletePO(group)}
-                          className="p-1.5 rounded-lg bg-rose-600/10 border border-rose-500/20 text-rose-900 hover:text-white hover:bg-rose-600 transition-colors"
-                          title="Delete Purchase Order"
-                          aria-label={`Delete ${group.po_number}`}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {user?.role === "admin" && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEdit(group)}
+                              className="p-1.5 rounded-lg bg-[#EFF6FF] border border-blue-200 text-[#0B1F4A] hover:text-white hover:bg-[#0B1F4A] transition-colors"
+                              title="Edit Purchase Order"
+                              aria-label={`Edit ${group.po_number}`}
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePO(group)}
+                              className="p-1.5 rounded-lg bg-rose-600/10 border border-rose-500/20 text-rose-900 hover:text-white hover:bg-rose-600 transition-colors"
+                              title="Delete Purchase Order"
+                              aria-label={`Delete ${group.po_number}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </td>
                   </tr>

@@ -14,7 +14,16 @@ import {
   Package,
 } from "lucide-react";
 
+const hasSubmittedReturnRequest = (req: BorrowRequest): boolean => {
+  const st = (req.status || "").toLowerCase();
+  if (st === "return-pending" || st === "return-requested" || st === "return_requested") {
+    return true;
+  }
+  return Array.isArray(req.return_history) && req.return_history.some((ret) => (ret.status || "").toLowerCase() !== "rejected");
+};
+
 const getReturnableItems = (req: BorrowRequest) => {
+  if (hasSubmittedReturnRequest(req)) return [];
   if (req.items && req.items.length > 0) {
     return req.items
       .map((item) => {
@@ -298,7 +307,11 @@ export const ReturnPortal: React.FC = () => {
                   className="w-full py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs flex items-center justify-center gap-2 transition-colors"
                 >
                   <RotateCcw className="w-4 h-4" />
-                  {returnable.length === 0 ? "All Outstanding Units Pending Review" : "Select Components to Return"}
+                  {returnable.length === 0
+                    ? req.status === "partially-returned"
+                      ? "Return Processed (Remaining Tracked Under Original Request)"
+                      : "Return Request Submitted (Pending Review)"
+                    : "Select Components to Return"}
                 </button>
               </div>
             );
@@ -411,7 +424,7 @@ export const ReturnPortal: React.FC = () => {
                 />
               </div>
 
-              <div className="p-3 rounded-2xl bg-amber-950/40 border border-amber-500/30 text-[11px] text-amber-900 flex items-start gap-2">
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 flex items-start gap-2">
                 <Info className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>
                   Your return stays linked to original request{" "}

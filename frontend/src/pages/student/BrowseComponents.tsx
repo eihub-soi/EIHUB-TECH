@@ -121,21 +121,19 @@ export const BrowseComponents: React.FC = () => {
         Math.ceil((end.getTime() - start.getTime()) / (1000 * 3600 * 24)),
       );
 
-      let submittedCount = 0;
-      for (const item of cart) {
-        const fullPurpose = `Project Purpose: ${purpose}\nFrom Date: ${fromDate}\nTo Date: ${toDate}\nProject Guide: ${projectGuide}\nDescription: ${projectDescription}`;
-        await mockEngine.submitBorrowRequest(
-          user.id,
-          item.component.id,
-          item.quantity,
-          fullPurpose,
-          days,
-        );
-        submittedCount++;
-      }
+      const fullPurpose = `Project Purpose: ${purpose}\nFrom Date: ${fromDate}\nTo Date: ${toDate}\nProject Guide: ${projectGuide}\nDescription: ${projectDescription}`;
+      const created = await mockEngine.submitMultiBorrowRequest(
+        user.id,
+        cart.map((item) => ({
+          component_id: item.component.id,
+          quantity: item.quantity,
+        })),
+        fullPurpose,
+        days,
+      );
 
       toast.success(
-        `Submitted borrowing request for ${submittedCount} components to ${projectGuide}!`,
+        `Submitted request ${created.request_code} for ${cart.length} component(s) to ${projectGuide}.`,
       );
       setComponents(mockEngine.getComponents()); // refresh stock
       clearCart();

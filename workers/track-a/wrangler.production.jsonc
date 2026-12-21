@@ -20,8 +20,9 @@
     "ENVIRONMENT": "production",
     "FIREBASE_PROJECT_ID": "ei-hub-9a4a2",
     "ALLOWED_ORIGINS": "https://testcase-ei.vercel.app",
+    "BREVO_SENDER_EMAIL": "eihubsoi@gmail.com",
     "EDGE_REQUIRE_SIGNATURE": "true",
-    "DISABLE_EMAIL_SENDING": "true",
+    "DISABLE_EMAIL_SENDING": "false",
     "R2_ENABLED": "false"
   },
   "triggers": {

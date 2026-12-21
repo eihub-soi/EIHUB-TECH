@@ -9,6 +9,7 @@ import {
 } from "../../utils/purposeParser";
 import { formatDateOnly, formatTimestamp, parseUTCDate } from "../../utils/timestamp";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { toast } from "sonner";
 import {
   AlertCircle,
@@ -58,6 +59,12 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
   const [detailReq, setDetailReq] = useState<BorrowRequest | null>(null);
   const [detailOriginalReq, setDetailOriginalReq] = useState<BorrowRequest | null>(null);
   const [inspectReq, setInspectReq] = useState<BorrowRequest | null>(null);
+
+  useEscapeKey(() => {
+    setDetailReq(null);
+    setDetailOriginalReq(null);
+  }, !!detailReq);
+  useEscapeKey(() => setInspectReq(null), !!inspectReq);
   const [reviewAction, setReviewAction] = useState<{
     type: "approve" | "reject";
     req: BorrowRequest;

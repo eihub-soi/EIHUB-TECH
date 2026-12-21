@@ -17,6 +17,7 @@ export interface RequestItem {
   id: string;
   request_id: string;
   component_id: string;
+  component_sku?: string | null;
   component_name?: string;
   component_category?: string;
   component_image?: string | null;
@@ -37,6 +38,7 @@ export interface ReturnRequestItem {
   return_request_id: string;
   request_item_id: string;
   component_id: string;
+  component_sku?: string | null;
   component_name?: string;
   component_category?: string;
   component_image?: string | null;

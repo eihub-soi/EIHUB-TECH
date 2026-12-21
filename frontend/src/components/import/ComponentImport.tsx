@@ -18,6 +18,7 @@ import { apiRequest, getAuthHeaders, buildApiUrl } from '../../utils/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 
 interface ComponentRow {
   __row_index: number;
@@ -85,6 +86,9 @@ export const ComponentImport: React.FC = () => {
   // Confirmation Modals
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+
+  useEscapeKey(() => setShowCancelModal(false), showCancelModal);
+  useEscapeKey(() => setShowConfirmModal(false), showConfirmModal);
   
   // Analyze API result
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
@@ -1185,6 +1189,7 @@ export const ComponentImport: React.FC = () => {
             </p>
             <div className="flex justify-end gap-3 pt-2">
               <button 
+                type="button"
                 onClick={() => setShowCancelModal(false)}
                 className="px-4 py-2 border border-gray-200 rounded-xl font-bold text-xs hover:bg-gray-50 transition"
               >
@@ -1222,6 +1227,7 @@ export const ComponentImport: React.FC = () => {
             </p>
             <div className="flex justify-end gap-3 pt-2">
               <button 
+                type="button"
                 onClick={() => setShowConfirmModal(false)}
                 className="px-4 py-2 border border-gray-200 rounded-xl font-bold text-xs hover:bg-gray-50 transition"
               >

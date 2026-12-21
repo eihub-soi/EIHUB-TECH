@@ -47,14 +47,15 @@ function createProdCompatibleDb() {
   sqlite.exec(`
     CREATE TABLE tenants (id TEXT PRIMARY KEY, slug TEXT UNIQUE NOT NULL, name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active', plan_id TEXT NOT NULL DEFAULT 'starter', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
     CREATE TABLE tenant_domains (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, hostname TEXT UNIQUE NOT NULL, is_primary INTEGER NOT NULL DEFAULT 0, verification_token TEXT NOT NULL, verified_at TEXT, ssl_status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL);
-    CREATE TABLE profiles (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, firebase_uid TEXT, email TEXT NOT NULL, full_name TEXT NOT NULL, role TEXT NOT NULL, is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE profiles (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, firebase_uid TEXT, email TEXT NOT NULL, full_name TEXT NOT NULL, role TEXT NOT NULL, is_active INTEGER NOT NULL DEFAULT 1, batch_id TEXT, batch_name TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
     CREATE TABLE edge_nonces (nonce TEXT PRIMARY KEY, host TEXT NOT NULL, expires_at INTEGER NOT NULL);
     CREATE TABLE audit_logs (id TEXT PRIMARY KEY, user_id TEXT, action TEXT NOT NULL, details TEXT DEFAULT '{}', created_at TEXT NOT NULL, tenant_id TEXT NOT NULL);
     CREATE TABLE email_logs (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, recipient_email TEXT NOT NULL, subject TEXT NOT NULL, template_type TEXT NOT NULL DEFAULT 'notification', status TEXT NOT NULL DEFAULT 'sent', created_at TEXT NOT NULL);
     CREATE TABLE notifications (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, title TEXT NOT NULL, message TEXT NOT NULL, is_read INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
     CREATE TABLE reminder_logs (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, request_id TEXT, created_at TEXT NOT NULL);
     CREATE TABLE platform_admins (id TEXT PRIMARY KEY, firebase_uid TEXT UNIQUE NOT NULL, email TEXT UNIQUE NOT NULL, is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL);
-    CREATE TABLE requests (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, student_id TEXT, reviewed_by TEXT, return_reviewed_by TEXT, status TEXT, return_requested_at TEXT, returned_at TEXT, created_at TEXT);
+    CREATE TABLE components (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT);
+    CREATE TABLE requests (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, request_code TEXT, student_id TEXT, component_id TEXT, quantity INTEGER, reviewed_by TEXT, return_reviewed_by TEXT, status TEXT, notes TEXT, return_requested_at TEXT, returned_at TEXT, created_at TEXT);
     CREATE TABLE purchase_orders (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, purchased_by TEXT, created_at TEXT);
     CREATE TABLE return_requests (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, student_id TEXT, reviewed_by TEXT, status TEXT);
 
@@ -216,7 +217,7 @@ try {
   assert.equal(authDeleteCalls, 1);
   assert.equal(firestoreDeleteCalls, 1);
 
-  // 5. Reminder cron no-op verification (401 on bad secret, 200 noop:true on valid secret, 0 DB side effects)
+  // 5. Reminder cron verification (401 on bad secret, 200 status:'ok' on valid secret, 0 DB side effects when no eligible requests)
   const rRemBad = await worker.fetch(
     new Request("https://testcase-ei.vercel.app/api/cron/check-reminders", {
       method: "GET",
@@ -235,12 +236,15 @@ try {
   );
   assert.equal(rRemOk.status, 200);
   const remBody = await rRemOk.json();
-  assert.equal(remBody.noop, true);
+  assert.equal(remBody.status, "ok");
+  assert.equal(remBody.job, "/api/cron/check-reminders");
+  assert.equal(remBody.evaluated, 0);
+  assert.equal(remBody.sent, 0);
   assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS c FROM email_logs").get().c, 0);
   assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS c FROM notifications").get().c, 0);
   assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS c FROM reminder_logs").get().c, 0);
 
-  console.log("PASS: Stage 4B production D1 schema compatibility, delete/deactivate modes, and reminder no-op tests");
+  console.log("PASS: Stage 4B production D1 schema compatibility, delete/deactivate modes, and reminder cron tests");
 } finally {
   globalThis.fetch = origFetch;
   db.sqlite.close();
