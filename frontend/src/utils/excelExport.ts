@@ -19,7 +19,7 @@ export function exportEnterpriseReportExcel(
 
   // 1. Summary Worksheet
   const summaryRows = [
-    ["EI HUB TECH — Enterprise Inventory & Analytics Report"],
+    ["EI HUB — Enterprise Inventory & Analytics Report"],
     ["Institution", "KGISL Institute of Technology — School of Innovation"],
     ["Report Type", reportType],
     ["Generated At", new Date().toLocaleString()],

@@ -61,7 +61,8 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
   const unreadCount = notifications.filter((n) => !n.is_read).length;
   const currentTime = useCurrentTime();
 
-  const brandName = tenant?.brand_name || "EI HUB";
+  const rawBrand = tenant?.brand_name || "EI HUB";
+  const brandName = rawBrand.replace(/\bEI HUB TECH\b/gi, "EI HUB");
   const institutionName = "KGISL Institute of Technology";
   const logoSrc = tenant?.logo_url || "/logo.png";
 

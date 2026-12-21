@@ -2520,7 +2520,7 @@ export async function handleWorkflowRoute(
     const data = await fetchFilteredReportData(tdb, sanitizeText(url.searchParams.get("reportType") || "Inventory Report", 64), fromDate, toDate);
     const isTx = data.normalizedType === "Transaction Log";
     const pdfBytes = generateReportPdfBytes(
-      `EI HUB TECH - ${data.normalizedType}`,
+      `EI HUB - ${data.normalizedType}`,
       `Tenant: ${tenantCtx.slug} | Range: ${fromDate || "Start"} to ${toDate || "Now"}`,
       isTx ? ["ID", "Code", "Status", "Qty", "Created"] : ["ID", "Name", "Category", "Total", "Available"],
       isTx
@@ -2566,7 +2566,7 @@ export async function handleWorkflowRoute(
     const { fromDate, toDate } = validateDateRange(url.searchParams.get("from_date"), url.searchParams.get("to_date"));
     const data = await fetchFilteredReportData(tdb, sanitizeText(url.searchParams.get("reportType") || "Inventory Report", 64), fromDate, toDate);
     const lines = [
-      `-- EI HUB TECH Tenant SQL Export (${tenantCtx.tenantId})`,
+      `-- EI HUB Tenant SQL Export (${tenantCtx.tenantId})`,
       `-- Report: ${data.normalizedType} | Range: ${fromDate || "Start"}..${toDate || "Now"}`,
       ...data.components.map(
         (c) =>
@@ -2630,7 +2630,7 @@ export async function handleWorkflowRoute(
       const data = await fetchFilteredReportData(tdb, sanitizeText(body.report_type || "Inventory Report", 64), fromDate, toDate);
       const isTx = data.normalizedType === "Transaction Log";
       const pdfBytes = generateReportPdfBytes(
-        `EI HUB TECH - ${data.normalizedType}`,
+        `EI HUB - ${data.normalizedType}`,
         `Tenant: ${tenantCtx.slug}`,
         isTx ? ["ID", "Code", "Status", "Qty", "Created"] : ["ID", "Name", "Category", "Total", "Available"],
         isTx

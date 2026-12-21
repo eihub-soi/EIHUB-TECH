@@ -1,4 +1,4 @@
-/* EI HUB TECH Web Push Service Worker Handler */
+/* EI HUB Web Push Service Worker Handler */
 self.addEventListener("push", (event) => {
   if (!event.data) return;
   let payload = {};

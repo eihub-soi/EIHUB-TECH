@@ -15,7 +15,7 @@ export interface TenantConfig {
 const DEFAULT_TENANT_CONFIG: TenantConfig = {
   tenant_id: "tenant_kgisl_eihub",
   slug: "kgisl",
-  brand_name: "EI HUB TECH",
+  brand_name: "EI HUB",
   template_key: "academic_lab",
   primary_color: "#0B1F4A",
   logo_url: null,

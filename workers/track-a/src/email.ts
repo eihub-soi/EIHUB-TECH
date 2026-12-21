@@ -72,7 +72,7 @@ export async function sendTrackAEmail(
   }
 
   const payload: Record<string, unknown> = {
-    sender: { name: "EI HUB TECH", email: senderEmail },
+    sender: { name: "EI HUB", email: senderEmail },
     to: toList.map((email) => ({ email })),
     subject: safeSubject,
     htmlContent,
