@@ -281,6 +281,9 @@ const page1Text = JSON.stringify(largePdf.internal.pages[1] || []);
 const lastPageText = JSON.stringify(largePdf.internal.pages[totalLargePages] || []);
 assert.ok(page1Text.includes(`Page 1 of ${totalLargePages}`), "Page 1 footer must show Page 1 of total");
 assert.ok(lastPageText.includes(`Page ${totalLargePages} of ${totalLargePages}`), "Last page footer must show Page N of total");
+assert.ok(lastPageText.includes("School Of Innovation"), "PDF must use School Of Innovation");
+assert.ok(!lastPageText.includes("Confidential") && !lastPageText.includes("Generated Automatically"), "Confidential and Generated Automatically must be removed");
+assert.ok(!lastPageText.includes("OFFICIAL SEAL") && !lastPageText.includes("INSTITUTIONAL VERIFICATION"), "Final verification/signature page must be removed");
 assert.ok(reportsSrc.includes("exportLaboratoryComponentListExcel"), "Download Component List must use exportLaboratoryComponentListExcel");
 
 const compListRes = exportLaboratoryComponentListExcel(components, { download: false });

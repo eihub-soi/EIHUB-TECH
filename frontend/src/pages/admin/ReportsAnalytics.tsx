@@ -634,7 +634,7 @@ export const ReportsAnalytics: React.FC = () => {
             />
             <div>
               <h2 className="text-xl font-semibold tracking-tight text-[#111827]">
-                EI HUB — INNOVATION SOI
+                EI HUB — SCHOOL OF INNOVATION
               </h2>
               <p className="text-xs text-[#0B1F4A] font-bold">
                 KGISL Institute of Technology · Comprehensive Inventory &amp; Analytics Report

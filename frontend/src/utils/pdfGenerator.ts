@@ -884,136 +884,7 @@ export const generateEnterpriseReportPdf = (
   drawLineChart("Inventory Item Growth Curve", MARGIN_LEFT, s6ChartStartY + chartH + 10, analytics.charts.inventoryGrowth, [16, 185, 129]);
   drawLineChart("Daily Transactions (Last 7 Days)", col2X, s6ChartStartY + chartH + 10, analytics.charts.dailyTransactions7d, [236, 72, 153]);
 
-  // SECTION 7: Institutional Report Summary & Authorization (Portrait A4)
-  const s7 = addOrientedPage("portrait");
-  const s7HeadY = Math.max(54, s7.headerBottomY + 2);
-  doc.setFillColor(99, 102, 241);
-  doc.roundedRect(MARGIN_LEFT, s7HeadY - 3.2, 3.5, 3.5, 0.5, 0.5, "F");
-  doc.setTextColor(15, 23, 42);
-  doc.setFontSize(11);
-  doc.setFont("helvetica", "bold");
-  doc.text("Institutional Report Summary & Authorization", MARGIN_LEFT + 5.5, s7HeadY);
-
-  const boxY = s7HeadY + 4;
-  doc.setFillColor(248, 250, 252);
-  doc.setDrawColor(226, 232, 240);
-  doc.setLineWidth(0.5);
-  doc.roundedRect(MARGIN_LEFT, boxY, portraitW, 65, 3, 3, "FD");
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(9.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text("Report Metric Breakdown", MARGIN_LEFT + 5, boxY + 7);
-
-  const metricsLeft = [
-    { label: "Total Components in Database", val: analytics.kpis.totalComponents.toString() },
-    { label: "Total Available Stock Units", val: analytics.kpis.availableStock.toString() },
-    { label: "Total Borrow Transactions (Approved/Active/Closed)", val: analytics.kpis.totalBorrowTransactions.toString() },
-    { label: "Total Return Transactions (Completed/Restocked)", val: analytics.kpis.totalReturnTransactions.toString() },
-    { label: "Total Borrow Request Submissions", val: analytics.kpis.totalRequests.toString() },
-  ];
-
-  const metricsRight = [
-    { label: "Approved Requests Count", val: analytics.kpis.approvedRequests.toString() },
-    { label: "Pending Requests Count", val: analytics.kpis.pendingRequests.toString() },
-    { label: "Rejected Requests Count", val: analytics.kpis.rejectedRequests.toString() },
-    {
-      label: "Estimated Total Inventory Value",
-      val: `INR ${analytics.kpis.estimatedInventoryValue.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
-    },
-  ];
-
-  metricsLeft.forEach((m, i) => {
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(7.8);
-    doc.setTextColor(100, 116, 139);
-    doc.text(m.label, MARGIN_LEFT + 5, boxY + 16 + i * 10);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(9);
-    doc.setTextColor(15, 23, 42);
-    doc.text(m.val, MARGIN_LEFT + 5, boxY + 20.2 + i * 10);
-  });
-
-  metricsRight.forEach((m, i) => {
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(7.8);
-    doc.setTextColor(100, 116, 139);
-    doc.text(m.label, MARGIN_LEFT + 98, boxY + 16 + i * 10);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(9);
-    doc.setTextColor(15, 23, 42);
-    doc.text(m.val, MARGIN_LEFT + 98, boxY + 20.2 + i * 10);
-  });
-
-  doc.setFont("helvetica", "italic");
-  doc.setFontSize(7);
-  doc.setTextColor(100, 116, 139);
-  doc.text(
-    "This is a system-generated comprehensive inventory and audit trail document of EI HUB Enterprise. All transactions logged in this report are synchronized with the Cloudflare D1 database.",
-    MARGIN_LEFT,
-    boxY + 71,
-    { maxWidth: portraitW },
-  );
-
-  const authBaseY = boxY + 86;
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(9);
-  doc.setTextColor(15, 23, 42);
-  doc.text("Prepared By:", MARGIN_LEFT, authBaseY);
-  doc.text("Verified By:", MARGIN_LEFT + 95, authBaseY);
-  doc.text("Approved By:", MARGIN_LEFT, authBaseY + 30);
-  doc.text("Authorized Laboratory In-Charge:", MARGIN_LEFT + 95, authBaseY + 30);
-
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(8);
-  doc.setTextColor(100, 116, 139);
-  doc.text(
-    userRole === "admin" ? "Administrator / Head of Dept" : "Lab Manager / Inventory Assistant",
-    MARGIN_LEFT,
-    authBaseY + 4.5,
-  );
-  doc.text(
-    userRole === "admin" ? "Innovation Director / Principal" : "School of Innovation Laboratory Head",
-    MARGIN_LEFT + 95,
-    authBaseY + 4.5,
-  );
-  doc.text("Principal / Director (KGISL IT)", MARGIN_LEFT, authBaseY + 34.5);
-  doc.text("Dept of Electronics & Communication Engineering", MARGIN_LEFT + 95, authBaseY + 34.5);
-
-  doc.setTextColor(71, 85, 105);
-  doc.text("Signature: __________________________", MARGIN_LEFT, authBaseY + 17);
-  doc.text("Date: ________________________", MARGIN_LEFT, authBaseY + 23);
-  doc.text("Signature: __________________________", MARGIN_LEFT + 95, authBaseY + 17);
-  doc.text("Date: ________________________", MARGIN_LEFT + 95, authBaseY + 23);
-
-  doc.text("Signature: __________________________", MARGIN_LEFT, authBaseY + 47);
-  doc.text("Date: ________________________", MARGIN_LEFT, authBaseY + 53);
-  doc.text("Signature: __________________________", MARGIN_LEFT + 95, authBaseY + 47);
-  doc.text("Date: ________________________", MARGIN_LEFT + 95, authBaseY + 53);
-
-  const sealCenterY = authBaseY + 79;
-  doc.setDrawColor(203, 213, 225);
-  doc.setLineWidth(0.8);
-  doc.circle(MARGIN_LEFT + 30, sealCenterY, 16, "D");
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(7);
-  doc.setTextColor(148, 163, 184);
-  doc.text("OFFICIAL SEAL", MARGIN_LEFT + 30, sealCenterY - 1.5, { align: "center" });
-  doc.text("AREA", MARGIN_LEFT + 30, sealCenterY + 2.5, { align: "center" });
-
-  const verBoxY = authBaseY + 63;
-  doc.setDrawColor(203, 213, 225);
-  doc.setLineDashPattern([2, 2], 0);
-  doc.rect(MARGIN_LEFT + 95, verBoxY, portraitW - 95, 32, "D");
-  doc.setLineDashPattern([], 0);
-  doc.setFont("helvetica", "bold");
-  doc.setFontSize(8);
-  doc.setTextColor(100, 116, 139);
-  doc.text("INSTITUTIONAL VERIFICATION", MARGIN_LEFT + 95 + (portraitW - 95) / 2, verBoxY + 11, { align: "center" });
-  doc.setFont("helvetica", "normal");
-  doc.setFontSize(6.8);
-  doc.text(`Generated by: ${byStr}`, MARGIN_LEFT + 95 + (portraitW - 95) / 2, verBoxY + 17, { align: "center" });
   const currDate = new Date().toISOString().split("T")[0];
-  doc.text(`Timestamp: ${dateStr} ${timeStr}`, MARGIN_LEFT + 95 + (portraitW - 95) / 2, verBoxY + 22, { align: "center" });
 
   // Stamp non-overlapping footer + exact Page X of Y on ALL pages (Portrait & Landscape)
   const totalPages = doc.getNumberOfPages();
@@ -1028,11 +899,10 @@ export const generateEnterpriseReportPdf = (
     doc.setFontSize(7.5);
     doc.setTextColor(148, 163, 184);
     doc.text(
-      "EI HUB • Innovation SOI • KGISL Institute of Technology • Confidential",
+      "EI HUB • School Of Innovation • KGISL Institute of Technology",
       MARGIN_LEFT,
       pageH - 11,
     );
-    doc.text("Generated Automatically", MARGIN_LEFT, pageH - 7);
     doc.text(
       `Page ${p} of ${totalPages}`,
       pageW - MARGIN_RIGHT,
