@@ -198,7 +198,8 @@ export const ReportsAnalytics: React.FC = () => {
       ...mockEngine.getSystemStats(),
       totalComponents: analytics.kpis.totalComponents,
       availableStock: analytics.kpis.availableStock,
-      borrowedStock: analytics.kpis.borrowedStock,
+      borrowedStock: analytics.kpis.outstandingStock,
+      outstandingStock: analytics.kpis.outstandingStock,
     }),
     [analytics],
   );
@@ -658,7 +659,7 @@ export const ReportsAnalytics: React.FC = () => {
             { label: "CATEGORIES", val: analytics.kpis.totalCategories, cls: "border-blue-600 text-[#111827]" },
             { label: "COMPONENTS", val: analytics.kpis.totalComponents, cls: "border-emerald-600 text-[#111827]" },
             { label: "AVAILABLE", val: analytics.kpis.availableStock, cls: "border-emerald-600 text-emerald-900" },
-            { label: "BORROWED", val: analytics.kpis.borrowedStock, cls: "border-amber-500 text-amber-900" },
+            { label: "OUTSTANDING", val: analytics.kpis.outstandingStock, cls: "border-amber-500 text-amber-900" },
             { label: "RETURNED", val: analytics.kpis.totalReturnTransactions, cls: "border-amber-500 text-amber-900" },
             { label: "LOW STOCK", val: analytics.kpis.lowStockCount, cls: "border-amber-500 text-amber-900" },
             { label: "OUT OF STOCK", val: analytics.kpis.outOfStockCount, cls: "border-rose-600 text-rose-900" },

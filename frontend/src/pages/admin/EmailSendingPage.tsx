@@ -21,6 +21,7 @@ import { mockEngine } from "../../services/mockEngine";
 import { sendReportEmail } from "../../services/reportService";
 import { generateEnterpriseReportPdf } from "../../utils/pdfGenerator";
 import { exportEnterpriseReportExcel } from "../../utils/excelExport";
+import { parseExcelBase64, type ParsedExcelSheet } from "../../utils/excelPreview";
 import { computeReportAnalytics } from "../../utils/reportAnalytics";
 import {
   type DatePreset,
@@ -147,10 +148,14 @@ export const EmailSendingPage: React.FC = () => {
   const [previewContent, setPreviewContent] = useState<{
     name: string;
     type: string;
+    attachment?: EmailAttachment;
     url?: string;
     text?: string;
     headers?: string[];
     rows?: string[][];
+    sheets?: ParsedExcelSheet[];
+    activeSheetIndex?: number;
+    excelPage?: number;
     error?: string;
   } | null>(null);
 
@@ -173,21 +178,40 @@ export const EmailSendingPage: React.FC = () => {
       if (ext === "pdf") {
         const blob = base64ToBlob(att.content, "application/pdf");
         const url = URL.createObjectURL(blob);
-        setPreviewContent({ name: att.name, type: "pdf", url });
+        setPreviewContent({ name: att.name, type: "pdf", attachment: att, url });
+      } else if (ext === "xlsx" || ext === "xls") {
+        try {
+          const parsed = parseExcelBase64(att.content);
+          setPreviewContent({
+            name: att.name,
+            type: "xlsx",
+            attachment: att,
+            sheets: parsed.sheets,
+            activeSheetIndex: 0,
+            excelPage: 0,
+          });
+        } catch (excelErr: any) {
+          setPreviewContent({
+            name: att.name,
+            type: "unsupported",
+            attachment: att,
+            error: excelErr?.message || "Failed to parse Excel workbook.",
+          });
+        }
       } else if (ext === "csv") {
         const csvText = window.atob(att.content);
         const { headers, data } = parseCSV(csvText);
-        setPreviewContent({ name: att.name, type: "csv", headers, rows: data });
+        setPreviewContent({ name: att.name, type: "csv", attachment: att, headers, rows: data });
       } else if (ext === "sql" || ext === "txt" || ext === "log") {
         const text = window.atob(att.content);
-        setPreviewContent({ name: att.name, type: "text", text });
+        setPreviewContent({ name: att.name, type: "text", attachment: att, text });
       } else if (["png", "jpg", "jpeg", "gif", "svg", "webp"].includes(ext)) {
         const mimeType = `image/${ext === 'jpg' ? 'jpeg' : ext}`;
         const blob = base64ToBlob(att.content, mimeType);
         const url = URL.createObjectURL(blob);
-        setPreviewContent({ name: att.name, type: "image", url });
+        setPreviewContent({ name: att.name, type: "image", attachment: att, url });
       } else {
-        setPreviewContent({ name: att.name, type: "unsupported", error: "Preview not available for this file type." });
+        setPreviewContent({ name: att.name, type: "unsupported", attachment: att, error: "Preview not available for this file type." });
       }
     } catch (err) {
       setPreviewContent({ name: att.name, type: "unsupported", error: "Failed to load preview for this file." });
@@ -254,7 +278,8 @@ export const EmailSendingPage: React.FC = () => {
     ...mockEngine.getSystemStats(),
     totalComponents: analytics.kpis.totalComponents,
     availableStock: analytics.kpis.availableStock,
-    borrowedStock: analytics.kpis.borrowedStock,
+    borrowedStock: analytics.kpis.outstandingStock,
+    outstandingStock: analytics.kpis.outstandingStock,
   };
 
   // 3. Auto-populate subject, message & full enterprise attachments
@@ -264,7 +289,7 @@ export const EmailSendingPage: React.FC = () => {
     const generatedSubject = `${reportType} - ${dateRangeText}`;
     const generatedMessage =
       reportType === "Inventory Report"
-        ? `Dear Team,\n\nPlease find attached the ${reportType} generated from EI HUB TECH.\n\nReport details:\n- Report Type: ${reportType}\n- Date Range: ${dateRangeText}\n- Applied Filters: ${filtersSummary}\n- Total Categories: ${analytics.kpis.totalCategories}\n- Total Components: ${analytics.kpis.totalComponents}\n- Available Stock: ${analytics.kpis.availableStock}\n- Borrowed Stock: ${analytics.kpis.borrowedStock}\n- Low Stock Items: ${analytics.kpis.lowStockCount}\n- Out of Stock Items: ${analytics.kpis.outOfStockCount}\n- Total Transactions: ${analytics.kpis.totalRequests}\n- Generated On: ${formatTimestamp(new Date())}\n\nRegards,\nEI HUB TECH System`
+        ? `Dear Team,\n\nPlease find attached the ${reportType} generated from EI HUB TECH.\n\nReport details:\n- Report Type: ${reportType}\n- Date Range: ${dateRangeText}\n- Applied Filters: ${filtersSummary}\n- Total Categories: ${analytics.kpis.totalCategories}\n- Total Components: ${analytics.kpis.totalComponents}\n- Available Stock: ${analytics.kpis.availableStock}\n- Outstanding Stock: ${analytics.kpis.outstandingStock}\n- Low Stock Items: ${analytics.kpis.lowStockCount}\n- Out of Stock Items: ${analytics.kpis.outOfStockCount}\n- Total Transactions: ${analytics.kpis.totalRequests}\n- Generated On: ${formatTimestamp(new Date())}\n\nRegards,\nEI HUB TECH System`
         : `Dear Team,\n\nPlease find attached the ${reportType} generated from EI HUB TECH.\n\nReport details:\n- Report Type: ${reportType}\n- Date Range: ${dateRangeText}\n- Applied Filters: ${filtersSummary}\n- Total Requests: ${analytics.kpis.totalRequests}\n- Approved: ${analytics.kpis.approvedRequests}\n- Pending: ${analytics.kpis.pendingRequests}\n- Rejected: ${analytics.kpis.rejectedRequests}\n- Total Borrow Transactions: ${analytics.kpis.totalBorrowTransactions}\n- Total Return Transactions: ${analytics.kpis.totalReturnTransactions}\n- Generated On: ${formatTimestamp(new Date())}\n\nRegards,\nEI HUB TECH System`;
 
     setSubject(generatedSubject);
@@ -669,7 +694,7 @@ export const EmailSendingPage: React.FC = () => {
                 "Loading..."
               ) : reportType === "Inventory Report" ? (
                 <span>
-                  {analytics.kpis.totalComponents} Units ({analytics.kpis.availableStock} Available, {analytics.kpis.borrowedStock} Borrowed, {analytics.kpis.lowStockCount} Low Stock)
+                  {analytics.kpis.totalComponents} Units ({analytics.kpis.availableStock} Available, {analytics.kpis.outstandingStock} Outstanding, {analytics.kpis.lowStockCount} Low Stock)
                 </span>
               ) : (
                 <span>
@@ -1063,6 +1088,123 @@ export const EmailSendingPage: React.FC = () => {
                 </div>
               )}
 
+              {previewContent.type === "xlsx" && (() => {
+                const sheets = previewContent.sheets || [];
+                const activeIdx = Math.min(previewContent.activeSheetIndex ?? 0, Math.max(0, sheets.length - 1));
+                const activeSheet = sheets[activeIdx];
+                const PAGE_SIZE = 100;
+                const currentPage = previewContent.excelPage ?? 0;
+                const totalRows = activeSheet?.rows.length ?? 0;
+                const totalPages = Math.max(1, Math.ceil(totalRows / PAGE_SIZE));
+                const safePage = Math.min(currentPage, totalPages - 1);
+                const visibleRows = activeSheet
+                  ? activeSheet.rows.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE)
+                  : [];
+
+                return (
+                  <div className="space-y-3">
+                    {sheets.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2">
+                        {sheets.map((s, idx) => (
+                          <button
+                            key={s.name}
+                            type="button"
+                            onClick={() =>
+                              setPreviewContent((prev) =>
+                                prev ? { ...prev, activeSheetIndex: idx, excelPage: 0 } : prev,
+                              )
+                            }
+                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                              idx === activeIdx
+                                ? "bg-[#0B1F4A] text-white"
+                                : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                            }`}
+                          >
+                            {s.name}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {!activeSheet || (activeSheet.headers.length === 0 && activeSheet.rows.length === 0) ? (
+                      <div className="p-8 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-slate-200">
+                        This worksheet is empty.
+                      </div>
+                    ) : (
+                      <>
+                        <div className="overflow-auto max-h-[52vh] border border-slate-200 rounded-xl">
+                          <table className="w-full border-collapse text-left text-xs bg-white text-[#111827]">
+                            <thead className="bg-slate-100 font-bold sticky top-0 z-10">
+                              <tr>
+                                {activeSheet.headers.map((h, idx) => (
+                                  <th
+                                    key={idx}
+                                    className="px-3 py-2.5 border-b border-r border-slate-200 whitespace-nowrap"
+                                  >
+                                    {h}
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {visibleRows.map((row, rowIdx) => (
+                                <tr key={rowIdx} className="hover:bg-slate-50 border-b border-slate-100">
+                                  {row.map((cell, cellIdx) => (
+                                    <td
+                                      key={cellIdx}
+                                      className="px-3 py-2 border-r border-slate-100 whitespace-nowrap tabular-nums"
+                                    >
+                                      {cell}
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {totalRows > PAGE_SIZE && (
+                          <div className="flex items-center justify-between text-xs text-slate-600 pt-1">
+                            <span>
+                              Showing rows {safePage * PAGE_SIZE + 1}–{Math.min((safePage + 1) * PAGE_SIZE, totalRows)} of {totalRows}
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={safePage === 0}
+                                onClick={() =>
+                                  setPreviewContent((prev) =>
+                                    prev ? { ...prev, excelPage: Math.max(0, safePage - 1) } : prev,
+                                  )
+                                }
+                                className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-50 font-semibold"
+                              >
+                                Previous
+                              </button>
+                              <span className="font-semibold">
+                                Page {safePage + 1} / {totalPages}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={safePage >= totalPages - 1}
+                                onClick={() =>
+                                  setPreviewContent((prev) =>
+                                    prev ? { ...prev, excelPage: Math.min(totalPages - 1, safePage + 1) } : prev,
+                                  )
+                                }
+                                className="px-3 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 disabled:opacity-50 font-semibold"
+                              >
+                                Next
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
+
               {previewContent.type === "csv" && (
                 <div className="overflow-auto max-h-[60vh] border border-slate-200 rounded-2xl">
                   <table className="w-full border-collapse text-left text-xs bg-white text-[#111827]">
@@ -1114,7 +1256,33 @@ export const EmailSendingPage: React.FC = () => {
             </div>
 
             {/* Modal Footer */}
-            <div className="border-t border-[#E5E7EB] pt-4 mt-6 flex justify-end">
+            <div className="border-t border-[#E5E7EB] pt-4 mt-6 flex items-center justify-end gap-3">
+              {previewContent.attachment && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const att = previewContent.attachment!;
+                    const mime =
+                      att.type === "pdf"
+                        ? "application/pdf"
+                        : att.type === "xlsx"
+                          ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                          : "application/octet-stream";
+                    const blob = base64ToBlob(att.content, mime);
+                    const dlUrl = URL.createObjectURL(blob);
+                    const a = document.createElement("a");
+                    a.href = dlUrl;
+                    a.download = att.name;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(dlUrl);
+                  }}
+                  className="px-5 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs transition-colors"
+                >
+                  Download
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

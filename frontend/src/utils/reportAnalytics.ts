@@ -1,4 +1,5 @@
 import { BorrowRequest, ComponentItem } from "../types";
+import { calculateOutstandingStockBreakdown } from "./inventoryStats";
 import { formatDateOnly, formatTimestamp, parseUTCDate } from "./timestamp";
 
 export interface ReportAnalyticsData {
@@ -6,7 +7,7 @@ export interface ReportAnalyticsData {
     totalCategories: number;
     totalComponents: number;
     availableStock: number;
-    borrowedStock: number;
+    outstandingStock: number;
     returnedUnits: number;
     lowStockCount: number;
     outOfStockCount: number;
@@ -24,7 +25,7 @@ export interface ReportAnalyticsData {
     category: string;
     total: number;
     available: number;
-    borrowed: number;
+    outstanding: number;
     returned: number;
     damaged: number;
     reserved: number;
@@ -128,10 +129,12 @@ export function computeReportAnalytics(
     }
   }
 
+  const { totalOutstanding, byComponentId } = calculateOutstandingStockBreakdown(nonPartialRequests);
+
   const inventoryRows = components.map((c) => {
     const total = Number(c.total_stock ?? 0);
     const available = Number(c.available_stock ?? 0);
-    const borrowed = Number(c.borrowed_stock ?? Math.max(0, total - available));
+    const outstanding = byComponentId.get(c.id) ?? 0;
     const returned = returnedByComp.get(c.id) ?? 0;
     const damaged = damagedByComp.get(c.id) ?? 0;
     const reserved = 0;
@@ -145,7 +148,7 @@ export function computeReportAnalytics(
       category: c.category || "Others",
       total,
       available,
-      borrowed,
+      outstanding,
       returned,
       damaged,
       reserved,
@@ -356,7 +359,7 @@ export function computeReportAnalytics(
 
   const totalComponents = inventoryRows.reduce((s, r) => s + r.total, 0);
   const availableStock = inventoryRows.reduce((s, r) => s + r.available, 0);
-  const borrowedStock = inventoryRows.reduce((s, r) => s + r.borrowed, 0);
+  const outstandingStock = totalOutstanding;
   const returnedUnits = returnTransactions.reduce((s, r) => s + r.quantity, 0);
   const lowStockCount = inventoryRows.filter(
     (r) => r.available > 0 && r.available <= 5,
@@ -372,7 +375,7 @@ export function computeReportAnalytics(
       totalCategories: catDistMap.size,
       totalComponents,
       availableStock,
-      borrowedStock,
+      outstandingStock,
       returnedUnits,
       lowStockCount,
       outOfStockCount,

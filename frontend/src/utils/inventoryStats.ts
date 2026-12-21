@@ -20,16 +20,25 @@ const ISSUED_OR_RETURNED_STATUSES = new Set([
 ]);
 
 /**
- * Computes total Outstanding Stock across all requests:
+ * Computes Outstanding Stock per component_id as well as total:
  *   Outstanding Stock = Total Issued Quantity - Total Accepted Returned Quantity
  *
  * - Counts actual component quantities (not request counts).
  * - Excludes pending, rejected, and cancelled requests/items.
  * - Accounts for partial and full returns without double-counting return_requests.
  */
-export function calculateOutstandingStock(requests: BorrowRequest[]): number {
+export function calculateOutstandingStockBreakdown(requests: BorrowRequest[]): {
+  totalOutstanding: number;
+  byComponentId: Map<string, number>;
+} {
   let totalIssued = 0;
   let totalAcceptedReturned = 0;
+  const byComponentId = new Map<string, number>();
+
+  const addCompOutstanding = (compId: string | undefined, qty: number) => {
+    if (!compId || qty <= 0) return;
+    byComponentId.set(compId, (byComponentId.get(compId) ?? 0) + qty);
+  };
 
   for (const req of requests) {
     const reqStatus = String(req.status || "").toLowerCase();
@@ -56,8 +65,10 @@ export function calculateOutstandingStock(requests: BorrowRequest[]): number {
             ? issued
             : Math.min(issued, rawReturned);
 
+        const outstanding = Math.max(0, issued - acceptedReturned);
         totalIssued += issued;
         totalAcceptedReturned += acceptedReturned;
+        addCompOutstanding(item.component_id || req.component_id, outstanding);
       }
       continue;
     }
@@ -71,10 +82,19 @@ export function calculateOutstandingStock(requests: BorrowRequest[]): number {
         ? issued
         : Math.max(0, Number(req.total_returned_qty ?? 0));
     const acceptedReturned = Math.min(issued, rawReturned);
+    const outstanding = Math.max(0, issued - acceptedReturned);
 
     totalIssued += issued;
     totalAcceptedReturned += acceptedReturned;
+    addCompOutstanding(req.component_id, outstanding);
   }
 
-  return Math.max(0, totalIssued - totalAcceptedReturned);
+  return {
+    totalOutstanding: Math.max(0, totalIssued - totalAcceptedReturned),
+    byComponentId,
+  };
+}
+
+export function calculateOutstandingStock(requests: BorrowRequest[]): number {
+  return calculateOutstandingStockBreakdown(requests).totalOutstanding;
 }

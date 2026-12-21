@@ -234,4 +234,22 @@ const compListRes = exportLaboratoryComponentListExcel(components, { download: f
 assert.deepEqual(compListRes.sheetNames, ["Laboratory Component List"], "Component List Excel must contain ONLY the Laboratory Component List sheet");
 assert.ok(compListRes.blob && compListRes.blob.size > 2000, "Component List Excel blob must be non-empty");
 
+// 5. Verify Outstanding Stock replaces Borrowed Stock in ReportsAnalytics, PDF, Excel, and Email
+assert.equal(c1.an.kpis.outstandingStock, 3, "All Time Outstanding Stock must be Total Issued (3 + 5 = 8) - Accepted Returned (5) = 3");
+assert.equal(c13.an.kpis.outstandingStock, 0, "Returned-only filter must have 0 Outstanding Stock");
+assert.ok(reportsSrc.includes('"OUTSTANDING"'), "ReportsAnalytics must display OUTSTANDING KPI card");
+assert.equal(reportsSrc.includes('"BORROWED"'), false, "ReportsAnalytics must not display BORROWED KPI card");
+
+const pdfSrc = fs.readFileSync(path.join(__dirname, "utils", "pdfGenerator.ts"), "utf8");
+assert.ok(pdfSrc.includes('"OUTSTANDING"'), "PDF report must display OUTSTANDING KPI card");
+assert.equal(pdfSrc.includes('"BORROWED"'), false, "PDF report must not display BORROWED KPI card");
+
+const excelSrc = fs.readFileSync(path.join(__dirname, "utils", "excelExport.ts"), "utf8");
+assert.ok(excelSrc.includes("Outstanding Stock (Units)"), "Excel Summary must use Outstanding Stock (Units)");
+assert.equal(excelSrc.includes("Borrowed Stock (Units)"), false, "Excel Summary must not use Borrowed Stock (Units)");
+assert.ok(excelSrc.includes('"Outstanding Stock"'), "Excel Inventory sheet must use Outstanding Stock column");
+
+assert.ok(emailSrc.includes("Outstanding Stock:"), "Email body must use Outstanding Stock");
+assert.equal(emailSrc.includes("Borrowed Stock:"), false, "Email body must not use Borrowed Stock");
+
 console.log("ALL 13 REPORT FILTER, PDF, EXCEL & EMAIL CONSISTENCY TESTS PASSED");

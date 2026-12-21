@@ -480,7 +480,7 @@ export const generateEnterpriseReportPdf = (
     { title: "CATEGORIES", val: analytics.kpis.totalCategories.toString(), color: [29, 78, 216] },
     { title: "COMPONENTS", val: (stats.totalComponents ?? analytics.kpis.totalComponents).toString(), color: [16, 185, 129] },
     { title: "AVAILABLE", val: (stats.availableStock ?? analytics.kpis.availableStock).toString(), color: [16, 185, 129] },
-    { title: "BORROWED", val: (stats.borrowedStock ?? analytics.kpis.borrowedStock).toString(), color: [249, 115, 22] },
+    { title: "OUTSTANDING", val: analytics.kpis.outstandingStock.toString(), color: [249, 115, 22] },
     { title: "RETURNED", val: analytics.kpis.totalReturnTransactions.toString(), color: [249, 115, 22] },
     { title: "LOW STOCK", val: analytics.kpis.lowStockCount.toString(), color: [249, 115, 22] },
     { title: "OUT OF STOCK", val: analytics.kpis.outOfStockCount.toString(), color: [225, 29, 72] },
@@ -532,7 +532,7 @@ export const generateEnterpriseReportPdf = (
     c.category,
     c.total.toString(),
     c.available.toString(),
-    c.borrowed.toString(),
+    c.outstanding.toString(),
     c.returned.toString(),
     c.damaged.toString(),
     c.reserved.toString(),
@@ -545,7 +545,7 @@ export const generateEnterpriseReportPdf = (
   const t1Widths = normalizeWidths([76, 108, 72, 34, 36, 40, 36, 42, 42, 74].map((w) => w / PT_TO_MM), portraitW);
   autoTable(doc, {
     startY: table1Y + 3,
-    head: [["SKU", "Component Name", "Category", "Total", "Avail", "Borrow", "Return", "Damaged", "Reserved", "Location"]],
+    head: [["SKU", "Component Name", "Category", "Total", "Avail", "Outst", "Return", "Damaged", "Reserved", "Location"]],
     body: inventoryRows,
     ...getAutoTableStyles([11, 31, 74], page1HeaderBottom),
     columnStyles: {
