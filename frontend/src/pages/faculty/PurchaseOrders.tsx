@@ -90,6 +90,8 @@ export const PurchaseOrders: React.FC = () => {
   const [showEditModal, setShowEditModal] = useState(false);
   const [editingGroup, setEditingGroup] =
     useState<GroupedPurchaseOrder | null>(null);
+  const [editPoNumber, setEditPoNumber] = useState("");
+  const [editPurchaseDate, setEditPurchaseDate] = useState("");
   const [editLines, setEditLines] = useState<EditablePOLine[]>([]);
 
   useEscapeKey(() => setShowCreateModal(false), showCreateModal);
@@ -250,6 +252,10 @@ export const PurchaseOrders: React.FC = () => {
 
   const handleOpenEdit = (group: GroupedPurchaseOrder) => {
     setEditingGroup(group);
+    setEditPoNumber(group.po_number);
+    setEditPurchaseDate(
+      group.purchased_at ? String(group.purchased_at).slice(0, 10) : "",
+    );
     setSupplierName(group.supplier_name);
     setInvoiceRef(group.invoice_ref || "");
     setEditLines(
@@ -281,12 +287,34 @@ export const PurchaseOrders: React.FC = () => {
   const handleEditPurchaseSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingGroup || isSubmittingPO) return;
+    if (!supplierName.trim()) {
+      toast.error("Supplier name is required.");
+      return;
+    }
+    if (!editPoNumber.trim()) {
+      toast.error("PO number is required.");
+      return;
+    }
+    for (const line of editLines) {
+      if (!Number.isInteger(line.quantity) || line.quantity < 1) {
+        toast.error(`Quantity for ${line.component_name} must be at least 1.`);
+        return;
+      }
+      if (!Number.isFinite(line.unit_cost) || line.unit_cost < 0) {
+        toast.error(`Unit cost for ${line.component_name} cannot be negative.`);
+        return;
+      }
+    }
     setIsSubmittingPO(true);
     try {
       for (const line of editLines) {
         await mockEngine.updatePurchaseOrder(line.id, {
-          supplier_name: supplierName,
-          invoice_ref: invoiceRef,
+          po_number: editPoNumber.trim(),
+          purchased_at: editPurchaseDate
+            ? `${editPurchaseDate}T00:00:00.000Z`
+            : undefined,
+          supplier_name: supplierName.trim(),
+          invoice_ref: invoiceRef.trim(),
           quantity: line.quantity,
           unit_cost: line.unit_cost,
           total_cost: line.quantity * line.unit_cost,
@@ -295,7 +323,7 @@ export const PurchaseOrders: React.FC = () => {
         });
       }
       toast.success(
-        `Purchase order ${editingGroup.po_number} updated successfully!`,
+        `Purchase order ${editPoNumber.trim()} updated successfully!`,
       );
       setPurchases(mockEngine.getPurchases());
       setShowEditModal(false);
@@ -622,33 +650,29 @@ export const PurchaseOrders: React.FC = () => {
                             setSelectedDetailsGroupKey(group.groupKey)
                           }
                           className="p-1.5 rounded-lg bg-[#EFF6FF] border border-blue-200 text-[#1D4ED8] hover:bg-[#0B1F4A] hover:text-white transition-colors"
-                          title="View Purchase Details"
+                          title="View Details"
                           aria-label={`View details for ${group.po_number}`}
                         >
                           <Eye className="w-3.5 h-3.5" />
                         </button>
-                        {user?.role === "admin" && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEdit(group)}
-                              className="p-1.5 rounded-lg bg-[#EFF6FF] border border-blue-200 text-[#0B1F4A] hover:text-white hover:bg-[#0B1F4A] transition-colors"
-                              title="Edit Purchase Order"
-                              aria-label={`Edit ${group.po_number}`}
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeletePO(group)}
-                              className="p-1.5 rounded-lg bg-rose-600/10 border border-rose-500/20 text-rose-900 hover:text-white hover:bg-rose-600 transition-colors"
-                              title="Delete Purchase Order"
-                              aria-label={`Delete ${group.po_number}`}
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(group)}
+                          className="p-1.5 rounded-lg bg-slate-100 border border-slate-200 text-[#0B1F4A] hover:text-white hover:bg-[#0B1F4A] transition-colors"
+                          title="Edit Purchase"
+                          aria-label={`Edit ${group.po_number}`}
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeletePO(group)}
+                          className="p-1.5 rounded-lg bg-rose-600/10 border border-rose-500/20 text-rose-700 hover:text-white hover:bg-rose-600 transition-colors"
+                          title="Delete Purchase"
+                          aria-label={`Delete ${group.po_number}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -725,6 +749,31 @@ export const PurchaseOrders: React.FC = () => {
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[#111827] font-semibold mb-1">
+                    PO Number
+                  </label>
+                  <input
+                    type="text"
+                    value={editPoNumber}
+                    onChange={(e) => setEditPoNumber(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-mono"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[#111827] font-semibold mb-1">
+                    Purchase Date
+                  </label>
+                  <input
+                    type="date"
+                    value={editPurchaseDate}
+                    onChange={(e) => setEditPurchaseDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
+                  />
+                </div>
+
                 <div>
                   <label className="block text-[#111827] font-semibold mb-1">
                     Supplier Name
@@ -1077,6 +1126,31 @@ export const PurchaseOrders: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-[#111827] font-semibold mb-1">
+                    PO Number
+                  </label>
+                  <input
+                    type="text"
+                    value={editPoNumber}
+                    onChange={(e) => setEditPoNumber(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-mono"
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[#111827] font-semibold mb-1">
+                    Purchase Date
+                  </label>
+                  <input
+                    type="date"
+                    value={editPurchaseDate}
+                    onChange={(e) => setEditPurchaseDate(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[#111827] font-semibold mb-1">
                     Supplier Name
                   </label>
                   <input
@@ -1245,10 +1319,10 @@ export const PurchaseOrders: React.FC = () => {
         title="Delete Purchase Order"
         description={
           deletePOGroup
-            ? `Are you sure you want to delete purchase order ${deletePOGroup.po_number} and its ${deletePOGroup.totalComponents} component ${deletePOGroup.totalComponents === 1 ? "record" : "records"}?`
+            ? `Delete Purchase Order ${deletePOGroup.po_number} from ${deletePOGroup.supplier_name} (${deletePOGroup.totalComponents} ${deletePOGroup.totalComponents === 1 ? "component" : "components"}, ₹${deletePOGroup.totalAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })})? Received stock for this order will be safely reversed if unused.`
             : ""
         }
-        confirmLabel="Delete Order"
+        confirmLabel="Delete Purchase"
         variant="danger"
         isSubmitting={isDeletingPO}
         onCancel={() => setDeletePOGroup(null)}

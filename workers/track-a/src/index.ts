@@ -611,7 +611,7 @@ function sanitizeImageUrl(val: unknown): string {
               params,
             ),
             tdb.all<Record<string, unknown>>(
-              `SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components WHERE ${whereParts.join(" AND ")} ORDER BY name ASC, id ASC LIMIT ? OFFSET ?`,
+              `SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components WHERE ${whereParts.join(" AND ")} ORDER BY LOWER(TRIM(name)) ASC, id ASC LIMIT ? OFFSET ?`,
               [...params, pageLimit, offset],
             ),
             computeTenantOutstandingByComponent(tdb, tenantCtx.tenantId),
@@ -694,11 +694,11 @@ function sanitizeImageUrl(val: unknown): string {
         const [rows, outstandingMap] = await Promise.all([
           search
             ? tdb.all<Record<string, unknown>>(
-                `SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components WHERE tenant_id = ?${activeClause} AND name LIKE ? ORDER BY name ASC`,
+                `SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components WHERE tenant_id = ?${activeClause} AND name LIKE ? ORDER BY LOWER(TRIM(name)) ASC, id ASC`,
                 [tenantCtx.tenantId, `%${search}%`],
               )
             : tdb.all<Record<string, unknown>>(
-                `SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components WHERE tenant_id = ?${activeClause} ORDER BY name ASC`,
+                `SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components WHERE tenant_id = ?${activeClause} ORDER BY LOWER(TRIM(name)) ASC, id ASC`,
                 [tenantCtx.tenantId],
               ),
           computeTenantOutstandingByComponent(tdb, tenantCtx.tenantId),

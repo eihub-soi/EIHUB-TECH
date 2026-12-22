@@ -351,10 +351,10 @@ export const ReportsAnalytics: React.FC = () => {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0">
       {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
+      <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-4">
+        <div className="min-w-0">
           <h1 className="text-2xl font-semibold text-[#111827] tracking-tight">
             Reports &amp; Analytics
           </h1>
@@ -363,7 +363,7 @@ export const ReportsAnalytics: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={handlePreviewPdf}
@@ -576,8 +576,8 @@ export const ReportsAnalytics: React.FC = () => {
           </div>
 
           {datePreset === "custom" && (
-            <div className="flex items-end gap-2">
-              <div className="flex-1">
+            <div className="sm:col-span-2 lg:col-span-4 grid grid-cols-1 sm:grid-cols-3 items-end gap-2.5 pt-1">
+              <div className="min-w-0">
                 <label className="block text-[10px] text-gray-700 font-bold uppercase mb-1">
                   From
                 </label>
@@ -585,10 +585,10 @@ export const ReportsAnalytics: React.FC = () => {
                   type="date"
                   value={fromDate}
                   onChange={(e) => setFromDate(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl glass-input text-[#111827]"
+                  className="w-full min-w-0 px-2.5 py-2 rounded-xl glass-input text-[#111827]"
                 />
               </div>
-              <div className="flex-1">
+              <div className="min-w-0">
                 <label className="block text-[10px] text-gray-700 font-bold uppercase mb-1">
                   To
                 </label>
@@ -596,44 +596,46 @@ export const ReportsAnalytics: React.FC = () => {
                   type="date"
                   value={toDate}
                   onChange={(e) => setToDate(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl glass-input text-[#111827]"
+                  className="w-full min-w-0 px-2.5 py-2 rounded-xl glass-input text-[#111827]"
                 />
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!fromDate || !toDate) {
-                    toast.error("Select both From and To dates.");
-                    return;
-                  }
-                  if (new Date(fromDate) > new Date(toDate)) {
-                    toast.error("From date cannot be after To date.");
-                    return;
-                  }
-                  setAppliedFromDate(fromDate);
-                  setAppliedToDate(toDate);
-                  toast.success("Custom date range applied.");
-                }}
-                className="px-3 py-2 rounded-xl bg-[#0B1F4A] text-white font-bold"
-              >
-                Apply
-              </button>
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!fromDate || !toDate) {
+                      toast.error("Select both From and To dates.");
+                      return;
+                    }
+                    if (new Date(fromDate) > new Date(toDate)) {
+                      toast.error("From date cannot be after To date.");
+                      return;
+                    }
+                    setAppliedFromDate(fromDate);
+                    setAppliedToDate(toDate);
+                    toast.success("Custom date range applied.");
+                  }}
+                  className="w-full sm:w-auto px-4 py-2 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold transition-colors"
+                >
+                  Apply
+                </button>
+              </div>
             </div>
           )}
         </div>
       </div>
 
       {/* Live Enterprise Report Preview Card */}
-      <div className="p-8 rounded-2xl bg-white border border-[#111827]/10 shadow-card space-y-8 max-w-5xl mx-auto">
+      <div className="p-4 sm:p-6 lg:p-8 rounded-2xl bg-white border border-[#111827]/10 shadow-card space-y-6 sm:space-y-8 w-full max-w-5xl mx-auto overflow-hidden">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-[#E5E7EB] pb-6 gap-4">
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-4 min-w-0">
             <img
               src="/logo.png"
               alt="EI HUB Logo"
-              className="w-14 h-14 rounded-2xl object-contain bg-white p-1"
+              className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-contain bg-white p-1 shrink-0"
             />
-            <div>
-              <h2 className="text-xl font-semibold tracking-tight text-[#111827]">
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-[#111827]">
                 EI HUB — SCHOOL OF INNOVATION
               </h2>
               <p className="text-xs text-[#0B1F4A] font-bold">
@@ -645,7 +647,7 @@ export const ReportsAnalytics: React.FC = () => {
             </div>
           </div>
 
-          <div className="text-right text-xs text-gray-600 space-y-0.5">
+          <div className="text-left sm:text-right text-xs text-gray-600 space-y-0.5 shrink-0">
             <span className="px-2.5 py-1 rounded-md text-xs font-medium bg-amber-50 text-[#B45309] border border-amber-200 inline-block">
               OFFICIAL DOCUMENT
             </span>

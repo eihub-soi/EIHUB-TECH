@@ -1,0 +1,197 @@
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import worker from "../src/index.ts";
+import { clearJwksCache } from "../src/auth.ts";
+
+const PROJECT_ID = "synthetic-track-a-dev";
+const HOST = "staging-eihub.test";
+const SIGNING_KEY = "dev-sort-po-hmac-key-0000000000000000";
+
+const db = new DatabaseSync(":memory:");
+db.exec(fs.readFileSync("migrations/0001_track_a_local_schema.sql", "utf8"));
+db.exec(fs.readFileSync("migrations/0004_multi_item_requests_partial_returns.sql", "utf8"));
+db.exec(fs.readFileSync("migrations/0009_batch_management.sql", "utf8"));
+
+const tsIso = "2026-01-01T00:00:00Z";
+db.prepare("INSERT OR IGNORE INTO tenants (id, slug, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").run(
+  "tenant_kgisl_eihub", "kgisl", "KGISL Synthetic", "active", tsIso, tsIso,
+);
+db.prepare("INSERT OR IGNORE INTO tenant_domains (id, tenant_id, hostname, is_primary, verification_token, verified_at, created_at) VALUES (?, ?, ?, 1, ?, ?, ?)").run(
+  "dom_kgisl", "tenant_kgisl_eihub", HOST, "tok_kgisl", tsIso, tsIso,
+);
+
+const insertProfile = db.prepare(
+  "INSERT OR REPLACE INTO profiles (id, tenant_id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+);
+insertProfile.run("prof_adm", "tenant_kgisl_eihub", "uid_adm", "adm@kgkite.ac.in", "Admin One", "admin", 1, tsIso, tsIso);
+insertProfile.run("prof_fac", "tenant_kgisl_eihub", "uid_fac", "fac@kgkite.ac.in", "Faculty One", "faculty", 1, tsIso, tsIso);
+insertProfile.run("prof_stu", "tenant_kgisl_eihub", "uid_stu", "stu@kgkite.ac.in", "Student One", "student", 1, tsIso, tsIso);
+
+function wrapD1(sqliteDb) {
+  return {
+    prepare(sql) {
+      const stmt = sqliteDb.prepare(sql);
+      return {
+        args: [],
+        bind(...params) {
+          this.args = params.map((p) => (p === undefined ? null : p));
+          return this;
+        },
+        async first() { return stmt.get(...this.args) ?? null; },
+        async all() { return { results: stmt.all(...this.args) }; },
+        async run() { return { meta: { changes: stmt.run(...this.args).changes } }; },
+      };
+    },
+    async batch(statements) {
+      const results = [];
+      for (const s of statements) {
+        results.push(await s.run());
+      }
+      return results;
+    },
+  };
+}
+
+const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const jwk = publicKey.export({ format: "jwk" });
+jwk.kid = "sort-po-kid";
+const privPem = privateKey.export({ type: "pkcs8", format: "pem" });
+
+function makeJwt(uid, email) {
+  const now = Math.floor(Date.now() / 1000);
+  const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT", kid: jwk.kid })).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({
+    iss: `https://securetoken.google.com/${PROJECT_ID}`,
+    aud: PROJECT_ID,
+    sub: uid,
+    uid,
+    email,
+    email_verified: true,
+    iat: now,
+    exp: now + 3600,
+  })).toString("base64url");
+  const data = `${header}.${payload}`;
+  const sig = crypto.sign("RSA-SHA256", Buffer.from(data), privPem).toString("base64url");
+  return `${data}.${sig}`;
+}
+
+function edgeHeaders(method, urlPath, host = HOST) {
+  const ts = Math.floor(Date.now() / 1000);
+  const nonce = `n-${crypto.randomUUID()}`;
+  const sig = crypto.createHmac("sha256", SIGNING_KEY).update(`${method}|${urlPath}|${host}|${ts}|${nonce}`).digest("hex");
+  return { "x-tenant-host": host, "x-tenant-host-ts": String(ts), "x-tenant-host-nonce": nonce, "x-tenant-host-sig": sig };
+}
+
+const env = {
+  ENVIRONMENT: "development",
+  DB: wrapD1(db),
+  FIREBASE_PROJECT_ID: PROJECT_ID,
+  EDGE_TENANT_SIGNING_KEY: SIGNING_KEY,
+  DEV_JWKS_JSON: JSON.stringify({ keys: [jwk] }),
+  CURSOR_SIGNING_KEY: "dev-cursor-key-0000000000000000000000",
+  DISABLE_EMAIL_SENDING: "true",
+  FILES_KV: { async get() { return null; }, async put() {}, async delete() {} },
+};
+
+async function callWorker(method, path, token, body) {
+  const pathname = path.split("?")[0];
+  const headers = { ...edgeHeaders(method, pathname), Authorization: `Bearer ${token}` };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const req = new Request(`https://${HOST}${path}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  const res = await worker.fetch(req, env, { waitUntil() {} });
+  const text = await res.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { json = { raw: text }; }
+  return { status: res.status, json };
+}
+
+clearJwksCache();
+const admToken = makeJwt("uid_adm", "adm@kgkite.ac.in");
+const facToken = makeJwt("uid_fac", "fac@kgkite.ac.in");
+const stuToken = makeJwt("uid_stu", "stu@kgkite.ac.in");
+
+// 1. Alphabetical sorting test (case-insensitive, trimmed)
+for (const name of ["Ultrasonic Sensor", "servo Motor", "ESP32 DevKit", "arduino Uno"]) {
+  const r = await callWorker("POST", "/api/components", facToken, {
+    name,
+    category: "Electronics",
+    total_stock: 5,
+    available_stock: 5,
+  });
+  assert.equal(r.status, 201);
+}
+
+const listAll = await callWorker("GET", "/api/components", facToken);
+assert.equal(listAll.status, 200);
+assert.deepEqual(
+  listAll.json.items.map((c) => c.name),
+  ["arduino Uno", "ESP32 DevKit", "servo Motor", "Ultrasonic Sensor"],
+);
+
+const listPaged = await callWorker("GET", "/api/components?page=1&limit=10", admToken);
+assert.equal(listPaged.status, 200);
+assert.deepEqual(
+  listPaged.json.items.map((c) => c.name),
+  ["arduino Uno", "ESP32 DevKit", "servo Motor", "Ultrasonic Sensor"],
+);
+
+const targetComp = listAll.json.items.find((c) => c.name === "ESP32 DevKit");
+assert.ok(targetComp);
+
+// 2. Faculty creates a PO (+10 -> stock becomes 15)
+const po = await callWorker("POST", "/api/purchase-orders", facToken, {
+  po_number: "PO-2026-100",
+  supplier_name: "Initial Vendor",
+  component_id: targetComp.id,
+  component_name: targetComp.name,
+  component_category: targetComp.category,
+  quantity: 10,
+  unit_cost: 200,
+});
+assert.equal(po.status, 201);
+const poId = po.json.id;
+
+// 3. Student cannot edit or delete PO
+const stuEdit = await callWorker("PUT", `/api/purchase-orders/${poId}`, stuToken, { supplier_name: "Hacked" });
+assert.equal(stuEdit.status, 403);
+const stuDel = await callWorker("DELETE", `/api/purchase-orders/${poId}`, stuToken);
+assert.equal(stuDel.status, 403);
+
+// 4. Faculty edits PO quantity from 10 to 14 (+4 diff -> stock becomes 19, not 5+14+10!)
+const facEdit = await callWorker("PUT", `/api/purchase-orders/${poId}`, facToken, {
+  po_number: "PO-2026-100-REV",
+  supplier_name: "Updated Vendor",
+  quantity: 14,
+  unit_cost: 250,
+});
+assert.equal(facEdit.status, 200, JSON.stringify(facEdit.json));
+assert.equal(facEdit.json.supplier_name, "Updated Vendor");
+assert.equal(facEdit.json.po_number, "PO-2026-100-REV");
+assert.equal(facEdit.json.quantity, 14);
+
+const compAfterEdit = await callWorker("GET", `/api/components/${targetComp.id}`, facToken);
+assert.equal(compAfterEdit.status, 200);
+assert.equal(compAfterEdit.json.total_stock, 19);
+
+// 5. Simulate borrowed units preventing deletion (reduce available_stock below 14)
+db.prepare("UPDATE components SET available_stock = 10 WHERE id = ?").run(targetComp.id);
+const blockedDel = await callWorker("DELETE", `/api/purchase-orders/${poId}`, facToken);
+assert.equal(blockedDel.status, 400);
+
+// 6. Restore available_stock to 19 and delete PO -> stock safely reverses by 14 back to 5
+db.prepare("UPDATE components SET available_stock = 19 WHERE id = ?").run(targetComp.id);
+const facDel = await callWorker("DELETE", `/api/purchase-orders/${poId}`, facToken);
+assert.equal(facDel.status, 200);
+assert.equal(facDel.json.deleted, true);
+
+const compAfterDel = await callWorker("GET", `/api/components/${targetComp.id}`, facToken);
+assert.equal(compAfterDel.json.total_stock, 5);
+assert.equal(compAfterDel.json.available_stock, 5);
+
+console.log("PASS: A-Z sorting and Faculty/Admin PO edit/delete stock accuracy verified");

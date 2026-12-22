@@ -70,7 +70,7 @@ export const AppLayout: React.FC = () => {
           }}
         />
 
-        <main className="flex-1 px-4 py-6 sm:px-6 lg:px-8 overflow-y-auto max-w-[1600px] mx-auto w-full">
+        <main className="flex-1 min-w-0 px-4 py-6 sm:px-6 lg:px-8 overflow-y-auto overflow-x-hidden max-w-[1600px] mx-auto w-full">
           <Outlet />
         </main>
       </div>

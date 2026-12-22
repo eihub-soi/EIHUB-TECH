@@ -185,12 +185,12 @@ export const StockEntryHistory: React.FC = () => {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <h1 className="text-2xl font-semibold text-[#111827] tracking-tight flex items-center gap-2.5">
-            <History className="w-6 h-6 text-[#1D4ED8]" aria-hidden="true" />
+            <History className="w-6 h-6 text-[#1D4ED8] shrink-0" aria-hidden="true" />
             <span>History – Stock Entry</span>
           </h1>
           <p className="text-xs text-gray-700 mt-1">
@@ -201,7 +201,7 @@ export const StockEntryHistory: React.FC = () => {
           type="button"
           onClick={fetchEntries}
           disabled={loading}
-          className="px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-[#E5E7EB] text-xs font-semibold text-[#111827] flex items-center gap-2 self-start sm:self-auto transition-colors disabled:opacity-50"
+          className="px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-[#E5E7EB] text-xs font-semibold text-[#111827] flex items-center gap-2 self-start sm:self-auto shrink-0 transition-colors disabled:opacity-50"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
           <span>Refresh</span>
@@ -210,9 +210,9 @@ export const StockEntryHistory: React.FC = () => {
 
       {/* Filters */}
       <div className="p-4 rounded-xl bg-white border border-[#111827]/8 shadow-card space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
-          <div className="relative lg:col-span-2">
-            <Search className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+          <div className="relative sm:col-span-2 lg:col-span-4 min-w-0">
+            <Search className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
@@ -222,7 +222,7 @@ export const StockEntryHistory: React.FC = () => {
             />
           </div>
 
-          <div className="relative">
+          <div className="relative lg:col-span-2 min-w-0">
             <Filter className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <select
               value={entryTypeFilter}
@@ -237,7 +237,7 @@ export const StockEntryHistory: React.FC = () => {
             </select>
           </div>
 
-          <div>
+          <div className="lg:col-span-2 min-w-0">
             <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
@@ -253,8 +253,8 @@ export const StockEntryHistory: React.FC = () => {
             </select>
           </div>
 
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
+          <div className="sm:col-span-2 lg:col-span-4 grid grid-cols-1 sm:grid-cols-2 gap-2 min-w-0">
+            <div className="relative min-w-0">
               <Calendar className="w-3.5 h-3.5 text-gray-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="date"
@@ -262,17 +262,18 @@ export const StockEntryHistory: React.FC = () => {
                 onChange={(e) => setFromDate(e.target.value)}
                 aria-label="From date"
                 title="From date"
-                className="w-full pl-8 pr-2 py-2 rounded-xl border border-[#E5E7EB] text-xs text-[#111827] focus:outline-none focus:border-[#1D4ED8]"
+                className="w-full min-w-0 pl-8 pr-2 py-2 rounded-xl border border-[#E5E7EB] text-xs text-[#111827] focus:outline-none focus:border-[#1D4ED8]"
               />
             </div>
-            <div className="relative flex-1">
+            <div className="relative min-w-0">
+              <Calendar className="w-3.5 h-3.5 text-gray-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="date"
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
                 aria-label="To date"
                 title="To date"
-                className="w-full px-2.5 py-2 rounded-xl border border-[#E5E7EB] text-xs text-[#111827] focus:outline-none focus:border-[#1D4ED8]"
+                className="w-full min-w-0 pl-8 pr-2 py-2 rounded-xl border border-[#E5E7EB] text-xs text-[#111827] focus:outline-none focus:border-[#1D4ED8]"
               />
             </div>
           </div>

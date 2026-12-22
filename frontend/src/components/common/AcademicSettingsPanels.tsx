@@ -56,11 +56,16 @@ export interface BatchRecord {
   updated_at?: string;
 }
 
-export const AcademicSettingsPanels: React.FC = () => {
+export interface AcademicSettingsPanelsProps {
+  activeSection?: "departments" | "years" | "batches";
+}
+
+export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ activeSection }) => {
   const [departments, setDepartments] = useState<DepartmentRecord[]>([]);
   const [years, setYears] = useState<AcademicYearRecord[]>([]);
   const [batches, setBatches] = useState<BatchRecord[]>([]);
   const [deptSearch, setDeptSearch] = useState("");
+  const [yearSearch, setYearSearch] = useState("");
   const [batchSearch, setBatchSearch] = useState("");
   const [batchStatusFilter, setBatchStatusFilter] = useState<"all" | "active" | "inactive">("all");
   const [loading, setLoading] = useState(true);
@@ -442,6 +447,9 @@ export const AcademicSettingsPanels: React.FC = () => {
   const filteredDepts = departments.filter((d) =>
     d.name.toLowerCase().includes(deptSearch.trim().toLowerCase()),
   );
+  const filteredYears = years.filter((y) =>
+    y.name.toLowerCase().includes(yearSearch.trim().toLowerCase()),
+  );
 
   return (
     <div className="space-y-6">
@@ -457,7 +465,8 @@ export const AcademicSettingsPanels: React.FC = () => {
       )}
 
       {/* 1. Department Management */}
-      <div className="p-6 rounded-2xl bg-white border border-[#E5E7EB] shadow-card space-y-4">
+      {(!activeSection || activeSection === "departments") && (
+      <div className="p-5 sm:p-6 rounded-2xl bg-white border border-[#E5E7EB] shadow-card space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="text-sm font-bold text-[#0B1F4A] flex items-center gap-2">
@@ -468,14 +477,24 @@ export const AcademicSettingsPanels: React.FC = () => {
             </p>
           </div>
           <div className="relative w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={deptSearch}
               onChange={(e) => setDeptSearch(e.target.value)}
               placeholder="Search departments..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-[#D1D5DB] text-xs text-[#111827] focus:outline-none focus:border-[#0B1F4A]"
+              className="w-full pl-8 pr-8 py-1.5 rounded-lg border border-[#D1D5DB] text-xs text-[#111827] focus:outline-none focus:border-[#0B1F4A]"
             />
+            {deptSearch && (
+              <button
+                type="button"
+                onClick={() => setDeptSearch("")}
+                aria-label="Clear department search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
 
@@ -621,16 +640,40 @@ export const AcademicSettingsPanels: React.FC = () => {
           </table>
         </div>
       </div>
+      )}
 
       {/* 2. Academic Year Management */}
-      <div className="p-6 rounded-2xl bg-white border border-[#E5E7EB] shadow-card space-y-4">
-        <div>
-          <h3 className="text-sm font-bold text-[#0B1F4A] flex items-center gap-2">
-            <Calendar className="w-4 h-4 text-[#0B1F4A]" /> Academic Year Management
-          </h3>
-          <p className="text-xs text-gray-600 mt-0.5">
-            Configure study years available during Student Registration
-          </p>
+      {(!activeSection || activeSection === "years") && (
+      <div className="p-5 sm:p-6 rounded-2xl bg-white border border-[#E5E7EB] shadow-card space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-[#0B1F4A] flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-[#0B1F4A]" /> Academic Year Management
+            </h3>
+            <p className="text-xs text-gray-600 mt-0.5">
+              Configure study years available during Student Registration
+            </p>
+          </div>
+          <div className="relative w-full sm:w-64">
+            <Search className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={yearSearch}
+              onChange={(e) => setYearSearch(e.target.value)}
+              placeholder="Search academic years..."
+              className="w-full pl-8 pr-8 py-1.5 rounded-lg border border-[#D1D5DB] text-xs text-[#111827] focus:outline-none focus:border-[#0B1F4A]"
+            />
+            {yearSearch && (
+              <button
+                type="button"
+                onClick={() => setYearSearch("")}
+                aria-label="Clear academic year search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
 
         <form onSubmit={handleAddYear} className="flex flex-col sm:flex-row gap-2">
@@ -666,14 +709,16 @@ export const AcademicSettingsPanels: React.FC = () => {
                     Loading academic years...
                   </td>
                 </tr>
-              ) : years.length === 0 ? (
+              ) : filteredYears.length === 0 ? (
                 <tr>
                   <td colSpan={3} className="py-6 text-center text-gray-500">
-                    No academic years configured.
+                    {yearSearch.trim()
+                      ? "No academic years found."
+                      : "No academic years configured."}
                   </td>
                 </tr>
               ) : (
-                years.map((yr) => (
+                filteredYears.map((yr) => (
                   <tr key={yr.id} className="hover:bg-[#F9FAFB]">
                     <td className="py-2.5 px-4 font-medium text-[#111827]">
                       {editingYearId === yr.id ? (
@@ -775,9 +820,11 @@ export const AcademicSettingsPanels: React.FC = () => {
           </table>
         </div>
       </div>
+      )}
 
       {/* Batch Management */}
-      <div className="p-6 rounded-2xl bg-white border border-[#E5E7EB] shadow-card space-y-4">
+      {(!activeSection || activeSection === "batches") && (
+      <div className="p-5 sm:p-6 rounded-2xl bg-white border border-[#E5E7EB] shadow-card space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E5E7EB] pb-3">
           <div>
             <h2 className="text-sm font-bold text-[#0B1F4A] flex items-center gap-2">
@@ -866,14 +913,24 @@ export const AcademicSettingsPanels: React.FC = () => {
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="relative flex-1">
-            <Search className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={batchSearch}
               onChange={(e) => setBatchSearch(e.target.value)}
               placeholder="Search batches by year or department..."
-              className="w-full pl-8 pr-3 py-1.5 rounded-xl glass-input text-xs text-[#111827]"
+              className="w-full pl-8 pr-8 py-1.5 rounded-lg border border-[#D1D5DB] text-xs text-[#111827] focus:outline-none focus:border-[#0B1F4A]"
             />
+            {batchSearch && (
+              <button
+                type="button"
+                onClick={() => setBatchSearch("")}
+                aria-label="Clear batch search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
           <div className="flex items-center gap-1.5">
             {(["all", "active", "inactive"] as const).map((st) => (
@@ -1065,6 +1122,7 @@ export const AcademicSettingsPanels: React.FC = () => {
           </table>
         </div>
       </div>
+      )}
 
       {/* Batch View Details Modal */}
       {viewBatchDetails && (

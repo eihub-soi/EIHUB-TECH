@@ -109,21 +109,37 @@ export const InventoryManagement: React.FC = () => {
     unit_cost: 15.0,
   });
 
-  const filteredComponents = components.filter((c) => {
-    const matchesCategory =
-      categoryFilter === "All" || c.category === categoryFilter;
-    const matchesLocation =
-      locationFilter === "All" || c.cabinet.includes(locationFilter);
-    const matchesStatus =
-      statusFilter === "All" ||
-      (statusFilter === "Enabled" && c.is_active !== false) ||
-      (statusFilter === "Disabled" && c.is_active === false);
-    const matchesSearch =
-      c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      c.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      c.cabinet.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesCategory && matchesLocation && matchesStatus && matchesSearch;
-  });
+  const filteredComponents = components
+    .filter((c) => {
+      const matchesCategory =
+        categoryFilter === "All" || c.category === categoryFilter;
+      const matchesLocation =
+        locationFilter === "All" || c.cabinet.includes(locationFilter);
+      const matchesStatus =
+        statusFilter === "All" ||
+        (statusFilter === "Enabled" && c.is_active !== false) ||
+        (statusFilter === "Disabled" && c.is_active === false);
+      const matchesSearch =
+        c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        c.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        c.cabinet.toLowerCase().includes(searchQuery.toLowerCase());
+      return matchesCategory && matchesLocation && matchesStatus && matchesSearch;
+    })
+    .sort((a, b) => {
+      const nameCmp = (a.name || "")
+        .trim()
+        .localeCompare((b.name || "").trim(), undefined, {
+          sensitivity: "base",
+          numeric: true,
+        });
+      if (nameCmp !== 0) return nameCmp;
+      return (a.sku || a.id || "")
+        .trim()
+        .localeCompare((b.sku || b.id || "").trim(), undefined, {
+          sensitivity: "base",
+          numeric: true,
+        });
+    });
 
   const {
     currentPage,

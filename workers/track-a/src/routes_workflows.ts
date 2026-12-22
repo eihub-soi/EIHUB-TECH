@@ -1923,7 +1923,7 @@ export async function handleWorkflowRoute(
   }
 
   if (path.startsWith("/api/purchase-orders/") && method === "PUT") {
-    if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
     const poId = path.slice("/api/purchase-orders/".length);
     const po = await tdb.getById<{ id: string; po_number?: string; component_id?: string; component_name?: string; component_category?: string; quantity?: number; supplier_name?: string; unit_cost?: number; status?: string; purchased_at?: string }>(
       "purchase_orders",
@@ -1931,15 +1931,20 @@ export async function handleWorkflowRoute(
     );
     if (!po) throw new HttpError(404, "Purchase order not found.");
 
-    const body = (await request.json()) as { status?: string; supplier_name?: string; quantity?: number; unit_cost?: number };
+    const body = (await request.json()) as { po_number?: string; purchased_at?: string; status?: string; supplier_name?: string; quantity?: number; unit_cost?: number };
     const newQty = body.quantity !== undefined ? Number(body.quantity) : Number(po.quantity ?? 1);
     const newUnitCost = body.unit_cost !== undefined ? Number(body.unit_cost) : Number(po.unit_cost ?? 0);
     if (!Number.isInteger(newQty) || newQty <= 0) throw new HttpError(400, "Quantity must be a positive integer.");
     if (!Number.isFinite(newUnitCost) || newUnitCost < 0) throw new HttpError(400, "Unit cost cannot be negative.");
+    const nextSupplier = body.supplier_name !== undefined ? sanitizeText(body.supplier_name, 120) : null;
+    if (body.supplier_name !== undefined && !nextSupplier) throw new HttpError(400, "Supplier name cannot be empty.");
+    const nextPoNumber = body.po_number !== undefined ? sanitizeText(body.po_number, 64) : null;
+    if (body.po_number !== undefined && !nextPoNumber) throw new HttpError(400, "PO number cannot be empty.");
     const qtyDiff = newQty - Number(po.quantity ?? 0);
     const newTotalCost = newQty * newUnitCost;
     const nowIso = new Date().toISOString();
 
+    const batchStmts: Array<{ sql: string; params: unknown[] }> = [];
     if (po.component_id && qtyDiff !== 0) {
       const comp = await tdb.getById<{ id: string; name?: string; category?: string; location?: string; image_url?: string; total_stock: number; available_stock: number }>("components", po.component_id);
       if (comp) {
@@ -1947,15 +1952,15 @@ export async function handleWorkflowRoute(
         if (Number(comp.total_stock) + qtyDiff < borrowedUnits || Number(comp.available_stock) + qtyDiff < 0) {
           throw new HttpError(400, "Cannot reduce purchase order quantity: components are currently borrowed or available stock is insufficient.");
         }
-        const stCh = await tdb.run(
-          "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND total_stock + ? >= 0 AND available_stock + ? >= 0",
-          [qtyDiff, qtyDiff, nowIso, po.component_id, tenantCtx.tenantId, qtyDiff, qtyDiff],
-        );
-        if (stCh === 0) throw new HttpError(400, "Concurrent stock change prevented purchase order update.");
+        batchStmts.push({
+          sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND total_stock + ? >= 0 AND available_stock + ? >= 0",
+          params: [qtyDiff, qtyDiff, nowIso, po.component_id, tenantCtx.tenantId, qtyDiff, qtyDiff],
+        });
         if (qtyDiff > 0) {
           await ensureStockEntriesTable(db);
           const se = buildStockEntryInsertStmt({
             tenantId: tenantCtx.tenantId,
+            transactionId: `po:${nextPoNumber || po.po_number || poId}`,
             componentId: comp.id,
             componentName: String(comp.name || po.component_name || "Component"),
             componentCategory: String(comp.category || po.component_category || "General"),
@@ -1964,44 +1969,56 @@ export async function handleWorkflowRoute(
             quantityEntered: qtyDiff,
             previousStock: Number(comp.total_stock),
             updatedStock: Number(comp.total_stock) + qtyDiff,
-            supplierName: body.supplier_name ? sanitizeText(body.supplier_name, 120) : String(po.supplier_name || ""),
+            supplierName: nextSupplier || String(po.supplier_name || ""),
             purchaseOrderId: poId,
-            purchaseReference: String(po.po_number || poId),
-            invoiceNumber: String(po.po_number || ""),
-            purchaseDate: String(po.purchased_at || nowIso),
+            purchaseReference: String(nextPoNumber || po.po_number || poId),
+            invoiceNumber: String(nextPoNumber || po.po_number || ""),
+            purchaseDate: String(body.purchased_at || po.purchased_at || nowIso),
             enteredBy: user.id,
             enteredByName: user.full_name,
+            enteredByRole: user.role,
+            unitCost: newUnitCost,
+            totalCost: qtyDiff * newUnitCost,
             location: String(comp.location || ""),
             remarks: "Purchase order quantity increase",
             createdAt: nowIso,
           });
-          await tdb.run(se.sql, se.params);
+          batchStmts.push({ sql: se.sql, params: se.params });
         }
       }
     }
 
-    await tdb.run(
-      "UPDATE purchase_orders SET status = COALESCE(?, status), supplier_name = COALESCE(?, supplier_name), quantity = ?, unit_cost = ?, total_cost = ? WHERE id = ? AND tenant_id = ?",
-      [
+    batchStmts.push({
+      sql: "UPDATE purchase_orders SET po_number = COALESCE(?, po_number), purchased_at = COALESCE(?, purchased_at), status = COALESCE(?, status), supplier_name = COALESCE(?, supplier_name), quantity = ?, unit_cost = ?, total_cost = ? WHERE id = ? AND tenant_id = ?",
+      params: [
+        nextPoNumber,
+        body.purchased_at ? sanitizeText(body.purchased_at, 64) : null,
         body.status ? sanitizeText(body.status, 32) : null,
-        body.supplier_name ? sanitizeText(body.supplier_name, 120) : null,
+        nextSupplier,
         newQty,
         newUnitCost,
         newTotalCost,
         poId,
         tenantCtx.tenantId,
       ],
+    });
+    await tdb.batch(batchStmts);
+    await tdb.run(
+      "INSERT INTO audit_logs (id, tenant_id, actor_id, action, entity_type, entity_id, details_json, created_at) VALUES (?, ?, ?, 'po.update', 'purchase_order', ?, ?, ?)",
+      [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, tenantCtx.tenantId, user.id, poId, JSON.stringify({ qtyDiff, newQty, newUnitCost }), nowIso],
     );
     const updated = await tdb.getById<Record<string, unknown>>("purchase_orders", poId);
     return json({ ...(updated ?? { id: poId }), updated: true }, 200);
   }
 
   if (path.startsWith("/api/purchase-orders/") && method === "DELETE") {
-    if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
     const poId = path.slice("/api/purchase-orders/".length);
-    const po = await tdb.getById<{ id: string; component_id?: string; quantity?: number }>("purchase_orders", poId);
+    const po = await tdb.getById<{ id: string; po_number?: string; component_id?: string; quantity?: number }>("purchase_orders", poId);
     if (!po) throw new HttpError(404, "Purchase order not found.");
     const qty = Number(po.quantity ?? 0);
+    const nowIso = new Date().toISOString();
+    const batchStmts: Array<{ sql: string; params: unknown[] }> = [];
     if (po.component_id && qty > 0) {
       const comp = await tdb.getById<{ id: string; total_stock: number; available_stock: number }>("components", po.component_id);
       if (comp) {
@@ -2009,15 +2026,21 @@ export async function handleWorkflowRoute(
         if (Number(comp.total_stock) - qty < borrowedUnits || Number(comp.available_stock) - qty < 0) {
           throw new HttpError(400, "Cannot delete purchase order: components are currently borrowed or stock is insufficient.");
         }
-        const stCh = await tdb.run(
-          "UPDATE components SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND total_stock >= ? AND available_stock >= ?",
-          [qty, qty, new Date().toISOString(), po.component_id, tenantCtx.tenantId, qty, qty],
-        );
-        if (stCh === 0) throw new HttpError(400, "Concurrent stock change prevented purchase order deletion.");
+        batchStmts.push({
+          sql: "UPDATE components SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND total_stock >= ? AND available_stock >= ?",
+          params: [qty, qty, nowIso, po.component_id, tenantCtx.tenantId, qty, qty],
+        });
       }
     }
-    const ch = await tdb.deleteById("purchase_orders", poId);
-    if (ch === 0) throw new HttpError(404, "Purchase order not found.");
+    batchStmts.push({
+      sql: "DELETE FROM purchase_orders WHERE id = ? AND tenant_id = ?",
+      params: [poId, tenantCtx.tenantId],
+    });
+    await tdb.batch(batchStmts);
+    await tdb.run(
+      "INSERT INTO audit_logs (id, tenant_id, actor_id, action, entity_type, entity_id, details_json, created_at) VALUES (?, ?, ?, 'po.delete', 'purchase_order', ?, ?, ?)",
+      [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, tenantCtx.tenantId, user.id, poId, JSON.stringify({ po_number: po.po_number, reversed_qty: qty }), nowIso],
+    );
     return json({ id: poId, deleted: true }, 200);
   }
 
