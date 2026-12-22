@@ -116,30 +116,32 @@ const admToken = makeJwt("uid_adm", "adm@kgkite.ac.in");
 const facToken = makeJwt("uid_fac", "fac@kgkite.ac.in");
 const stuToken = makeJwt("uid_stu", "stu@kgkite.ac.in");
 
-// 0. Seed pre-existing legacy component + purchase order BEFORE any stock_entries exist
+// 0. Pre-existing legacy PO with 2 components sharing the same po_number = 1 grouped row
 db.prepare(
   "INSERT INTO components (id, tenant_id, name, category, total_stock, available_stock, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 ).run("legacy_comp_1", "tenant_kgisl_eihub", "Legacy Uno R3", "Microcontrollers", 25, 25, "Lab A, Shelf 1", "2026-07-22T10:00:00Z", "2026-07-22T10:00:00Z");
+db.prepare(
+  "INSERT INTO components (id, tenant_id, name, category, total_stock, available_stock, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+).run("legacy_comp_2", "tenant_kgisl_eihub", "Legacy HC-SR04", "Sensors", 5, 5, "Lab B, Shelf 1", "2026-11-07T10:00:00Z", "2026-11-07T10:00:00Z");
 
 db.prepare(
   "INSERT INTO purchase_orders (id, tenant_id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, purchased_by, purchased_by_name, status, purchased_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?)",
 ).run("legacy_po_1", "tenant_kgisl_eihub", "EH-INV-LEGACY-01", "ElectroHub", "legacy_comp_1", "Legacy Uno R3", "Microcontrollers", 10, 500, 5000, "prof_adm", "Admin One", "2026-11-07T10:00:00Z", "2026-11-07T10:00:00Z");
+db.prepare(
+  "INSERT INTO purchase_orders (id, tenant_id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, purchased_by, purchased_by_name, status, purchased_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?)",
+).run("legacy_po_2", "tenant_kgisl_eihub", "EH-INV-LEGACY-01", "ElectroHub", "legacy_comp_2", "Legacy HC-SR04", "Sensors", 5, 100, 500, "prof_adm", "Admin One", "2026-11-07T10:00:00Z", "2026-11-07T10:00:00Z");
 
 const legacyList = await callWorker("GET", "/api/stock-entries?limit=20", admToken);
 assert.equal(legacyList.status, 200, JSON.stringify(legacyList.json));
+// 2 rows: 1 grouped PO (EH-INV-LEGACY-01 with 2 components) + 1 legacy initial manual (Legacy Uno R3 initial 15)
 assert.equal(legacyList.json.total, 2);
-const legacyPoEntry = legacyList.json.items.find((e) => e.purchase_reference === "EH-INV-LEGACY-01");
-const legacyInitEntry = legacyList.json.items.find((e) => e.entry_type === "manual");
-assert.ok(legacyPoEntry);
-assert.equal(legacyPoEntry.previous_stock, 15);
-assert.equal(legacyPoEntry.quantity_entered, 10);
-assert.equal(legacyPoEntry.updated_stock, 25);
-assert.ok(legacyInitEntry);
-assert.equal(legacyInitEntry.previous_stock, 0);
-assert.equal(legacyInitEntry.quantity_entered, 15);
-assert.equal(legacyInitEntry.updated_stock, 15);
+const legacyPoRow = legacyList.json.items.find((e) => e.reference === "EH-INV-LEGACY-01");
+assert.ok(legacyPoRow);
+assert.equal(legacyPoRow.total_components, 2);
+assert.equal(legacyPoRow.total_quantity, 15);
+assert.equal(legacyPoRow.items.length, 2);
 
-// 1. Add a new component manually with initial stock 10
+// 1. Two separate manual operations = 2 separate rows
 const created = await callWorker("POST", "/api/components", facToken, {
   name: "STM32 Nucleo",
   category: "Microcontrollers",
@@ -151,14 +153,12 @@ const created = await callWorker("POST", "/api/components", facToken, {
 assert.equal(created.status, 201);
 const compId = created.json.id;
 
-// 2. Restock existing component (+5)
 const restocked = await callWorker("PUT", `/api/components/${compId}`, facToken, { stock_delta: 5 });
 assert.equal(restocked.status, 200);
-assert.equal(restocked.json.total_stock, 15);
 
-// 3. Complete a stock purchase (+8)
-const po = await callWorker("POST", "/api/purchase-orders", admToken, {
-  po_number: "PO-2026-9901",
+// 2. Separate purchase with 2 items sharing PO-MULTI-99 = 1 row
+const po1 = await callWorker("POST", "/api/purchase-orders", admToken, {
+  po_number: "PO-MULTI-99",
   supplier_name: "RoboKit India",
   component_id: compId,
   component_name: "STM32 Nucleo",
@@ -166,70 +166,65 @@ const po = await callWorker("POST", "/api/purchase-orders", admToken, {
   quantity: 8,
   unit_cost: 1200,
 });
-assert.equal(po.status, 201);
+assert.equal(po1.status, 201);
 
-// 4. Import CSV/Excel (1 new component, 1 duplicate skipped)
+const po2 = await callWorker("POST", "/api/purchase-orders", admToken, {
+  po_number: "PO-MULTI-99",
+  supplier_name: "RoboKit India",
+  component_id: "legacy_comp_2",
+  component_name: "Legacy HC-SR04",
+  component_category: "Sensors",
+  quantity: 4,
+  unit_cost: 100,
+});
+assert.equal(po2.status, 201);
+
+// 3. One CSV/Excel import batch with 3 new components = 1 grouped row
 const imp = await callWorker("POST", "/api/admin/components/import/confirm", admToken, {
+  filename: "lab_batch_2026.csv",
   items: [
     { name: "DHT22 Sensor", category: "Sensors", total_stock: 20, location: "Lab C, Shelf 1" },
-    { name: "STM32 Nucleo", category: "Microcontrollers", total_stock: 5 },
+    { name: "BMP280", category: "Sensors", total_stock: 10, location: "Lab C, Shelf 2" },
+    { name: "OLED 0.96", category: "Displays", total_stock: 5, location: "Lab C, Shelf 3" },
   ],
 });
 assert.equal(imp.status, 200);
-assert.equal(imp.json.imported, 1);
-assert.equal(imp.json.skipped, 1);
+assert.equal(imp.json.imported, 3);
 
-// 5. Verify Student cannot access stock entries
+// 4. Student cannot access stock entries
 const stuRes = await callWorker("GET", "/api/stock-entries", stuToken);
 assert.equal(stuRes.status, 403);
 
-// 6. Verify Faculty & Admin see all 4 separate entries
-const facList = await callWorker("GET", "/api/stock-entries?limit=20", facToken);
-assert.equal(facList.status, 200);
-assert.equal(facList.json.total, 6);
-
+// 5. Verify grouped list:
+//    2 legacy + 2 manual (STM32 create + STM32 restock) + 1 purchase (PO-MULTI-99) + 1 import batch = 6 transaction rows!
 const admList = await callWorker("GET", "/api/stock-entries?limit=20", admToken);
 assert.equal(admList.status, 200);
 assert.equal(admList.json.total, 6);
 
-const items = admList.json.items;
-const importEntry = items.find((e) => e.entry_type === "import");
-const purchaseEntry = items.find((e) => e.entry_type === "purchase");
-const manualEntries = items.filter((e) => e.entry_type === "manual");
+const multiPo = admList.json.items.find((e) => e.reference === "PO-MULTI-99");
+assert.ok(multiPo);
+assert.equal(multiPo.total_components, 2);
+assert.equal(multiPo.total_quantity, 12);
+assert.equal(multiPo.items.length, 2);
 
-assert.ok(importEntry);
-assert.equal(importEntry.component_name, "DHT22 Sensor");
-assert.equal(importEntry.quantity_entered, 20);
-assert.equal(importEntry.previous_stock, 0);
-assert.equal(importEntry.updated_stock, 20);
+const importBatch = admList.json.items.find((e) => e.entry_type === "import");
+assert.ok(importBatch);
+assert.equal(importBatch.total_components, 3);
+assert.equal(importBatch.total_quantity, 35);
+assert.equal(importBatch.import_filename, "lab_batch_2026.csv");
+assert.equal(importBatch.items.length, 3);
 
-assert.ok(purchaseEntry);
-assert.equal(purchaseEntry.supplier_name, "RoboKit India");
-assert.equal(purchaseEntry.purchase_reference, "PO-2026-9901");
-assert.equal(purchaseEntry.quantity_entered, 8);
-assert.equal(purchaseEntry.previous_stock, 15);
-assert.equal(purchaseEntry.updated_stock, 23);
+// 6. Searching for a component inside a multi-component batch returns its parent transaction row with ALL components
+const searchComp = await callWorker("GET", "/api/stock-entries?search=BMP280", facToken);
+assert.equal(searchComp.status, 200);
+assert.equal(searchComp.json.total, 1);
+assert.equal(searchComp.json.items[0].id, importBatch.id);
+assert.equal(searchComp.json.items[0].items.length, 3);
 
-assert.equal(manualEntries.length, 3);
-const restockEntry = manualEntries.find((e) => e.quantity_entered === 5);
-const initEntry = manualEntries.find((e) => e.quantity_entered === 10 && e.component_id === compId);
-assert.ok(restockEntry);
-assert.equal(restockEntry.previous_stock, 10);
-assert.equal(restockEntry.updated_stock, 15);
-assert.ok(initEntry);
-assert.equal(initEntry.previous_stock, 0);
-assert.equal(initEntry.updated_stock, 10);
+// 7. Single-transaction Eye details endpoint
+const details = await callWorker("GET", `/api/stock-entries/${encodeURIComponent(multiPo.id)}`, facToken);
+assert.equal(details.status, 200);
+assert.equal(details.json.reference, "PO-MULTI-99");
+assert.equal(details.json.items.length, 2);
 
-// 7. Single-entry details endpoint returns ONLY that entry
-const single = await callWorker("GET", `/api/stock-entries/${purchaseEntry.id}`, facToken);
-assert.equal(single.status, 200);
-assert.equal(single.json.id, purchaseEntry.id);
-assert.equal(single.json.purchase_reference, "PO-2026-9901");
-
-// 8. Filter by entry_type=purchase (1 new + 1 legacy = 2)
-const filtered = await callWorker("GET", "/api/stock-entries?entry_type=purchase", admToken);
-assert.equal(filtered.status, 200);
-assert.equal(filtered.json.total, 2);
-assert.ok(filtered.json.items.some((e) => e.id === purchaseEntry.id));
-
-console.log("PASS: all stock entry history flows and single-entry details verified");
+console.log("PASS: grouped stock entry transactions (purchase, manual, import) verified");

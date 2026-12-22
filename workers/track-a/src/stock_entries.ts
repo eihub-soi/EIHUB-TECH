@@ -31,12 +31,38 @@ export async function ensureStockEntriesTable(db: D1Database): Promise<void> {
           cabinet TEXT NOT NULL DEFAULT '',
           shelf TEXT NOT NULL DEFAULT '',
           remarks TEXT NOT NULL DEFAULT '',
-          created_at TEXT NOT NULL
+          created_at TEXT NOT NULL,
+          transaction_id TEXT NOT NULL DEFAULT '',
+          entered_by_role TEXT NOT NULL DEFAULT '',
+          import_filename TEXT NOT NULL DEFAULT '',
+          unit_cost REAL NOT NULL DEFAULT 0,
+          total_cost REAL NOT NULL DEFAULT 0,
+          item_status TEXT NOT NULL DEFAULT ''
         )`,
       )
       .run();
+
+    const info = await db.prepare("PRAGMA table_info(stock_entries)").all<{ name?: string }>();
+    const existingCols = new Set((info.results || []).map((c) => String(c.name || "").toLowerCase()));
+    const extraCols: Array<[string, string]> = [
+      ["transaction_id", "TEXT NOT NULL DEFAULT ''"],
+      ["entered_by_role", "TEXT NOT NULL DEFAULT ''"],
+      ["import_filename", "TEXT NOT NULL DEFAULT ''"],
+      ["unit_cost", "REAL NOT NULL DEFAULT 0"],
+      ["total_cost", "REAL NOT NULL DEFAULT 0"],
+      ["item_status", "TEXT NOT NULL DEFAULT ''"],
+    ];
+    for (const [col, def] of extraCols) {
+      if (!existingCols.has(col)) {
+        await db.prepare(`ALTER TABLE stock_entries ADD COLUMN ${col} ${def}`).run();
+      }
+    }
+
     await db
       .prepare("CREATE INDEX IF NOT EXISTS idx_stock_entries_tenant_created ON stock_entries (tenant_id, created_at DESC, id DESC)")
+      .run();
+    await db
+      .prepare("CREATE INDEX IF NOT EXISTS idx_stock_entries_tenant_tx ON stock_entries (tenant_id, transaction_id, created_at DESC)")
       .run();
     stockEntriesTableEnsured.add(db);
   } catch {
@@ -48,6 +74,7 @@ export type StockEntryType = "manual" | "purchase" | "import";
 
 export interface StockEntryInput {
   tenantId: string;
+  transactionId?: string;
   componentId: string;
   componentName: string;
   componentCode?: string;
@@ -64,6 +91,11 @@ export interface StockEntryInput {
   purchaseDate?: string;
   enteredBy: string;
   enteredByName?: string;
+  enteredByRole?: string;
+  importFilename?: string;
+  unitCost?: number;
+  totalCost?: number;
+  itemStatus?: string;
   location?: string;
   cabinet?: string;
   shelf?: string;
@@ -83,22 +115,29 @@ function splitLocationParts(location: string, cabinet?: string, shelf?: string):
   };
 }
 
-export function buildStockEntryInsertStmt(input: StockEntryInput): { sql: string; params: unknown[]; id: string; entryCode: string } {
+export function buildStockEntryInsertStmt(input: StockEntryInput): { sql: string; params: unknown[]; id: string; entryCode: string; transactionId: string } {
   const id = `se_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
   const entryCode = `SE-${id.slice(3, 11).toUpperCase()}`;
   const createdAt = input.createdAt || new Date().toISOString();
   const compCode = String(input.componentCode || `COMP-${input.componentId.slice(0, 4).toUpperCase()}`);
   const locParts = splitLocationParts(input.location || "", input.cabinet, input.shelf);
+  const transactionId =
+    String(input.transactionId || "").trim() ||
+    (input.entryType === "purchase" && input.purchaseReference
+      ? `po:${input.purchaseReference}`
+      : `${input.entryType}:${id}`);
 
   return {
     id,
     entryCode,
+    transactionId,
     sql: `INSERT INTO stock_entries (
       id, tenant_id, entry_code, component_id, component_name, component_code, component_category, component_image_url,
       entry_type, quantity_entered, previous_stock, updated_stock,
       supplier_name, purchase_order_id, purchase_reference, invoice_number, purchase_date,
-      entered_by, entered_by_name, location, cabinet, shelf, remarks, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      entered_by, entered_by_name, location, cabinet, shelf, remarks, created_at,
+      transaction_id, entered_by_role, import_filename, unit_cost, total_cost, item_status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     params: [
       id,
       input.tenantId,
@@ -124,6 +163,12 @@ export function buildStockEntryInsertStmt(input: StockEntryInput): { sql: string
       locParts.shelf,
       String(input.remarks || ""),
       createdAt,
+      transactionId,
+      String(input.enteredByRole || ""),
+      String(input.importFilename || ""),
+      Number(input.unitCost ?? 0),
+      Number(input.totalCost ?? 0),
+      String(input.itemStatus || ""),
     ],
   };
 }
@@ -160,21 +205,40 @@ export async function backfillHistoricalStockEntries(
       component_name?: string;
       component_category?: string;
       quantity?: number;
+      unit_cost?: number;
+      total_cost?: number;
       purchased_by?: string;
       purchased_by_name?: string;
       purchased_at?: string;
       created_at?: string;
     }>(
-      "SELECT id, po_number, supplier_name, component_id, component_name, component_category, quantity, purchased_by, purchased_by_name, purchased_at, created_at FROM purchase_orders WHERE tenant_id = ? ORDER BY COALESCE(purchased_at, created_at) ASC, id ASC",
+      "SELECT id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, purchased_by, purchased_by_name, purchased_at, created_at FROM purchase_orders WHERE tenant_id = ? ORDER BY COALESCE(purchased_at, created_at) ASC, id ASC",
       [tenantId],
     ),
-    tdb.all<{ id: string }>(
-      "SELECT id FROM stock_entries WHERE tenant_id = ?",
+    tdb.all<{ id: string; transaction_id?: string; entry_type?: string; purchase_reference?: string }>(
+      "SELECT id, transaction_id, entry_type, purchase_reference FROM stock_entries WHERE tenant_id = ?",
       [tenantId],
     ),
   ]);
 
   const existingIds = new Set(existingEntries.map((r) => r.id));
+  const fixTxStmts: Array<{ sql: string; params: unknown[] }> = [];
+  for (const r of existingEntries) {
+    if (!r.transaction_id) {
+      const txId =
+        r.entry_type === "purchase" && r.purchase_reference
+          ? `po:${r.purchase_reference}`
+          : `${r.entry_type || "manual"}:${r.id}`;
+      fixTxStmts.push({
+        sql: "UPDATE stock_entries SET transaction_id = ? WHERE id = ? AND tenant_id = ?",
+        params: [txId, r.id, tenantId],
+      });
+    }
+  }
+  if (fixTxStmts.length > 0) {
+    await tdb.batch(fixTxStmts);
+  }
+
   const compMap = new Map(components.map((c) => [c.id, c]));
   const posByComp = new Map<string, typeof purchaseOrders>();
   for (const po of purchaseOrders) {
@@ -190,8 +254,9 @@ export async function backfillHistoricalStockEntries(
     id, tenant_id, entry_code, component_id, component_name, component_code, component_category, component_image_url,
     entry_type, quantity_entered, previous_stock, updated_stock,
     supplier_name, purchase_order_id, purchase_reference, invoice_number, purchase_date,
-    entered_by, entered_by_name, location, cabinet, shelf, remarks, created_at
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+    entered_by, entered_by_name, location, cabinet, shelf, remarks, created_at,
+    transaction_id, entered_by_role, import_filename, unit_cost, total_cost, item_status
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
   for (const comp of components) {
     const compPos = posByComp.get(comp.id) || [];
@@ -233,6 +298,12 @@ export async function backfillHistoricalStockEntries(
             locParts.shelf,
             "Legacy initial inventory record (original entry user/details unavailable)",
             String(comp.created_at || new Date().toISOString()),
+            `manual:${initId}`,
+            "legacy",
+            "",
+            0,
+            0,
+            "created",
           ],
         });
       }
@@ -248,6 +319,7 @@ export async function backfillHistoricalStockEntries(
       const poEntryId = `se_po_${po.id}`;
       const poEntryCode = `SE-${po.id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8).toUpperCase()}`;
       const txDate = String(po.purchased_at || po.created_at || comp.created_at || new Date().toISOString());
+      const poRef = String(po.po_number || po.id);
       if (!existingIds.has(poEntryId)) {
         existingIds.add(poEntryId);
         stmts.push({
@@ -267,7 +339,7 @@ export async function backfillHistoricalStockEntries(
             next,
             String(po.supplier_name || "Unavailable (Legacy)"),
             po.id,
-            String(po.po_number || po.id),
+            poRef,
             String(po.po_number || ""),
             txDate,
             String(po.purchased_by || "legacy"),
@@ -277,13 +349,18 @@ export async function backfillHistoricalStockEntries(
             locParts.shelf,
             "Historical stock purchase",
             txDate,
+            `po:${poRef}`,
+            "",
+            "",
+            Number(po.unit_cost ?? 0),
+            Number(po.total_cost ?? 0),
+            "",
           ],
         });
       }
     }
   }
 
-  // Also include any purchase_orders whose component_id is no longer in components
   for (const po of purchaseOrders) {
     const cid = String(po.component_id || "").trim();
     if (!cid || compMap.has(cid)) continue;
@@ -292,6 +369,7 @@ export async function backfillHistoricalStockEntries(
     const poEntryId = `se_po_${po.id}`;
     const poEntryCode = `SE-${po.id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8).toUpperCase()}`;
     const txDate = String(po.purchased_at || po.created_at || new Date().toISOString());
+    const poRef = String(po.po_number || po.id);
     if (!existingIds.has(poEntryId)) {
       existingIds.add(poEntryId);
       stmts.push({
@@ -311,7 +389,7 @@ export async function backfillHistoricalStockEntries(
           qty,
           String(po.supplier_name || "Unavailable (Legacy)"),
           po.id,
-          String(po.po_number || po.id),
+          poRef,
           String(po.po_number || ""),
           txDate,
           String(po.purchased_by || "legacy"),
@@ -321,6 +399,12 @@ export async function backfillHistoricalStockEntries(
           "",
           "Historical stock purchase (component record removed)",
           txDate,
+          `po:${poRef}`,
+          "",
+          "",
+          Number(po.unit_cost ?? 0),
+          Number(po.total_cost ?? 0),
+          "",
         ],
       });
     }
@@ -330,6 +414,102 @@ export async function backfillHistoricalStockEntries(
     await tdb.batch(stmts);
   }
   backfilledTenants.add(tenantId);
+}
+
+interface RawStockEntryRow {
+  id: string;
+  tenant_id: string;
+  entry_code: string;
+  component_id: string;
+  component_name: string;
+  component_code: string;
+  component_category: string;
+  component_image_url: string;
+  entry_type: string;
+  quantity_entered: number;
+  previous_stock: number;
+  updated_stock: number;
+  supplier_name: string;
+  purchase_order_id: string;
+  purchase_reference: string;
+  invoice_number: string;
+  purchase_date: string;
+  entered_by: string;
+  entered_by_name: string;
+  location: string;
+  cabinet: string;
+  shelf: string;
+  remarks: string;
+  created_at: string;
+  transaction_id?: string;
+  entered_by_role?: string;
+  import_filename?: string;
+  unit_cost?: number;
+  total_cost?: number;
+  item_status?: string;
+}
+
+function buildGroupedTransaction(groupId: string, rows: RawStockEntryRow[]) {
+  const first = rows[0];
+  const totalQuantity = rows.reduce((sum, r) => sum + Number(r.quantity_entered ?? 0), 0);
+  const totalAmount = rows.reduce((sum, r) => sum + Number(r.total_cost ?? 0), 0);
+  const latestCreatedAt = rows.reduce(
+    (max, r) => (String(r.created_at || "") > max ? String(r.created_at || "") : max),
+    String(first.created_at || ""),
+  );
+  const entryType = String(first.entry_type || "manual").toLowerCase();
+  const reference =
+    entryType === "purchase"
+      ? String(first.purchase_reference || first.invoice_number || first.purchase_order_id || groupId)
+      : entryType === "import"
+        ? String(groupId)
+        : String(first.purchase_reference || groupId);
+
+  const shortHash = groupId.replace(/^(po:|manual:|import:)/, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 8).toUpperCase();
+  const entryCode =
+    rows.length === 1 && first.entry_code
+      ? first.entry_code
+      : `SE-${shortHash || first.entry_code.replace(/^SE-/, "")}`;
+
+  return {
+    id: groupId,
+    entry_code: entryCode,
+    entry_type: entryType,
+    reference,
+    total_components: rows.length,
+    total_quantity: totalQuantity,
+    total_amount: totalAmount,
+    entered_by: first.entered_by,
+    entered_by_name: first.entered_by_name || first.entered_by,
+    entered_by_role: first.entered_by_role || "",
+    supplier_name: first.supplier_name || "",
+    purchase_reference: first.purchase_reference || "",
+    invoice_number: first.invoice_number || "",
+    purchase_date: first.purchase_date || "",
+    import_filename: first.import_filename || "",
+    remarks: first.remarks || "",
+    created_at: latestCreatedAt,
+    items: rows.map((r) => ({
+      id: r.id,
+      entry_code: r.entry_code,
+      component_id: r.component_id,
+      component_name: r.component_name,
+      component_code: r.component_code,
+      component_category: r.component_category,
+      component_image_url: r.component_image_url,
+      quantity_entered: Number(r.quantity_entered ?? 0),
+      previous_stock: Number(r.previous_stock ?? 0),
+      updated_stock: Number(r.updated_stock ?? 0),
+      location: r.location || "",
+      cabinet: r.cabinet || "",
+      shelf: r.shelf || "",
+      unit_cost: Number(r.unit_cost ?? 0),
+      total_cost: Number(r.total_cost ?? 0),
+      item_status: r.item_status || "",
+      remarks: r.remarks || "",
+      created_at: r.created_at,
+    })),
+  };
 }
 
 export async function handleStockEntriesRoute(params: {
@@ -389,27 +569,77 @@ export async function handleStockEntriesRoute(params: {
       whereParts.push("SUBSTR(created_at, 1, 10) <= ?");
       sqlParams.push(toDate);
     }
-    if (search) {
-      const like = `%${search}%`;
-      whereParts.push(
-        "(LOWER(entry_code) LIKE ? OR LOWER(component_name) LIKE ? OR LOWER(component_code) LIKE ? OR LOWER(supplier_name) LIKE ? OR LOWER(purchase_reference) LIKE ? OR LOWER(invoice_number) LIKE ? OR LOWER(entered_by_name) LIKE ?)",
-      );
-      sqlParams.push(like, like, like, like, like, like, like);
+    const whereSql = whereParts.join(" AND ");
+    const matchingRows = await tdb.all<RawStockEntryRow>(
+      `SELECT * FROM stock_entries WHERE ${whereSql} ORDER BY created_at DESC, id DESC`,
+      sqlParams,
+    );
+
+    const matchingGroupOrder: string[] = [];
+    const seenGroups = new Set<string>();
+    for (const r of matchingRows) {
+      if (search) {
+        const hay = [
+          r.entry_code,
+          r.transaction_id,
+          r.component_name,
+          r.component_code,
+          r.supplier_name,
+          r.purchase_reference,
+          r.invoice_number,
+          r.entered_by_name,
+        ]
+          .map((v) => String(v || "").toLowerCase())
+          .join(" ");
+        if (!hay.includes(search)) continue;
+      }
+      const gid = String(r.transaction_id || r.id);
+      if (!seenGroups.has(gid)) {
+        seenGroups.add(gid);
+        matchingGroupOrder.push(gid);
+      }
     }
 
-    const whereSql = whereParts.join(" AND ");
-    const [countRow, rows] = await Promise.all([
-      tdb.first<{ total: number }>(`SELECT COUNT(*) AS total FROM stock_entries WHERE ${whereSql}`, sqlParams),
-      tdb.all<Record<string, unknown>>(
-        `SELECT * FROM stock_entries WHERE ${whereSql} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
-        [...sqlParams, limit, offset],
-      ),
-    ]);
-
-    const total = Number(countRow?.total ?? rows.length);
+    const total = matchingGroupOrder.length;
     const totalPages = Math.max(1, Math.ceil(total / limit));
+    const pageGroupIds = matchingGroupOrder.slice(offset, offset + limit);
+
+    if (pageGroupIds.length === 0) {
+      return json({
+        items: [],
+        page,
+        limit,
+        total,
+        total_pages: totalPages,
+        has_more: false,
+      });
+    }
+
+    const ph = pageGroupIds.map(() => "?").join(", ");
+    const allRows = await tdb.all<RawStockEntryRow>(
+      `SELECT * FROM stock_entries
+       WHERE tenant_id = ? AND transaction_id IN (${ph})
+       ORDER BY created_at ASC, id ASC`,
+      [tenantId, ...pageGroupIds],
+    );
+
+    const rowsByGroup = new Map<string, RawStockEntryRow[]>();
+    for (const r of allRows) {
+      const gid = String(r.transaction_id || r.id);
+      const list = rowsByGroup.get(gid) || [];
+      list.push(r);
+      rowsByGroup.set(gid, list);
+    }
+
+    const items = pageGroupIds
+      .map((gid) => {
+        const groupRows = rowsByGroup.get(gid);
+        return groupRows && groupRows.length > 0 ? buildGroupedTransaction(gid, groupRows) : null;
+      })
+      .filter(Boolean);
+
     return json({
-      items: rows,
+      items,
       page,
       limit,
       total,
@@ -419,14 +649,28 @@ export async function handleStockEntriesRoute(params: {
   }
 
   if (path.startsWith("/api/stock-entries/") && method === "GET") {
-    const entryId = path.slice("/api/stock-entries/".length).trim();
-    if (!entryId) throw new HttpError(400, "Stock entry ID is required.");
-    const entry = await tdb.first<Record<string, unknown>>(
-      "SELECT * FROM stock_entries WHERE id = ? AND tenant_id = ? LIMIT 1",
-      [entryId, tenantId],
+    const rawId = path.slice("/api/stock-entries/".length).trim();
+    let targetId = rawId;
+    try {
+      targetId = decodeURIComponent(rawId);
+    } catch {
+      targetId = rawId;
+    }
+    if (!targetId) throw new HttpError(400, "Stock entry ID is required.");
+
+    let rows = await tdb.all<RawStockEntryRow>(
+      "SELECT * FROM stock_entries WHERE tenant_id = ? AND transaction_id = ? ORDER BY created_at ASC, id ASC",
+      [tenantId, targetId],
     );
-    if (!entry) throw new HttpError(404, "Stock entry not found.");
-    return json(entry);
+    if (rows.length === 0) {
+      rows = await tdb.all<RawStockEntryRow>(
+        "SELECT * FROM stock_entries WHERE tenant_id = ? AND id = ? ORDER BY created_at ASC, id ASC",
+        [tenantId, targetId],
+      );
+    }
+    if (rows.length === 0) throw new HttpError(404, "Stock entry not found.");
+    const gid = String(rows[0].transaction_id || rows[0].id);
+    return json(buildGroupedTransaction(gid, rows));
   }
 
   return null;

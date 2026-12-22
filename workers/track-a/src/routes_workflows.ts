@@ -2760,7 +2760,7 @@ export async function handleWorkflowRoute(
 
   if ((path === "/api/admin/components/import/confirm" || path === "/api/imports/components/commit") && method === "POST") {
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
-    const body = (await request.json().catch(() => ({}))) as { items?: Array<{ name?: string; category?: string; total_stock?: number; location?: string }> };
+    const body = (await request.json().catch(() => ({}))) as { filename?: string; items?: Array<{ name?: string; category?: string; total_stock?: number; location?: string }> };
     const items = Array.isArray(body.items) ? body.items : [];
     if (items.length === 0) throw new HttpError(400, "No items provided for import.");
     if (items.length > 100) {
@@ -2774,6 +2774,8 @@ export async function handleWorkflowRoute(
     let importedCount = 0;
 
     await ensureStockEntriesTable(db);
+    const importBatchId = `IMP-${crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
+    const importFilename = sanitizeText(body.filename || "", 180);
     for (const item of items) {
       const name = sanitizeText(item.name, 120);
       const cat = sanitizeText(item.category || "General", 80);
@@ -2795,6 +2797,7 @@ export async function handleWorkflowRoute(
       if (stock > 0) {
         const se = buildStockEntryInsertStmt({
           tenantId: tenantCtx.tenantId,
+          transactionId: importBatchId,
           componentId: compId,
           componentName: name,
           componentCategory: cat,
@@ -2802,8 +2805,12 @@ export async function handleWorkflowRoute(
           quantityEntered: stock,
           previousStock: 0,
           updatedStock: stock,
+          purchaseReference: importBatchId,
           enteredBy: user.id,
           enteredByName: user.full_name,
+          enteredByRole: user.role,
+          importFilename,
+          itemStatus: "created",
           location: loc,
           remarks: "CSV/Excel component import",
           createdAt: now,
@@ -2914,6 +2921,7 @@ export async function handleWorkflowRoute(
           throw new HttpError(404, `Component '${cid}' not found in tenant.`);
         }
         const qty = Number(it.quantity ?? 0);
+        const unitCost = Number(it.unit_cost ?? 0);
         const prev = runningStock.get(cid) ?? Number(comp.total_stock ?? 0);
         const next = prev + qty;
         runningStock.set(cid, next);
@@ -2923,6 +2931,7 @@ export async function handleWorkflowRoute(
         });
         const se = buildStockEntryInsertStmt({
           tenantId: tenantCtx.tenantId,
+          transactionId: `po:${poNum}`,
           componentId: cid,
           componentName: comp.name,
           componentCategory: comp.category,
@@ -2938,6 +2947,10 @@ export async function handleWorkflowRoute(
           purchaseDate: now,
           enteredBy: user.id,
           enteredByName: user.full_name,
+          enteredByRole: user.role,
+          unitCost,
+          totalCost: qty * unitCost,
+          itemStatus: "updated",
           location: comp.location,
           remarks: "Imported purchase bill",
           createdAt: now,

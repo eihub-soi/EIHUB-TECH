@@ -17,31 +17,46 @@ import {
   RefreshCw,
 } from "lucide-react";
 
-export interface StockEntryRecord {
+export interface StockEntryComponentItem {
   id: string;
-  tenant_id: string;
   entry_code: string;
   component_id: string;
   component_name: string;
   component_code: string;
   component_category: string;
   component_image_url: string;
-  entry_type: "manual" | "purchase" | "import" | string;
   quantity_entered: number;
   previous_stock: number;
   updated_stock: number;
-  supplier_name: string;
-  purchase_order_id: string;
-  purchase_reference: string;
-  invoice_number: string;
-  purchase_date: string;
-  entered_by: string;
-  entered_by_name: string;
   location: string;
   cabinet: string;
   shelf: string;
+  unit_cost?: number;
+  total_cost?: number;
+  item_status?: string;
+  remarks?: string;
+  created_at: string;
+}
+
+export interface StockEntryTransaction {
+  id: string;
+  entry_code: string;
+  entry_type: "manual" | "purchase" | "import" | string;
+  reference: string;
+  total_components: number;
+  total_quantity: number;
+  total_amount: number;
+  entered_by: string;
+  entered_by_name: string;
+  entered_by_role?: string;
+  supplier_name: string;
+  purchase_reference: string;
+  invoice_number: string;
+  purchase_date: string;
+  import_filename?: string;
   remarks: string;
   created_at: string;
+  items: StockEntryComponentItem[];
 }
 
 const ENTRY_TYPE_META: Record<
@@ -49,12 +64,12 @@ const ENTRY_TYPE_META: Record<
   { label: string; badgeClass: string; icon: React.ComponentType<{ className?: string }> }
 > = {
   manual: {
-    label: "Manual Entry",
+    label: "Manual",
     badgeClass: "bg-blue-50 text-blue-800 border-blue-200",
     icon: PackagePlus,
   },
   purchase: {
-    label: "Stock Purchase",
+    label: "Purchase",
     badgeClass: "bg-emerald-50 text-emerald-800 border-emerald-200",
     icon: ShoppingBag,
   },
@@ -69,7 +84,7 @@ function getEntryTypeMeta(entryType: string) {
   const key = String(entryType || "manual").toLowerCase();
   return (
     ENTRY_TYPE_META[key] || {
-      label: entryType || "Manual Entry",
+      label: entryType || "Manual",
       badgeClass: "bg-slate-100 text-slate-800 border-slate-200",
       icon: PackagePlus,
     }
@@ -77,7 +92,7 @@ function getEntryTypeMeta(entryType: string) {
 }
 
 export const StockEntryHistory: React.FC = () => {
-  const [entries, setEntries] = useState<StockEntryRecord[]>([]);
+  const [entries, setEntries] = useState<StockEntryTransaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -92,9 +107,8 @@ export const StockEntryHistory: React.FC = () => {
   const [totalItems, setTotalItems] = useState(0);
   const pageSize = 10;
 
-  const [selectedEntry, setSelectedEntry] = useState<StockEntryRecord | null>(null);
+  const [selectedEntry, setSelectedEntry] = useState<StockEntryTransaction | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [detailImgBroken, setDetailImgBroken] = useState(false);
 
   useEscapeKey(() => setSelectedEntry(null), !!selectedEntry);
 
@@ -132,29 +146,26 @@ export const StockEntryHistory: React.FC = () => {
     fetchEntries();
   }, [fetchEntries]);
 
-  // Automatically refresh whenever inventory or purchase orders sync via mockEngine
   useEffect(() => {
     return mockEngine.subscribe(() => {
       fetchEntries();
     });
   }, [fetchEntries]);
 
-  // Reset to page 1 when filters change
   useEffect(() => {
     setPage(1);
   }, [searchQuery, entryTypeFilter, categoryFilter, fromDate, toDate]);
 
-  const handleOpenDetails = async (entry: StockEntryRecord) => {
-    setDetailImgBroken(false);
+  const handleOpenDetails = async (entry: StockEntryTransaction) => {
     setSelectedEntry(entry);
     setDetailLoading(true);
     try {
       const fresh = await apiRequest(`/api/stock-entries/${encodeURIComponent(entry.id)}`);
       if (fresh && fresh.id) {
-        setSelectedEntry(fresh as StockEntryRecord);
+        setSelectedEntry(fresh as StockEntryTransaction);
       }
     } catch {
-      // Keep the row snapshot if single-record refresh fails
+      // Keep row snapshot if single-transaction refresh fails
     } finally {
       setDetailLoading(false);
     }
@@ -169,6 +180,10 @@ export const StockEntryHistory: React.FC = () => {
     setPage(1);
   };
 
+  const hasActiveFilters = Boolean(
+    searchQuery || entryTypeFilter !== "all" || categoryFilter !== "all" || fromDate || toDate,
+  );
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -179,7 +194,7 @@ export const StockEntryHistory: React.FC = () => {
             <span>History – Stock Entry</span>
           </h1>
           <p className="text-xs text-gray-700 mt-1">
-            Audit trail of every manual addition, stock purchase, and CSV/Excel import into inventory.
+            Transaction-level audit trail for stock purchases, manual inventory entries, and CSV/Excel imports.
           </p>
         </div>
         <button
@@ -202,7 +217,7 @@ export const StockEntryHistory: React.FC = () => {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search entry ID, component, code, supplier, PO ref, or user..."
+              placeholder="Search entry ID, component, code, supplier, reference, or user..."
               className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#E5E7EB] text-xs text-[#111827] focus:outline-none focus:border-[#1D4ED8]"
             />
           </div>
@@ -216,8 +231,8 @@ export const StockEntryHistory: React.FC = () => {
               className="w-full pl-8 pr-3 py-2 rounded-xl border border-[#E5E7EB] text-xs text-[#111827] bg-white focus:outline-none focus:border-[#1D4ED8]"
             >
               <option value="all">All Entry Types</option>
-              <option value="manual">Manual Entry</option>
-              <option value="purchase">Stock Purchase</option>
+              <option value="purchase">Purchase</option>
+              <option value="manual">Manual</option>
               <option value="import">Import</option>
             </select>
           </div>
@@ -263,10 +278,10 @@ export const StockEntryHistory: React.FC = () => {
           </div>
         </div>
 
-        {(searchQuery || entryTypeFilter !== "all" || categoryFilter !== "all" || fromDate || toDate) && (
+        {hasActiveFilters && (
           <div className="flex items-center justify-between pt-1">
             <p className="text-[11px] text-gray-600">
-              Showing {totalItems} matching stock {totalItems === 1 ? "entry" : "entries"}
+              Showing {totalItems} matching {totalItems === 1 ? "transaction" : "transactions"}
             </p>
             <button
               type="button"
@@ -279,21 +294,17 @@ export const StockEntryHistory: React.FC = () => {
         )}
       </div>
 
-      {/* Table */}
+      {/* Grouped Transaction Table */}
       <div className="rounded-xl bg-white border border-[#111827]/8 shadow-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-[#E5E7EB] bg-[#F9FAFB] text-[10px] font-bold uppercase tracking-wider text-gray-700">
                 <th className="py-3.5 px-4">Entry ID</th>
-                <th className="py-3.5 px-4">Component</th>
-                <th className="py-3.5 px-4">Component Code</th>
                 <th className="py-3.5 px-4">Entry Type</th>
-                <th className="py-3.5 px-4 text-right">Qty Entered</th>
-                <th className="py-3.5 px-4 text-right">Previous Stock</th>
-                <th className="py-3.5 px-4 text-right">Updated Stock</th>
-                <th className="py-3.5 px-4">Supplier</th>
-                <th className="py-3.5 px-4">Purchase Reference</th>
+                <th className="py-3.5 px-4">Reference</th>
+                <th className="py-3.5 px-4 text-right">Total Components</th>
+                <th className="py-3.5 px-4 text-right">Total Quantity</th>
                 <th className="py-3.5 px-4">Entered By</th>
                 <th className="py-3.5 px-4">Entry Date</th>
                 <th className="py-3.5 px-4 text-right">Actions</th>
@@ -302,13 +313,13 @@ export const StockEntryHistory: React.FC = () => {
             <tbody className="divide-y divide-[#E5E7EB] text-xs">
               {loading ? (
                 <tr>
-                  <td colSpan={12} className="py-12 text-center text-gray-500">
+                  <td colSpan={8} className="py-12 text-center text-gray-500">
                     Loading stock entry history...
                   </td>
                 </tr>
               ) : error ? (
                 <tr>
-                  <td colSpan={12} className="py-12 text-center space-y-2">
+                  <td colSpan={8} className="py-12 text-center space-y-2">
                     <p className="text-rose-700 font-semibold">{error}</p>
                     <button
                       type="button"
@@ -321,8 +332,8 @@ export const StockEntryHistory: React.FC = () => {
                 </tr>
               ) : entries.length === 0 ? (
                 <tr>
-                  <td colSpan={12} className="py-12 text-center text-gray-600 space-y-2">
-                    {searchQuery || entryTypeFilter !== "all" || categoryFilter !== "all" || fromDate || toDate ? (
+                  <td colSpan={8} className="py-12 text-center text-gray-600 space-y-2">
+                    {hasActiveFilters ? (
                       <>
                         <p>No stock entries match your current search or filter criteria.</p>
                         <button
@@ -345,35 +356,7 @@ export const StockEntryHistory: React.FC = () => {
                   return (
                     <tr key={entry.id} className="hover:bg-slate-50/80 transition-colors">
                       <td className="py-3.5 px-4 font-mono font-bold text-[#0B1F4A] whitespace-nowrap">
-                        {entry.entry_code || entry.id}
-                      </td>
-                      <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-2.5 min-w-[180px]">
-                          {hasValidImageUrl(entry.component_image_url) ? (
-                            <img
-                              src={entry.component_image_url}
-                              alt={entry.component_name}
-                              className="w-8 h-8 rounded-lg object-cover border border-[#E5E7EB] shrink-0"
-                            />
-                          ) : (
-                            <div className="w-8 h-8 rounded-lg bg-[#F6F7F9] border border-[#E5E7EB] flex items-center justify-center text-[10px] font-bold text-[#0B1F4A] shrink-0">
-                              {(entry.component_name || "C").slice(0, 2).toUpperCase()}
-                            </div>
-                          )}
-                          <div className="min-w-0">
-                            <p className="font-bold text-[#111827] truncate">
-                              {entry.component_name}
-                            </p>
-                            {entry.component_category && (
-                              <p className="text-[10px] text-gray-500">
-                                {entry.component_category}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3.5 px-4 font-mono text-gray-700 whitespace-nowrap">
-                        {entry.component_code || "—"}
+                        {entry.entry_code}
                       </td>
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <span
@@ -383,20 +366,14 @@ export const StockEntryHistory: React.FC = () => {
                           <span>{meta.label}</span>
                         </span>
                       </td>
-                      <td className="py-3.5 px-4 text-right font-bold text-emerald-800 whitespace-nowrap">
-                        +{entry.quantity_entered}
-                      </td>
-                      <td className="py-3.5 px-4 text-right font-medium text-gray-700 whitespace-nowrap">
-                        {entry.previous_stock}
+                      <td className="py-3.5 px-4 font-mono text-gray-700 whitespace-nowrap">
+                        {entry.reference || "—"}
                       </td>
                       <td className="py-3.5 px-4 text-right font-bold text-[#111827] whitespace-nowrap">
-                        {entry.updated_stock}
+                        {entry.total_components}
                       </td>
-                      <td className="py-3.5 px-4 text-gray-700">
-                        {entry.supplier_name || "—"}
-                      </td>
-                      <td className="py-3.5 px-4 font-mono text-gray-700 whitespace-nowrap">
-                        {entry.purchase_reference || "—"}
+                      <td className="py-3.5 px-4 text-right font-bold text-emerald-800 whitespace-nowrap">
+                        +{entry.total_quantity}
                       </td>
                       <td className="py-3.5 px-4 text-gray-700">
                         {entry.entered_by_name || entry.entered_by || "—"}
@@ -412,7 +389,7 @@ export const StockEntryHistory: React.FC = () => {
                           onClick={() => handleOpenDetails(entry)}
                           className="p-1.5 rounded-xl bg-slate-100 hover:bg-[#E6F0FF] text-[#0B1F4A] border border-slate-200 transition-colors"
                           title="View Details"
-                          aria-label={`View details for ${entry.entry_code || entry.id}`}
+                          aria-label={`View details for ${entry.entry_code}`}
                         >
                           <Eye className="w-3.5 h-3.5" />
                         </button>
@@ -432,24 +409,24 @@ export const StockEntryHistory: React.FC = () => {
           pageSize={pageSize}
           onPrev={() => setPage((p) => Math.max(1, p - 1))}
           onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
-          itemLabel="entries"
+          itemLabel="transactions"
         />
       </div>
 
-      {/* Single Stock Entry Details Modal */}
+      {/* Transaction Details Modal */}
       {selectedEntry && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm"
           onClick={() => setSelectedEntry(null)}
         >
           <div
-            className="relative w-full max-w-2xl rounded-2xl bg-white border border-[#111827]/10 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+            className="relative w-full max-w-4xl rounded-2xl bg-white border border-[#111827]/10 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5E7EB]">
               <div className="flex items-center gap-3 min-w-0">
                 <h2 className="text-lg font-bold text-[#111827] truncate">
-                  Stock Entry {selectedEntry.entry_code || selectedEntry.id}
+                  Stock Entry {selectedEntry.entry_code}
                 </h2>
                 <span
                   className={`px-2.5 py-0.5 rounded-full text-xs font-bold border shrink-0 ${
@@ -469,172 +446,205 @@ export const StockEntryHistory: React.FC = () => {
               </button>
             </div>
 
-            <div className="p-6 overflow-y-auto space-y-5 text-sm">
+            <div className="p-6 overflow-y-auto space-y-6 text-xs">
               {detailLoading && (
-                <p className="text-xs text-gray-500">Refreshing entry details...</p>
+                <p className="text-xs text-gray-500">Refreshing transaction details...</p>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 items-start">
-                <div className="relative h-36 rounded-xl bg-[#F6F7F9] border border-[#111827]/8 flex items-center justify-center p-3 overflow-hidden">
-                  {hasValidImageUrl(selectedEntry.component_image_url) && !detailImgBroken ? (
-                    <img
-                      src={selectedEntry.component_image_url}
-                      alt={selectedEntry.component_name}
-                      onError={() => setDetailImgBroken(true)}
-                      className="h-full object-contain"
-                    />
-                  ) : (
-                    <span className="text-xs font-bold text-[#0B1F4A] text-center break-words">
-                      {selectedEntry.component_name}
-                    </span>
-                  )}
-                </div>
-
-                <div className="sm:col-span-2 grid grid-cols-2 gap-3 text-xs">
+              {/* Transaction Information */}
+              <div>
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-3">
+                  Transaction Information
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
                       Entry ID
                     </p>
                     <p className="font-mono font-bold text-[#111827] mt-1">
-                      {selectedEntry.entry_code || selectedEntry.id}
+                      {selectedEntry.entry_code}
                     </p>
                   </div>
                   <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                      Component Code
+                      Reference Number
                     </p>
-                    <p className="font-mono font-bold text-[#111827] mt-1">
-                      {selectedEntry.component_code || "—"}
+                    <p className="font-mono font-bold text-[#111827] mt-1 break-all">
+                      {selectedEntry.reference || "—"}
                     </p>
                   </div>
-                  <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] col-span-2">
+                  <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                      Component Name
+                      Date & Time
                     </p>
-                    <p className="font-bold text-[#111827] mt-1">
-                      {selectedEntry.component_name}
-                      {selectedEntry.component_category
-                        ? ` (${selectedEntry.component_category})`
-                        : ""}
+                    <p className="font-semibold text-[#111827] mt-1">
+                      {selectedEntry.created_at
+                        ? new Date(selectedEntry.created_at).toLocaleString()
+                        : "—"}
                     </p>
                   </div>
+                  <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                      Entered By
+                    </p>
+                    <p className="font-semibold text-[#111827] mt-1">
+                      {selectedEntry.entered_by_name || selectedEntry.entered_by}
+                    </p>
+                  </div>
+                  {selectedEntry.entered_by_role && (
+                    <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                        User Role
+                      </p>
+                      <p className="font-semibold text-[#111827] mt-1 capitalize">
+                        {selectedEntry.entered_by_role}
+                      </p>
+                    </div>
+                  )}
+                  {selectedEntry.entry_type === "purchase" && selectedEntry.supplier_name && (
+                    <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                        Supplier
+                      </p>
+                      <p className="font-semibold text-[#111827] mt-1">
+                        {selectedEntry.supplier_name}
+                      </p>
+                    </div>
+                  )}
+                  {selectedEntry.entry_type === "purchase" && selectedEntry.invoice_number && (
+                    <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                        Invoice Number
+                      </p>
+                      <p className="font-mono font-semibold text-[#111827] mt-1">
+                        {selectedEntry.invoice_number}
+                      </p>
+                    </div>
+                  )}
+                  {selectedEntry.entry_type === "import" && selectedEntry.import_filename && (
+                    <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                        Import Filename
+                      </p>
+                      <p className="font-mono font-semibold text-[#111827] mt-1 break-all">
+                        {selectedEntry.import_filename}
+                      </p>
+                    </div>
+                  )}
+                  {selectedEntry.remarks && (
+                    <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] sm:col-span-3">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                        Remarks
+                      </p>
+                      <p className="text-gray-700 mt-1">{selectedEntry.remarks}</p>
+                    </div>
+                  )}
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3 text-center">
+              {/* Component Details Table */}
+              <div>
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-3">
+                  Component Details ({selectedEntry.items?.length || selectedEntry.total_components})
+                </h3>
+                <div className="rounded-xl border border-[#E5E7EB] overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-[#F9FAFB] border-b border-[#E5E7EB] text-[10px] font-bold uppercase tracking-wider text-gray-700">
+                        <th className="py-2.5 px-3">Component Name</th>
+                        <th className="py-2.5 px-3">Component Code</th>
+                        <th className="py-2.5 px-3">Category</th>
+                        <th className="py-2.5 px-3 text-right">Quantity</th>
+                        <th className="py-2.5 px-3 text-right">Previous Stock</th>
+                        <th className="py-2.5 px-3 text-right">Updated Stock</th>
+                        <th className="py-2.5 px-3">Location</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E5E7EB] text-xs">
+                      {(selectedEntry.items || []).map((item) => (
+                        <tr key={item.id} className="hover:bg-slate-50/70">
+                          <td className="py-2.5 px-3">
+                            <div className="flex items-center gap-2">
+                              {hasValidImageUrl(item.component_image_url) ? (
+                                <img
+                                  src={item.component_image_url}
+                                  alt={item.component_name}
+                                  className="w-7 h-7 rounded-lg object-cover border border-[#E5E7EB] shrink-0"
+                                />
+                              ) : (
+                                <div className="w-7 h-7 rounded-lg bg-[#F6F7F9] border border-[#E5E7EB] flex items-center justify-center text-[9px] font-bold text-[#0B1F4A] shrink-0">
+                                  {(item.component_name || "C").slice(0, 2).toUpperCase()}
+                                </div>
+                              )}
+                              <div>
+                                <p className="font-bold text-[#111827]">
+                                  {item.component_name}
+                                </p>
+                                {selectedEntry.entry_type === "import" && item.item_status && (
+                                  <span
+                                    className={`inline-block mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-bold uppercase ${
+                                      item.item_status === "created"
+                                        ? "bg-emerald-50 text-emerald-700"
+                                        : "bg-blue-50 text-blue-700"
+                                    }`}
+                                  >
+                                    {item.item_status}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-gray-700 whitespace-nowrap">
+                            {item.component_code || "—"}
+                          </td>
+                          <td className="py-2.5 px-3 text-gray-700">
+                            {item.component_category || "—"}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-bold text-emerald-800 whitespace-nowrap">
+                            +{item.quantity_entered}
+                          </td>
+                          <td className="py-2.5 px-3 text-right text-gray-700 whitespace-nowrap">
+                            {item.previous_stock}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-bold text-[#111827] whitespace-nowrap">
+                            {item.updated_stock}
+                          </td>
+                          <td className="py-2.5 px-3 text-gray-700">
+                            {item.location || [item.cabinet, item.shelf].filter(Boolean).join(", ") || "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Summary Footer */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <div className="p-3 rounded-xl bg-slate-50 border border-[#E5E7EB]">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                    Previous Stock
+                    Total Components
                   </p>
-                  <p className="text-lg font-bold text-[#111827] mt-0.5">
-                    {selectedEntry.previous_stock}
+                  <p className="text-base font-bold text-[#111827] mt-0.5">
+                    {selectedEntry.total_components}
                   </p>
                 </div>
                 <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
-                    Quantity Entered
+                    Total Quantity Added
                   </p>
-                  <p className="text-lg font-bold text-emerald-900 mt-0.5">
-                    +{selectedEntry.quantity_entered}
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-blue-800">
-                    Updated Stock
-                  </p>
-                  <p className="text-lg font-bold text-blue-900 mt-0.5">
-                    {selectedEntry.updated_stock}
+                  <p className="text-base font-bold text-emerald-900 mt-0.5">
+                    +{selectedEntry.total_quantity}
                   </p>
                 </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                    Entered By
-                  </p>
-                  <p className="font-semibold text-[#111827] mt-1">
-                    {selectedEntry.entered_by_name || selectedEntry.entered_by}
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                    Entry Date & Time
-                  </p>
-                  <p className="font-semibold text-[#111827] mt-1">
-                    {selectedEntry.created_at
-                      ? new Date(selectedEntry.created_at).toLocaleString()
-                      : "—"}
-                  </p>
-                </div>
-
-                {(selectedEntry.supplier_name ||
-                  selectedEntry.purchase_reference ||
-                  selectedEntry.invoice_number ||
-                  selectedEntry.purchase_date) && (
-                  <>
-                    {selectedEntry.supplier_name && (
-                      <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                          Supplier
-                        </p>
-                        <p className="font-semibold text-[#111827] mt-1">
-                          {selectedEntry.supplier_name}
-                        </p>
-                      </div>
-                    )}
-                    {selectedEntry.purchase_reference && (
-                      <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                          Purchase Reference
-                        </p>
-                        <p className="font-mono font-semibold text-[#111827] mt-1">
-                          {selectedEntry.purchase_reference}
-                        </p>
-                      </div>
-                    )}
-                    {selectedEntry.invoice_number && (
-                      <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                          Invoice Number
-                        </p>
-                        <p className="font-mono font-semibold text-[#111827] mt-1">
-                          {selectedEntry.invoice_number}
-                        </p>
-                      </div>
-                    )}
-                    {selectedEntry.purchase_date && (
-                      <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                          Purchase Date
-                        </p>
-                        <p className="font-semibold text-[#111827] mt-1">
-                          {new Date(selectedEntry.purchase_date).toLocaleString()}
-                        </p>
-                      </div>
-                    )}
-                  </>
-                )}
-
-                {(selectedEntry.location || selectedEntry.cabinet || selectedEntry.shelf) && (
-                  <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] sm:col-span-2">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                      Location / Cabinet & Shelf
+                {selectedEntry.total_amount > 0 && (
+                  <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-blue-800">
+                      Total Amount
                     </p>
-                    <p className="font-semibold text-[#111827] mt-1">
-                      {[selectedEntry.location, selectedEntry.cabinet, selectedEntry.shelf]
-                        .filter(Boolean)
-                        .join(" · ")}
+                    <p className="text-base font-bold text-blue-900 mt-0.5">
+                      ₹{selectedEntry.total_amount.toLocaleString()}
                     </p>
-                  </div>
-                )}
-
-                {selectedEntry.remarks && (
-                  <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] sm:col-span-2">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                      Remarks / Notes
-                    </p>
-                    <p className="text-gray-700 mt-1">{selectedEntry.remarks}</p>
                   </div>
                 )}
               </div>
