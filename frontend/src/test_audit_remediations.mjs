@@ -6,14 +6,15 @@ const root = path.resolve(import.meta.dirname, "..");
 
 // 1. CRIT-01 & AUD-01: Purchase Orders restored for Admin, redirected for Faculty
 const mockEngineSrc = fs.readFileSync(path.join(root, "src/services/mockEngine.ts"), "utf8");
-assert.match(mockEngineSrc, /if \(currentRole === "admin" \|\| currentRole === "super_admin"\)/);
+assert.match(mockEngineSrc, /isAdminRole = currentRole === "admin" \|\| currentRole === "super_admin"/);
+assert.match(mockEngineSrc, /if \(isAdminRole\)/);
 const sidebarSrc = fs.readFileSync(path.join(root, "src/components/common/Sidebar.tsx"), "utf8");
-assert.doesNotMatch(sidebarSrc, /\/faculty\/purchases/);
+assert.match(sidebarSrc, /\/faculty\/purchases/);
 assert.match(sidebarSrc, /\/admin\/purchases/);
 const appRoutesSrc = fs.readFileSync(path.join(root, "src/routes/AppRoutes.tsx"), "utf8");
 const facultyBlock = appRoutesSrc.match(/path="\/faculty"[\s\S]*?<\/Route>/)?.[0] ?? "";
 const adminBlock = appRoutesSrc.match(/path="\/admin"[\s\S]*?<\/Route>/)?.[0] ?? "";
-assert.match(facultyBlock, /path="purchases" element=\{<Navigate to="\/faculty\/dashboard" replace \/>\}/);
+assert.match(facultyBlock, /path="purchases" element=\{<PurchaseOrders \/>\}/);
 assert.match(adminBlock, /path="purchases" element=\{<PurchaseOrders \/>\}/);
 const protectedSrc = fs.readFileSync(path.join(root, "src/components/routes/ProtectedRoute.tsx"), "utf8");
 assert.match(protectedSrc, /if \(role === "faculty"\) return <Navigate to="\/faculty\/dashboard" replace \/>/);

@@ -43,6 +43,18 @@ export function getStudentComponentDescription(raw?: string | null): string | nu
   return cleaned;
 }
 
+export function hasValidImageUrl(url?: string | null): boolean {
+  if (!url || typeof url !== "string") return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  return (
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("http://") ||
+    trimmed.startsWith("/") ||
+    trimmed.startsWith("data:image/")
+  );
+}
+
 export const BrowseComponents: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -71,6 +83,7 @@ export const BrowseComponents: React.FC = () => {
     ComponentCategory | "All"
   >("All");
   const [searchQuery, setSearchQuery] = useState("");
+  const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
   const categoriesList = [
     "All",
@@ -262,6 +275,9 @@ export const BrowseComponents: React.FC = () => {
         {pagedComponents.map((comp) => {
           const isOutOfStock = comp.available_stock <= 0;
           const cartItem = cart.find((item) => item.component.id === comp.id);
+          const imgKey = `${comp.id}:${comp.image_url || ""}`;
+          const showImage = hasValidImageUrl(comp.image_url) && !brokenImages[imgKey];
+          const cleanDesc = getStudentComponentDescription(comp.description);
 
           return (
             <div
@@ -270,30 +286,48 @@ export const BrowseComponents: React.FC = () => {
             >
               <div className="space-y-3">
                 {/* Image Showcase Box */}
-                <div className="relative h-44 rounded-lg overflow-hidden bg-[#F6F7F9] border border-[#111827]/6 flex items-center justify-center p-4">
-                  <img
-                    src={comp.image_url}
-                    alt={comp.name}
-                    className="h-full object-contain filter shadow-sm"
-                  />
+                <div
+                  className={`relative h-44 rounded-lg overflow-hidden bg-[#F6F7F9] border border-[#111827]/6 flex items-center justify-center ${
+                    showImage ? "p-4" : "px-4 pt-9 pb-4"
+                  }`}
+                >
+                  {showImage ? (
+                    <img
+                      src={comp.image_url}
+                      alt={comp.name}
+                      onError={() =>
+                        setBrokenImages((prev) =>
+                          prev[imgKey] ? prev : { ...prev, [imgKey]: true },
+                        )
+                      }
+                      className="h-full object-contain filter shadow-sm"
+                    />
+                  ) : (
+                    <div className="flex items-center justify-center text-center w-full h-full px-2">
+                      <h3 className="text-sm font-bold text-[#0B1F4A] leading-snug break-words line-clamp-3">
+                        {comp.name}
+                      </h3>
+                    </div>
+                  )}
                   <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-xl text-[10px] font-bold bg-white border border-[#E5E7EB] text-[#111827] ">
                     {comp.category}
                   </span>
                 </div>
 
-                <div>
-                  <h3 className="text-sm font-bold text-[#111827] group-hover:text-indigo-900 transition-colors">
-                    {comp.name}
-                  </h3>
-                  {(() => {
-                    const cleanDesc = getStudentComponentDescription(comp.description);
-                    return cleanDesc ? (
-                      <p className="text-[11px] text-gray-700 line-clamp-2 mt-1">
+                {(showImage || cleanDesc) && (
+                  <div>
+                    {showImage && (
+                      <h3 className="text-sm font-bold text-[#111827] group-hover:text-indigo-900 transition-colors">
+                        {comp.name}
+                      </h3>
+                    )}
+                    {cleanDesc && (
+                      <p className={`text-[11px] text-gray-700 line-clamp-2 ${showImage ? "mt-1" : ""}`}>
                         {cleanDesc}
                       </p>
-                    ) : null;
-                  })()}
-                </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Stock status & Add to Cart / Inline Stepper */}
