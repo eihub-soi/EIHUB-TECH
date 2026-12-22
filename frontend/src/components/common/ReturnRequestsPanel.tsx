@@ -131,16 +131,6 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
       .catch(() => {
         // Fallback to detailReq fields already present
       });
-
-  const {
-    currentPage,
-    totalPages,
-    totalItems,
-    pageSize,
-    pageItems: pagedReturnItems,
-    goPrev,
-    goNext,
-  } = usePagination(filteredItems, [statusFilter, q]);
     return () => {
       active = false;
     };
@@ -153,16 +143,6 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
     const unsubscribe = mockEngine.subscribe(() => {
       setRequests(mockEngine.getRequests());
     });
-
-  const {
-    currentPage,
-    totalPages,
-    totalItems,
-    pageSize,
-    pageItems: pagedReturnItems,
-    goPrev,
-    goNext,
-  } = usePagination(filteredItems, [statusFilter, q]);
     const onFocus = () => {
       refreshFromServer();
     };
@@ -337,16 +317,6 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
           restock: shouldRestock,
           condition: inspectionCondition,
         });
-
-  const {
-    currentPage,
-    totalPages,
-    totalItems,
-    pageSize,
-    pageItems: pagedReturnItems,
-    goPrev,
-    goNext,
-  } = usePagination(filteredItems, [statusFilter, q]);
         await refreshFromServer();
       } else {
         await mockEngine.processReturnComponent(

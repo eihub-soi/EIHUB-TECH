@@ -153,16 +153,6 @@ export const ApprovalHistory: React.FC = () => {
     const unsub = mockEngine.subscribe(() => {
       setRequests(mockEngine.getRequests());
     });
-
-  const {
-    currentPage,
-    totalPages,
-    totalItems,
-    pageSize,
-    pageItems: pagedHistory,
-    goPrev,
-    goNext,
-  } = usePagination(historyRequests, [searchQuery, selectedStatus, selectedGuide]);
     return unsub;
   }, []);
   const [searchQuery, setSearchQuery] = useState("");
