@@ -109,6 +109,9 @@ export const StockEntryHistory: React.FC = () => {
 
   const [selectedEntry, setSelectedEntry] = useState<StockEntryTransaction | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const fetchSeqRef = React.useRef(0);
+  const abortRef = React.useRef<AbortController | null>(null);
+  const entriesCountRef = React.useRef(0);
 
   useEscapeKey(() => setSelectedEntry(null), !!selectedEntry);
 
@@ -116,8 +119,17 @@ export const StockEntryHistory: React.FC = () => {
     new Set(mockEngine.getComponents().map((c) => c.category).filter(Boolean)),
   ).sort();
 
-  const fetchEntries = useCallback(async () => {
-    setLoading(true);
+  const fetchEntries = useCallback(async (isBackground = false) => {
+    const seq = ++fetchSeqRef.current;
+    if (abortRef.current) {
+      abortRef.current.abort();
+    }
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    if (!isBackground || entriesCountRef.current === 0) {
+      setLoading(true);
+    }
     setError(null);
     try {
       const qs = new URLSearchParams({
@@ -130,25 +142,40 @@ export const StockEntryHistory: React.FC = () => {
       if (fromDate) qs.set("from_date", fromDate);
       if (toDate) qs.set("to_date", toDate);
 
-      const res = await apiRequest(`/api/stock-entries?${qs.toString()}`);
-      setEntries(Array.isArray(res?.items) ? res.items : []);
+      const res = await apiRequest(`/api/stock-entries?${qs.toString()}`, {
+        signal: controller.signal,
+      });
+      if (seq !== fetchSeqRef.current) return;
+      const nextItems = Array.isArray(res?.items) ? res.items : [];
+      entriesCountRef.current = nextItems.length;
+      setEntries(nextItems);
       setTotalPages(Math.max(1, Number(res?.total_pages ?? 1)));
-      setTotalItems(Number(res?.total ?? 0));
+      setTotalItems(Number(res?.total ?? nextItems.length));
     } catch (err: any) {
+      if (err?.name === "AbortError" || seq !== fetchSeqRef.current) return;
       setError(err?.message || "Failed to load stock entry history.");
-      setEntries([]);
+      if (entriesCountRef.current === 0) {
+        setEntries([]);
+      }
     } finally {
-      setLoading(false);
+      if (seq === fetchSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [page, searchQuery, entryTypeFilter, categoryFilter, fromDate, toDate]);
 
   useEffect(() => {
-    fetchEntries();
+    fetchEntries(false);
+    return () => {
+      abortRef.current?.abort();
+    };
   }, [fetchEntries]);
 
   useEffect(() => {
     return mockEngine.subscribe(() => {
-      fetchEntries();
+      if (!mockEngine.getSyncState().isSyncing) {
+        void fetchEntries(true);
+      }
     });
   }, [fetchEntries]);
 
@@ -199,7 +226,7 @@ export const StockEntryHistory: React.FC = () => {
         </div>
         <button
           type="button"
-          onClick={fetchEntries}
+          onClick={() => fetchEntries(false)}
           disabled={loading}
           className="px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-[#E5E7EB] text-xs font-semibold text-[#111827] flex items-center gap-2 self-start sm:self-auto shrink-0 transition-colors disabled:opacity-50"
         >
@@ -312,19 +339,19 @@ export const StockEntryHistory: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5E7EB] text-xs">
-              {loading ? (
+              {loading && entries.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-12 text-center text-gray-500">
                     Loading stock entry history...
                   </td>
                 </tr>
-              ) : error ? (
+              ) : error && entries.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-12 text-center space-y-2">
                     <p className="text-rose-700 font-semibold">{error}</p>
                     <button
                       type="button"
-                      onClick={fetchEntries}
+                      onClick={() => fetchEntries(false)}
                       className="px-4 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-semibold transition-colors"
                     >
                       Retry

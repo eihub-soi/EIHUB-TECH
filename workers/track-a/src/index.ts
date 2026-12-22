@@ -1453,23 +1453,70 @@ function sanitizeImageUrl(val: unknown): string {
       // Purchase Orders
       if (path === "/api/purchase-orders" && request.method === "GET") {
         if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+
+        const [poRows, sePurchaseRows] = await Promise.all([
+          appDb.all<Record<string, unknown>>(
+            "SELECT * FROM purchase_orders ORDER BY created_at DESC, id DESC",
+            [],
+          ),
+          appDb
+            .all<Record<string, unknown>>(
+              "SELECT * FROM stock_entries WHERE LOWER(entry_type) = 'purchase' ORDER BY created_at DESC, id DESC",
+              [],
+            )
+            .catch(() => []),
+        ]);
+
+        const existingPoIds = new Set(poRows.map((r) => String(r.id || "")));
+        const existingPoNumbers = new Set(
+          poRows.map((r) => String(r.po_number || "").trim().toLowerCase()).filter(Boolean),
+        );
+
+        const mergedRows: Array<Record<string, unknown>> = [...poRows];
+        for (const se of sePurchaseRows) {
+          const sePoId = String(se.purchase_order_id || "").trim();
+          const refNum = String(se.purchase_reference || se.invoice_number || se.entry_code || "").trim();
+          if (sePoId && existingPoIds.has(sePoId)) continue;
+          if (refNum && existingPoNumbers.has(refNum.toLowerCase())) continue;
+
+          const qty = Number(se.quantity_entered ?? 0);
+          const uCost = Number(se.unit_cost ?? 0);
+          const tCost = Number(se.total_cost ?? qty * uCost);
+          mergedRows.push({
+            id: String(se.id),
+            po_number: refNum || String(se.entry_code || se.id),
+            supplier_name: se.supplier_name || "Unknown Supplier",
+            invoice_ref: se.invoice_number || se.purchase_reference || null,
+            component_id: se.component_id || "",
+            component_name: se.component_name || "Component",
+            component_category: se.component_category || "General",
+            quantity: Number.isFinite(qty) ? qty : 0,
+            unit_cost: Number.isFinite(uCost) ? uCost : 0,
+            total_cost: Number.isFinite(tCost) ? tCost : 0,
+            purchased_by: se.entered_by || "",
+            purchased_by_name: se.entered_by_name || "Staff",
+            status: "delivered",
+            purchased_at: se.purchase_date || se.created_at,
+            created_at: se.created_at,
+            source_type: "stock_entry",
+          });
+        }
+
+        mergedRows.sort((a, b) => {
+          const ta = String(a.created_at || "");
+          const tb = String(b.created_at || "");
+          if (ta !== tb) return tb.localeCompare(ta);
+          return String(b.id || "").localeCompare(String(a.id || ""));
+        });
+
         const pageParam = Number(url.searchParams.get("page"));
         if (Number.isInteger(pageParam) && pageParam >= 1) {
           const rawLimit = Number(url.searchParams.get("limit"));
           const pageLimit = Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 100 ? rawLimit : 10;
           const offset = (pageParam - 1) * pageLimit;
-          const [countRow, pageRows] = await Promise.all([
-            appDb.first<{ total: number }>(
-              "SELECT COUNT(*) AS total FROM purchase_orders",
-              [],
-            ),
-            appDb.all<Record<string, unknown>>(
-              "SELECT * FROM purchase_orders ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
-              [pageLimit, offset],
-            ),
-          ]);
-          const total = Number(countRow?.total ?? pageRows.length);
+          const total = mergedRows.length;
           const totalPages = Math.max(1, Math.ceil(total / pageLimit));
+          const pageRows = mergedRows.slice(offset, offset + pageLimit);
           return jsonResponse(
             {
               items: pageRows,
@@ -1492,14 +1539,15 @@ function sanitizeImageUrl(val: unknown): string {
           200,
           500,
         );
-        const cursorSql = cursor ? " AND (COALESCE(created_at, ''), id) < (?, ?)" : "";
-        const cursorParams: unknown[] = cursor ? [cursor.ts, cursor.id] : [];
-        const fetched = await appDb.all<Record<string, unknown>>(
-          `SELECT * FROM purchase_orders${cursorSql} ORDER BY created_at DESC, id DESC LIMIT ?`,
-          [...cursorParams, limit + 1],
-        );
-        const hasMore = fetched.length > limit;
-        const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
+        const filteredRows = cursor
+          ? mergedRows.filter((r) => {
+              const ts = String(r.created_at ?? "");
+              const id = String(r.id ?? "");
+              return ts < cursor.ts || (ts === cursor.ts && id < cursor.id);
+            })
+          : mergedRows;
+        const hasMore = filteredRows.length > limit;
+        const pageRows = hasMore ? filteredRows.slice(0, limit) : filteredRows;
         const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
         const nextCursor =
           hasMore && lastRow
