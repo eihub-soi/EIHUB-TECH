@@ -45,6 +45,7 @@ export const InventoryManagement: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
   const [locationFilter, setLocationFilter] = useState<string>("All");
+  const [statusFilter, setStatusFilter] = useState<"All" | "Enabled" | "Disabled">("All");
 
   // Modal states
   const [showAddModal, setShowAddModal] = useState(false);
@@ -113,11 +114,15 @@ export const InventoryManagement: React.FC = () => {
       categoryFilter === "All" || c.category === categoryFilter;
     const matchesLocation =
       locationFilter === "All" || c.cabinet.includes(locationFilter);
+    const matchesStatus =
+      statusFilter === "All" ||
+      (statusFilter === "Enabled" && c.is_active !== false) ||
+      (statusFilter === "Disabled" && c.is_active === false);
     const matchesSearch =
       c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       c.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
       c.cabinet.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesCategory && matchesLocation && matchesSearch;
+    return matchesCategory && matchesLocation && matchesStatus && matchesSearch;
   });
 
   const {
@@ -128,7 +133,7 @@ export const InventoryManagement: React.FC = () => {
     pageItems: pagedComponents,
     goPrev,
     goNext,
-  } = usePagination(filteredComponents, [categoryFilter, locationFilter, searchQuery]);
+  } = usePagination(filteredComponents, [categoryFilter, locationFilter, statusFilter, searchQuery]);
 
   const handleOpenAddModal = () => {
     setFormData({
@@ -291,11 +296,23 @@ export const InventoryManagement: React.FC = () => {
         <select
           value={locationFilter}
           onChange={(e) => setLocationFilter(e.target.value)}
+          aria-label="Filter by location"
           className="px-3 py-2 rounded-2xl glass-input text-xs text-[#111827]"
         >
           <option value="All">All Locations</option>
           <option value="Lab A">Lab A Cabinet</option>
           <option value="Lab B">Lab B Box</option>
+        </select>
+
+        <select
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value as "All" | "Enabled" | "Disabled")}
+          aria-label="Filter by component status"
+          className="px-3 py-2 rounded-2xl glass-input text-xs text-[#111827]"
+        >
+          <option value="All">All Statuses</option>
+          <option value="Enabled">Enabled</option>
+          <option value="Disabled">Disabled</option>
         </select>
 
         <button
@@ -304,8 +321,9 @@ export const InventoryManagement: React.FC = () => {
             setSearchQuery("");
             setCategoryFilter("All");
             setLocationFilter("All");
+            setStatusFilter("All");
           }}
-          disabled={!searchQuery && categoryFilter === "All" && locationFilter === "All"}
+          disabled={!searchQuery && categoryFilter === "All" && locationFilter === "All" && statusFilter === "All"}
           className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-[#111827]/12 text-xs font-medium text-[#4B5565] hover:bg-[#ECEFF3] hover:text-[#111827] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
         >
           <Filter className="w-3.5 h-3.5" aria-hidden="true" /> Reset Filters

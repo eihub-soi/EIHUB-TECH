@@ -579,14 +579,22 @@ function sanitizeImageUrl(val: unknown): string {
         await ensureComponentsActiveColumn(env.DB);
         const search = (url.searchParams.get("search") || "").trim();
         const category = (url.searchParams.get("category") || "").trim();
+        const statusParam = (url.searchParams.get("status") || "").trim().toLowerCase();
+        const activeSqlFilter = !isFacultyOrAdmin
+          ? "COALESCE(is_active, 1) = 1"
+          : statusParam === "enabled" || statusParam === "active"
+            ? "COALESCE(is_active, 1) = 1"
+            : statusParam === "disabled" || statusParam === "inactive"
+              ? "COALESCE(is_active, 1) = 0"
+              : "";
         const pageParam = Number(url.searchParams.get("page"));
         if (Number.isInteger(pageParam) && pageParam >= 1) {
           const rawLimit = Number(url.searchParams.get("limit"));
           const pageLimit = Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 100 ? rawLimit : 10;
           const offset = (pageParam - 1) * pageLimit;
           const whereParts = ["tenant_id = ?"];
-          if (!isFacultyOrAdmin) {
-            whereParts.push("COALESCE(is_active, 1) = 1");
+          if (activeSqlFilter) {
+            whereParts.push(activeSqlFilter);
           }
           const params: unknown[] = [tenantCtx.tenantId];
           if (search) {
@@ -636,8 +644,8 @@ function sanitizeImageUrl(val: unknown): string {
             500,
           );
           const whereParts = ["tenant_id = ?"];
-          if (!isFacultyOrAdmin) {
-            whereParts.push("COALESCE(is_active, 1) = 1");
+          if (activeSqlFilter) {
+            whereParts.push(activeSqlFilter);
           }
           const params: unknown[] = [tenantCtx.tenantId];
           if (search) {
@@ -682,7 +690,7 @@ function sanitizeImageUrl(val: unknown): string {
           );
         }
 
-        const activeClause = isFacultyOrAdmin ? "" : " AND COALESCE(is_active, 1) = 1";
+        const activeClause = activeSqlFilter ? ` AND ${activeSqlFilter}` : "";
         const [rows, outstandingMap] = await Promise.all([
           search
             ? tdb.all<Record<string, unknown>>(

@@ -132,6 +132,13 @@ export const StockEntryHistory: React.FC = () => {
     fetchEntries();
   }, [fetchEntries]);
 
+  // Automatically refresh whenever inventory or purchase orders sync via mockEngine
+  useEffect(() => {
+    return mockEngine.subscribe(() => {
+      fetchEntries();
+    });
+  }, [fetchEntries]);
+
   // Reset to page 1 when filters change
   useEffect(() => {
     setPage(1);
@@ -301,14 +308,34 @@ export const StockEntryHistory: React.FC = () => {
                 </tr>
               ) : error ? (
                 <tr>
-                  <td colSpan={12} className="py-12 text-center text-rose-700">
-                    {error}
+                  <td colSpan={12} className="py-12 text-center space-y-2">
+                    <p className="text-rose-700 font-semibold">{error}</p>
+                    <button
+                      type="button"
+                      onClick={fetchEntries}
+                      className="px-4 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-800 border border-rose-200 text-xs font-semibold transition-colors"
+                    >
+                      Retry
+                    </button>
                   </td>
                 </tr>
               ) : entries.length === 0 ? (
                 <tr>
-                  <td colSpan={12} className="py-12 text-center text-gray-600">
-                    No stock entry history records found.
+                  <td colSpan={12} className="py-12 text-center text-gray-600 space-y-2">
+                    {searchQuery || entryTypeFilter !== "all" || categoryFilter !== "all" || fromDate || toDate ? (
+                      <>
+                        <p>No stock entries match your current search or filter criteria.</p>
+                        <button
+                          type="button"
+                          onClick={handleClearFilters}
+                          className="px-4 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#111827] text-xs font-semibold transition-colors"
+                        >
+                          Clear Filters
+                        </button>
+                      </>
+                    ) : (
+                      <p>No stock entry history records found.</p>
+                    )}
                   </td>
                 </tr>
               ) : (

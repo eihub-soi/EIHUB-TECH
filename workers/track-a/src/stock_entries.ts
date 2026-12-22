@@ -128,6 +128,210 @@ export function buildStockEntryInsertStmt(input: StockEntryInput): { sql: string
   };
 }
 
+const backfilledTenants = new Set<string>();
+
+export async function backfillHistoricalStockEntries(
+  tdb: TenantScopedDB,
+  db: D1Database,
+  tenantId: string,
+): Promise<void> {
+  if (backfilledTenants.has(tenantId)) return;
+  await ensureStockEntriesTable(db);
+
+  const [components, purchaseOrders, existingEntries] = await Promise.all([
+    tdb.all<{
+      id: string;
+      name: string;
+      category?: string;
+      total_stock?: number;
+      location?: string;
+      image_url?: string;
+      sku?: string;
+      created_at?: string;
+    }>(
+      "SELECT id, name, category, total_stock, location, image_url, created_at FROM components WHERE tenant_id = ? ORDER BY created_at ASC, id ASC",
+      [tenantId],
+    ),
+    tdb.all<{
+      id: string;
+      po_number?: string;
+      supplier_name?: string;
+      component_id?: string;
+      component_name?: string;
+      component_category?: string;
+      quantity?: number;
+      purchased_by?: string;
+      purchased_by_name?: string;
+      purchased_at?: string;
+      created_at?: string;
+    }>(
+      "SELECT id, po_number, supplier_name, component_id, component_name, component_category, quantity, purchased_by, purchased_by_name, purchased_at, created_at FROM purchase_orders WHERE tenant_id = ? ORDER BY COALESCE(purchased_at, created_at) ASC, id ASC",
+      [tenantId],
+    ),
+    tdb.all<{ id: string }>(
+      "SELECT id FROM stock_entries WHERE tenant_id = ?",
+      [tenantId],
+    ),
+  ]);
+
+  const existingIds = new Set(existingEntries.map((r) => r.id));
+  const compMap = new Map(components.map((c) => [c.id, c]));
+  const posByComp = new Map<string, typeof purchaseOrders>();
+  for (const po of purchaseOrders) {
+    const cid = String(po.component_id || "").trim();
+    if (!cid) continue;
+    const list = posByComp.get(cid) || [];
+    list.push(po);
+    posByComp.set(cid, list);
+  }
+
+  const stmts: Array<{ sql: string; params: unknown[] }> = [];
+  const insertSql = `INSERT INTO stock_entries (
+    id, tenant_id, entry_code, component_id, component_name, component_code, component_category, component_image_url,
+    entry_type, quantity_entered, previous_stock, updated_stock,
+    supplier_name, purchase_order_id, purchase_reference, invoice_number, purchase_date,
+    entered_by, entered_by_name, location, cabinet, shelf, remarks, created_at
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+
+  for (const comp of components) {
+    const compPos = posByComp.get(comp.id) || [];
+    const sumPoQty = compPos.reduce((acc, po) => acc + Math.max(0, Number(po.quantity ?? 0)), 0);
+    const totalStock = Math.max(0, Number(comp.total_stock ?? 0));
+    const initialQty = Math.max(0, totalStock - sumPoQty);
+    const locParts = splitLocationParts(String(comp.location || ""));
+    const compCode = String(comp.sku || `COMP-${comp.id.slice(0, 4).toUpperCase()}`);
+
+    if (initialQty > 0) {
+      const initId = `se_init_${comp.id}`;
+      const initCode = `SE-${comp.id.slice(0, 8).toUpperCase()}`;
+      if (!existingIds.has(initId)) {
+        existingIds.add(initId);
+        stmts.push({
+          sql: insertSql,
+          params: [
+            initId,
+            tenantId,
+            initCode,
+            comp.id,
+            comp.name,
+            compCode,
+            String(comp.category || "General"),
+            String(comp.image_url || ""),
+            "manual",
+            initialQty,
+            0,
+            initialQty,
+            "",
+            "",
+            "",
+            "",
+            "",
+            "legacy",
+            "Legacy / Initial Inventory",
+            locParts.location,
+            locParts.cabinet,
+            locParts.shelf,
+            "Legacy initial inventory record (original entry user/details unavailable)",
+            String(comp.created_at || new Date().toISOString()),
+          ],
+        });
+      }
+    }
+
+    let runningStock = initialQty;
+    for (const po of compPos) {
+      const qty = Math.max(0, Number(po.quantity ?? 0));
+      if (qty <= 0) continue;
+      const prev = runningStock;
+      const next = prev + qty;
+      runningStock = next;
+      const poEntryId = `se_po_${po.id}`;
+      const poEntryCode = `SE-${po.id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8).toUpperCase()}`;
+      const txDate = String(po.purchased_at || po.created_at || comp.created_at || new Date().toISOString());
+      if (!existingIds.has(poEntryId)) {
+        existingIds.add(poEntryId);
+        stmts.push({
+          sql: insertSql,
+          params: [
+            poEntryId,
+            tenantId,
+            poEntryCode,
+            comp.id,
+            String(po.component_name || comp.name),
+            compCode,
+            String(po.component_category || comp.category || "General"),
+            String(comp.image_url || ""),
+            "purchase",
+            qty,
+            prev,
+            next,
+            String(po.supplier_name || "Unavailable (Legacy)"),
+            po.id,
+            String(po.po_number || po.id),
+            String(po.po_number || ""),
+            txDate,
+            String(po.purchased_by || "legacy"),
+            String(po.purchased_by_name || "Unavailable (Legacy)"),
+            locParts.location,
+            locParts.cabinet,
+            locParts.shelf,
+            "Historical stock purchase",
+            txDate,
+          ],
+        });
+      }
+    }
+  }
+
+  // Also include any purchase_orders whose component_id is no longer in components
+  for (const po of purchaseOrders) {
+    const cid = String(po.component_id || "").trim();
+    if (!cid || compMap.has(cid)) continue;
+    const qty = Math.max(0, Number(po.quantity ?? 0));
+    if (qty <= 0) continue;
+    const poEntryId = `se_po_${po.id}`;
+    const poEntryCode = `SE-${po.id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8).toUpperCase()}`;
+    const txDate = String(po.purchased_at || po.created_at || new Date().toISOString());
+    if (!existingIds.has(poEntryId)) {
+      existingIds.add(poEntryId);
+      stmts.push({
+        sql: insertSql,
+        params: [
+          poEntryId,
+          tenantId,
+          poEntryCode,
+          cid,
+          String(po.component_name || "Deleted Component"),
+          `COMP-${cid.slice(0, 4).toUpperCase()}`,
+          String(po.component_category || "General"),
+          "",
+          "purchase",
+          qty,
+          0,
+          qty,
+          String(po.supplier_name || "Unavailable (Legacy)"),
+          po.id,
+          String(po.po_number || po.id),
+          String(po.po_number || ""),
+          txDate,
+          String(po.purchased_by || "legacy"),
+          String(po.purchased_by_name || "Unavailable (Legacy)"),
+          "",
+          "",
+          "",
+          "Historical stock purchase (component record removed)",
+          txDate,
+        ],
+      });
+    }
+  }
+
+  if (stmts.length > 0) {
+    await tdb.batch(stmts);
+  }
+  backfilledTenants.add(tenantId);
+}
+
 export async function handleStockEntriesRoute(params: {
   path: string;
   method: string;
@@ -146,6 +350,7 @@ export async function handleStockEntriesRoute(params: {
     throw new HttpError(403, "Faculty or admin privileges required.");
   }
   await ensureStockEntriesTable(db);
+  await backfillHistoricalStockEntries(tdb, db, tenantId);
 
   const json = (data: unknown, status = 200) =>
     new Response(JSON.stringify(data), {

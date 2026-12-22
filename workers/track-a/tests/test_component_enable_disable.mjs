@@ -169,13 +169,26 @@ const stuReq = await callWorker("POST", "/api/requests/submit", stuToken, {
 assert.equal(stuReq.status, 400);
 assert.match(stuReq.json.detail || stuReq.json.error || "", /disabled/i);
 
-// 7. Faculty still sees disabled component in list
+// 7. Faculty still sees disabled component in list and can filter by status
 const facList = await callWorker("GET", "/api/components", facToken);
 assert.equal(facList.status, 200);
 const facItem = facList.json.items.find((c) => c.id === compId);
 assert.ok(facItem);
 assert.equal(facItem.is_active, false);
 assert.equal(facItem.total_stock, 10);
+
+const facDisabledOnly = await callWorker("GET", "/api/components?status=disabled&page=1&limit=10", facToken);
+assert.equal(facDisabledOnly.status, 200);
+assert.equal(facDisabledOnly.json.items.some((c) => c.id === compId), true);
+
+const facEnabledOnly = await callWorker("GET", "/api/components?status=enabled&page=1&limit=10", facToken);
+assert.equal(facEnabledOnly.status, 200);
+assert.equal(facEnabledOnly.json.items.some((c) => c.id === compId), false);
+
+// Student cannot bypass disabled filter with ?status=disabled
+const stuBypass = await callWorker("GET", "/api/components?status=disabled", stuToken);
+assert.equal(stuBypass.status, 200);
+assert.equal(stuBypass.json.items.some((c) => c.id === compId), false);
 
 // 8. Faculty re-enables component
 const enabled = await callWorker("PATCH", `/api/components/${compId}/status`, facToken, { is_active: true });

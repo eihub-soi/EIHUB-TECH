@@ -116,6 +116,29 @@ const admToken = makeJwt("uid_adm", "adm@kgkite.ac.in");
 const facToken = makeJwt("uid_fac", "fac@kgkite.ac.in");
 const stuToken = makeJwt("uid_stu", "stu@kgkite.ac.in");
 
+// 0. Seed pre-existing legacy component + purchase order BEFORE any stock_entries exist
+db.prepare(
+  "INSERT INTO components (id, tenant_id, name, category, total_stock, available_stock, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+).run("legacy_comp_1", "tenant_kgisl_eihub", "Legacy Uno R3", "Microcontrollers", 25, 25, "Lab A, Shelf 1", "2026-07-22T10:00:00Z", "2026-07-22T10:00:00Z");
+
+db.prepare(
+  "INSERT INTO purchase_orders (id, tenant_id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, purchased_by, purchased_by_name, status, purchased_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?)",
+).run("legacy_po_1", "tenant_kgisl_eihub", "EH-INV-LEGACY-01", "ElectroHub", "legacy_comp_1", "Legacy Uno R3", "Microcontrollers", 10, 500, 5000, "prof_adm", "Admin One", "2026-11-07T10:00:00Z", "2026-11-07T10:00:00Z");
+
+const legacyList = await callWorker("GET", "/api/stock-entries?limit=20", admToken);
+assert.equal(legacyList.status, 200, JSON.stringify(legacyList.json));
+assert.equal(legacyList.json.total, 2);
+const legacyPoEntry = legacyList.json.items.find((e) => e.purchase_reference === "EH-INV-LEGACY-01");
+const legacyInitEntry = legacyList.json.items.find((e) => e.entry_type === "manual");
+assert.ok(legacyPoEntry);
+assert.equal(legacyPoEntry.previous_stock, 15);
+assert.equal(legacyPoEntry.quantity_entered, 10);
+assert.equal(legacyPoEntry.updated_stock, 25);
+assert.ok(legacyInitEntry);
+assert.equal(legacyInitEntry.previous_stock, 0);
+assert.equal(legacyInitEntry.quantity_entered, 15);
+assert.equal(legacyInitEntry.updated_stock, 15);
+
 // 1. Add a new component manually with initial stock 10
 const created = await callWorker("POST", "/api/components", facToken, {
   name: "STM32 Nucleo",
@@ -163,11 +186,11 @@ assert.equal(stuRes.status, 403);
 // 6. Verify Faculty & Admin see all 4 separate entries
 const facList = await callWorker("GET", "/api/stock-entries?limit=20", facToken);
 assert.equal(facList.status, 200);
-assert.equal(facList.json.total, 4);
+assert.equal(facList.json.total, 6);
 
 const admList = await callWorker("GET", "/api/stock-entries?limit=20", admToken);
 assert.equal(admList.status, 200);
-assert.equal(admList.json.total, 4);
+assert.equal(admList.json.total, 6);
 
 const items = admList.json.items;
 const importEntry = items.find((e) => e.entry_type === "import");
@@ -187,9 +210,9 @@ assert.equal(purchaseEntry.quantity_entered, 8);
 assert.equal(purchaseEntry.previous_stock, 15);
 assert.equal(purchaseEntry.updated_stock, 23);
 
-assert.equal(manualEntries.length, 2);
+assert.equal(manualEntries.length, 3);
 const restockEntry = manualEntries.find((e) => e.quantity_entered === 5);
-const initEntry = manualEntries.find((e) => e.quantity_entered === 10);
+const initEntry = manualEntries.find((e) => e.quantity_entered === 10 && e.component_id === compId);
 assert.ok(restockEntry);
 assert.equal(restockEntry.previous_stock, 10);
 assert.equal(restockEntry.updated_stock, 15);
@@ -203,10 +226,10 @@ assert.equal(single.status, 200);
 assert.equal(single.json.id, purchaseEntry.id);
 assert.equal(single.json.purchase_reference, "PO-2026-9901");
 
-// 8. Filter by entry_type=purchase
+// 8. Filter by entry_type=purchase (1 new + 1 legacy = 2)
 const filtered = await callWorker("GET", "/api/stock-entries?entry_type=purchase", admToken);
 assert.equal(filtered.status, 200);
-assert.equal(filtered.json.total, 1);
-assert.equal(filtered.json.items[0].id, purchaseEntry.id);
+assert.equal(filtered.json.total, 2);
+assert.ok(filtered.json.items.some((e) => e.id === purchaseEntry.id));
 
 console.log("PASS: all stock entry history flows and single-entry details verified");
