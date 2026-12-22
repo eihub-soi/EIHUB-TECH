@@ -1,4 +1,4 @@
-import { HttpError, type TenantContext, type TenantScopedDB } from "./tenant.ts";
+import { HttpError, AppDB } from "./db.ts";
 
 export interface AuthenticatedUser {
   id: string;
@@ -6,8 +6,6 @@ export interface AuthenticatedUser {
   email: string;
   full_name: string;
   role: "student" | "faculty" | "admin";
-  is_platform_admin: boolean;
-  tenant_id: string;
 }
 
 export interface AuthEnv {
@@ -137,9 +135,7 @@ async function isTokenRevoked(uid: string, iat: number, rawToken: string, env: A
 
 export async function authenticateRequest(
   request: Request,
-  tenantCtx: TenantContext,
-  tdb: TenantScopedDB,
-  db: D1Database,
+  appDb: AppDB,
   env: AuthEnv,
   options?: { allowUnprovisionedSync?: boolean },
 ): Promise<AuthenticatedUser> {
@@ -244,24 +240,24 @@ export async function authenticateRequest(
 
   const matchedById = new Map<string, ProfileAuthRow>();
 
-  const fbRows = await tdb.all<ProfileAuthRow>(
-    "SELECT id, firebase_uid, email, full_name, role, is_active, batch_id FROM profiles WHERE firebase_uid = ? AND tenant_id = ?",
-    [uid, tenantCtx.tenantId],
+  const fbRows = await appDb.all<ProfileAuthRow>(
+    "SELECT id, firebase_uid, email, full_name, role, is_active, batch_id FROM profiles WHERE firebase_uid = ?",
+    [uid],
   );
   for (const row of fbRows) matchedById.set(row.id, row);
 
-  const idRows = await tdb.all<ProfileAuthRow>(
-    "SELECT id, firebase_uid, email, full_name, role, is_active, batch_id FROM profiles WHERE id = ? AND tenant_id = ?",
-    [uid, tenantCtx.tenantId],
+  const idRows = await appDb.all<ProfileAuthRow>(
+    "SELECT id, firebase_uid, email, full_name, role, is_active, batch_id FROM profiles WHERE id = ?",
+    [uid],
   );
   for (const row of idRows) matchedById.set(row.id, row);
 
   const normalizedEmail = (payload.email || "").trim().toLowerCase();
   const emailVerified = payload.email_verified === true;
   if (emailVerified && normalizedEmail) {
-    const emailRows = await tdb.all<ProfileAuthRow>(
-      "SELECT id, firebase_uid, email, full_name, role, is_active, batch_id FROM profiles WHERE LOWER(TRIM(email)) = ? AND tenant_id = ?",
-      [normalizedEmail, tenantCtx.tenantId],
+    const emailRows = await appDb.all<ProfileAuthRow>(
+      "SELECT id, firebase_uid, email, full_name, role, is_active, batch_id FROM profiles WHERE LOWER(TRIM(email)) = ?",
+      [normalizedEmail],
     );
     for (const row of emailRows) matchedById.set(row.id, row);
   }
@@ -272,29 +268,7 @@ export async function authenticateRequest(
 
   const profile = matchedById.size === 1 ? matchedById.values().next().value ?? null : null;
 
-  const pa =
-    emailVerified && normalizedEmail
-      ? await db
-          .prepare("SELECT id FROM platform_admins WHERE (firebase_uid = ? OR LOWER(TRIM(email)) = ?) AND is_active = 1 LIMIT 1")
-          .bind(uid, normalizedEmail)
-          .first<{ id: string }>()
-      : await db
-          .prepare("SELECT id FROM platform_admins WHERE firebase_uid = ? AND is_active = 1 LIMIT 1")
-          .bind(uid)
-          .first<{ id: string }>();
-
   if (!profile) {
-    if (pa) {
-      return {
-        id: pa.id,
-        firebase_uid: uid,
-        email: payload.email || "platform@eihub.local",
-        full_name: "Platform Admin",
-        role: "admin",
-        is_platform_admin: true,
-        tenant_id: tenantCtx.tenantId,
-      };
-    }
     if (options?.allowUnprovisionedSync) {
       return {
         id: uid,
@@ -302,20 +276,18 @@ export async function authenticateRequest(
         email: payload.email || "",
         full_name: "",
         role: "student",
-        is_platform_admin: false,
-        tenant_id: tenantCtx.tenantId,
       };
     }
-    throw new HttpError(403, "User profile not found in this tenant.");
+    throw new HttpError(403, "User profile not found.");
   }
   if (profile.is_active !== 1) {
     throw new HttpError(403, "User account is inactive.");
   }
   if (profile.role === "student" && profile.batch_id) {
-    const batchRow = await tdb
+    const batchRow = await appDb
       .first<{ is_active: number }>(
-        "SELECT is_active FROM batches WHERE id = ? AND tenant_id = ? LIMIT 1",
-        [profile.batch_id, tenantCtx.tenantId],
+        "SELECT is_active FROM batches WHERE id = ? LIMIT 1",
+        [profile.batch_id],
       )
       .catch(() => null);
     if (batchRow && Number(batchRow.is_active) !== 1) {
@@ -345,7 +317,5 @@ export async function authenticateRequest(
     email: profile.email,
     full_name: profile.full_name,
     role,
-    is_platform_admin: Boolean(pa),
-    tenant_id: tenantCtx.tenantId,
   };
 }

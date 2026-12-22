@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
-import { useTenant } from "../../contexts/TenantContext";
 import { mockEngine } from "../../services/mockEngine";
 import { Avatar } from "./Avatar";
 import { useCurrentTime } from "../../hooks/useCurrentTime";
@@ -29,7 +28,6 @@ interface NavbarProps {
 
 export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar }) => {
   const { user, role, logout } = useAuth();
-  const { tenant } = useTenant();
   const navigate = useNavigate();
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
@@ -61,10 +59,9 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
   const unreadCount = notifications.filter((n) => !n.is_read).length;
   const currentTime = useCurrentTime();
 
-  const rawBrand = tenant?.brand_name || "EI HUB";
-  const brandName = rawBrand.replace(/\bEI HUB TECH\b/gi, "EI HUB");
+  const brandName = "EI HUB";
   const institutionName = "KGISL Institute of Technology";
-  const logoSrc = tenant?.logo_url || "/logo.png";
+  const logoSrc = "/logo.png";
 
   return (
     <header className="sticky top-0 z-40 w-full bg-white/95 backdrop-blur-sm border-b border-[#111827]/8 px-4 lg:px-6 py-2.5">

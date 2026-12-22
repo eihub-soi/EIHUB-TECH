@@ -17,17 +17,14 @@ for (const mig of [
   "../migrations/0006_departments_and_academic_years.sql",
   "../migrations/0007_schema_parity_and_indexes.sql",
   "../migrations/0009_batch_management.sql",
+  "../migrations/0010_email_logs_template_index.sql",
+  "../migrations/0011_components_is_active.sql",
+  "../migrations/0012_stock_entries_history.sql",
+  "../migrations/0013_stock_entries_grouping.sql",
+  "../migrations/0014_single_institution_cleanup.sql",
 ]) {
   db.exec(fs.readFileSync(new URL(mig, import.meta.url), "utf8"));
 }
-
-const now = "2026-12-21T10:00:00Z";
-db.prepare("INSERT INTO tenants (id, slug, name, status, created_at, updated_at) VALUES (?, ?, ?, 'active', ?, ?)").run(
-  "tenant_a", "ta", "Tenant A", now, now,
-);
-db.prepare("INSERT INTO tenant_domains (id, tenant_id, hostname, is_primary, verification_token, verified_at, created_at) VALUES (?, ?, ?, 1, 'tok', ?, ?)").run(
-  "dom_a", "tenant_a", HOST, now, now,
-);
 
 const d1 = {
   prepare(sql) {
@@ -58,7 +55,7 @@ function makeEnv(overrides = {}) {
     DISABLE_EMAIL_SENDING: "false",
     ALLOWED_ORIGINS: ALLOWED_ORIGIN,
     EDGE_REQUIRE_SIGNATURE: "true",
-    EDGE_TENANT_SIGNING_KEY: SIGNING_KEY,
+    EDGE_SIGNING_KEY: SIGNING_KEY,
     DB: d1,
     ...overrides,
   };
@@ -78,10 +75,10 @@ async function callOtpApi(path, body, envObj) {
       headers: {
         host: HOST,
         origin: ALLOWED_ORIGIN,
-        "x-tenant-host": HOST,
-        "x-tenant-host-ts": ts,
-        "x-tenant-host-nonce": nonce,
-        "x-tenant-host-sig": sig,
+        "x-edge-host": HOST,
+        "x-edge-timestamp": ts,
+        "x-edge-nonce": nonce,
+        "x-edge-signature": sig,
         "content-type": "application/json",
       },
       body: JSON.stringify(body),

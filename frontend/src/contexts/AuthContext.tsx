@@ -17,7 +17,6 @@ import {
 } from "firebase/auth";
 import { apiRequest } from "../utils/api";
 import { validateEmail } from "../utils/emailValidation";
-import { useTenant } from "./TenantContext";
 import { toast } from "sonner";
 
 interface AuthContextType {
@@ -41,7 +40,6 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
-  const { tenant } = useTenant();
   const demoProfiles = mockEngine.getProfiles();
 
   const clearAuthStorage = () => {
@@ -68,10 +66,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       if (savedProfileStr) {
         try {
           const parsed = JSON.parse(savedProfileStr);
-          if (parsed && parsed.tenant_id && parsed.tenant_id !== tenant.tenant_id) {
-            clearAuthStorage();
-            return null;
-          }
           return parsed;
         } catch (e) {
           // ignore
@@ -782,7 +776,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         .catch((err) => console.error("D1 sync on user change failed:", err));
       if (isAdminRole(user.role)) {
         void prefetchAdminProfiles({
-          tenantId: (user as any).tenant_id || "default",
           userId: user.id,
           role: user.role,
         });

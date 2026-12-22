@@ -8,7 +8,6 @@ import {
   Boxes,
   ClipboardList,
   FileText,
-  Globe,
   History,
   LayoutDashboard,
   LogOut,
@@ -16,7 +15,6 @@ import {
   PackageCheck,
   RotateCcw,
   Settings,
-  ShieldCheck,
   ShoppingBag,
   User,
   Users,
@@ -138,7 +136,6 @@ const NAV_BY_ROLE: Record<"student" | "faculty" | "admin", NavGroup[]> = {
       heading: "SYSTEM CONFIGURATION",
       items: [
         { to: "/admin/settings", label: "System Settings", icon: Settings },
-        { to: "/admin/website", label: "Website & Branding", icon: Globe },
       ],
     },
     {
@@ -266,32 +263,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
               </div>
             </div>
           ))}
-
-          {activeRole === "admin" && user?.is_platform_admin && (
-            <div className="pt-3 border-t border-[#111827]/8">
-              <p className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#6B7280]">
-                PLATFORM
-              </p>
-              <NavLink
-                to="/platform/dashboard"
-                className={({ isActive }) => getNavLinkClass(isActive)}
-              >
-                {({ isActive }) => (
-                  <span className="flex items-center gap-2.5 min-w-0">
-                    <ShieldCheck
-                      className={`w-4 h-4 shrink-0 transition-colors duration-150 ${
-                        isActive
-                          ? "text-[#1D4ED8]"
-                          : "text-[#6B7280] group-hover:text-[#111827]"
-                      }`}
-                      aria-hidden="true"
-                    />
-                    <span className="leading-snug">Super Admin</span>
-                  </span>
-                )}
-              </NavLink>
-            </div>
-          )}
         </nav>
       </div>
 

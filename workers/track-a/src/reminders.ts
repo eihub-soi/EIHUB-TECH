@@ -5,7 +5,7 @@ import {
   notifyUsers,
   type NotificationEnv,
 } from "./notifications.ts";
-import { TenantScopedDB } from "./tenant.ts";
+import { AppDB } from "./db.ts";
 
 export const REMINDER_SUBJECT = "Reminder: Return Your Components to EI HUB";
 
@@ -208,7 +208,6 @@ export async function processComponentReturnReminders(
     .prepare(
       `SELECT
         r.id,
-        r.tenant_id,
         r.request_code,
         r.student_id,
         r.component_id,
@@ -221,14 +220,13 @@ export async function processComponentReturnReminders(
         p.is_active AS student_active,
         c.name AS single_component_name
       FROM requests r
-      JOIN profiles p ON p.id = r.student_id AND p.tenant_id = r.tenant_id
-      LEFT JOIN components c ON c.id = r.component_id AND c.tenant_id = r.tenant_id
+      JOIN profiles p ON p.id = r.student_id
+      LEFT JOIN components c ON c.id = r.component_id
       WHERE LOWER(r.status) IN ('approved', 'overdue', 'partially-returned', 'return-rejected')
         AND r.returned_at IS NULL`,
     )
     .all<{
       id: string;
-      tenant_id: string;
       request_code: string | null;
       student_id: string;
       component_id: string;
@@ -268,7 +266,7 @@ export async function processComponentReturnReminders(
           ri.status,
           c.name AS component_name
         FROM request_items ri
-        LEFT JOIN components c ON c.id = ri.component_id AND c.tenant_id = ri.tenant_id
+        LEFT JOIN components c ON c.id = ri.component_id
         WHERE ri.request_id IN (${placeholders})`,
       )
       .bind(...chunk)
@@ -350,14 +348,14 @@ export async function processComponentReturnReminders(
     const requestCode = String(row.request_code || row.id);
     const claimId = `claim_${reminderKey}`;
     const claimTs = now.toISOString();
-    const tdb = new TenantScopedDB(row.tenant_id, db);
+    const appDb = new AppDB(db);
 
     // Atomic D1 claim lock prevents duplicate emails during concurrent cron executions
     let claimed = 0;
     try {
-      claimed = await tdb.run(
-        "INSERT INTO email_logs (id, tenant_id, recipient_email, subject, template_type, status, created_at) VALUES (?, ?, ?, ?, ?, 'sending', ?)",
-        [claimId, row.tenant_id, studentEmail, REMINDER_SUBJECT, reminderKey, claimTs],
+      claimed = await appDb.run(
+        "INSERT INTO email_logs (id, recipient_email, subject, template_type, status, created_at) VALUES (?, ?, ?, ?, 'sending', ?)",
+        [claimId, studentEmail, REMINDER_SUBJECT, reminderKey, claimTs],
       );
     } catch {
       // Primary-key collision means another runner already claimed or completed this key
@@ -365,9 +363,9 @@ export async function processComponentReturnReminders(
     }
     if (claimed === 0) {
       // Allow atomic retry only if the previous attempt ended in a failed_* status
-      claimed = await tdb.run(
-        "UPDATE email_logs SET status = 'sending', created_at = ? WHERE id = ? AND tenant_id = ? AND status LIKE 'failed_%'",
-        [claimTs, claimId, row.tenant_id],
+      claimed = await appDb.run(
+        "UPDATE email_logs SET status = 'sending', created_at = ? WHERE id = ? AND status LIKE 'failed_%'",
+        [claimTs, claimId],
       );
     }
     if (claimed === 0) {
@@ -385,16 +383,15 @@ export async function processComponentReturnReminders(
       items: outstandingItems,
     });
 
-    const studentPrefs = await getUserNotificationPrefs(env, row.tenant_id, row.student_id);
+    const studentPrefs = await getUserNotificationPrefs(env, row.student_id);
     if (!studentPrefs.emailUpdates) {
-      await tdb.run(
-        "UPDATE email_logs SET status = 'skipped_pref' WHERE id = ? AND tenant_id = ? AND status = 'sending'",
-        [claimId, row.tenant_id],
+      await appDb.run(
+        "UPDATE email_logs SET status = 'skipped_pref' WHERE id = ? AND status = 'sending'",
+        [claimId],
       );
     } else {
       const res = await sendTrackAEmail(
-        tdb,
-        db,
+        appDb,
         env,
         studentEmail,
         REMINDER_SUBJECT,
@@ -407,9 +404,9 @@ export async function processComponentReturnReminders(
         alreadySentKeys.add(reminderKey);
         summary.sent++;
       } else {
-        await tdb.run(
-          "UPDATE email_logs SET status = ? WHERE id = ? AND tenant_id = ? AND status = 'sending'",
-          [`failed_${res.status}`, claimId, row.tenant_id],
+        await appDb.run(
+          "UPDATE email_logs SET status = ? WHERE id = ? AND status = 'sending'",
+          [`failed_${res.status}`, claimId],
         );
         summary.failed++;
       }
@@ -434,9 +431,8 @@ export async function processComponentReturnReminders(
         : `Reminder: Your ${primaryItemName} (${requestCode}) is due for return on ${returnDate}.`;
 
     await notifyUsers({
-      tdb,
+      appDb,
       env,
-      tenantId: row.tenant_id,
       recipients: [{ userId: row.student_id, link: `/student/returns?requestId=${encodeURIComponent(row.id)}` }],
       title: studentNotifTitle,
       message: studentNotifMsg,
@@ -450,15 +446,14 @@ export async function processComponentReturnReminders(
     });
 
     if (isOverdue) {
-      const stuProf = await tdb
+      const stuProf = await appDb
         .getById<{ department?: string | null }>("profiles", row.student_id)
         .catch(() => null);
-      const staffRecs = await getStaffRecipientsForDepartment(tdb, row.tenant_id, stuProf?.department);
+      const staffRecs = await getStaffRecipientsForDepartment(appDb, stuProf?.department);
       if (staffRecs.length > 0) {
         await notifyUsers({
-          tdb,
+          appDb,
           env,
-          tenantId: row.tenant_id,
           recipients: staffRecs.map((s) => ({
             userId: s.id,
             link: s.role === "admin" ? "/admin/outstanding" : "/faculty/outstanding",

@@ -3,7 +3,6 @@ import { apiRequest } from "../utils/api";
 import { normalizeListResponse } from "../utils/apiResponse";
 
 export interface AdminProfilesScope {
-  tenantId: string;
   userId: string;
   role?: string;
 }
@@ -19,15 +18,14 @@ const cacheStore = new Map<string, CacheEntry>();
 const inFlightStore = new Map<string, Promise<Profile[]>>();
 let globalVersion = 0;
 
-function makeCacheKey(scope: Pick<AdminProfilesScope, "tenantId" | "userId">): string {
-  const tid = (scope.tenantId || "").trim() || "default";
+function makeCacheKey(scope: Pick<AdminProfilesScope, "userId">): string {
   const uid = (scope.userId || "").trim();
-  return `${tid}::${uid}`;
+  return `eihub::${uid}`;
 }
 
 export function isAdminRole(role?: string | null): boolean {
   const norm = (role || "").trim().toLowerCase();
-  return norm === "admin" || norm === "super_admin";
+  return norm === "admin";
 }
 
 export function clearAdminProfilesCache(): void {
@@ -36,7 +34,7 @@ export function clearAdminProfilesCache(): void {
   inFlightStore.clear();
 }
 
-export function invalidateAdminProfilesCache(scope?: Pick<AdminProfilesScope, "tenantId" | "userId">): void {
+export function invalidateAdminProfilesCache(scope?: Pick<AdminProfilesScope, "userId">): void {
   globalVersion += 1;
   if (scope?.userId) {
     const key = makeCacheKey(scope);
@@ -49,7 +47,7 @@ export function invalidateAdminProfilesCache(scope?: Pick<AdminProfilesScope, "t
 }
 
 export function getCachedAdminProfiles(
-  scope: Pick<AdminProfilesScope, "tenantId" | "userId">,
+  scope: Pick<AdminProfilesScope, "userId">,
 ): { items: Profile[]; isFresh: boolean; fetchedAt: number } | null {
   if (!scope.userId) return null;
   const entry = cacheStore.get(makeCacheKey(scope));
@@ -121,7 +119,7 @@ export function normalizeAdminProfile(raw: Profile | Record<string, unknown>): P
 }
 
 export function getCachedAdminProfileById(
-  scope: Pick<AdminProfilesScope, "tenantId" | "userId">,
+  scope: Pick<AdminProfilesScope, "userId">,
   profileId: string,
 ): Profile | null {
   const cached = getCachedAdminProfiles(scope);
@@ -130,7 +128,7 @@ export function getCachedAdminProfileById(
 }
 
 export function setCachedAdminProfiles(
-  scope: Pick<AdminProfilesScope, "tenantId" | "userId">,
+  scope: Pick<AdminProfilesScope, "userId">,
   items: Profile[],
 ): void {
   if (!scope.userId) return;
@@ -143,7 +141,7 @@ export function setCachedAdminProfiles(
 }
 
 export function upsertCachedAdminProfile(
-  scope: Pick<AdminProfilesScope, "tenantId" | "userId">,
+  scope: Pick<AdminProfilesScope, "userId">,
   profile: Profile,
 ): Profile[] | null {
   if (!scope.userId) return null;
@@ -159,7 +157,7 @@ export function upsertCachedAdminProfile(
 }
 
 export function removeCachedAdminProfile(
-  scope: Pick<AdminProfilesScope, "tenantId" | "userId">,
+  scope: Pick<AdminProfilesScope, "userId">,
   profileId: string,
 ): Profile[] | null {
   if (!scope.userId) return null;

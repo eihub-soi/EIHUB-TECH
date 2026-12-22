@@ -12,6 +12,10 @@ for (const mig of [
   "../migrations/0007_schema_parity_and_indexes.sql",
   "../migrations/0009_batch_management.sql",
   "../migrations/0010_email_logs_template_index.sql",
+  "../migrations/0011_components_is_active.sql",
+  "../migrations/0012_stock_entries_history.sql",
+  "../migrations/0013_stock_entries_grouping.sql",
+  "../migrations/0014_single_institution_cleanup.sql",
 ]) {
   db.exec(fs.readFileSync(new URL(mig, import.meta.url), "utf8"));
 }
@@ -19,31 +23,28 @@ for (const mig of [
 const nowIso = "2026-12-21T04:00:00Z"; // 09:30 IST on 2026-12-21
 const nowDate = new Date(nowIso);
 
-db.prepare("INSERT INTO tenants (id, slug, name, status, created_at, updated_at) VALUES (?, ?, ?, 'active', ?, ?)").run(
-  "t1", "eihub", "EI HUB", nowIso, nowIso,
+db.prepare("INSERT INTO profiles (id, firebase_uid, email, full_name, role, department, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, 'student', 'CSE', 1, ?, ?)").run(
+  "stu_1", "uid_1", "aarav@kgkite.ac.in", "Aarav Sharma", nowIso, nowIso,
 );
-db.prepare("INSERT INTO profiles (id, tenant_id, firebase_uid, email, full_name, role, department, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'student', 'CSE', 1, ?, ?)").run(
-  "stu_1", "t1", "uid_1", "aarav@kgkite.ac.in", "Aarav Sharma", nowIso, nowIso,
-);
-db.prepare("INSERT INTO profiles (id, tenant_id, firebase_uid, email, full_name, role, department, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'student', 'ECE', 1, ?, ?)").run(
-  "stu_2", "t1", "uid_2", "priya@kgkite.ac.in", "Priya Nair", nowIso, nowIso,
+db.prepare("INSERT INTO profiles (id, firebase_uid, email, full_name, role, department, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, 'student', 'ECE', 1, ?, ?)").run(
+  "stu_2", "uid_2", "priya@kgkite.ac.in", "Priya Nair", nowIso, nowIso,
 );
 
-db.prepare("INSERT INTO components (id, tenant_id, name, category, total_stock, available_stock, created_at, updated_at) VALUES (?, ?, ?, 'MCU', 20, 10, ?, ?)").run(
-  "c1", "t1", "Arduino Uno R3", nowIso, nowIso,
+db.prepare("INSERT INTO components (id, name, category, total_stock, available_stock, created_at, updated_at) VALUES (?, ?, 'MCU', 20, 10, ?, ?)").run(
+  "c1", "Arduino Uno R3", nowIso, nowIso,
 );
-db.prepare("INSERT INTO components (id, tenant_id, name, category, total_stock, available_stock, created_at, updated_at) VALUES (?, ?, ?, 'Sensors', 20, 10, ?, ?)").run(
-  "c2", "t1", "DHT22 Sensor", nowIso, nowIso,
+db.prepare("INSERT INTO components (id, name, category, total_stock, available_stock, created_at, updated_at) VALUES (?, ?, 'Sensors', 20, 10, ?, ?)").run(
+  "c2", "DHT22 Sensor", nowIso, nowIso,
 );
-db.prepare("INSERT INTO components (id, tenant_id, name, category, total_stock, available_stock, created_at, updated_at) VALUES (?, ?, ?, 'MCU', 20, 10, ?, ?)").run(
-  "c3", "t1", "ESP32 DevKit", nowIso, nowIso,
+db.prepare("INSERT INTO components (id, name, category, total_stock, available_stock, created_at, updated_at) VALUES (?, ?, 'MCU', 20, 10, ?, ?)").run(
+  "c3", "ESP32 DevKit", nowIso, nowIso,
 );
 
 const insertReq = db.prepare(
-  "INSERT INTO requests (id, tenant_id, request_code, verification_token, student_id, component_id, quantity, status, notes, returned_at, created_at) VALUES (?, 't1', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "INSERT INTO requests (id, request_code, verification_token, student_id, component_id, quantity, status, notes, returned_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
 );
 const insertItem = db.prepare(
-  "INSERT INTO request_items (id, tenant_id, request_id, component_id, requested_qty, approved_qty, returned_qty, status, created_at, updated_at) VALUES (?, 't1', ?, ?, ?, ?, ?, ?, ?, ?)",
+  "INSERT INTO request_items (id, request_id, component_id, requested_qty, approved_qty, returned_qty, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
 );
 
 // 1. Exactly 2 days before (To Date: 2026-12-23)
@@ -179,8 +180,8 @@ try {
   // ei-hub-soi `requests` table does NOT have `purpose`, `items_json`, `remarks`, `approved_by`, or `updated_at`.
   const prodDb = new DatabaseSync(":memory:");
   prodDb.exec(`
-    CREATE TABLE profiles (id VARCHAR(255) PRIMARY KEY, tenant_id VARCHAR(64) NOT NULL, firebase_uid VARCHAR(255), email VARCHAR(255), full_name VARCHAR(255), role VARCHAR(255), is_active INTEGER DEFAULT 1);
-    CREATE TABLE components (id VARCHAR(255) PRIMARY KEY, tenant_id VARCHAR(64) NOT NULL, name VARCHAR(255));
+    CREATE TABLE profiles (id VARCHAR(255) PRIMARY KEY, firebase_uid VARCHAR(255), email VARCHAR(255), full_name VARCHAR(255), role VARCHAR(255), is_active INTEGER DEFAULT 1);
+    CREATE TABLE components (id VARCHAR(255) PRIMARY KEY, name VARCHAR(255));
     CREATE TABLE requests (
       id VARCHAR(255) PRIMARY KEY,
       student_id VARCHAR(255),
@@ -197,16 +198,15 @@ try {
       return_reviewed_by VARCHAR(255),
       created_at VARCHAR(255),
       verification_token VARCHAR(255),
-      request_code VARCHAR(255),
-      tenant_id VARCHAR(64) NOT NULL DEFAULT 'tenant_kgisl_eihub'
+      request_code VARCHAR(255)
     );
-    CREATE TABLE request_items (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, request_id TEXT NOT NULL, component_id TEXT NOT NULL, requested_qty INTEGER NOT NULL, approved_qty INTEGER NOT NULL DEFAULT 0, returned_qty INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending');
-    CREATE TABLE email_logs (id VARCHAR(128) PRIMARY KEY, tenant_id VARCHAR(64) NOT NULL, recipient_email VARCHAR(255) NOT NULL, subject VARCHAR(512) NOT NULL, template_type VARCHAR(64) NOT NULL DEFAULT 'notification', status VARCHAR(32) NOT NULL DEFAULT 'sent', error_detail TEXT, created_at VARCHAR(255) NOT NULL);
+    CREATE TABLE request_items (id TEXT PRIMARY KEY, request_id TEXT NOT NULL, component_id TEXT NOT NULL, requested_qty INTEGER NOT NULL, approved_qty INTEGER NOT NULL DEFAULT 0, returned_qty INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'pending');
+    CREATE TABLE email_logs (id VARCHAR(128) PRIMARY KEY, recipient_email VARCHAR(255) NOT NULL, subject VARCHAR(512) NOT NULL, template_type VARCHAR(64) NOT NULL DEFAULT 'notification', status VARCHAR(32) NOT NULL DEFAULT 'sent', error_detail TEXT, created_at VARCHAR(255) NOT NULL);
   `);
-  prodDb.prepare("INSERT INTO profiles (id, tenant_id, email, full_name, role, is_active) VALUES ('stu_prod', 'tenant_kgisl_eihub', 'prodstudent@kgkite.ac.in', 'Prod Student', 'student', 1)").run();
-  prodDb.prepare("INSERT INTO components (id, tenant_id, name) VALUES ('comp_prod', 'tenant_kgisl_eihub', 'STM32 Nucleo')").run();
-  prodDb.prepare("INSERT INTO requests (id, tenant_id, request_code, student_id, component_id, quantity, status, notes, returned_at, created_at) VALUES ('req_prod_1', 'tenant_kgisl_eihub', 'REQ-PROD-1', 'stu_prod', 'comp_prod', 2, 'approved', 'IoT Lab\nTo Date: 2026-12-22', NULL, ?)").run(nowIso);
-  prodDb.prepare("INSERT INTO request_items (id, tenant_id, request_id, component_id, requested_qty, approved_qty, returned_qty, status) VALUES ('ri_prod_1', 'tenant_kgisl_eihub', 'req_prod_1', 'comp_prod', 2, 2, 0, 'approved')").run();
+  prodDb.prepare("INSERT INTO profiles (id, email, full_name, role, is_active) VALUES ('stu_prod', 'prodstudent@kgkite.ac.in', 'Prod Student', 'student', 1)").run();
+  prodDb.prepare("INSERT INTO components (id, name) VALUES ('comp_prod', 'STM32 Nucleo')").run();
+  prodDb.prepare("INSERT INTO requests (id, request_code, student_id, component_id, quantity, status, notes, returned_at, created_at) VALUES ('req_prod_1', 'REQ-PROD-1', 'stu_prod', 'comp_prod', 2, 'approved', 'IoT Lab\nTo Date: 2026-12-22', NULL, ?)").run(nowIso);
+  prodDb.prepare("INSERT INTO request_items (id, request_id, component_id, requested_qty, approved_qty, returned_qty, status) VALUES ('ri_prod_1', 'req_prod_1', 'comp_prod', 2, 2, 0, 'approved')").run();
 
   const prodD1 = {
     prepare(sql) {

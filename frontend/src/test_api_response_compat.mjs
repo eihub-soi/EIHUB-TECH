@@ -39,7 +39,7 @@ assert.deepEqual(
   ],
 );
 assert.deepEqual(
-  normalizeSystemOverviewResponse({ tenant: { tenantId: "t1" }, counts: { components: 18, requests: 1, profiles: 178 } }),
+  normalizeSystemOverviewResponse({ counts: { components: 18, requests: 1, profiles: 178 } }),
   [{ day: "Current", users: 178, requests: 1 }],
 );
 assert.equal(normalizeSystemOverviewResponse(null), null);

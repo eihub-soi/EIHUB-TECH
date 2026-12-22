@@ -1,4 +1,4 @@
-import { HttpError, TenantScopedDB } from "./tenant.ts";
+import { AppDB, HttpError } from "./db.ts";
 
 const stockEntriesTableEnsured = new WeakSet<object>();
 
@@ -9,7 +9,6 @@ export async function ensureStockEntriesTable(db: D1Database): Promise<void> {
       .prepare(
         `CREATE TABLE IF NOT EXISTS stock_entries (
           id TEXT PRIMARY KEY,
-          tenant_id TEXT NOT NULL,
           entry_code TEXT NOT NULL,
           component_id TEXT NOT NULL,
           component_name TEXT NOT NULL,
@@ -59,10 +58,10 @@ export async function ensureStockEntriesTable(db: D1Database): Promise<void> {
     }
 
     await db
-      .prepare("CREATE INDEX IF NOT EXISTS idx_stock_entries_tenant_created ON stock_entries (tenant_id, created_at DESC, id DESC)")
+      .prepare("CREATE INDEX IF NOT EXISTS idx_stock_entries_created ON stock_entries (created_at DESC, id DESC)")
       .run();
     await db
-      .prepare("CREATE INDEX IF NOT EXISTS idx_stock_entries_tenant_tx ON stock_entries (tenant_id, transaction_id, created_at DESC)")
+      .prepare("CREATE INDEX IF NOT EXISTS idx_stock_entries_tx ON stock_entries (transaction_id, created_at DESC)")
       .run();
     stockEntriesTableEnsured.add(db);
   } catch {
@@ -73,7 +72,6 @@ export async function ensureStockEntriesTable(db: D1Database): Promise<void> {
 export type StockEntryType = "manual" | "purchase" | "import";
 
 export interface StockEntryInput {
-  tenantId: string;
   transactionId?: string;
   componentId: string;
   componentName: string;
@@ -132,15 +130,14 @@ export function buildStockEntryInsertStmt(input: StockEntryInput): { sql: string
     entryCode,
     transactionId,
     sql: `INSERT INTO stock_entries (
-      id, tenant_id, entry_code, component_id, component_name, component_code, component_category, component_image_url,
+      id, entry_code, component_id, component_name, component_code, component_category, component_image_url,
       entry_type, quantity_entered, previous_stock, updated_stock,
       supplier_name, purchase_order_id, purchase_reference, invoice_number, purchase_date,
       entered_by, entered_by_name, location, cabinet, shelf, remarks, created_at,
       transaction_id, entered_by_role, import_filename, unit_cost, total_cost, item_status
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     params: [
       id,
-      input.tenantId,
       entryCode,
       input.componentId,
       input.componentName,
@@ -173,18 +170,17 @@ export function buildStockEntryInsertStmt(input: StockEntryInput): { sql: string
   };
 }
 
-const backfilledTenants = new Set<string>();
+const backfilledDbs = new WeakSet<object>();
 
 export async function backfillHistoricalStockEntries(
-  tdb: TenantScopedDB,
+  appDb: AppDB,
   db: D1Database,
-  tenantId: string,
 ): Promise<void> {
-  if (backfilledTenants.has(tenantId)) return;
+  if (backfilledDbs.has(db)) return;
   await ensureStockEntriesTable(db);
 
   const [components, purchaseOrders, existingEntries] = await Promise.all([
-    tdb.all<{
+    appDb.all<{
       id: string;
       name: string;
       category?: string;
@@ -194,10 +190,9 @@ export async function backfillHistoricalStockEntries(
       sku?: string;
       created_at?: string;
     }>(
-      "SELECT id, name, category, total_stock, location, image_url, created_at FROM components WHERE tenant_id = ? ORDER BY created_at ASC, id ASC",
-      [tenantId],
+      "SELECT id, name, category, total_stock, location, image_url, created_at FROM components ORDER BY created_at ASC, id ASC",
     ),
-    tdb.all<{
+    appDb.all<{
       id: string;
       po_number?: string;
       supplier_name?: string;
@@ -212,12 +207,10 @@ export async function backfillHistoricalStockEntries(
       purchased_at?: string;
       created_at?: string;
     }>(
-      "SELECT id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, purchased_by, purchased_by_name, purchased_at, created_at FROM purchase_orders WHERE tenant_id = ? ORDER BY COALESCE(purchased_at, created_at) ASC, id ASC",
-      [tenantId],
+      "SELECT id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, purchased_by, purchased_by_name, purchased_at, created_at FROM purchase_orders ORDER BY COALESCE(purchased_at, created_at) ASC, id ASC",
     ),
-    tdb.all<{ id: string; transaction_id?: string; entry_type?: string; purchase_reference?: string }>(
-      "SELECT id, transaction_id, entry_type, purchase_reference FROM stock_entries WHERE tenant_id = ?",
-      [tenantId],
+    appDb.all<{ id: string; transaction_id?: string; entry_type?: string; purchase_reference?: string }>(
+      "SELECT id, transaction_id, entry_type, purchase_reference FROM stock_entries",
     ),
   ]);
 
@@ -230,13 +223,13 @@ export async function backfillHistoricalStockEntries(
           ? `po:${r.purchase_reference}`
           : `${r.entry_type || "manual"}:${r.id}`;
       fixTxStmts.push({
-        sql: "UPDATE stock_entries SET transaction_id = ? WHERE id = ? AND tenant_id = ?",
-        params: [txId, r.id, tenantId],
+        sql: "UPDATE stock_entries SET transaction_id = ? WHERE id = ?",
+        params: [txId, r.id],
       });
     }
   }
   if (fixTxStmts.length > 0) {
-    await tdb.batch(fixTxStmts);
+    await appDb.batch(fixTxStmts);
   }
 
   const compMap = new Map(components.map((c) => [c.id, c]));
@@ -251,12 +244,12 @@ export async function backfillHistoricalStockEntries(
 
   const stmts: Array<{ sql: string; params: unknown[] }> = [];
   const insertSql = `INSERT INTO stock_entries (
-    id, tenant_id, entry_code, component_id, component_name, component_code, component_category, component_image_url,
+    id, entry_code, component_id, component_name, component_code, component_category, component_image_url,
     entry_type, quantity_entered, previous_stock, updated_stock,
     supplier_name, purchase_order_id, purchase_reference, invoice_number, purchase_date,
     entered_by, entered_by_name, location, cabinet, shelf, remarks, created_at,
     transaction_id, entered_by_role, import_filename, unit_cost, total_cost, item_status
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
   for (const comp of components) {
     const compPos = posByComp.get(comp.id) || [];
@@ -275,7 +268,6 @@ export async function backfillHistoricalStockEntries(
           sql: insertSql,
           params: [
             initId,
-            tenantId,
             initCode,
             comp.id,
             comp.name,
@@ -326,7 +318,6 @@ export async function backfillHistoricalStockEntries(
           sql: insertSql,
           params: [
             poEntryId,
-            tenantId,
             poEntryCode,
             comp.id,
             String(po.component_name || comp.name),
@@ -376,7 +367,6 @@ export async function backfillHistoricalStockEntries(
         sql: insertSql,
         params: [
           poEntryId,
-          tenantId,
           poEntryCode,
           cid,
           String(po.component_name || "Deleted Component"),
@@ -411,14 +401,13 @@ export async function backfillHistoricalStockEntries(
   }
 
   if (stmts.length > 0) {
-    await tdb.batch(stmts);
+    await appDb.batch(stmts);
   }
-  backfilledTenants.add(tenantId);
+  backfilledDbs.add(db);
 }
 
 interface RawStockEntryRow {
   id: string;
-  tenant_id: string;
   entry_code: string;
   component_id: string;
   component_name: string;
@@ -516,13 +505,12 @@ export async function handleStockEntriesRoute(params: {
   path: string;
   method: string;
   url: URL;
-  tdb: TenantScopedDB;
+  appDb: AppDB;
   db: D1Database;
-  tenantId: string;
   isFacultyOrAdmin: boolean;
   cors: Record<string, string>;
 }): Promise<Response | null> {
-  const { path, method, url, tdb, db, tenantId, isFacultyOrAdmin, cors } = params;
+  const { path, method, url, appDb, db, isFacultyOrAdmin, cors } = params;
   if (path !== "/api/stock-entries" && !path.startsWith("/api/stock-entries/")) {
     return null;
   }
@@ -530,7 +518,7 @@ export async function handleStockEntriesRoute(params: {
     throw new HttpError(403, "Faculty or admin privileges required.");
   }
   await ensureStockEntriesTable(db);
-  await backfillHistoricalStockEntries(tdb, db, tenantId);
+  await backfillHistoricalStockEntries(appDb, db);
 
   const json = (data: unknown, status = 200) =>
     new Response(JSON.stringify(data), {
@@ -550,8 +538,8 @@ export async function handleStockEntriesRoute(params: {
     const limit = Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 100 ? rawLimit : 10;
     const offset = (page - 1) * limit;
 
-    const whereParts = ["tenant_id = ?"];
-    const sqlParams: unknown[] = [tenantId];
+    const whereParts: string[] = [];
+    const sqlParams: unknown[] = [];
 
     if (entryType && entryType !== "all") {
       whereParts.push("LOWER(entry_type) = ?");
@@ -569,9 +557,10 @@ export async function handleStockEntriesRoute(params: {
       whereParts.push("SUBSTR(created_at, 1, 10) <= ?");
       sqlParams.push(toDate);
     }
-    const whereSql = whereParts.join(" AND ");
-    const matchingRows = await tdb.all<RawStockEntryRow>(
-      `SELECT * FROM stock_entries WHERE ${whereSql} ORDER BY created_at DESC, id DESC`,
+
+    const whereClause = whereParts.length > 0 ? `WHERE ${whereParts.join(" AND ")}` : "";
+    const matchingRows = await appDb.all<RawStockEntryRow>(
+      `SELECT * FROM stock_entries ${whereClause} ORDER BY created_at DESC, id DESC`,
       sqlParams,
     );
 
@@ -616,11 +605,11 @@ export async function handleStockEntriesRoute(params: {
     }
 
     const ph = pageGroupIds.map(() => "?").join(", ");
-    const allRows = await tdb.all<RawStockEntryRow>(
+    const allRows = await appDb.all<RawStockEntryRow>(
       `SELECT * FROM stock_entries
-       WHERE tenant_id = ? AND transaction_id IN (${ph})
+       WHERE transaction_id IN (${ph})
        ORDER BY created_at ASC, id ASC`,
-      [tenantId, ...pageGroupIds],
+      pageGroupIds,
     );
 
     const rowsByGroup = new Map<string, RawStockEntryRow[]>();
@@ -658,14 +647,14 @@ export async function handleStockEntriesRoute(params: {
     }
     if (!targetId) throw new HttpError(400, "Stock entry ID is required.");
 
-    let rows = await tdb.all<RawStockEntryRow>(
-      "SELECT * FROM stock_entries WHERE tenant_id = ? AND transaction_id = ? ORDER BY created_at ASC, id ASC",
-      [tenantId, targetId],
+    let rows = await appDb.all<RawStockEntryRow>(
+      "SELECT * FROM stock_entries WHERE transaction_id = ? ORDER BY created_at ASC, id ASC",
+      [targetId],
     );
     if (rows.length === 0) {
-      rows = await tdb.all<RawStockEntryRow>(
-        "SELECT * FROM stock_entries WHERE tenant_id = ? AND id = ? ORDER BY created_at ASC, id ASC",
-        [tenantId, targetId],
+      rows = await appDb.all<RawStockEntryRow>(
+        "SELECT * FROM stock_entries WHERE id = ? ORDER BY created_at ASC, id ASC",
+        [targetId],
       );
     }
     if (rows.length === 0) throw new HttpError(404, "Stock entry not found.");

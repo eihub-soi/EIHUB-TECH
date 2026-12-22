@@ -101,7 +101,7 @@ const env = {
   DEV_JWKS_JSON: jwksJson,
   ALLOWED_ORIGINS: ALLOWED_ORIGIN,
   EDGE_REQUIRE_SIGNATURE: "true",
-  EDGE_TENANT_SIGNING_KEY: SIGNING_KEY,
+  EDGE_SIGNING_KEY: SIGNING_KEY,
   R2_ENABLED: "false",
   DISABLE_EMAIL_SENDING: "true",
   DB: d1,
@@ -115,10 +115,10 @@ async function callApi(method, pathAndQuery, { token, body } = {}) {
   const headers = new Headers({
     host: HOST,
     origin: ALLOWED_ORIGIN,
-    "x-tenant-host": HOST,
-    "x-tenant-host-ts": ts,
-    "x-tenant-host-nonce": nonce,
-    "x-tenant-host-sig": sig,
+    "x-edge-host": HOST,
+    "x-edge-timestamp": ts,
+    "x-edge-nonce": nonce,
+    "x-edge-signature": sig,
   });
   if (token) headers.set("authorization", `Bearer ${token}`);
   if (body !== undefined) headers.set("content-type", "application/json");

@@ -1,4 +1,4 @@
-import { HttpError } from "./tenant.ts";
+import { HttpError } from "./db.ts";
 
 export interface ServiceAccountCreds {
   client_email: string;

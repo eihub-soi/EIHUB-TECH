@@ -39,10 +39,10 @@ function signEdge(method, path, host = "testcase-ei.vercel.app") {
     .update(`${method.toUpperCase()}|${path}|${host}|${ts}|${nonce}`)
     .digest("hex");
   return {
-    "x-tenant-host": host,
-    "x-tenant-host-ts": ts,
-    "x-tenant-host-nonce": nonce,
-    "x-tenant-host-sig": sig,
+    "x-edge-host": host,
+    "x-edge-timestamp": ts,
+    "x-edge-nonce": nonce,
+    "x-edge-signature": sig,
   };
 }
 
@@ -72,22 +72,24 @@ for (const mig of [
   "../migrations/0007_schema_parity_and_indexes.sql",
   "../migrations/0009_batch_management.sql",
   "../migrations/0010_email_logs_template_index.sql",
+  "../migrations/0011_components_is_active.sql",
+  "../migrations/0012_stock_entries_history.sql",
+  "../migrations/0013_stock_entries_grouping.sql",
+  "../migrations/0014_single_institution_cleanup.sql",
 ]) {
   sqlite.exec(fs.readFileSync(new URL(mig, import.meta.url), "utf8"));
 }
 
 const nowIso = "2026-12-21T04:00:00Z";
 sqlite.exec(`
-  INSERT INTO tenants (id, slug, name, status, created_at, updated_at) VALUES ('t1', 'kgisl', 'KGISL', 'active', '${nowIso}', '${nowIso}');
-  INSERT INTO tenant_domains (id, tenant_id, hostname, is_primary, verification_token, verified_at, created_at) VALUES ('d1', 't1', 'testcase-ei.vercel.app', 1, 'tok1', '${nowIso}', '${nowIso}');
-  INSERT INTO profiles (id, tenant_id, firebase_uid, email, full_name, role, department, register_number, is_active, created_at, updated_at) VALUES
-    ('p_adm', 't1', 'uid_adm', 'admin@kgkite.ac.in', 'Admin User', 'admin', 'SOI', 'ADM01', 1, '${nowIso}', '${nowIso}'),
-    ('p_fac_cse', 't1', 'uid_fac_cse', 'faccse@kgkite.ac.in', 'CSE Faculty', 'faculty', 'CSE', 'FAC01', 1, '${nowIso}', '${nowIso}'),
-    ('p_fac_ece', 't1', 'uid_fac_ece', 'facece@kgkite.ac.in', 'ECE Faculty', 'faculty', 'ECE', 'FAC02', 1, '${nowIso}', '${nowIso}'),
-    ('p_stu', 't1', 'uid_stu', 'student@kgkite.ac.in', 'Aarav Sharma', 'student', 'CSE', '24CS001', 1, '${nowIso}', '${nowIso}'),
-    ('p_stu2', 't1', 'uid_stu2', 'student2@kgkite.ac.in', 'Diya Nair', 'student', 'ECE', '24EC001', 1, '${nowIso}', '${nowIso}');
-  INSERT INTO components (id, tenant_id, name, category, total_stock, available_stock, location, created_at, updated_at) VALUES
-    ('c1', 't1', 'Arduino Uno R3', 'Microcontrollers', 8, 6, 'Lab A', '${nowIso}', '${nowIso}');
+  INSERT INTO profiles (id, firebase_uid, email, full_name, role, department, register_number, is_active, created_at, updated_at) VALUES
+    ('p_adm', 'uid_adm', 'admin@kgkite.ac.in', 'Admin User', 'admin', 'SOI', 'ADM01', 1, '${nowIso}', '${nowIso}'),
+    ('p_fac_cse', 'uid_fac_cse', 'faccse@kgkite.ac.in', 'CSE Faculty', 'faculty', 'CSE', 'FAC01', 1, '${nowIso}', '${nowIso}'),
+    ('p_fac_ece', 'uid_fac_ece', 'facece@kgkite.ac.in', 'ECE Faculty', 'faculty', 'ECE', 'FAC02', 1, '${nowIso}', '${nowIso}'),
+    ('p_stu', 'uid_stu', 'student@kgkite.ac.in', 'Aarav Sharma', 'student', 'CSE', '24CS001', 1, '${nowIso}', '${nowIso}'),
+    ('p_stu2', 'uid_stu2', 'student2@kgkite.ac.in', 'Diya Nair', 'student', 'ECE', '24EC001', 1, '${nowIso}', '${nowIso}');
+  INSERT INTO components (id, name, category, total_stock, available_stock, location, created_at, updated_at) VALUES
+    ('c1', 'Arduino Uno R3', 'Microcontrollers', 8, 6, 'Lab A', '${nowIso}', '${nowIso}');
 `);
 
 const kvStore = new Map();
@@ -118,7 +120,7 @@ const env = {
   FILES_KV,
   ENVIRONMENT: "test",
   FIREBASE_PROJECT_ID: PROJECT_ID,
-  EDGE_TENANT_SIGNING_KEY: SIGNING_KEY,
+  EDGE_SIGNING_KEY: SIGNING_KEY,
   EDGE_REQUIRE_SIGNATURE: "true",
   DEV_JWKS_JSON: JSON.stringify({ keys: [jwk] }),
   ALLOWED_ORIGINS: "https://testcase-ei.vercel.app",
@@ -322,6 +324,25 @@ try {
   const prefBody = await prefPut.json();
   assert.equal(prefBody.overdueReminders, false);
   assert.equal(prefBody.requestUpdates, true);
+
+  // 9. Legacy string is_read = 'false' vs 0 vs 1 normalization & unread=true SQL filter
+  sqlite.exec(`
+    INSERT INTO notifications (id, user_id, title, message, is_read, created_at) VALUES
+      ('n_legacy_str', 'p_stu', 'Legacy Unread', 'String false row', 'false', '2026-12-20T00:00:00Z'),
+      ('n_legacy_read', 'p_stu', 'Legacy Read', 'Already read row', 1, '2026-12-20T00:01:00Z');
+  `);
+  const unreadPageRes = await worker.fetch(
+    new Request("https://testcase-ei.vercel.app/api/notifications?page=1&limit=50&unread=true", {
+      headers: { ...signEdge("GET", "/api/notifications"), authorization: `Bearer ${stuJwt}` },
+    }),
+    env,
+  );
+  assert.equal(unreadPageRes.status, 200);
+  const unreadPage = await unreadPageRes.json();
+  const legacyItem = unreadPage.items.find((n) => n.id === "n_legacy_str");
+  assert.ok(legacyItem, "Legacy is_read='false' notification must be included in unread=true filter");
+  assert.strictEqual(legacyItem.is_read, false, "Legacy is_read='false' must normalize to boolean false");
+  assert.equal(unreadPage.items.some((n) => n.id === "n_legacy_read"), false);
 
   console.log("ALL NOTIFICATION AND WEB PUSH TESTS PASSED");
 } finally {

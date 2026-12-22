@@ -54,10 +54,10 @@ const {
   "data:text/javascript;base64," + Buffer.from(bundled.outputFiles[0].text, "utf8").toString("base64")
 );
 
-const sampleProfilesTenantA = [
-  { id: "p_stu_1", tenant_id: "tenant_a", email: "s1@a.edu", full_name: "Stu A", role: "student", register_number: "R1", phone: "9001", department: "ECE", year_of_study: "3rd", is_active: true, created_at: "2026-01-01" },
-  { id: "p_fac_1", tenant_id: "tenant_a", email: "f1@a.edu", full_name: "Fac A", role: "faculty", faculty_id: "F1", phone: "9002", department: "ECE", is_active: true, created_at: "2026-01-01" },
-  { id: "p_adm_1", tenant_id: "tenant_a", email: "a1@a.edu", full_name: "Adm A", role: "admin", phone: "9003", department: "SOI", is_active: true, created_at: "2026-01-01" },
+const sampleProfiles = [
+  { id: "p_stu_1", email: "s1@a.edu", full_name: "Stu A", role: "student", register_number: "R1", phone: "9001", department: "ECE", year_of_study: "3rd", is_active: true, created_at: "2026-01-01" },
+  { id: "p_fac_1", email: "f1@a.edu", full_name: "Fac A", role: "faculty", faculty_id: "F1", phone: "9002", department: "ECE", is_active: true, created_at: "2026-01-01" },
+  { id: "p_adm_1", email: "a1@a.edu", full_name: "Adm A", role: "admin", phone: "9003", department: "SOI", is_active: true, created_at: "2026-01-01" },
 ];
 
 clearAdminProfilesCache();
@@ -67,14 +67,14 @@ let apiCalls = 0;
 const spyFetcher = async () => {
   apiCalls++;
   await new Promise((r) => setTimeout(r, 25));
-  return { items: sampleProfilesTenantA };
+  return { items: sampleProfiles };
 };
-assert.equal(prefetchAdminProfiles({ tenantId: "tenant_a", userId: "p_stu_1", role: "student" }, spyFetcher), null);
-assert.equal(prefetchAdminProfiles({ tenantId: "tenant_a", userId: "p_fac_1", role: "faculty" }, spyFetcher), null);
+assert.equal(prefetchAdminProfiles({ userId: "p_stu_1", role: "student" }, spyFetcher), null);
+assert.equal(prefetchAdminProfiles({ userId: "p_fac_1", role: "faculty" }, spyFetcher), null);
 assert.equal(apiCalls, 0);
 
 // 1, 4, 5, 6, 7, 8: Admin login prefetches automatically; opening UserManagement & switching roles uses cache with 0 extra requests
-const admScope = { tenantId: "tenant_a", userId: "p_adm_1", role: "admin" };
+const admScope = { userId: "p_adm_1", role: "admin" };
 const tLoginDone = performance.now();
 const prefetchPromise = prefetchAdminProfiles(admScope, spyFetcher);
 const tPrefetchStart = performance.now();
@@ -112,12 +112,11 @@ assert.equal(r1.length, 3);
 assert.equal(r2.length, 3);
 assert.equal(r3.length, 3);
 
-// 10 & 11. Cache isolation across tenants and authenticated sessions
-assert.equal(getCachedAdminProfiles({ tenantId: "tenant_b", userId: "p_adm_1" }), null);
-assert.equal(getCachedAdminProfiles({ tenantId: "tenant_a", userId: "p_adm_2" }), null);
+// 10 & 11. Cache isolation across authenticated sessions
+assert.equal(getCachedAdminProfiles({ userId: "p_adm_2" }), null);
 
 // 12 & 13. Updates and activation/deactivation update cache immediately
-upsertCachedAdminProfile(admScope, { ...sampleProfilesTenantA[0], is_active: false, full_name: "Stu A Deactivated" });
+upsertCachedAdminProfile(admScope, { ...sampleProfiles[0], is_active: false, full_name: "Stu A Deactivated" });
 const afterUpd = getCachedAdminProfiles(admScope);
 assert.equal(afterUpd.items.find((p) => p.id === "p_stu_1").is_active, false);
 assert.equal(afterUpd.items.find((p) => p.id === "p_stu_1").full_name, "Stu A Deactivated");
@@ -140,24 +139,24 @@ assert.equal(getCachedAdminProfiles(admScope), null);
 
 // 17. Unauthorized role rejected
 await assert.rejects(
-  fetchAdminProfiles({ tenantId: "tenant_a", userId: "p_stu_1", role: "student" }, { fetcher: spyFetcher }),
+  fetchAdminProfiles({ userId: "p_stu_1", role: "student" }, { fetcher: spyFetcher }),
   /Admin privileges required/,
 );
 
 // 18. Alphabetical sorting regression tests (A-Z, case-insensitive, whitespace, missing names, tie-breakers, role views, updates)
 clearAdminProfilesCache();
 const unsortedProfiles = [
-  { id: "id_null", tenant_id: "tenant_a", email: "null@a.edu", full_name: null, role: "student", is_active: true },
-  { id: "id_z", tenant_id: "tenant_a", email: "z@a.edu", full_name: "Zara", role: "student", is_active: true },
-  { id: "id_dup_2", tenant_id: "tenant_a", email: "b.same@a.edu", full_name: "Alex", role: "student", is_active: true },
-  { id: "id_dup_1", tenant_id: "tenant_a", email: "a.same@a.edu", full_name: "alex", role: "student", is_active: true },
-  { id: "id_empty", tenant_id: "tenant_a", email: "empty@a.edu", full_name: "   ", role: "student", is_active: true },
-  { id: "id_b", tenant_id: "tenant_a", email: "b@a.edu", full_name: "  bob  ", role: "student", is_active: true },
-  { id: "id_tie_2", tenant_id: "tenant_a", email: "same@a.edu", full_name: "Chris", role: "faculty", is_active: true },
-  { id: "id_tie_1", tenant_id: "tenant_a", email: "SAME@a.edu", full_name: "chris", role: "faculty", is_active: true },
-  { id: "id_fac_a", tenant_id: "tenant_a", email: "fa@a.edu", full_name: "Anita", role: "faculty", is_active: true },
-  { id: "id_adm_z", tenant_id: "tenant_a", email: "az@a.edu", full_name: "Vikram", role: "admin", is_active: true },
-  { id: "id_adm_a", tenant_id: "tenant_a", email: "aa@a.edu", full_name: "Arjun", role: "admin", is_active: true },
+  { id: "id_null", email: "null@a.edu", full_name: null, role: "student", is_active: true },
+  { id: "id_z", email: "z@a.edu", full_name: "Zara", role: "student", is_active: true },
+  { id: "id_dup_2", email: "b.same@a.edu", full_name: "Alex", role: "student", is_active: true },
+  { id: "id_dup_1", email: "a.same@a.edu", full_name: "alex", role: "student", is_active: true },
+  { id: "id_empty", email: "empty@a.edu", full_name: "   ", role: "student", is_active: true },
+  { id: "id_b", email: "b@a.edu", full_name: "  bob  ", role: "student", is_active: true },
+  { id: "id_tie_2", email: "same@a.edu", full_name: "Chris", role: "faculty", is_active: true },
+  { id: "id_tie_1", email: "SAME@a.edu", full_name: "chris", role: "faculty", is_active: true },
+  { id: "id_fac_a", email: "fa@a.edu", full_name: "Anita", role: "faculty", is_active: true },
+  { id: "id_adm_z", email: "az@a.edu", full_name: "Vikram", role: "admin", is_active: true },
+  { id: "id_adm_a", email: "aa@a.edu", full_name: "Arjun", role: "admin", is_active: true },
 ];
 const snapshotIds = unsortedProfiles.map((p) => p.id);
 
@@ -187,7 +186,6 @@ assert.deepEqual(cachedAdmins.map((p) => p.id), ["id_adm_a", "id_adm_z"], "Admin
 // User creation, editing, and activation/deactivation preserve alphabetical order
 upsertCachedAdminProfile(admScope, {
   id: "id_new_stu",
-  tenant_id: "tenant_a",
   email: "aarav@a.edu",
   full_name: "Aarav",
   role: "student",
@@ -201,7 +199,6 @@ assert.equal(
 
 upsertCachedAdminProfile(admScope, {
   id: "id_new_stu",
-  tenant_id: "tenant_a",
   email: "aarav@a.edu",
   full_name: "Zane",
   role: "student",
@@ -224,7 +221,6 @@ await fetchAdminProfiles(admScope, {
       items: [
         {
           id: "stu_full_1",
-          tenant_id: "tenant_a",
           firebase_uid: "fb_stu_1",
           email: "stu.full@a.edu",
           full_name: "Aanya S",
@@ -246,7 +242,6 @@ await fetchAdminProfiles(admScope, {
         },
         {
           id: "fac_full_1",
-          tenant_id: "tenant_a",
           firebase_uid: "fb_fac_1",
           email: "fac.full@a.edu",
           full_name: "Dr. Bala K",
@@ -263,7 +258,6 @@ await fetchAdminProfiles(admScope, {
         },
         {
           id: "adm_full_1",
-          tenant_id: "tenant_a",
           firebase_uid: "fb_adm_1",
           email: "adm.full@a.edu",
           full_name: "System Admin",
@@ -305,7 +299,6 @@ const largeDataset = Array.from({ length: 750 }, (_, idx) => {
   const roles = ["student", "faculty", "admin"];
   return {
     id: `bulk_${num}`,
-    tenant_id: "tenant_a",
     email: `user${num}@a.edu`,
     full_name: `User ${num}`,
     role: roles[idx % 3],

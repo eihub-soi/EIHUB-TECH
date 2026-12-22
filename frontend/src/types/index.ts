@@ -87,7 +87,6 @@ export interface Profile {
   avatar_url?: string;
   is_active: boolean;
   firebase_uid?: string;
-  is_platform_admin?: boolean;
   created_at: string;
   updated_at: string;
   username?: string;

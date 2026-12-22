@@ -463,7 +463,7 @@ export const LoginPage: React.FC = () => {
                 <div>
                   <h3 className="text-sm font-semibold text-[#111827]">Role-Based Access</h3>
                   <p className="text-xs sm:text-sm text-[#4B5565] mt-0.5 leading-relaxed">
-                    Tenant-isolated accounts with verified institutional onboarding.
+                    Role-based institutional accounts with verified onboarding.
                   </p>
                 </div>
               </div>

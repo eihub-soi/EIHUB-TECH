@@ -50,7 +50,7 @@ export const getAuthHeaders = async (forceRefresh = false): Promise<Record<strin
 export const getApiBaseUrl = (): string => {
   // In production or non-localhost origins (including eihub-tech-staging.eihubsoi.workers.dev),
   // always use same-origin relative /api/* so requests route through the edge-signing proxy
-  // and cannot bypass tenant signature verification.
+  // and cannot bypass edge signature verification.
   const isProd = import.meta.env.PROD || import.meta.env.MODE === "production";
   const isLocalHost =
     typeof window !== "undefined" &&

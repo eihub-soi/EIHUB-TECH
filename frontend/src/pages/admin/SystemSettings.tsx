@@ -10,7 +10,7 @@ type SettingsTab = "system" | "departments" | "years" | "batches";
 
 export const SystemSettings: React.FC = () => {
   const { user } = useAuth();
-  const isAdmin = (user?.role || "").toLowerCase() === "admin" || (user as any)?.is_platform_admin;
+  const isAdmin = (user?.role || "").toLowerCase() === "admin";
   const [maxBorrowDays, setMaxBorrowDays] = useState(14);
   const [maxItemsPerStudent, setMaxItemsPerStudent] = useState(3);
   const [autoApproveConsumables, setAutoApproveConsumables] = useState(true);

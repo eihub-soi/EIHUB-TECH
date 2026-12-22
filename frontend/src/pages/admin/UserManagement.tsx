@@ -55,11 +55,10 @@ export const UserManagement: React.FC = () => {
   const { user: currentUser, setUser: setCurrentUser } = useAuth();
   const adminScope = React.useMemo(
     () => ({
-      tenantId: (currentUser as any)?.tenant_id || "default",
       userId: currentUser?.id || "",
       role: currentUser?.role,
     }),
-    [currentUser?.id, currentUser?.role, (currentUser as any)?.tenant_id],
+    [currentUser?.id, currentUser?.role],
   );
   const [isSaving, setIsSaving] = useState(false);
   const [isResettingPassword, setIsResettingPassword] = useState(false);

@@ -25,6 +25,8 @@ for (const sqlFile of [
   "migrations/0011_components_is_active.sql",
   "migrations/0012_stock_entries_history.sql",
   "migrations/0013_stock_entries_grouping.sql",
+  "migrations/0014_single_institution_cleanup.sql",
+  "migrations/0015_consolidate_schema_migrations.sql",
 ]) {
   const res = spawnSync("node", [wranglerBin, "d1", "execute", "DB", "--local", `--file=${sqlFile}`], {
     cwd,

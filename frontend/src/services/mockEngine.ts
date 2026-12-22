@@ -178,8 +178,8 @@ class MockEngine {
         }
 
         // Wave 2: Purchase orders (faculty/admin) and activity logs (admin-only)
-        if (currentRole === "faculty" || currentRole === "admin" || currentRole === "super_admin") {
-          const isAdminRole = currentRole === "admin" || currentRole === "super_admin";
+        if (currentRole === "faculty" || currentRole === "admin") {
+          const isAdminRole = currentRole === "admin";
           const [poRes, logsRes] = await Promise.allSettled([
             fetchAllPaginated("/api/purchase-orders"),
             isAdminRole ? fetchAllPaginated("/api/activity-logs") : Promise.resolve(null),

@@ -1,17 +1,17 @@
 $ErrorActionPreference = "Stop"
 
-$secEdge = Read-Host "Enter Vercel Production EDGE_TENANT_SIGNING_KEY" -AsSecureString
+$secEdge = Read-Host "Enter Vercel Production EDGE_SIGNING_KEY" -AsSecureString
 $bstrEdge = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secEdge)
 
 try {
   $plainEdge = ([Runtime.InteropServices.Marshal]::PtrToStringAuto($bstrEdge)).Trim()
   if (-not $plainEdge) {
-    throw "EDGE_TENANT_SIGNING_KEY cannot be empty."
+    throw "EDGE_SIGNING_KEY cannot be empty."
   }
 
   $psi = New-Object System.Diagnostics.ProcessStartInfo
   $psi.FileName = "node"
-  $psi.Arguments = "..\..\node_modules\wrangler\bin\wrangler.js secret put EDGE_TENANT_SIGNING_KEY --config wrangler.production.example.jsonc"
+  $psi.Arguments = "..\..\node_modules\wrangler\bin\wrangler.js secret put EDGE_SIGNING_KEY --config wrangler.production.jsonc"
   $psi.WorkingDirectory = "D:\EI HUB TECH\workers\track-a"
   $psi.UseShellExecute = $false
   $psi.RedirectStandardInput = $true
@@ -29,7 +29,7 @@ try {
   $stderr = $proc.StandardError.ReadToEnd()
   $proc.WaitForExit()
 
-  Write-Output "EDGE_TENANT_SIGNING_KEY EXIT_CODE=$($proc.ExitCode)"
+  Write-Output "EDGE_SIGNING_KEY EXIT_CODE=$($proc.ExitCode)"
   Write-Output $stdout
   if ($stderr) { Write-Output $stderr }
   if ($proc.ExitCode -ne 0) { exit $proc.ExitCode }
@@ -38,7 +38,7 @@ try {
   try {
     $env:CI = "true"
     $env:WRANGLER_SEND_METRICS = "false"
-    node ..\..\node_modules\wrangler\bin\wrangler.js secret list --config wrangler.production.example.jsonc
+    node ..\..\node_modules\wrangler\bin\wrangler.js secret list --config wrangler.production.jsonc
   } finally {
     Pop-Location
   }

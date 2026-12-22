@@ -1,4 +1,4 @@
-import { TenantScopedDB } from "./tenant.ts";
+import { AppDB } from "./db.ts";
 
 export interface EmailEnv {
   BREVO_API_KEY?: string;
@@ -22,8 +22,7 @@ export interface SendEmailOptions {
 const BREVO_DAILY_CAP = 300;
 
 export async function sendTrackAEmail(
-  tdb: TenantScopedDB,
-  db: D1Database,
+  appDb: AppDB,
   env: EmailEnv,
   toEmail: string | string[],
   subject: string,
@@ -34,10 +33,10 @@ export async function sendTrackAEmail(
   const toList = (Array.isArray(toEmail) ? toEmail : [toEmail]).map((e) => e.trim()).filter(Boolean);
   const safeSubject = subject.replace(/[\r\n]+/g, " ").trim().slice(0, 200);
   const todayPrefix = new Date().toISOString().slice(0, 10);
-  const countRow = await db
-    .prepare("SELECT COUNT(*) AS cnt FROM email_logs WHERE created_at LIKE ? AND status = 'sent'")
-    .bind(`${todayPrefix}%`)
-    .first<{ cnt: number }>();
+  const countRow = await appDb.first<{ cnt: number }>(
+    "SELECT COUNT(*) AS cnt FROM email_logs WHERE created_at LIKE ? AND status = 'sent'",
+    [`${todayPrefix}%`],
+  );
 
   if ((countRow?.cnt ?? 0) >= BREVO_DAILY_CAP) {
     return { sent: false, mode: "sandbox", status: "daily_limit_reached" };
@@ -49,14 +48,14 @@ export async function sendTrackAEmail(
 
   if (env.DISABLE_EMAIL_SENDING === "true") {
     if (options.existingLogId) {
-      await tdb.run(
-        "UPDATE email_logs SET status = 'sandbox_logged', created_at = ? WHERE id = ? AND tenant_id = ?",
-        [now, options.existingLogId, tdb.tenantId],
+      await appDb.run(
+        "UPDATE email_logs SET status = 'sandbox_logged', created_at = ? WHERE id = ?",
+        [now, options.existingLogId],
       );
     } else {
-      await tdb.run(
-        "INSERT INTO email_logs (id, tenant_id, recipient_email, subject, template_type, status, created_at) VALUES (?, ?, ?, ?, ?, 'sandbox_logged', ?)",
-        [id, tdb.tenantId, loggedRecipient, safeSubject, templateType, now],
+      await appDb.run(
+        "INSERT INTO email_logs (id, recipient_email, subject, template_type, status, created_at) VALUES (?, ?, ?, ?, 'sandbox_logged', ?)",
+        [id, loggedRecipient, safeSubject, templateType, now],
       );
     }
     return { sent: true, mode: "sandbox", status: "sandbox_logged" };
@@ -94,14 +93,14 @@ export async function sendTrackAEmail(
 
   const status = resp.ok ? "sent" : `failed_${resp.status}`;
   if (options.existingLogId) {
-    await tdb.run(
-      "UPDATE email_logs SET status = ?, created_at = ? WHERE id = ? AND tenant_id = ?",
-      [status, now, options.existingLogId, tdb.tenantId],
+    await appDb.run(
+      "UPDATE email_logs SET status = ?, created_at = ? WHERE id = ?",
+      [status, now, options.existingLogId],
     );
   } else {
-    await tdb.run(
-      "INSERT INTO email_logs (id, tenant_id, recipient_email, subject, template_type, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      [id, tdb.tenantId, loggedRecipient, safeSubject, templateType, status, now],
+    await appDb.run(
+      "INSERT INTO email_logs (id, recipient_email, subject, template_type, status, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+      [id, loggedRecipient, safeSubject, templateType, status, now],
     );
   }
   return { sent: resp.ok, mode: "live", status };

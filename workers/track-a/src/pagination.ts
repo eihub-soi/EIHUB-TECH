@@ -1,8 +1,7 @@
-import { HttpError, timingSafeHexEqual } from "./tenant.ts";
+import { HttpError, timingSafeHexEqual } from "./db.ts";
 
 export interface TimestampCursorPayload {
   v: 1;
-  tid: string;
   scope: string;
   ts: string;
   id: string;
@@ -49,28 +48,27 @@ async function signPayload(payloadB64: string, secret: string): Promise<string> 
 
 export function getCursorSecrets(env: {
   OTP_HMAC_SECRET?: string;
-  EDGE_TENANT_SIGNING_KEY?: string;
-  EDGE_TENANT_SIGNING_KEY_PREV?: string;
+  EDGE_SIGNING_KEY?: string;
+  EDGE_SIGNING_KEY_PREV?: string;
   ENVIRONMENT?: string;
 }): { primary: string; prev: string } {
-  const primary = (env.OTP_HMAC_SECRET || env.EDGE_TENANT_SIGNING_KEY || "").trim();
+  const primary = (env.OTP_HMAC_SECRET || env.EDGE_SIGNING_KEY || "").trim();
   if (!primary && (env.ENVIRONMENT || "").trim().toLowerCase() === "production") {
     throw new HttpError(500, "Cursor signing secret not configured.");
   }
   return {
     primary,
-    prev: (env.EDGE_TENANT_SIGNING_KEY_PREV || "").trim(),
+    prev: (env.EDGE_SIGNING_KEY_PREV || "").trim(),
   };
 }
 
 export async function parseTimestampPagination(
   url: URL,
-  tenantId: string,
   scope: string,
   env: {
     OTP_HMAC_SECRET?: string;
-    EDGE_TENANT_SIGNING_KEY?: string;
-    EDGE_TENANT_SIGNING_KEY_PREV?: string;
+    EDGE_SIGNING_KEY?: string;
+    EDGE_SIGNING_KEY_PREV?: string;
     ENVIRONMENT?: string;
   },
   defaultLimit = 200,
@@ -127,7 +125,6 @@ export async function parseTimestampPagination(
   const nowSec = Math.floor(Date.now() / 1000);
   if (
     obj.v !== 1 ||
-    obj.tid !== tenantId ||
     obj.scope !== scope ||
     typeof obj.ts !== "string" ||
     typeof obj.id !== "string" ||
@@ -142,7 +139,6 @@ export async function parseTimestampPagination(
     limit,
     cursor: {
       v: 1,
-      tid: tenantId,
       scope,
       ts: obj.ts,
       id: obj.id,
@@ -152,19 +148,17 @@ export async function parseTimestampPagination(
 }
 
 export async function buildTimestampCursor(
-  tenantId: string,
   scope: string,
   ts: string,
   id: string,
   env: {
     OTP_HMAC_SECRET?: string;
-    EDGE_TENANT_SIGNING_KEY?: string;
+    EDGE_SIGNING_KEY?: string;
     ENVIRONMENT?: string;
   },
 ): Promise<string> {
   const payload: TimestampCursorPayload = {
     v: 1,
-    tid: tenantId,
     scope,
     ts,
     id,

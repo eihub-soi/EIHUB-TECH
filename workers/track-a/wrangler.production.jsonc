@@ -23,7 +23,11 @@
     "BREVO_SENDER_EMAIL": "eihubsoi@gmail.com",
     "EDGE_REQUIRE_SIGNATURE": "true",
     "DISABLE_EMAIL_SENDING": "false",
-    "R2_ENABLED": "false"
+    "R2_ENABLED": "false",
+    "NOTIFICATION_RETENTION_DAYS": "90",
+    "EMAIL_LOG_RETENTION_DAYS": "90",
+    "OTP_RETENTION_DAYS": "90",
+    "AUDIT_LOG_RETENTION_DAYS": "90"
   },
   "triggers": {
     "crons": [

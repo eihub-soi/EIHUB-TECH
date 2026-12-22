@@ -21,9 +21,13 @@
 		"FIREBASE_PROJECT_ID": "synthetic-track-a-dev",
 		"ALLOWED_ORIGINS": "http://localhost:5173,http://127.0.0.1:5173",
 		"EDGE_REQUIRE_SIGNATURE": "true",
-		"EDGE_TENANT_SIGNING_KEY": "dev-track-a-synthetic-hmac-key-do-not-use-in-production-00000000",
+		"EDGE_SIGNING_KEY": "dev-track-a-synthetic-hmac-key-do-not-use-in-production-00000000",
 		"R2_ENABLED": "false",
-		"DISABLE_EMAIL_SENDING": "true"
+		"DISABLE_EMAIL_SENDING": "true",
+		"NOTIFICATION_RETENTION_DAYS": "90",
+		"EMAIL_LOG_RETENTION_DAYS": "90",
+		"OTP_RETENTION_DAYS": "90",
+		"AUDIT_LOG_RETENTION_DAYS": "90"
 	},
 	"triggers": {
 		"crons": [

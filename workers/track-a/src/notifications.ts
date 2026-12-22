@@ -1,4 +1,4 @@
-import { TenantScopedDB } from "./tenant.ts";
+import { AppDB } from "./db.ts";
 
 export interface NotificationEnv {
   FILES_KV?: KVNamespace;
@@ -271,20 +271,20 @@ export async function sendWebPushNotification(
   };
 }
 
-function prefsKey(tenantId: string, userId: string): string {
-  return `notif_prefs:${tenantId}:${userId}`;
+function prefsKey(userId: string): string {
+  return `notif_prefs:${userId}`;
 }
 
-function subsKey(tenantId: string, userId: string): string {
-  return `push_sub:${tenantId}:${userId}`;
+function subsKey(userId: string): string {
+  return `push_sub:${userId}`;
 }
 
-function metaKey(tenantId: string, notifId: string): string {
-  return `notif_meta:${tenantId}:${notifId}`;
+function metaKey(notifId: string): string {
+  return `notif_meta:${notifId}`;
 }
 
-function dedupStorageKey(tenantId: string, userId: string, key: string): string {
-  return `notif_dedup:${tenantId}:${userId}:${key}`;
+function dedupStorageKey(userId: string, key: string): string {
+  return `notif_dedup:${userId}:${key}`;
 }
 
 async function kvGetText(kv: KVNamespace | undefined, key: string): Promise<string | null> {
@@ -297,12 +297,11 @@ async function kvGetText(kv: KVNamespace | undefined, key: string): Promise<stri
 
 export async function getUserNotificationPrefs(
   env: NotificationEnv,
-  tenantId: string,
   userId: string,
 ): Promise<NotificationPreferences> {
   if (!env.FILES_KV) return { ...DEFAULT_NOTIFICATION_PREFS };
   try {
-    const raw = await kvGetText(env.FILES_KV, prefsKey(tenantId, userId));
+    const raw = await kvGetText(env.FILES_KV, prefsKey(userId));
     if (!raw) return { ...DEFAULT_NOTIFICATION_PREFS };
     const parsed = JSON.parse(raw) as Partial<NotificationPreferences>;
     return {
@@ -320,11 +319,10 @@ export async function getUserNotificationPrefs(
 
 export async function saveUserNotificationPrefs(
   env: NotificationEnv,
-  tenantId: string,
   userId: string,
   patch: Partial<NotificationPreferences>,
 ): Promise<NotificationPreferences> {
-  const current = await getUserNotificationPrefs(env, tenantId, userId);
+  const current = await getUserNotificationPrefs(env, userId);
   const next: NotificationPreferences = {
     pushEnabled: typeof patch.pushEnabled === "boolean" ? patch.pushEnabled : current.pushEnabled,
     requestUpdates: typeof patch.requestUpdates === "boolean" ? patch.requestUpdates : current.requestUpdates,
@@ -334,19 +332,18 @@ export async function saveUserNotificationPrefs(
     emailUpdates: typeof patch.emailUpdates === "boolean" ? patch.emailUpdates : current.emailUpdates,
   };
   if (env.FILES_KV) {
-    await env.FILES_KV.put(prefsKey(tenantId, userId), JSON.stringify(next));
+    await env.FILES_KV.put(prefsKey(userId), JSON.stringify(next));
   }
   return next;
 }
 
 export async function listUserPushSubscriptions(
   env: NotificationEnv,
-  tenantId: string,
   userId: string,
 ): Promise<PushSubscriptionRecord[]> {
   if (!env.FILES_KV) return [];
   try {
-    const raw = await kvGetText(env.FILES_KV, subsKey(tenantId, userId));
+    const raw = await kvGetText(env.FILES_KV, subsKey(userId));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as PushSubscriptionRecord[]) : [];
@@ -357,11 +354,10 @@ export async function listUserPushSubscriptions(
 
 export async function upsertUserPushSubscription(
   env: NotificationEnv,
-  tenantId: string,
   userId: string,
   input: { endpoint: string; keys: { p256dh: string; auth: string }; deviceLabel?: string; userAgent?: string },
 ): Promise<PushSubscriptionRecord[]> {
-  const existing = await listUserPushSubscriptions(env, tenantId, userId);
+  const existing = await listUserPushSubscriptions(env, userId);
   const nowIso = new Date().toISOString();
   const idx = existing.findIndex((s) => s.endpoint === input.endpoint);
   if (idx >= 0) {
@@ -385,24 +381,23 @@ export async function upsertUserPushSubscription(
   }
   const trimmed = existing.slice(-15);
   if (env.FILES_KV) {
-    await env.FILES_KV.put(subsKey(tenantId, userId), JSON.stringify(trimmed));
+    await env.FILES_KV.put(subsKey(userId), JSON.stringify(trimmed));
   }
   return trimmed;
 }
 
 export async function removeUserPushSubscription(
   env: NotificationEnv,
-  tenantId: string,
   userId: string,
   endpointOrId: string,
 ): Promise<PushSubscriptionRecord[]> {
-  const existing = await listUserPushSubscriptions(env, tenantId, userId);
+  const existing = await listUserPushSubscriptions(env, userId);
   const next = existing.filter((s) => s.endpoint !== endpointOrId && s.id !== endpointOrId);
   if (env.FILES_KV) {
     if (next.length === 0) {
-      await env.FILES_KV.delete(subsKey(tenantId, userId));
+      await env.FILES_KV.delete(subsKey(userId));
     } else {
-      await env.FILES_KV.put(subsKey(tenantId, userId), JSON.stringify(next));
+      await env.FILES_KV.put(subsKey(userId), JSON.stringify(next));
     }
   }
   return next;
@@ -446,9 +441,15 @@ export function deriveNotificationMeta(row: Record<string, unknown>, role?: stri
   return { type, event_type, link };
 }
 
+function normalizeIsReadFlag(val: unknown): boolean {
+  if (typeof val === "boolean") return val;
+  if (typeof val === "number") return val !== 0;
+  const s = String(val ?? "").trim().toLowerCase();
+  return s === "1" || s === "true" || s === "yes";
+}
+
 export async function enrichNotificationsWithMetadata(
   env: NotificationEnv,
-  tenantId: string,
   rows: Array<Record<string, unknown>>,
   role?: string,
 ): Promise<Array<Record<string, unknown>>> {
@@ -458,7 +459,7 @@ export async function enrichNotificationsWithMetadata(
       const id = String(row.id || "");
       if (env.FILES_KV && id) {
         try {
-          const raw = await kvGetText(env.FILES_KV, metaKey(tenantId, id));
+          const raw = await kvGetText(env.FILES_KV, metaKey(id));
           if (raw) {
             return JSON.parse(raw) as NotificationMetadata;
           }
@@ -471,6 +472,7 @@ export async function enrichNotificationsWithMetadata(
   );
   return rows.map((row, i) => ({
     ...row,
+    is_read: normalizeIsReadFlag(row.is_read),
     type: metas[i].type,
     event_type: metas[i].event_type,
     link: metas[i].link,
@@ -481,14 +483,12 @@ export async function enrichNotificationsWithMetadata(
 }
 
 export async function getStaffRecipientsForDepartment(
-  tdb: TenantScopedDB,
-  tenantId: string,
+  appDb: AppDB,
   department?: string | null,
 ): Promise<Array<{ id: string; role: string }>> {
-  const rows = await tdb
+  const rows = await appDb
     .all<{ id: string; role: string; department: string | null }>(
-      "SELECT id, role, department FROM profiles WHERE tenant_id = ? AND is_active = 1 AND LOWER(role) IN ('admin', 'faculty')",
-      [tenantId],
+      "SELECT id, role, department FROM profiles WHERE is_active = 1 AND LOWER(role) IN ('admin', 'faculty')",
     )
     .catch(() => []);
   const deptNorm = String(department || "").trim().toLowerCase();
@@ -524,9 +524,8 @@ export interface NotifyRecipient {
 }
 
 export async function notifyUsers(params: {
-  tdb: TenantScopedDB;
+  appDb: AppDB;
   env: NotificationEnv;
-  tenantId: string;
   recipients: NotifyRecipient[];
   title: string;
   message: string;
@@ -540,9 +539,8 @@ export async function notifyUsers(params: {
   dedupKey?: string;
 }): Promise<{ inserted: number; pushed: number }> {
   const {
-    tdb,
+    appDb,
     env,
-    tenantId,
     recipients,
     title,
     message,
@@ -568,21 +566,21 @@ export async function notifyUsers(params: {
 
     try {
       if (dedupKey && env.FILES_KV) {
-        const dKey = dedupStorageKey(tenantId, uid, dedupKey);
+        const dKey = dedupStorageKey(uid, dedupKey);
         const already = await kvGetText(env.FILES_KV, dKey);
         if (already) continue;
         await env.FILES_KV.put(dKey, nowIso);
       }
 
-      const prefs = await getUserNotificationPrefs(env, tenantId, uid);
+      const prefs = await getUserNotificationPrefs(env, uid);
       if (!isCategoryEnabled(prefs, category)) continue;
 
       const notifId = `notif_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`;
       const link = rec.link || defaultLink;
 
-      await tdb.run(
-        "INSERT INTO notifications (id, tenant_id, user_id, title, message, is_read, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)",
-        [notifId, tenantId, uid, title, message, nowIso],
+      await appDb.run(
+        "INSERT INTO notifications (id, user_id, title, message, is_read, created_at) VALUES (?, ?, ?, ?, 0, ?)",
+        [notifId, uid, title, message, nowIso],
       );
       inserted++;
 
@@ -595,11 +593,11 @@ export async function notifyUsers(params: {
           ...(returnId ? { return_id: returnId } : {}),
           ...(componentName ? { component_name: componentName } : {}),
         };
-        await env.FILES_KV.put(metaKey(tenantId, notifId), JSON.stringify(meta));
+        await env.FILES_KV.put(metaKey(notifId), JSON.stringify(meta));
       }
 
       if (prefs.pushEnabled && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) {
-        const subs = await listUserPushSubscriptions(env, tenantId, uid);
+        const subs = await listUserPushSubscriptions(env, uid);
         if (subs.length > 0) {
           let pruned = false;
           const activeSubs: PushSubscriptionRecord[] = [];
@@ -634,9 +632,9 @@ export async function notifyUsers(params: {
           }
           if (pruned && env.FILES_KV) {
             if (activeSubs.length === 0) {
-              await env.FILES_KV.delete(subsKey(tenantId, uid));
+              await env.FILES_KV.delete(subsKey(uid));
             } else {
-              await env.FILES_KV.put(subsKey(tenantId, uid), JSON.stringify(activeSubs));
+              await env.FILES_KV.put(subsKey(uid), JSON.stringify(activeSubs));
             }
           }
         }

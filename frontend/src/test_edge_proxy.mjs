@@ -1,55 +1,37 @@
 import assert from "node:assert/strict";
-import proxyWorker from "../worker/index.ts";
-import { verifyEdgeTenantSignature } from "../../workers/track-a/src/tenant.ts";
+import middleware from "../../middleware.ts";
+import { verifyEdgeSignature } from "../../workers/track-a/src/db.ts";
 
-const TEST_KEY = "test-edge-signing-secret-0123456789";
-
-// Minimal in-memory edge_nonces table for replay verification
+const TEST_KEY = "test-edge-signing-key-32bytes-0000000000";
 const seenNonces = new Set();
 const mockDb = {
   prepare(sql) {
+    let args = [];
     return {
-      bind(...args) {
-        return {
-          run: async () => {
-            if (sql.includes("INSERT OR IGNORE INTO edge_nonces")) {
-              const key = `${args[0]}:${args[1]}`;
-              if (seenNonces.has(key)) return { meta: { changes: 0 } };
-              seenNonces.add(key);
-              return { meta: { changes: 1 } };
-            }
-            return { meta: { changes: 0 } };
-          },
-        };
+      bind(...a) {
+        args = a;
+        return this;
+      },
+      async run() {
+        if (sql.includes("INSERT OR IGNORE INTO edge_nonces")) {
+          const nonce = args[0];
+          if (seenNonces.has(nonce)) return { meta: { changes: 0 } };
+          seenNonces.add(nonce);
+          return { meta: { changes: 1 } };
+        }
+        return { meta: { changes: 0 } };
       },
     };
   },
 };
 
-const mockAssets = {
-  fetch: async (req) => new Response(`ASSET:${new URL(req.url).pathname}`, { status: 200 }),
-};
+// 1. Fails closed (503) when EDGE_SIGNING_KEY is absent
+delete process.env.EDGE_SIGNING_KEY;
+process.env.WORKER_BACKEND_URL = "https://backend.example.com";
+const res503 = await middleware(new Request("https://testcase-ei.vercel.app/api/health"));
+assert.equal(res503.status, 503);
 
-// 1. Non-API request routes to ASSETS
-{
-  const res = await proxyWorker.fetch(
-    new Request("https://eihub-tech-staging.eihubsoi.workers.dev/admin/settings"),
-    { ASSETS: mockAssets, BACKEND_WORKER_URL: "https://backend.example.com", EDGE_TENANT_SIGNING_KEY: TEST_KEY },
-  );
-  assert.equal(res.status, 200);
-  assert.equal(await res.text(), "ASSET:/admin/settings");
-}
-
-// 2. Fails closed (503) when EDGE_TENANT_SIGNING_KEY is absent
-{
-  const res = await proxyWorker.fetch(
-    new Request("https://eihub-tech-staging.eihubsoi.workers.dev/api/departments"),
-    { ASSETS: mockAssets, BACKEND_WORKER_URL: "https://backend.example.com" },
-  );
-  assert.equal(res.status, 503);
-}
-
-// 3. Strips spoofed tenant/sig headers, signs with server key, passes backend verifyEdgeTenantSignature, and blocks replay
+// 2. Signs with EDGE_SIGNING_KEY + X-Edge-* headers, passes verifyEdgeSignature, and blocks replay
 let capturedForwardReq = null;
 const origFetch = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
@@ -58,49 +40,47 @@ globalThis.fetch = async (url, init) => {
 };
 
 try {
-  const clientReq = new Request("https://eihub-tech-staging.eihubsoi.workers.dev/api/departments?active_only=true", {
+  process.env.EDGE_SIGNING_KEY = TEST_KEY;
+  const clientReq = new Request("https://testcase-ei.vercel.app/api/departments?active_only=true", {
     method: "POST",
     headers: {
-      host: "eihub-tech-staging.eihubsoi.workers.dev",
+      host: "testcase-ei.vercel.app",
       authorization: "Bearer fb-test-token",
-      "x-tenant-id": "spoofed-tenant",
-      "x-tenant-slug": "spoofed",
-      "x-tenant-host-sig": "bad-sig",
+      "x-edge-signature": "bad-sig",
       "content-type": "application/json",
     },
     body: JSON.stringify({ name: "Robotics" }),
   });
 
-  const proxyRes = await proxyWorker.fetch(clientReq, {
-    ASSETS: mockAssets,
-    BACKEND_WORKER_URL: "https://eihub-track-a-worker-staging.eihubsoi.workers.dev",
-    EDGE_TENANT_SIGNING_KEY: TEST_KEY,
-  });
+  const proxyRes = await middleware(clientReq);
   assert.equal(proxyRes.status, 200);
   assert.ok(capturedForwardReq, "Expected proxied fetch request");
-  assert.equal(capturedForwardReq.headers.has("x-tenant-id"), false);
-  assert.equal(capturedForwardReq.headers.has("x-tenant-slug"), false);
   assert.equal(capturedForwardReq.headers.get("authorization"), "Bearer fb-test-token");
-  assert.equal(capturedForwardReq.headers.get("x-tenant-host"), "eihub-tech-staging.eihubsoi.workers.dev");
+  assert.equal(capturedForwardReq.headers.get("x-edge-host"), "testcase-ei.vercel.app");
+  assert.ok(capturedForwardReq.headers.get("x-edge-timestamp"));
+  assert.ok(capturedForwardReq.headers.get("x-edge-nonce"));
+  assert.ok(capturedForwardReq.headers.get("x-edge-signature"));
 
   // Backend signature verification passes
-  const verifiedHost = await verifyEdgeTenantSignature(capturedForwardReq, mockDb, {
-    EDGE_REQUIRE_SIGNATURE: "true",
-    EDGE_TENANT_SIGNING_KEY: TEST_KEY,
-  });
-  assert.equal(verifiedHost, "eihub-tech-staging.eihubsoi.workers.dev");
+  await verifyEdgeSignature(
+    capturedForwardReq,
+    { EDGE_REQUIRE_SIGNATURE: "true", EDGE_SIGNING_KEY: TEST_KEY },
+    mockDb,
+  );
 
   // Replay with same nonce is rejected (403)
   await assert.rejects(
     () =>
-      verifyEdgeTenantSignature(capturedForwardReq, mockDb, {
-        EDGE_REQUIRE_SIGNATURE: "true",
-        EDGE_TENANT_SIGNING_KEY: TEST_KEY,
-      }),
-    /replay detected/i,
+      verifyEdgeSignature(
+        capturedForwardReq,
+        { EDGE_REQUIRE_SIGNATURE: "true", EDGE_SIGNING_KEY: TEST_KEY },
+        mockDb,
+      ),
+    /replayed edge request/i,
   );
+  console.log("PASS: Edge middleware signing, verification, and replay protection");
 } finally {
   globalThis.fetch = origFetch;
+  delete process.env.EDGE_SIGNING_KEY;
+  delete process.env.WORKER_BACKEND_URL;
 }
-
-console.log("ALL EDGE-SIGNING PROXY & REPLAY PROTECTION TESTS PASSED");

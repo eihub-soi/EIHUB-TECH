@@ -18,25 +18,24 @@ for (const mig of [
   "../migrations/0006_departments_and_academic_years.sql",
   "../migrations/0007_schema_parity_and_indexes.sql",
   "../migrations/0009_batch_management.sql",
+  "../migrations/0010_email_logs_template_index.sql",
+  "../migrations/0011_components_is_active.sql",
+  "../migrations/0012_stock_entries_history.sql",
+  "../migrations/0013_stock_entries_grouping.sql",
+  "../migrations/0014_single_institution_cleanup.sql",
 ]) {
   db.exec(fs.readFileSync(new URL(mig, import.meta.url), "utf8"));
 }
 
 const now = "2026-12-21T10:00:00Z";
-db.prepare("INSERT INTO tenants (id, slug, name, status, created_at, updated_at) VALUES (?, ?, ?, 'active', ?, ?)").run(
-  "tenant_a", "ta", "Tenant A", now, now,
+db.prepare("INSERT INTO profiles (id, firebase_uid, email, full_name, role, department, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)").run(
+  "prof_adm", "uid_adm", "adm@kgkite.ac.in", "Admin User", "admin", "CSE", now, now,
 );
-db.prepare("INSERT INTO tenant_domains (id, tenant_id, hostname, is_primary, verification_token, verified_at, created_at) VALUES (?, ?, ?, 1, 'tok', ?, ?)").run(
-  "dom_a", "tenant_a", HOST, now, now,
+db.prepare("INSERT INTO profiles (id, firebase_uid, email, full_name, role, department, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)").run(
+  "prof_fac", "uid_fac", "fac@kgkite.ac.in", "Faculty User", "faculty", "CSE", now, now,
 );
-db.prepare("INSERT INTO profiles (id, tenant_id, firebase_uid, email, full_name, role, department, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)").run(
-  "prof_adm", "tenant_a", "uid_adm", "adm@kgkite.ac.in", "Admin User", "admin", "CSE", now, now,
-);
-db.prepare("INSERT INTO profiles (id, tenant_id, firebase_uid, email, full_name, role, department, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)").run(
-  "prof_fac", "tenant_a", "uid_fac", "fac@kgkite.ac.in", "Faculty User", "faculty", "CSE", now, now,
-);
-db.prepare("INSERT INTO profiles (id, tenant_id, firebase_uid, email, full_name, role, department, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)").run(
-  "prof_stu", "tenant_a", "uid_stu", "stu@kgkite.ac.in", "Student User", "student", "CSE", now, now,
+db.prepare("INSERT INTO profiles (id, firebase_uid, email, full_name, role, department, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)").run(
+  "prof_stu", "uid_stu", "stu@kgkite.ac.in", "Student User", "student", "CSE", now, now,
 );
 
 const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -98,7 +97,7 @@ const env = {
   DEV_JWKS_JSON: jwksJson,
   ALLOWED_ORIGINS: ALLOWED_ORIGIN,
   EDGE_REQUIRE_SIGNATURE: "true",
-  EDGE_TENANT_SIGNING_KEY: SIGNING_KEY,
+  EDGE_SIGNING_KEY: SIGNING_KEY,
   R2_ENABLED: "false",
   DISABLE_EMAIL_SENDING: "true",
   DB: d1,
@@ -116,10 +115,10 @@ async function callApi(method, pathAndQuery, { token, body } = {}) {
   const headers = {
     host: HOST,
     origin: ALLOWED_ORIGIN,
-    "x-tenant-host": HOST,
-    "x-tenant-host-ts": ts,
-    "x-tenant-host-nonce": nonce,
-    "x-tenant-host-sig": sig,
+    "x-edge-host": HOST,
+    "x-edge-timestamp": ts,
+    "x-edge-nonce": nonce,
+    "x-edge-signature": sig,
   };
   if (token) headers.authorization = `Bearer ${token}`;
   if (body !== undefined) headers["content-type"] = "application/json";
@@ -211,8 +210,8 @@ assert.equal((await callApi("DELETE", `/api/departments/${deptCreate.data.id}`, 
 
 // 3. Academic Years CRUD
 assert.equal((await callApi("POST", "/api/academic-years", { token: tokStu, body: { name: "5th Year" } })).status, 403);
-const yrCreate = await callApi("POST", "/api/academic-years", { token: tokFac, body: { name: "1st Year" } });
-assert.ok([200, 201].includes(yrCreate.status));
+const yrCreate = await callApi("POST", "/api/academic-years", { token: tokFac, body: { name: "6th Year" } });
+assert.ok([200, 201].includes(yrCreate.status), `yrCreate failed: ${yrCreate.status} ${JSON.stringify(yrCreate.data)}`);
 const yrUpd = await callApi("PUT", `/api/academic-years/${yrCreate.data.id}`, {
   token: tokAdm,
   body: { name: "First Year", is_active: true },
@@ -266,7 +265,8 @@ const poCreate = await callApi("POST", "/api/purchase-orders", {
   },
 });
 assert.ok([200, 201].includes(poCreate.status));
-assert.equal((await callApi("PUT", `/api/purchase-orders/${poCreate.data.id}`, { token: tokFac, body: { quantity: 6 } })).status, 403);
+assert.equal((await callApi("PUT", `/api/purchase-orders/${poCreate.data.id}`, { token: tokStu, body: { quantity: 6 } })).status, 403);
+assert.equal((await callApi("PUT", `/api/purchase-orders/${poCreate.data.id}`, { token: tokFac, body: { quantity: 6 } })).status, 200);
 const poEdit = await callApi("PUT", `/api/purchase-orders/${poCreate.data.id}`, {
   token: tokAdm,
   body: { quantity: 6, supplier_name: "Robocraze India" },

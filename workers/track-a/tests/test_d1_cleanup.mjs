@@ -1,0 +1,194 @@
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+import { runScheduledD1Cleanup } from "../src/cleanup.ts";
+import worker from "../src/index.ts";
+
+function wrapSqliteAsD1(sqlite) {
+  return {
+    prepare(sql) {
+      const stmt = sqlite.prepare(sql);
+      let params = [];
+      const api = {
+        bind(...args) {
+          params = args;
+          return api;
+        },
+        async first() {
+          return stmt.get(...params) ?? null;
+        },
+        async all() {
+          return { results: stmt.all(...params) };
+        },
+        async run() {
+          const info = stmt.run(...params);
+          return { meta: { changes: Number(info.changes ?? 0) } };
+        },
+      };
+      return api;
+    },
+    async batch(stmts) {
+      const out = [];
+      for (const s of stmts) out.push(await s.run());
+      return out;
+    },
+  };
+}
+
+const db = new DatabaseSync(":memory:");
+for (const mig of [
+  "../migrations/0001_track_a_local_schema.sql",
+  "../migrations/0003_local_account_deletion_columns.sql",
+  "../migrations/0004_multi_item_requests_partial_returns.sql",
+  "../migrations/0006_departments_and_academic_years.sql",
+  "../migrations/0007_schema_parity_and_indexes.sql",
+  "../migrations/0009_batch_management.sql",
+  "../migrations/0010_email_logs_template_index.sql",
+  "../migrations/0011_components_is_active.sql",
+  "../migrations/0012_stock_entries_history.sql",
+  "../migrations/0013_stock_entries_grouping.sql",
+  "../migrations/0014_single_institution_cleanup.sql",
+  "../migrations/0015_consolidate_schema_migrations.sql",
+]) {
+  db.exec(fs.readFileSync(new URL(mig, import.meta.url), "utf8"));
+}
+
+const nowDate = new Date("2026-12-22T09:00:00Z"); // 2026-12-22 14:30 IST
+const nowMs = nowDate.getTime();
+const nowSec = Math.floor(nowMs / 1000);
+const justOver90d = new Date(nowMs - 90 * 86_400_000 - 60_000).toISOString(); // 90d + 1m ago
+const justUnder90d = new Date(nowMs - 90 * 86_400_000 + 60_000).toISOString(); // 90d - 1m ago
+const future10m = new Date(nowMs + 10 * 60_000).toISOString();
+
+// Seed edge_nonces
+db.prepare("INSERT INTO edge_nonces (nonce, host, expires_at) VALUES (?, 'h', ?)").run("n_exp", nowSec - 10);
+db.prepare("INSERT INTO edge_nonces (nonce, host, expires_at) VALUES (?, 'h', ?)").run("n_live", nowSec + 120);
+
+// Seed notifications (both read and unread across the 90-day boundary)
+db.prepare("INSERT INTO notifications (id, user_id, title, message, is_read, created_at) VALUES (?, 'u1', 'Old Read', 'm', 1, ?)").run("not_old_read", justOver90d);
+db.prepare("INSERT INTO notifications (id, user_id, title, message, is_read, created_at) VALUES (?, 'u1', 'Old Unread', 'm', 0, ?)").run("not_old_unread", justOver90d);
+db.prepare("INSERT INTO notifications (id, user_id, title, message, is_read, created_at) VALUES (?, 'u1', 'Recent Unread', 'm', 0, ?)").run("not_recent_unread", justUnder90d);
+db.prepare("INSERT INTO notifications (id, user_id, title, message, is_read, created_at) VALUES (?, 'u1', 'Recent Read', 'm', 1, ?)").run("not_recent_read", justUnder90d);
+
+// Seed email_logs (old sent, old in-flight 'sending', recent sent, today's reminder)
+db.prepare("INSERT INTO email_logs (id, recipient_email, subject, template_type, status, created_at) VALUES (?, 'a@b.c', 's', 'rem:r1:2026-09-01:due_today', 'sent', ?)").run("em_old_sent", justOver90d);
+db.prepare("INSERT INTO email_logs (id, recipient_email, subject, template_type, status, created_at) VALUES (?, 'a@b.c', 's', 'rem:r1:2026-09-01:due_today', 'sending', ?)").run("em_old_sending", justOver90d);
+db.prepare("INSERT INTO email_logs (id, recipient_email, subject, template_type, status, created_at) VALUES (?, 'a@b.c', 's', 'password_reset', 'sent', ?)").run("em_recent", justUnder90d);
+db.prepare("INSERT INTO email_logs (id, recipient_email, subject, template_type, status, created_at) VALUES (?, 'a@b.c', 's', 'rem:r1:2026-12-22:due_today', 'sent', ?)").run("em_today_rem", nowDate.toISOString());
+
+// Seed otp_verifications (old used, old expired, old still-valid, recent used, recent live)
+db.prepare("INSERT INTO otp_verifications (id, email, otp_hash, attempts, is_used, expires_at, created_at) VALUES (?, 's@kgkite.ac.in', 'h', 1, 1, ?, ?)").run("otp_old_used", justOver90d, justOver90d);
+db.prepare("INSERT INTO otp_verifications (id, email, otp_hash, attempts, is_used, expires_at, created_at) VALUES (?, 's@kgkite.ac.in', 'h', 0, 0, ?, ?)").run("otp_old_exp", justOver90d, justOver90d);
+db.prepare("INSERT INTO otp_verifications (id, email, otp_hash, attempts, is_used, expires_at, created_at) VALUES (?, 's@kgkite.ac.in', 'h', 0, 0, ?, ?)").run("otp_old_valid", future10m, justOver90d);
+db.prepare("INSERT INTO otp_verifications (id, email, otp_hash, attempts, is_used, expires_at, created_at) VALUES (?, 's@kgkite.ac.in', 'h', 1, 1, ?, ?)").run("otp_recent_used", justUnder90d, justUnder90d);
+db.prepare("INSERT INTO otp_verifications (id, email, otp_hash, attempts, is_used, expires_at, created_at) VALUES (?, 's@kgkite.ac.in', 'h', 0, 0, ?, ?)").run("otp_live", future10m, justUnder90d);
+
+// Seed audit_logs across the 90-day boundary
+db.prepare("INSERT INTO audit_logs (id, user_id, action, details, created_at) VALUES (?, 'p_adm', 'po.update', '{}', ?)").run("aud_old", justOver90d);
+db.prepare("INSERT INTO audit_logs (id, user_id, action, details, created_at) VALUES (?, 'p_adm', 'po.create', '{}', ?)").run("aud_recent", justUnder90d);
+
+const d1 = wrapSqliteAsD1(db);
+const summary = await runScheduledD1Cleanup(d1, {}, nowDate);
+
+assert.equal(summary.edge_nonces_deleted, 1);
+assert.equal(summary.notifications_deleted, 2); // old read + old unread (>90d)
+assert.equal(summary.email_logs_deleted, 1);    // em_old_sent only; em_old_sending preserved
+assert.equal(summary.otp_verifications_deleted, 2); // otp_old_used + otp_old_exp; otp_old_valid & recent preserved
+assert.equal(summary.audit_logs_deleted, 1);    // aud_old deleted; aud_recent preserved
+assert.deepEqual(summary.errors, {});
+assert.deepEqual(summary.retention, {
+  notification_days: 90,
+  email_log_days: 90,
+  otp_days: 90,
+  audit_log_days: 90,
+});
+
+// Idempotency check: second run deletes 0
+const secondRun = await runScheduledD1Cleanup(d1, {}, nowDate);
+assert.equal(secondRun.edge_nonces_deleted, 0);
+assert.equal(secondRun.notifications_deleted, 0);
+assert.equal(secondRun.email_logs_deleted, 0);
+assert.equal(secondRun.otp_verifications_deleted, 0);
+assert.equal(secondRun.audit_logs_deleted, 0);
+
+// Independent failure handling check: failing one table must not block others
+const partialFailD1 = {
+  prepare(sql) {
+    if (sql.includes("FROM notifications")) {
+      return {
+        bind() { return this; },
+        async run() { throw new Error("Simulated notifications D1 timeout"); },
+      };
+    }
+    return d1.prepare(sql);
+  },
+};
+db.prepare("INSERT INTO audit_logs (id, user_id, action, details, created_at) VALUES (?, 'p_adm', 'po.delete', '{}', ?)").run("aud_old_2", justOver90d);
+const failRun = await runScheduledD1Cleanup(partialFailD1, {}, nowDate);
+assert.ok(failRun.errors.notifications?.includes("Simulated notifications D1 timeout"));
+assert.equal(failRun.audit_logs_deleted, 1, "audit_logs cleanup must still run if notifications fails");
+
+// Admin GET /api/audit-logs check after old records are removed
+const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const jwk = publicKey.export({ format: "jwk" });
+jwk.kid = "cleanup-kid";
+const privPem = privateKey.export({ type: "pkcs8", format: "pem" });
+const b64u = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
+const nowJwtSec = Math.floor(Date.now() / 1000);
+const jwtHdr = b64u({ alg: "RS256", typ: "JWT", kid: "cleanup-kid" });
+const jwtPay = b64u({
+  iss: "https://securetoken.google.com/synthetic-track-a-dev",
+  aud: "synthetic-track-a-dev",
+  uid: "uid_adm",
+  sub: "uid_adm",
+  email: "adm@kgkite.ac.in",
+  iat: nowJwtSec,
+  exp: nowJwtSec + 3600,
+});
+const jwt = `${jwtHdr}.${jwtPay}.${crypto.createSign("RSA-SHA256").update(`${jwtHdr}.${jwtPay}`).sign(privPem).toString("base64url")}`;
+db.prepare("INSERT INTO profiles (id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES ('p_adm', 'uid_adm', 'adm@kgkite.ac.in', 'Admin', 'admin', 1, ?, ?)").run(justUnder90d, justUnder90d);
+
+const signingKey = "dev-cleanup-hmac-key-0000000000000000000000";
+const ts = String(Math.floor(Date.now() / 1000));
+const nonce = crypto.randomUUID();
+const sig = crypto.createHmac("sha256", signingKey).update(`GET|/api/activity-logs|testcase-ei.vercel.app|${ts}|${nonce}`).digest("hex");
+const auditRes = await worker.fetch(
+  new Request("https://testcase-ei.vercel.app/api/activity-logs", {
+    headers: {
+      origin: "https://testcase-ei.vercel.app",
+      authorization: `Bearer ${jwt}`,
+      "x-edge-host": "testcase-ei.vercel.app",
+      "x-edge-timestamp": ts,
+      "x-edge-nonce": nonce,
+      "x-edge-signature": sig,
+    },
+  }),
+  {
+    DB: d1,
+    ENVIRONMENT: "test",
+    FIREBASE_PROJECT_ID: "synthetic-track-a-dev",
+    EDGE_SIGNING_KEY: signingKey,
+    EDGE_REQUIRE_SIGNATURE: "true",
+    DEV_JWKS_JSON: JSON.stringify({ keys: [jwk] }),
+    ALLOWED_ORIGINS: "https://testcase-ei.vercel.app",
+  },
+);
+assert.equal(auditRes.status, 200);
+const auditData = await auditRes.json();
+assert.equal(auditData.items.length, 1);
+assert.equal(auditData.items[0].id, "aud_recent");
+
+// Production backup dry-run
+const backupDb = new DatabaseSync(":memory:");
+backupDb.exec(fs.readFileSync(new URL("../../../backups/ei-hub-soi_pre_single_tenant_2026-12-22.sql", import.meta.url), "utf8"));
+backupDb.exec(fs.readFileSync(new URL("../migrations/0014_single_institution_cleanup.sql", import.meta.url), "utf8"));
+backupDb.exec(fs.readFileSync(new URL("../migrations/0015_consolidate_schema_migrations.sql", import.meta.url), "utf8"));
+
+const sizeBefore = backupDb.prepare("SELECT page_count * page_size AS bytes FROM pragma_page_count(), pragma_page_size()").get().bytes;
+const backupSummary = await runScheduledD1Cleanup(wrapSqliteAsD1(backupDb), {}, new Date());
+backupDb.exec("VACUUM;");
+const sizeAfter = backupDb.prepare("SELECT page_count * page_size AS bytes FROM pragma_page_count(), pragma_page_size()").get().bytes;
+
+console.log("Backup dry-run cleanup:", JSON.stringify({ ...backupSummary, sizeBefore, sizeAfter }));
+console.log("ALL 90-DAY D1 CLEANUP TESTS PASSED");

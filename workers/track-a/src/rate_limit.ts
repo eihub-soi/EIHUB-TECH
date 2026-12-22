@@ -152,25 +152,25 @@ export function checkPreAuthRateLimit(
 
 /**
  * Layer 2 (Post-Auth):
- * Keyed strictly by verified tenantId + hashed verified userId + routeGroup.
+ * Keyed strictly by scopeKey + hashed verified userId + routeGroup.
  * Prevents one user on a shared campus NAT IP from exhausting another user's allowance.
  */
 export async function checkAuthenticatedRateLimit(
   request: Request,
-  tenantId: string,
+  scopeKey: string,
   verifiedUserId: string,
   env: { RATE_LIMIT_MAX?: string },
 ): Promise<RateLimitResult> {
   const now = Math.floor(Date.now() / 1000);
   const pathname = new URL(request.url).pathname;
   const routeGroup = getRouteGroup(pathname);
-  const userHash = await hashIdentityForKey(`${tenantId}:${verifiedUserId}`);
+  const userHash = await hashIdentityForKey(`${scopeKey}:${verifiedUserId}`);
   const maxReq = Math.max(10, Number(env.RATE_LIMIT_MAX || "100"));
   const burstMax = Math.max(10, Math.min(50, Math.ceil(maxReq / 3)));
 
   const b = consumeBucket(
     burstBuckets,
-    `u_burst:${tenantId}:${userHash}:${routeGroup}`,
+    `u_burst:${scopeKey}:${userHash}:${routeGroup}`,
     burstMax,
     BURST_WINDOW_SEC,
     now,
@@ -179,7 +179,7 @@ export async function checkAuthenticatedRateLimit(
 
   const m = consumeBucket(
     minuteBuckets,
-    `u_min:${tenantId}:${userHash}:${routeGroup}`,
+    `u_min:${scopeKey}:${userHash}:${routeGroup}`,
     maxReq,
     MINUTE_WINDOW_SEC,
     now,

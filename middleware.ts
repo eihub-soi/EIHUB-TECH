@@ -1,6 +1,6 @@
 /**
- * Vercel Routing Middleware (Repository Root) for EI HUB TECH (Zero-Cost Hobby Compatible).
- * Signs the incoming customer hostname using EDGE_TENANT_SIGNING_KEY before
+ * Vercel Routing Middleware (Repository Root) for EI HUB.
+ * Signs the incoming hostname using EDGE_SIGNING_KEY before
  * proxying /api/* requests to the Cloudflare Production Worker, failing closed if signing configuration is absent.
  */
 export const config = {
@@ -10,10 +10,10 @@ export const config = {
 const MAX_EDGE_BODY_BYTES = 4_500_000; // Vercel Hobby / Edge request body ceiling (~4.5 MB)
 
 export default async function middleware(request: Request): Promise<Response> {
-  const signingKey = (process.env.EDGE_TENANT_SIGNING_KEY || "").trim();
+  const signingKey = (process.env.EDGE_SIGNING_KEY || "").trim();
   if (!signingKey) {
     return new Response(
-      JSON.stringify({ detail: "Edge tenant signing key not configured." }),
+      JSON.stringify({ detail: "Edge signing key not configured." }),
       {
         status: 503,
         headers: { "content-type": "application/json" },
@@ -43,12 +43,10 @@ export default async function middleware(request: Request): Promise<Response> {
     .join("");
 
   const headers = new Headers(request.headers);
-  headers.delete("x-tenant-id");
-  headers.delete("x-tenant-slug");
-  headers.set("x-tenant-host", rawHost);
-  headers.set("x-tenant-host-ts", ts);
-  headers.set("x-tenant-host-nonce", nonce);
-  headers.set("x-tenant-host-sig", sigHex);
+  headers.set("x-edge-host", rawHost);
+  headers.set("x-edge-timestamp", ts);
+  headers.set("x-edge-nonce", nonce);
+  headers.set("x-edge-signature", sigHex);
 
   const method = request.method.toUpperCase();
   const hasBody = !["GET", "HEAD"].includes(method);

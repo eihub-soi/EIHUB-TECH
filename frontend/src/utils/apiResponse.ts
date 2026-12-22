@@ -27,7 +27,7 @@ export function normalizeListResponse<T = any>(payload: unknown): T[] | null {
 
 /**
  * Normalizes `/api/admin/system-overview` responses from either legacy FastAPI
- * (`{ labels, users, requests }`) or Cloudflare Worker (`{ tenant, counts }`).
+ * (`{ labels, users, requests }`) or Cloudflare Worker (`{ counts }`).
  * Returns `null` if the payload does not match either contract.
  */
 export function normalizeSystemOverviewResponse(

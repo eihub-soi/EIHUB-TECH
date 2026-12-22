@@ -12,22 +12,20 @@ const SIGNING_KEY = "dev-stock-entry-hmac-key-00000000000000";
 const db = new DatabaseSync(":memory:");
 db.exec(fs.readFileSync("migrations/0001_track_a_local_schema.sql", "utf8"));
 db.exec(fs.readFileSync("migrations/0004_multi_item_requests_partial_returns.sql", "utf8"));
+db.exec(fs.readFileSync("migrations/0006_departments_and_academic_years.sql", "utf8"));
 db.exec(fs.readFileSync("migrations/0009_batch_management.sql", "utf8"));
+db.exec(fs.readFileSync("migrations/0011_components_is_active.sql", "utf8"));
+db.exec(fs.readFileSync("migrations/0012_stock_entries_history.sql", "utf8"));
+db.exec(fs.readFileSync("migrations/0013_stock_entries_grouping.sql", "utf8"));
+db.exec(fs.readFileSync("migrations/0014_single_institution_cleanup.sql", "utf8"));
 
 const tsIso = "2026-01-01T00:00:00Z";
-db.prepare("INSERT OR IGNORE INTO tenants (id, slug, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").run(
-  "tenant_kgisl_eihub", "kgisl", "KGISL Synthetic", "active", tsIso, tsIso,
-);
-db.prepare("INSERT OR IGNORE INTO tenant_domains (id, tenant_id, hostname, is_primary, verification_token, verified_at, created_at) VALUES (?, ?, ?, 1, ?, ?, ?)").run(
-  "dom_kgisl", "tenant_kgisl_eihub", HOST, "tok_kgisl", tsIso, tsIso,
-);
-
 const insertProfile = db.prepare(
-  "INSERT OR REPLACE INTO profiles (id, tenant_id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "INSERT OR REPLACE INTO profiles (id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
 );
-insertProfile.run("prof_adm", "tenant_kgisl_eihub", "uid_adm", "adm@kgkite.ac.in", "Admin One", "admin", 1, tsIso, tsIso);
-insertProfile.run("prof_fac", "tenant_kgisl_eihub", "uid_fac", "fac@kgkite.ac.in", "Faculty One", "faculty", 1, tsIso, tsIso);
-insertProfile.run("prof_stu", "tenant_kgisl_eihub", "uid_stu", "stu@kgkite.ac.in", "Student One", "student", 1, tsIso, tsIso);
+insertProfile.run("prof_adm", "uid_adm", "adm@kgkite.ac.in", "Admin One", "admin", 1, tsIso, tsIso);
+insertProfile.run("prof_fac", "uid_fac", "fac@kgkite.ac.in", "Faculty One", "faculty", 1, tsIso, tsIso);
+insertProfile.run("prof_stu", "uid_stu", "stu@kgkite.ac.in", "Student One", "student", 1, tsIso, tsIso);
 
 function wrapD1(sqliteDb) {
   return {
@@ -81,14 +79,14 @@ function edgeHeaders(method, urlPath, host = HOST) {
   const ts = Math.floor(Date.now() / 1000);
   const nonce = `n-${crypto.randomUUID()}`;
   const sig = crypto.createHmac("sha256", SIGNING_KEY).update(`${method}|${urlPath}|${host}|${ts}|${nonce}`).digest("hex");
-  return { "x-tenant-host": host, "x-tenant-host-ts": String(ts), "x-tenant-host-nonce": nonce, "x-tenant-host-sig": sig };
+  return { "x-edge-host": host, "x-edge-timestamp": String(ts), "x-edge-nonce": nonce, "x-edge-signature": sig };
 }
 
 const env = {
   ENVIRONMENT: "development",
   DB: wrapD1(db),
   FIREBASE_PROJECT_ID: PROJECT_ID,
-  EDGE_TENANT_SIGNING_KEY: SIGNING_KEY,
+  EDGE_SIGNING_KEY: SIGNING_KEY,
   DEV_JWKS_JSON: JSON.stringify({ keys: [jwk] }),
   CURSOR_SIGNING_KEY: "dev-cursor-key-0000000000000000000000",
   DISABLE_EMAIL_SENDING: "true",
@@ -118,18 +116,18 @@ const stuToken = makeJwt("uid_stu", "stu@kgkite.ac.in");
 
 // 0. Pre-existing legacy PO with 2 components sharing the same po_number = 1 grouped row
 db.prepare(
-  "INSERT INTO components (id, tenant_id, name, category, total_stock, available_stock, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-).run("legacy_comp_1", "tenant_kgisl_eihub", "Legacy Uno R3", "Microcontrollers", 25, 25, "Lab A, Shelf 1", "2026-07-22T10:00:00Z", "2026-07-22T10:00:00Z");
+  "INSERT INTO components (id, name, category, total_stock, available_stock, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+).run("legacy_comp_1", "Legacy Uno R3", "Microcontrollers", 25, 25, "Lab A, Shelf 1", "2026-07-22T10:00:00Z", "2026-07-22T10:00:00Z");
 db.prepare(
-  "INSERT INTO components (id, tenant_id, name, category, total_stock, available_stock, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-).run("legacy_comp_2", "tenant_kgisl_eihub", "Legacy HC-SR04", "Sensors", 5, 5, "Lab B, Shelf 1", "2026-11-07T10:00:00Z", "2026-11-07T10:00:00Z");
+  "INSERT INTO components (id, name, category, total_stock, available_stock, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+).run("legacy_comp_2", "Legacy HC-SR04", "Sensors", 5, 5, "Lab B, Shelf 1", "2026-11-07T10:00:00Z", "2026-11-07T10:00:00Z");
 
 db.prepare(
-  "INSERT INTO purchase_orders (id, tenant_id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, purchased_by, purchased_by_name, status, purchased_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?)",
-).run("legacy_po_1", "tenant_kgisl_eihub", "EH-INV-LEGACY-01", "ElectroHub", "legacy_comp_1", "Legacy Uno R3", "Microcontrollers", 10, 500, 5000, "prof_adm", "Admin One", "2026-11-07T10:00:00Z", "2026-11-07T10:00:00Z");
+  "INSERT INTO purchase_orders (id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, purchased_by, purchased_by_name, status, purchased_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?)",
+).run("legacy_po_1", "EH-INV-LEGACY-01", "ElectroHub", "legacy_comp_1", "Legacy Uno R3", "Microcontrollers", 10, 500, 5000, "prof_adm", "Admin One", "2026-11-07T10:00:00Z", "2026-11-07T10:00:00Z");
 db.prepare(
-  "INSERT INTO purchase_orders (id, tenant_id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, purchased_by, purchased_by_name, status, purchased_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?)",
-).run("legacy_po_2", "tenant_kgisl_eihub", "EH-INV-LEGACY-01", "ElectroHub", "legacy_comp_2", "Legacy HC-SR04", "Sensors", 5, 100, 500, "prof_adm", "Admin One", "2026-11-07T10:00:00Z", "2026-11-07T10:00:00Z");
+  "INSERT INTO purchase_orders (id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, purchased_by, purchased_by_name, status, purchased_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?)",
+).run("legacy_po_2", "EH-INV-LEGACY-01", "ElectroHub", "legacy_comp_2", "Legacy HC-SR04", "Sensors", 5, 100, 500, "prof_adm", "Admin One", "2026-11-07T10:00:00Z", "2026-11-07T10:00:00Z");
 
 const legacyList = await callWorker("GET", "/api/stock-entries?limit=20", admToken);
 assert.equal(legacyList.status, 200, JSON.stringify(legacyList.json));
