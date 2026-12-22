@@ -272,3 +272,67 @@ export async function generateFirebasePasswordResetLink(
   }
   return { oobLink: data.oobLink, emailNotFound: false };
 }
+
+/**
+ * Queries Firestore `audit_logs` for documents with `created_at < cutoffIso`
+ * and deletes up to `batchLimit` matching documents via `documents:batchWrite`.
+ */
+export async function cleanupOldFirestoreAuditLogs(
+  projectId: string,
+  sa: ServiceAccountCreds,
+  cutoffIso: string,
+  batchLimit = 200,
+): Promise<{ deleted: number }> {
+  if (!projectId || projectId.startsWith("REPLACE_WITH_")) {
+    throw new HttpError(503, "FIREBASE_PROJECT_ID not configured.");
+  }
+  const token = await getGoogleAccessToken(sa);
+  const baseDocsUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/(default)/documents`;
+
+  const queryResp = await fetchWithTimeoutAndRetry(`${baseDocsUrl}:runQuery`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: "audit_logs" }],
+        where: {
+          fieldFilter: {
+            field: { fieldPath: "created_at" },
+            op: "LESS_THAN",
+            value: { stringValue: cutoffIso },
+          },
+        },
+        select: { fields: [{ fieldPath: "created_at" }] },
+        limit: Math.max(1, Math.min(500, batchLimit)),
+      },
+    }),
+  });
+
+  if (queryResp.status === 404) {
+    return { deleted: 0 };
+  }
+  if (!queryResp.ok) {
+    throw new HttpError(502, `Firestore audit_logs query failed (${queryResp.status}).`);
+  }
+
+  const rows = (await queryResp.json().catch(() => [])) as Array<{ document?: { name?: string } }>;
+  const docNames = rows
+    .map((r) => (typeof r?.document?.name === "string" ? r.document.name : ""))
+    .filter(Boolean);
+  if (docNames.length === 0) {
+    return { deleted: 0 };
+  }
+
+  const batchResp = await fetchWithTimeoutAndRetry(`${baseDocsUrl}:batchWrite`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      writes: docNames.map((name) => ({ delete: name })),
+    }),
+  });
+  if (!batchResp.ok) {
+    throw new HttpError(502, `Firestore audit_logs batchWrite failed (${batchResp.status}).`);
+  }
+
+  return { deleted: docNames.length };
+}

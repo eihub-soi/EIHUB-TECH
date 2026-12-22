@@ -179,6 +179,54 @@ const auditData = await auditRes.json();
 assert.equal(auditData.items.length, 1);
 assert.equal(auditData.items[0].id, "aud_recent");
 
+// Firestore 90-day audit_logs cleanup check (mocked OAuth + Firestore REST)
+const { privateKey: saPrivKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const saJson = JSON.stringify({
+  client_email: "firebase-adminsdk@synthetic-track-a-dev.iam.gserviceaccount.com",
+  private_key: saPrivKey.export({ type: "pkcs8", format: "pem" }).toString(),
+  token_uri: "https://oauth2.googleapis.com/token",
+});
+let batchWriteBody = null;
+const origFetch = globalThis.fetch;
+globalThis.fetch = async (url, init = {}) => {
+  const u = typeof url === "string" ? url : url.url;
+  if (u === "https://oauth2.googleapis.com/token") {
+    return new Response(JSON.stringify({ access_token: "fs_tok", expires_in: 3600 }), { status: 200 });
+  }
+  if (u.endsWith(":runQuery")) {
+    return new Response(
+      JSON.stringify([
+        { document: { name: "projects/synthetic-track-a-dev/databases/(default)/documents/audit_logs/fs_old_1" } },
+        { document: { name: "projects/synthetic-track-a-dev/databases/(default)/documents/audit_logs/fs_old_2" } },
+      ]),
+      { status: 200 },
+    );
+  }
+  if (u.endsWith(":batchWrite")) {
+    batchWriteBody = JSON.parse(String(init.body || "{}"));
+    return new Response(JSON.stringify({ writeResults: [{}, {}] }), { status: 200 });
+  }
+  return origFetch(url, init);
+};
+try {
+  const fsSummary = await runScheduledD1Cleanup(
+    d1,
+    {
+      FIREBASE_PROJECT_ID: "synthetic-track-a-dev",
+      FIREBASE_SERVICE_ACCOUNT_JSON: saJson,
+    },
+    nowDate,
+  );
+  assert.equal(fsSummary.firestore_audit_logs_deleted, 2);
+  assert.equal(batchWriteBody?.writes?.length, 2);
+  assert.equal(
+    batchWriteBody.writes[0].delete,
+    "projects/synthetic-track-a-dev/databases/(default)/documents/audit_logs/fs_old_1",
+  );
+} finally {
+  globalThis.fetch = origFetch;
+}
+
 // Production backup dry-run
 const backupDb = new DatabaseSync(":memory:");
 backupDb.exec(fs.readFileSync(new URL("../../../backups/ei-hub-soi_pre_single_tenant_2026-12-22.sql", import.meta.url), "utf8"));

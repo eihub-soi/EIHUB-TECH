@@ -1,3 +1,4 @@
+import { cleanupOldFirestoreAuditLogs, parseServiceAccount } from "./firebase_admin.ts";
 import { getIstDateString } from "./reminders.ts";
 
 export interface CleanupEnv {
@@ -5,6 +6,8 @@ export interface CleanupEnv {
   EMAIL_LOG_RETENTION_DAYS?: string;
   OTP_RETENTION_DAYS?: string;
   AUDIT_LOG_RETENTION_DAYS?: string;
+  FIREBASE_PROJECT_ID?: string;
+  FIREBASE_SERVICE_ACCOUNT_JSON?: string;
 }
 
 export interface D1CleanupSummary {
@@ -13,6 +16,7 @@ export interface D1CleanupSummary {
   email_logs_deleted: number;
   otp_verifications_deleted: number;
   audit_logs_deleted: number;
+  firestore_audit_logs_deleted: number;
   errors: Record<string, string>;
   retention: {
     notification_days: number;
@@ -61,6 +65,7 @@ export async function runScheduledD1Cleanup(
     email_logs_deleted: 0,
     otp_verifications_deleted: 0,
     audit_logs_deleted: 0,
+    firestore_audit_logs_deleted: 0,
     errors: {},
     retention: {
       notification_days: notificationDays,
@@ -120,6 +125,20 @@ export async function runScheduledD1Cleanup(
   summary.audit_logs_deleted = await runTable("audit_logs", () =>
     db.prepare("DELETE FROM audit_logs WHERE created_at < ?").bind(auditCutoffIso).run(),
   );
+
+  if (env.FIREBASE_PROJECT_ID && env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    try {
+      const sa = parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+      if (sa) {
+        const fsRes = await cleanupOldFirestoreAuditLogs(env.FIREBASE_PROJECT_ID, sa, auditCutoffIso);
+        summary.firestore_audit_logs_deleted = fsRes.deleted;
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      summary.errors.firestore_audit_logs = msg;
+      console.error("[D1Cleanup] firestore_audit_logs failed:", msg);
+    }
+  }
 
   console.log("[D1Cleanup]", JSON.stringify(summary));
   return summary;
