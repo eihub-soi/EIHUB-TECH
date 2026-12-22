@@ -264,4 +264,33 @@ assert.equal(sqlite.prepare("SELECT name FROM departments WHERE id = ?").get(dep
 assert.equal((await callApi("DELETE", `/api/departments/${deptId}`, { token: admJwt })).status, 200);
 assert.equal(sqlite.prepare("SELECT id FROM departments WHERE id = ?").get(deptId), undefined);
 
+// 6. Purchase Order CRUD & Direct D1 Deletion (must not reintroduce deleted PO from stock_entries)
+const poCreate = await callApi("POST", "/api/purchase-orders", {
+  token: admJwt,
+  body: {
+    po_number: "QA-PO-DEL-1",
+    supplier_name: "QA Supplier",
+    component_id: "comp-active",
+    component_name: "Arduino Uno R3",
+    component_category: "Microcontrollers",
+    quantity: 3,
+    unit_cost: 250,
+  },
+});
+assert.ok(poCreate.status === 200 || poCreate.status === 201);
+const poId = poCreate.json.id;
+const poList1 = await callApi("GET", "/api/purchase-orders", { token: admJwt });
+assert.equal(poList1.status, 200);
+assert.ok(poList1.json.items.some((p) => p.id === poId));
+
+// Direct D1 UPDATE
+sqlite.prepare("UPDATE purchase_orders SET supplier_name = 'QA Supplier Updated' WHERE id = ?").run(poId);
+const poList2 = await callApi("GET", "/api/purchase-orders", { token: admJwt });
+assert.equal(poList2.json.items.find((p) => p.id === poId)?.supplier_name, "QA Supplier Updated");
+
+// Direct D1 DELETE (even though stock_entries still holds the historical entry)
+sqlite.prepare("DELETE FROM purchase_orders WHERE id = ?").run(poId);
+const poList3 = await callApi("GET", "/api/purchase-orders", { token: admJwt });
+assert.equal(poList3.json.items.some((p) => p.id === poId), false, "Deleted D1 purchase order must never reappear from stock_entries");
+
 console.log("ALL COMPLETE API AUDIT TESTS (PUBLIC, RBAC, CRUD, D1 PERSISTENCE, SECURITY) PASSED");
