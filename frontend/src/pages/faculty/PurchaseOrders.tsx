@@ -71,7 +71,7 @@ export const PurchaseOrders: React.FC = () => {
   React.useEffect(() => {
     setPurchases(mockEngine.getPurchases());
     setComponents(mockEngine.getComponents());
-    mockEngine.syncWithD1(true);
+    mockEngine.syncWithD1(false);
     const unsub = mockEngine.subscribe(() => {
       setPurchases(mockEngine.getPurchases());
       setComponents(mockEngine.getComponents());

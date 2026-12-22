@@ -2929,6 +2929,112 @@ export async function handleWorkflowRoute(
     );
   }
 
+  if (path === "/api/categories" && method === "GET") {
+    const [compCats, settingsRow] = await Promise.all([
+      appDb.all<{ category?: string }>(
+        "SELECT DISTINCT category FROM components WHERE TRIM(COALESCE(category, '')) != ''",
+        [],
+      ),
+      db
+        .prepare("SELECT value_json FROM app_settings WHERE key = 'component_categories' LIMIT 1")
+        .first<{ value_json?: string }>()
+        .catch(() => null),
+    ]);
+    const byLower = new Map<string, string>();
+    const addCat = (raw: unknown) => {
+      const clean = sanitizeText(raw, 80);
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (!byLower.has(key)) byLower.set(key, clean);
+    };
+    if (settingsRow?.value_json) {
+      try {
+        const parsed = JSON.parse(settingsRow.value_json);
+        if (Array.isArray(parsed)) parsed.forEach(addCat);
+      } catch {
+        // Ignore malformed JSON
+      }
+    }
+    for (const row of compCats) addCat(row.category);
+    const categories = Array.from(byLower.values()).sort((a, b) =>
+      a.localeCompare(b, undefined, { sensitivity: "base" }),
+    );
+    return json({ items: categories, categories }, 200);
+  }
+
+  if (path === "/api/categories" && method === "POST") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    let body: { name?: string } = {};
+    try {
+      body = (await request.json()) as { name?: string };
+    } catch {
+      throw new HttpError(400, "Invalid JSON payload.");
+    }
+    const name = sanitizeText(body.name, 80);
+    if (!name) throw new HttpError(400, "Category name cannot be empty.");
+
+    await db
+      .prepare("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at TEXT NOT NULL)")
+      .run();
+
+    const [compCats, settingsRow] = await Promise.all([
+      appDb.all<{ category?: string }>(
+        "SELECT DISTINCT category FROM components WHERE TRIM(COALESCE(category, '')) != ''",
+        [],
+      ),
+      db
+        .prepare("SELECT value_json FROM app_settings WHERE key = 'component_categories' LIMIT 1")
+        .first<{ value_json?: string }>()
+        .catch(() => null),
+    ]);
+
+    const storedList: string[] = [];
+    if (settingsRow?.value_json) {
+      try {
+        const parsed = JSON.parse(settingsRow.value_json);
+        if (Array.isArray(parsed)) {
+          for (const v of parsed) {
+            const c = sanitizeText(v, 80);
+            if (c) storedList.push(c);
+          }
+        }
+      } catch {
+        // Ignore malformed JSON
+      }
+    }
+
+    const byLower = new Map<string, string>();
+    for (const c of storedList) byLower.set(c.toLowerCase(), c);
+    for (const row of compCats) {
+      const c = sanitizeText(row.category, 80);
+      if (c && !byLower.has(c.toLowerCase())) byLower.set(c.toLowerCase(), c);
+    }
+
+    if (byLower.has(name.toLowerCase())) {
+      throw new HttpError(409, `Category "${byLower.get(name.toLowerCase())}" already exists.`);
+    }
+
+    const nextStored = [...storedList, name];
+    const nowIso = new Date().toISOString();
+    await db
+      .prepare("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('component_categories', ?, ?)")
+      .bind(JSON.stringify(nextStored), nowIso)
+      .run();
+
+    await appDb
+      .run(
+        "INSERT INTO audit_logs (id, actor_id, action, entity_type, entity_id, details_json, created_at) VALUES (?, ?, 'category.create', 'category', ?, ?, ?)",
+        [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, name.toLowerCase(), JSON.stringify({ name }), nowIso],
+      )
+      .catch(() => 0);
+
+    byLower.set(name.toLowerCase(), name);
+    const categories = Array.from(byLower.values()).sort((a, b) =>
+      a.localeCompare(b, undefined, { sensitivity: "base" }),
+    );
+    return json({ name, categories, items: categories }, 201);
+  }
+
   return null;
 }
 

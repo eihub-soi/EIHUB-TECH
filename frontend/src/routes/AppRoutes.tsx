@@ -28,6 +28,9 @@ const CartPage = lazy(() =>
 const MyRequests = lazy(() =>
   import("../pages/student/MyRequests").then((m) => ({ default: m.MyRequests }))
 );
+const StudentHistory = lazy(() =>
+  import("../pages/student/StudentHistory").then((m) => ({ default: m.StudentHistory }))
+);
 const ReturnPortal = lazy(() =>
   import("../pages/student/ReturnPortal").then((m) => ({ default: m.ReturnPortal }))
 );
@@ -164,7 +167,7 @@ export const AppRoutes: React.FC = () => {
           <Route path="cart" element={<CartPage />} />
           <Route path="requests" element={<MyRequests />} />
           <Route path="return" element={<ReturnPortal />} />
-          <Route path="history" element={<MyRequests />} />
+          <Route path="history" element={<StudentHistory />} />
           <Route path="notifications" element={<StudentNotifications />} />
           <Route path="profile" element={<StudentProfile />} />
         </Route>

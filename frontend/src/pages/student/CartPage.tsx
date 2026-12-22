@@ -32,7 +32,7 @@ export const CartPage: React.FC = () => {
 
   useEffect(() => {
     setInventory(mockEngine.getComponents());
-    mockEngine.syncWithD1(true);
+    mockEngine.syncWithD1(false);
     return mockEngine.subscribe(() => {
       setInventory(mockEngine.getComponents());
     });

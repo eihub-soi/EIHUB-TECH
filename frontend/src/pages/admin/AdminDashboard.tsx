@@ -36,14 +36,26 @@ export const AdminDashboard: React.FC = () => {
   const { user, isLoading: isAuthLoading } = useAuth();
   const navigate = useNavigate();
 
-  const [systemOverviewData, setSystemOverviewData] = React.useState<{ day: string; users: number; requests: number }[]>([]);
+  const preloadedOverview = mockEngine.getSystemOverview();
+  const [systemOverviewData, setSystemOverviewData] = React.useState<{ day: string; users: number; requests: number }[]>(
+    () => (preloadedOverview ? normalizeSystemOverviewResponse(preloadedOverview) ?? [] : []),
+  );
   const [overviewUserCounts, setOverviewUserCounts] = React.useState<{
     totalUsers: number;
     totalStudents: number;
     totalFaculty: number;
     totalAdmins: number;
-  } | null>(null);
-  const [isLoading, setIsLoading] = React.useState<boolean>(true);
+  } | null>(() =>
+    preloadedOverview && typeof preloadedOverview.totalUsers === "number"
+      ? {
+          totalUsers: preloadedOverview.totalUsers,
+          totalStudents: Number(preloadedOverview.totalStudents ?? 0),
+          totalFaculty: Number(preloadedOverview.totalFaculty ?? 0),
+          totalAdmins: Number(preloadedOverview.totalAdmins ?? 0),
+        }
+      : null,
+  );
+  const [isLoading, setIsLoading] = React.useState<boolean>(() => !preloadedOverview);
   const [isReconnecting, setIsReconnecting] = React.useState<boolean>(false);
 
   const fetchOverview = React.useCallback(async (isInitial = false) => {

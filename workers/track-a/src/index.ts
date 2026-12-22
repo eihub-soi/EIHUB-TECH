@@ -2103,8 +2103,8 @@ async function enrichRequestRowsWithItems(
     ),
     Promise.all(
       compChunks.map((chunk) =>
-        appDb.all<{ id: string; name?: string; category?: string; image_url?: string; available_stock?: number }>(
-          `SELECT id, name, category, image_url, available_stock FROM components WHERE id IN (${chunk.map(() => "?").join(",")})`,
+        appDb.all<{ id: string; sku?: string; name?: string; category?: string; image_url?: string; available_stock?: number }>(
+          `SELECT * FROM components WHERE id IN (${chunk.map(() => "?").join(",")})`,
           chunk,
         ),
       ),
@@ -2123,6 +2123,7 @@ async function enrichRequestRowsWithItems(
     const c = compMap.get(String(rri.component_id || ""));
     const enrichedRri = {
       ...rri,
+      component_sku: c?.sku ?? null,
       component_name: c?.name ?? "Component",
       component_category: c?.category ?? "Lab Hardware",
       component_image: c?.image_url ?? null,
@@ -2154,6 +2155,7 @@ async function enrichRequestRowsWithItems(
     const arr = riByReq.get(rid) ?? [];
     arr.push({
       ...ri,
+      component_sku: c?.sku ?? null,
       component_name: c?.name ?? "Component",
       component_category: c?.category ?? "Lab Hardware",
       component_image: c?.image_url ?? null,
@@ -2176,6 +2178,7 @@ async function enrichRequestRowsWithItems(
             id: `ri_${rid}`,
             request_id: rid,
             component_id: r.component_id,
+            component_sku: comp?.sku ?? null,
             component_name: comp?.name ?? "Component",
             component_category: comp?.category ?? "Lab Hardware",
             component_image: comp?.image_url ?? null,
@@ -2216,6 +2219,7 @@ async function enrichRequestRowsWithItems(
       approver_name: (r.approved_by_name as string | null | undefined) || app?.full_name || (r.approver_name as string | null | undefined) || null,
       return_reviewed_by_name: retApp?.full_name ?? r.return_reviewed_by_name ?? null,
       component_name: compDisplay,
+      component_sku: comp?.sku ?? (items[0]?.component_sku as string | null) ?? (r.component_sku as string | null) ?? null,
       component_category: comp?.category ?? r.component_category ?? null,
       component_image: comp?.image_url ?? r.component_image ?? null,
       notes: r.notes ?? "",

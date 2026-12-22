@@ -150,7 +150,7 @@ export const ApprovalHistory: React.FC = () => {
 
   React.useEffect(() => {
     setRequests(mockEngine.getRequests());
-    mockEngine.syncWithD1(true);
+    mockEngine.syncWithD1(false);
     const unsub = mockEngine.subscribe(() => {
       setRequests(mockEngine.getRequests());
     });

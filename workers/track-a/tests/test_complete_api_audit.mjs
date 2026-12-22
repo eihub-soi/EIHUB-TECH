@@ -293,4 +293,21 @@ sqlite.prepare("DELETE FROM purchase_orders WHERE id = ?").run(poId);
 const poList3 = await callApi("GET", "/api/purchase-orders", { token: admJwt });
 assert.equal(poList3.json.items.some((p) => p.id === poId), false, "Deleted D1 purchase order must never reappear from stock_entries");
 
+// 7. Categories API (GET existing, POST new by Faculty/Admin, reject duplicate 409, reject empty 400, reject Student 403)
+const catGet1 = await callApi("GET", "/api/categories", { token: facJwt });
+assert.equal(catGet1.status, 200);
+assert.ok(catGet1.json.categories.includes("Microcontrollers"));
+
+assert.equal((await callApi("POST", "/api/categories", { token: stuJwt, body: { name: "Actuators" } })).status, 403);
+assert.equal((await callApi("POST", "/api/categories", { token: facJwt, body: { name: "   " } })).status, 400);
+assert.equal((await callApi("POST", "/api/categories", { token: facJwt, body: { name: "microcontrollers" } })).status, 409);
+
+const catCreate = await callApi("POST", "/api/categories", { token: facJwt, body: { name: "  Actuators  " } });
+assert.equal(catCreate.status, 201);
+assert.equal(catCreate.json.name, "Actuators");
+
+const catGet2 = await callApi("GET", "/api/categories", { token: admJwt });
+assert.equal(catGet2.status, 200);
+assert.ok(catGet2.json.categories.includes("Actuators"));
+
 console.log("ALL COMPLETE API AUDIT TESTS (PUBLIC, RBAC, CRUD, D1 PERSISTENCE, SECURITY) PASSED");

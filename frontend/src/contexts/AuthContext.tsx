@@ -24,6 +24,10 @@ interface AuthContextType {
   setUser: (user: Profile | null) => void;
   role: UserRole;
   isLoading: boolean;
+  authError: string | null;
+  retryAuth: () => void;
+  syncError: string | null;
+  retryInitialization: () => Promise<void>;
   switchRole: (newRole: UserRole) => void;
   loginWithEmail: (
     email: string,
@@ -51,6 +55,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     localStorage.removeItem("ei_hub_profiles_v2");
     localStorage.removeItem("d1_auth_session");
     sessionStorage.clear();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("ei_hub_auth_logout"));
+    }
   };
 
   // Load saved user from localStorage only if a verified Firebase user or explicit dev mock session exists
@@ -81,14 +88,80 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   const [user, setUser] = useState<Profile | null>(getSavedUser());
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
 
   const isMountedRef = React.useRef<boolean>(true);
   const activeFetchControllerRef = React.useRef<AbortController | null>(null);
+  const verifiedSessionUidRef = React.useRef<string | null>(null);
+  const lastActiveUserIdRef = React.useRef<string | null>(
+    typeof window !== "undefined" ? localStorage.getItem("ei_hub_active_user_id") : null,
+  );
+
+  const retryAuth = React.useCallback(async () => {
+    if (!firebaseAuth?.currentUser) {
+      setAuthError(null);
+      setIsLoading(false);
+      return;
+    }
+    if (activeFetchControllerRef.current) {
+      activeFetchControllerRef.current.abort();
+    }
+    const controller = new AbortController();
+    activeFetchControllerRef.current = controller;
+    verifiedSessionUidRef.current = null;
+    setAuthError(null);
+    setIsLoading(true);
+    try {
+      const profile = await fetchProfileWithRetry(controller.signal);
+      if (profile && isMountedRef.current && !controller.signal.aborted) {
+        const fullProfile = {
+          ...profile,
+          email: profile.email || firebaseAuth.currentUser.email || "",
+        } as Profile;
+        verifiedSessionUidRef.current = firebaseAuth.currentUser.uid;
+        lastActiveUserIdRef.current = fullProfile.id;
+        setUser(fullProfile);
+        localStorage.setItem("ei_hub_active_user_id", profile.id);
+        localStorage.setItem("ei_hub_active_user_profile", JSON.stringify(fullProfile));
+      }
+    } catch (err: any) {
+      if (isMountedRef.current && !controller.signal.aborted) {
+        setAuthError(err?.message || "Unable to verify session with server.");
+      }
+    } finally {
+      if (isMountedRef.current && !controller.signal.aborted) {
+        setIsLoading(false);
+      }
+    }
+  }, []);
+
+  const preloadSessionData = React.useCallback(async (activeProfile: Profile) => {
+    const tasks: Promise<unknown>[] = [mockEngine.syncWithD1(true)];
+    if (isAdminRole(activeProfile.role)) {
+      const adminPrefetch = prefetchAdminProfiles({
+        userId: activeProfile.id,
+        role: activeProfile.role,
+      });
+      if (adminPrefetch) {
+        tasks.push(adminPrefetch);
+      }
+    }
+    await Promise.allSettled(tasks);
+    if (isMountedRef.current) {
+      setSyncError(mockEngine.getSyncState().lastSyncError);
+    }
+  }, []);
+
+  const retryInitialization = React.useCallback(async () => {
+    if (!user) return;
+    await preloadSessionData(user);
+  }, [user, preloadSessionData]);
 
   const fetchProfileWithRetry = async (
     signal: AbortSignal,
-    maxRetries = 3,
-    delayMs = 500
+    maxRetries = 2,
+    delayMs = 400
   ): Promise<any> => {
     let attempt = 0;
     while (attempt < maxRetries) {
@@ -154,11 +227,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               }
               return;
             }
+            if (verifiedSessionUidRef.current === fbUser.uid && user) {
+              if (isMountedRef.current) {
+                setAuthError(null);
+                setIsLoading(false);
+              }
+              return;
+            }
             let profile = null;
             let authRejected = false;
+            let transientErrorMessage: string | null = null;
             try {
               profile = await fetchProfileWithRetry(controller.signal);
             } catch (err: any) {
+              if (err?.name === "AbortError" || controller.signal.aborted) {
+                return;
+              }
               const msg = String(err?.message || "");
               if (
                 msg.includes("Unauthorized") ||
@@ -168,10 +252,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                 msg.includes("403")
               ) {
                 authRejected = true;
+              } else {
+                transientErrorMessage = msg || "Unable to verify session with server.";
               }
             }
 
             if (authRejected) {
+              verifiedSessionUidRef.current = null;
               try {
                 await firebaseSignOut(firebaseAuth!);
               } catch {
@@ -179,6 +266,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               }
               if (isMountedRef.current) {
                 setUser(null);
+                setAuthError(null);
                 clearAuthStorage();
                 setIsLoading(false);
               }
@@ -212,40 +300,55 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                 ...profile,
                 email: profile.email || fbUser.email || "",
               } as Profile;
-              
+
+              if (
+                lastActiveUserIdRef.current &&
+                lastActiveUserIdRef.current !== fullProfile.id
+              ) {
+                clearAuthStorage();
+              }
+              lastActiveUserIdRef.current = fullProfile.id;
+
               if (isMountedRef.current) {
+                verifiedSessionUidRef.current = fbUser.uid;
+                setAuthError(null);
                 setUser(fullProfile);
                 localStorage.setItem("ei_hub_active_user_id", profile.id);
                 localStorage.setItem(
                   "ei_hub_active_user_profile",
                   JSON.stringify(fullProfile),
                 );
+                setIsLoading(false);
               }
 
-              // Sync D1 profile details to Firebase Auth login details
+              // Sync D1 profile details to Firebase Auth login details in background
               const needsUpdate =
                 fbUser.displayName !== fullProfile.full_name ||
                 fbUser.photoURL !== fullProfile.avatar_url;
               if (needsUpdate) {
-                try {
-                  await updateProfile(fbUser, {
-                    displayName: fullProfile.full_name,
-                    photoURL: fullProfile.avatar_url || undefined,
-                  });
-                } catch {
-                  // Safe silent fail
-                }
+                void updateProfile(fbUser, {
+                  displayName: fullProfile.full_name,
+                  photoURL: fullProfile.avatar_url || undefined,
+                }).catch(() => {});
               }
             } else if (!profile && !controller.signal.aborted && !mockEngine.isMockEnabled()) {
               if (isMountedRef.current) {
-                setUser(null);
-                clearAuthStorage();
+                if (transientErrorMessage) {
+                  setAuthError(transientErrorMessage);
+                } else {
+                  verifiedSessionUidRef.current = null;
+                  setUser(null);
+                  setAuthError(null);
+                  clearAuthStorage();
+                }
               }
             }
           } else {
             // No fbUser
+            verifiedSessionUidRef.current = null;
             if (isMountedRef.current) {
               setUser(null);
+              setAuthError(null);
               clearAuthStorage();
             }
           }
@@ -828,6 +931,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         setUser,
         role: user ? user.role : "student",
         isLoading,
+        authError,
+        retryAuth,
+        syncError,
+        retryInitialization,
         switchRole,
         loginWithEmail,
         loginWithGoogle,

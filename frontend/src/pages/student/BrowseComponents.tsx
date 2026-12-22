@@ -73,7 +73,7 @@ export const BrowseComponents: React.FC = () => {
 
   React.useEffect(() => {
     setComponents(mockEngine.getComponents());
-    mockEngine.syncWithD1(true);
+    mockEngine.syncWithD1(false);
     const unsub = mockEngine.subscribe(() => {
       setComponents(mockEngine.getComponents());
     });

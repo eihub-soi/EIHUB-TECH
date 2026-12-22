@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { mockEngine } from "../../services/mockEngine";
 import { useAuth } from "../../contexts/AuthContext";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
@@ -8,7 +8,13 @@ import {
   formatDateOnly,
   parseUTCDate,
 } from "../../utils/timestamp";
-import { BorrowRequest, RequestStatus } from "../../types";
+import {
+  getNormalizedStudentRequestStatus,
+  getRequestQuantities,
+  isActiveStudentRequest,
+  NormalizedStudentStatus,
+} from "../../utils/studentRequestStatus";
+import { BorrowRequest } from "../../types";
 import { RequestDetailsModal } from "../../components/common/RequestDetailsModal";
 import { ApprovalInfoSection } from "../../components/common/ApprovalInfoSection";
 import { PaginationBar } from "../../components/common/PaginationBar";
@@ -92,8 +98,6 @@ const parsePurpose = (purposeStr: string) => {
 export const MyRequests: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const location = useLocation();
-  const isHistoryPage = location.pathname.endsWith("/history");
   const [requests, setRequests] = useState<BorrowRequest[]>(
     mockEngine
       .getRequests()
@@ -111,10 +115,10 @@ export const MyRequests: React.FC = () => {
       );
     };
     refresh();
-    mockEngine.syncWithD1(true);
+    mockEngine.syncWithD1(false);
     return mockEngine.subscribe(refresh);
   }, [user?.id]);
-  const [statusFilter, setStatusFilter] = useState<RequestStatus | "All">(
+  const [statusFilter, setStatusFilter] = useState<NormalizedStudentStatus | "All">(
     "All",
   );
   const [searchQuery, setSearchQuery] = useState("");
@@ -123,7 +127,9 @@ export const MyRequests: React.FC = () => {
 
   useEscapeKey(() => setSelectedReq(null), !!selectedReq);
 
-  const sortedRequests = [...requests].sort((a, b) => {
+  const activeRequests = requests.filter(isActiveStudentRequest);
+
+  const sortedRequests = [...activeRequests].sort((a, b) => {
     const dateA = parseUTCDate(a.requested_at || a.created_at).getTime();
     const dateB = parseUTCDate(b.requested_at || b.created_at).getTime();
     return dateB - dateA;
@@ -131,25 +137,27 @@ export const MyRequests: React.FC = () => {
 
   const q = searchQuery.trim().toLowerCase();
   const filteredRequests = sortedRequests.filter((r) => {
-    if (statusFilter !== "All" && r.status !== statusFilter) return false;
+    const normalizedStatus = getNormalizedStudentRequestStatus(r);
+    if (statusFilter !== "All" && normalizedStatus !== statusFilter) return false;
     if (!q) return true;
     const statusAliases =
-      r.status === "approved" || r.status === "partially-returned" || r.status === "overdue"
-        ? `${r.status} issued`
-        : r.status === "return-pending" || r.status === "return-requested" || r.status === "return_requested"
-          ? `${r.status} return pending`
-          : r.status || "";
+      normalizedStatus === "approved" || normalizedStatus === "partially-returned" || normalizedStatus === "overdue"
+        ? `${normalizedStatus} issued borrowed`
+        : normalizedStatus === "return-pending"
+          ? `${normalizedStatus} return pending`
+          : normalizedStatus;
     const haystack = [
       r.request_code,
       r.id,
       r.return_code,
       r.component_name,
+      r.component_sku,
       r.component_category,
       statusAliases,
       r.return_status,
       r.approved_by_name,
       r.return_reviewed_by_name,
-      ...(r.items || []).flatMap((it) => [it.component_name, it.component_category, it.status]),
+      ...(r.items || []).flatMap((it) => [it.component_name, it.component_sku, it.component_category, it.status]),
       ...(r.return_history || []).flatMap((ret) => [
         ret.return_code,
         ret.status,
@@ -171,7 +179,7 @@ export const MyRequests: React.FC = () => {
     pageItems: pagedRequests,
     goPrev,
     goNext,
-  } = usePagination(filteredRequests, [statusFilter, q, isHistoryPage]);
+  } = usePagination(filteredRequests, [statusFilter, q]);
 
   const details = selectedReq ? parsePurpose(selectedReq.purpose) : null;
 
@@ -187,10 +195,8 @@ export const MyRequests: React.FC = () => {
   };
 
   const renderStatusBadge = (req: BorrowRequest) => {
-    const status = req.status;
+    const status = getNormalizedStudentRequestStatus(req);
     switch (status) {
-      case "return-requested":
-      case "return_requested":
       case "return-pending":
         return (
           <span className="px-2.5 py-1 rounded-xl text-[10px] font-bold bg-amber-500/20 text-amber-900 border border-amber-500/30 flex items-center gap-1 w-fit">
@@ -201,12 +207,6 @@ export const MyRequests: React.FC = () => {
         return (
           <span className="px-2.5 py-1 rounded-xl text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200 flex items-center gap-1 w-fit">
             <RotateCcw className="w-3 h-3" /> Partially Returned
-          </span>
-        );
-      case "return-approved":
-        return (
-          <span className="px-2.5 py-1 rounded-xl text-[10px] font-bold bg-[#EFF6FF] text-[#1D4ED8] border border-blue-200 flex items-center gap-1 w-fit">
-            <CheckCircle2 className="w-3 h-3" /> Return Approved
           </span>
         );
       case "return-rejected":
@@ -222,13 +222,6 @@ export const MyRequests: React.FC = () => {
           </span>
         );
       case "approved":
-        if (req.return_requested_at) {
-          return (
-            <span className="px-2.5 py-1 rounded-xl text-[10px] font-bold bg-amber-500/20 text-amber-900 border border-amber-500/30 flex items-center gap-1 w-fit">
-              <Clock className="w-3 h-3 text-amber-900" /> Return Pending
-            </span>
-          );
-        }
         return (
           <span className="px-2.5 py-1 rounded-xl text-[10px] font-bold bg-emerald-500/20 text-emerald-900 border border-emerald-500/30 flex items-center gap-1 w-fit">
             <CheckCircle2 className="w-3 h-3" /> Approved
@@ -246,10 +239,16 @@ export const MyRequests: React.FC = () => {
             <AlertTriangle className="w-3 h-3" /> Rejected
           </span>
         );
+      case "cancelled":
+        return (
+          <span className="px-2.5 py-1 rounded-xl text-[10px] font-bold bg-gray-100 text-gray-700 border border-gray-300 flex items-center gap-1 w-fit">
+            <X className="w-3 h-3" /> Cancelled
+          </span>
+        );
       case "returned":
         return (
           <span className="px-2.5 py-1 rounded-xl text-[10px] font-bold bg-[#E6F0FF] text-indigo-900 border border-[#60A5FA] flex items-center gap-1 w-fit">
-            <RotateCcw className="w-3 h-3" /> Returned
+            <RotateCcw className="w-3 h-3" /> Fully Returned
           </span>
         );
       default:
@@ -257,39 +256,43 @@ export const MyRequests: React.FC = () => {
     }
   };
 
+  const activeFilterTabs: Array<{ value: NormalizedStudentStatus | "All"; label: string }> = [
+    { value: "All", label: "All Active" },
+    { value: "pending", label: "Pending" },
+    { value: "approved", label: "Approved" },
+    { value: "partially-returned", label: "Partially Returned" },
+    { value: "return-pending", label: "Return Pending" },
+  ];
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-[#111827] tracking-tight">
-            {isHistoryPage ? "Request & Return History" : "My Requests"}
+            My Requests
           </h1>
           <p className="text-xs text-gray-700 mt-0.5">
-            {isHistoryPage
-              ? "Search past borrowing requests, return transactions, and download receipts"
-              : "Track borrowing requests and download transaction receipts"}
+            Track active requests and borrowed components. Completed or rejected requests move to History.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           {/* Status Filter Tabs */}
           <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {["All", "pending", "approved", "partially-returned", "return-pending", "returned", "rejected"].map(
-              (st) => (
-                <button
-                  key={st}
-                  onClick={() => setStatusFilter(st as any)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold capitalize transition-colors ${
-                    statusFilter === st
-                      ? "bg-[#0B1F4A] text-white shadow-sm"
-                      : "bg-white text-gray-700 hover:text-[#111827] border border-white/5"
-                  }`}
-                >
-                  {st}
-                </button>
-              ),
-            )}
+            {activeFilterTabs.map((tab) => (
+              <button
+                key={tab.value}
+                onClick={() => setStatusFilter(tab.value)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
+                  statusFilter === tab.value
+                    ? "bg-[#0B1F4A] text-white shadow-sm"
+                    : "bg-white text-gray-700 hover:text-[#111827] border border-gray-200"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
 
           <button
@@ -312,12 +315,8 @@ export const MyRequests: React.FC = () => {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={
-              isHistoryPage
-                ? "Search by request ID, return ID, component or status..."
-                : "Search by request ID, component or status..."
-            }
-            aria-label={isHistoryPage ? "Search request and return history" : "Search my requests"}
+            placeholder="Search active requests by request ID, component name, code or status..."
+            aria-label="Search active requests"
             className="w-full pl-10 pr-9 py-2 rounded-lg glass-input text-xs"
           />
           {searchQuery && (
@@ -348,34 +347,63 @@ export const MyRequests: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5 text-xs">
-              {filteredRequests.length === 0 ? (
+              {filteredRequests.length === 0 && !mockEngine.getSyncState().hasSyncedOnce && mockEngine.getSyncState().isSyncing ? (
                 <tr>
-                  <td colSpan={6} className="py-10 text-center text-gray-700">
-                    <p className="font-semibold text-[#111827]">
-                      {q
-                        ? isHistoryPage
-                          ? "No matching history records found"
-                          : "No matching requests found"
-                        : "No requests found matching criteria."}
-                    </p>
-                    {q && (
-                      <button
-                        type="button"
-                        onClick={() => setSearchQuery("")}
-                        className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EFF6FF] text-[#0B1F4A] text-xs font-semibold hover:bg-[#DBEAFE] transition-colors"
-                      >
-                        <X className="w-3.5 h-3.5" aria-hidden="true" /> Clear Search
-                      </button>
-                    )}
+                  <td colSpan={6} className="py-12 px-6 text-center text-gray-700">
+                    <div className="flex flex-col items-center gap-2">
+                      <div className="w-6 h-6 border-2 border-[#0B1F4A] border-t-transparent rounded-full animate-spin" aria-hidden="true" />
+                      <p className="text-xs font-medium text-gray-600">Loading active requests...</p>
+                    </div>
+                  </td>
+                </tr>
+              ) : filteredRequests.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-12 px-6 text-center text-gray-700">
+                    <div className="flex flex-col items-center gap-2 max-w-md mx-auto">
+                      <ClipboardList className="w-8 h-8 text-gray-400" aria-hidden="true" />
+                      <p className="font-semibold text-[#111827]">
+                        {q || statusFilter !== "All"
+                          ? "No matching active requests found"
+                          : "No active requests"}
+                      </p>
+                      <p className="text-xs text-gray-600">
+                        {q || statusFilter !== "All"
+                          ? "Try clearing your search or switching the status filter."
+                          : "All completed, returned, or rejected requests are stored permanently in History."}
+                      </p>
+                      <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                        {(q || statusFilter !== "All") && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchQuery("");
+                              setStatusFilter("All");
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#EFF6FF] text-[#0B1F4A] text-xs font-semibold hover:bg-[#DBEAFE] transition-colors"
+                          >
+                            <X className="w-3.5 h-3.5" aria-hidden="true" /> Reset Filters
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => navigate("/student/history")}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-gray-200 bg-white text-[#111827] text-xs font-semibold hover:bg-gray-50 transition-colors"
+                        >
+                          View History
+                        </button>
+                      </div>
+                    </div>
                   </td>
                 </tr>
               ) : (
                 pagedRequests.map((req) => {
                   const rowDetails = parsePurpose(req.purpose);
+                  const qtyInfo = getRequestQuantities(req);
+                  const normStatus = getNormalizedStudentRequestStatus(req);
                   return (
                     <tr
                       key={req.id}
-                      className="hover:bg-white transition-colors"
+                      className="hover:bg-gray-50/70 transition-colors"
                     >
                       <td className="py-4 px-6 font-mono font-bold text-indigo-900">
                         {req.request_code}
@@ -399,16 +427,20 @@ export const MyRequests: React.FC = () => {
                             <p className="text-[10px] text-gray-700">
                               {req.items && req.items.length > 1
                                 ? `${req.items.length} distinct components`
-                                : req.component_category}
+                                : [req.component_sku, req.component_category].filter(Boolean).join(" · ")}
                             </p>
                           </div>
                         </div>
                       </td>
                       <td className="py-4 px-6 font-semibold text-[#111827]">
-                        <div>{req.total_requested_qty ?? req.quantity}</div>
-                        {(req.total_returned_qty ?? 0) > 0 && (
+                        <div>
+                          {normStatus === "partially-returned"
+                            ? `${qtyInfo.remaining} remaining`
+                            : qtyInfo.requested}
+                        </div>
+                        {qtyInfo.returned > 0 && (
                           <div className="text-[10px] text-emerald-700 font-normal">
-                            {req.total_returned_qty} returned
+                            {qtyInfo.returned} of {qtyInfo.approved} returned
                           </div>
                         )}
                       </td>
@@ -426,11 +458,11 @@ export const MyRequests: React.FC = () => {
                         <div className="flex items-center justify-end gap-2">
                           <button
                             onClick={() => setDetailReq(req)}
-                            className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-[#E6F0FF] text-[#111827] hover:text-[#111827] font-semibold text-[11px] flex items-center gap-1 transition-colors"
+                            className="px-2.5 py-1.5 rounded-xl bg-white hover:bg-[#E6F0FF] text-[#111827] hover:text-[#111827] font-semibold text-[11px] flex items-center gap-1 border border-gray-200 transition-colors"
                           >
                             <Eye className="w-3.5 h-3.5" /> View
                           </button>
-                          {(req.status === "approved" || req.status === "partially-returned") && (
+                          {(normStatus === "approved" || normStatus === "partially-returned" || normStatus === "return-pending" || normStatus === "overdue") && (
                             <button
                               onClick={() => handleDownloadReceipt(req)}
                               className="px-2.5 py-1.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-[11px] flex items-center gap-1 border border-[#60A5FA] transition-colors"
@@ -455,7 +487,7 @@ export const MyRequests: React.FC = () => {
           pageSize={pageSize}
           onPrev={goPrev}
           onNext={goNext}
-          itemLabel={isHistoryPage ? "history records" : "requests"}
+          itemLabel="active requests"
         />
       </div>
 

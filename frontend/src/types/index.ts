@@ -7,6 +7,7 @@ export type RequestStatus =
   | "return-pending"
   | "rejected"
   | "returned"
+  | "cancelled"
   | "overdue"
   | "return-requested"
   | "return_requested"

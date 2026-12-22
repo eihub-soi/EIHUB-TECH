@@ -53,7 +53,7 @@ export const StudentNotifications: React.FC = () => {
   useEffect(() => {
     if (!user) return;
     setNotifications(mockEngine.getNotifications(user.id));
-    mockEngine.syncWithD1(true);
+    mockEngine.syncWithD1(false);
     const unsub = mockEngine.subscribe(() => {
       setNotifications(mockEngine.getNotifications(user.id));
     });

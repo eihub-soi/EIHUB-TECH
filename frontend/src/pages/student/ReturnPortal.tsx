@@ -93,7 +93,7 @@ export const ReturnPortal: React.FC = () => {
 
   useEffect(() => {
     setActiveLoans(filterStudentReturnable());
-    mockEngine.syncWithD1(true);
+    mockEngine.syncWithD1(false);
     const unsubscribe = mockEngine.subscribe(() => {
       setActiveLoans(filterStudentReturnable());
     });

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { mockEngine } from "../../services/mockEngine";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
+import { CategoryDropdown } from "../../components/common/CategoryDropdown";
 import { useAuth } from "../../contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
@@ -36,7 +37,7 @@ export const InventoryManagement: React.FC = () => {
 
   React.useEffect(() => {
     setComponents(mockEngine.getComponents());
-    mockEngine.syncWithD1(true);
+    mockEngine.syncWithD1(false);
     const unsub = mockEngine.subscribe(() => {
       setComponents(mockEngine.getComponents());
     });
@@ -586,15 +587,14 @@ export const InventoryManagement: React.FC = () => {
                   <label className="block text-[#111827] font-semibold mb-1">
                     Category
                   </label>
-                  <input
-                    type="text"
+                  <CategoryDropdown
                     value={formData.category}
-                    onChange={(e) =>
-                      setFormData({ ...formData, category: e.target.value })
+                    onChange={(nextCategory) =>
+                      setFormData({ ...formData, category: nextCategory })
                     }
-                    placeholder="E.g. Sensors, Microcontrollers"
-                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
-                    required
+                    fallbackCategories={Array.from(
+                      new Set(components.map((c) => c.category).filter(Boolean)),
+                    )}
                   />
                 </div>
               </div>

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState } from "react";
+import React, { createContext, useContext, useEffect, useState } from "react";
 import { ComponentItem } from "../types";
 
 export interface CartItem {
@@ -64,6 +64,16 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   const clearCart = () => setCart([]);
+
+  useEffect(() => {
+    const handleClear = () => setCart([]);
+    window.addEventListener("ei_hub_auth_logout", handleClear);
+    window.addEventListener("ei_hub_auth_invalid", handleClear);
+    return () => {
+      window.removeEventListener("ei_hub_auth_logout", handleClear);
+      window.removeEventListener("ei_hub_auth_invalid", handleClear);
+    };
+  }, []);
 
   const totalItems = cart.reduce((sum, item) => sum + item.quantity, 0);
 

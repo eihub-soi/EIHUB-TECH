@@ -51,6 +51,12 @@ class MockEngine {
   private isSyncing: boolean = false;
   private hasSyncedOnce: boolean = false;
   private lastSyncError: string | null = null;
+  private failedDatasets: string[] = [];
+  private categoriesCache: string[] = [];
+  private academicOptionsCache: { departments: any[]; academicYears: any[]; batches: any[] } | null = null;
+  private systemOverviewCache: any | null = null;
+  private systemSettingsCache: any | null = null;
+  private stockEntriesPreviewCache: any | null = null;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private visibilityListener: (() => void) | null = null;
   private focusListener: (() => void) | null = null;
@@ -60,8 +66,42 @@ class MockEngine {
       isSyncing: this.isSyncing,
       hasSyncedOnce: this.hasSyncedOnce,
       lastSyncError: this.lastSyncError,
+      failedDatasets: [...this.failedDatasets],
       isAutoSyncActive: this.pollTimer !== null,
     };
+  }
+
+  public getCategories(): string[] {
+    if (this.categoriesCache.length > 0) return this.categoriesCache;
+    const fromComponents = Array.from(
+      new Set(
+        this.getComponents()
+          .map((c) => String(c.category || "").trim())
+          .filter(Boolean),
+      ),
+    ).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+    return fromComponents;
+  }
+
+  public setCategories(categories: string[]): void {
+    this.categoriesCache = Array.isArray(categories) ? [...categories] : [];
+    this.notify();
+  }
+
+  public getAcademicOptions() {
+    return this.academicOptionsCache;
+  }
+
+  public getSystemOverview() {
+    return this.systemOverviewCache;
+  }
+
+  public getSystemSettings() {
+    return this.systemSettingsCache;
+  }
+
+  public getStockEntriesPreview() {
+    return this.stockEntriesPreviewCache;
   }
 
   public startAutoSync(intervalMsOverride?: number): void {
@@ -151,6 +191,12 @@ class MockEngine {
     this.isSyncing = false;
     this.hasSyncedOnce = false;
     this.lastSyncError = null;
+    this.failedDatasets = [];
+    this.categoriesCache = [];
+    this.academicOptionsCache = null;
+    this.systemOverviewCache = null;
+    this.systemSettingsCache = null;
+    this.stockEntriesPreviewCache = null;
     this.notify();
   }
 
@@ -162,7 +208,7 @@ class MockEngine {
     if (!this.hasAuthSession()) return;
 
     const now = Date.now();
-    if (!force && now - this.lastSyncTime < 5000) {
+    if (!force && this.hasSyncedOnce && now - this.lastSyncTime < 10_000) {
       return;
     }
 
@@ -246,13 +292,53 @@ class MockEngine {
           }
         }
 
-        // Wave 2: Purchase orders (faculty/admin) and activity logs (admin-only)
-        if (currentRole === "faculty" || currentRole === "admin") {
-          const isAdminRole = currentRole === "admin";
-          const [poRes, logsRes] = await Promise.allSettled([
-            fetchAllPaginated("/api/purchase-orders"),
-            isAdminRole ? fetchAllPaginated("/api/activity-logs") : Promise.resolve(null),
-          ]);
+        // Wave 2: Shared metadata (categories, academic options) + role-specific datasets
+        const isFacultyOrAdminRole = currentRole === "faculty" || currentRole === "admin";
+        const isAdminRole = currentRole === "admin";
+        const [
+          categoriesRes,
+          academicRes,
+          poRes,
+          logsRes,
+          overviewRes,
+          settingsRes,
+          stockRes,
+        ] = await Promise.allSettled([
+          apiRequest("/api/categories"),
+          apiRequest("/api/public/academic-options"),
+          isFacultyOrAdminRole ? fetchAllPaginated("/api/purchase-orders") : Promise.resolve(null),
+          isAdminRole ? fetchAllPaginated("/api/activity-logs") : Promise.resolve(null),
+          isAdminRole ? apiRequest("/api/admin/system-overview") : Promise.resolve(null),
+          isFacultyOrAdminRole ? apiRequest("/api/system-settings") : Promise.resolve(null),
+          isFacultyOrAdminRole ? apiRequest("/api/stock-entries?page=1&limit=25") : Promise.resolve(null),
+        ]);
+
+        if (categoriesRes.status === "fulfilled" && categoriesRes.value) {
+          const cats = Array.isArray(categoriesRes.value?.categories)
+            ? categoriesRes.value.categories
+            : Array.isArray(categoriesRes.value?.items)
+              ? categoriesRes.value.items
+              : null;
+          if (cats) {
+            this.categoriesCache = cats.map((c: unknown) => String(c || "").trim()).filter(Boolean);
+          }
+        } else if (categoriesRes.status === "rejected") {
+          coreErrors.push("Failed to load categories");
+        }
+
+        if (academicRes.status === "fulfilled" && academicRes.value) {
+          this.academicOptionsCache = {
+            departments: Array.isArray(academicRes.value.departments) ? academicRes.value.departments : [],
+            academicYears: Array.isArray(academicRes.value.academicYears)
+              ? academicRes.value.academicYears
+              : Array.isArray(academicRes.value.academic_years)
+                ? academicRes.value.academic_years
+                : [],
+            batches: Array.isArray(academicRes.value.batches) ? academicRes.value.batches : [],
+          };
+        }
+
+        if (isFacultyOrAdminRole) {
           if (poRes.status === "fulfilled") {
             const purchases = normalizeListResponse(poRes.value);
             if (purchases !== null) {
@@ -260,8 +346,17 @@ class MockEngine {
             } else if (IS_DEV) {
               console.warn("[D1Sync] Unexpected /api/purchase-orders response shape.");
             }
-          } else if (IS_DEV) {
-            console.warn("[D1Sync] Failed to sync purchase orders:", poRes.reason);
+          } else {
+            coreErrors.push("Failed to load purchase orders");
+            if (IS_DEV) console.warn("[D1Sync] Failed to sync purchase orders:", poRes.reason);
+          }
+
+          if (settingsRes.status === "fulfilled" && settingsRes.value) {
+            this.systemSettingsCache = settingsRes.value;
+          }
+
+          if (stockRes.status === "fulfilled" && stockRes.value) {
+            this.stockEntriesPreviewCache = stockRes.value;
           }
 
           if (isAdminRole) {
@@ -272,12 +367,18 @@ class MockEngine {
               } else if (IS_DEV) {
                 console.warn("[D1Sync] Unexpected /api/activity-logs response shape.");
               }
-            } else if (IS_DEV) {
-              console.warn("[D1Sync] Failed to sync activity logs:", logsRes.reason);
+            } else {
+              coreErrors.push("Failed to load activity logs");
+              if (IS_DEV) console.warn("[D1Sync] Failed to sync activity logs:", logsRes.reason);
+            }
+
+            if (overviewRes.status === "fulfilled" && overviewRes.value) {
+              this.systemOverviewCache = overviewRes.value;
             }
           }
         }
 
+        this.failedDatasets = [...coreErrors];
         this.lastSyncError = coreErrors.length > 0 ? coreErrors.join("; ") : null;
         if (coreErrors.length === 0) {
           this.hasSyncedOnce = true;
