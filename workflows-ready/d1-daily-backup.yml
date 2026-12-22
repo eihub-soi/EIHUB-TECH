@@ -1,0 +1,32 @@
+name: Daily D1 Backup & Health Check
+
+on:
+  schedule:
+    - cron: '0 2 * * *' # 07:30 IST daily
+  workflow_dispatch:
+
+jobs:
+  backup-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Wrangler
+        run: npm install -g wrangler
+      - name: Export and Verify D1 Backup in Isolated SQLite
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          OPS_ALERT_EMAIL: eihubsoi@gmail.com
+        run: node scripts/ops/d1_backup_and_verify.mjs
+      - name: Upload Private Backup Artifact (14-day retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: ei-hub-soi-d1-backup-${{ github.run_id }}
+          path: backups/daily/*.sql
+          retention-days: 14
+      - name: Run Synthetic Production Health Monitor
+        run: node scripts/ops/health_monitor.mjs

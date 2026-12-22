@@ -87,10 +87,14 @@ export async function verifyEdgeSignature(
     throw new HttpError(403, "Invalid edge signature.");
   }
 
-  await db
-    .prepare("DELETE FROM edge_nonces WHERE expires_at < ?")
-    .bind(nowSec)
-    .run();
+  // Prune expired nonces probabilistically (~5% of requests) to halve D1 write load;
+  // daily scheduled cleanup (cleanup.ts) also purges all expired nonces.
+  if (Math.random() < 0.05) {
+    await db
+      .prepare("DELETE FROM edge_nonces WHERE expires_at < ?")
+      .bind(nowSec)
+      .run();
+  }
   const insertRes = await db
     .prepare("INSERT OR IGNORE INTO edge_nonces (nonce, host, expires_at) VALUES (?, ?, ?)")
     .bind(nonce, xHost, nowSec + EDGE_MAX_SKEW_SEC + 60)

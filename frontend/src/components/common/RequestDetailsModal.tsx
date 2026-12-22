@@ -242,9 +242,18 @@ export const RequestDetailsModal: React.FC<RequestDetailsModalProps> = ({
                   })()}
                 </span>
               </p>
-              {detail.approved_by_name && (
+              {(detail.approved_by_name || detail.approver_name) && (
                 <p className="text-[#4B5565]">
-                  Reviewed By: <span className="font-medium text-[#111827]">{detail.approved_by_name}</span>
+                  {detail.status === "rejected" ? "Reviewed By:" : "Accepted By (Faculty):"}{" "}
+                  <span className="font-medium text-[#111827]">
+                    {detail.approved_by_name || detail.approver_name}
+                  </span>
+                </p>
+              )}
+              {detail.return_reviewed_by_name && (
+                <p className="text-[#4B5565]">
+                  Return Reviewed By:{" "}
+                  <span className="font-medium text-[#111827]">{detail.return_reviewed_by_name}</span>
                 </p>
               )}
               <p className="text-[#4B5565]">

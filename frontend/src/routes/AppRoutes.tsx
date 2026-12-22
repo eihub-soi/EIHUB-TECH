@@ -1,5 +1,5 @@
-import React, { lazy, Suspense } from "react";
-import { Routes, Route, Navigate } from "react-router-dom";
+import React, { lazy, Suspense, useEffect } from "react";
+import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { AppLayout } from "../layouts/AppLayout";
 import { LoginPage } from "../pages/LoginPage";
 import { ProtectedRoute } from "../components/routes/ProtectedRoute";
@@ -86,7 +86,7 @@ const ImportManager = lazy(() =>
 
 // Styled Loading Spinner Fallback Matching the Premium Theme
 const LoadingFallback = () => (
-  <div className="min-h-screen bg-[#F6F7F9] flex items-center justify-center">
+  <div className="min-h-screen bg-[#F6F7F9] flex items-center justify-center" role="status" aria-live="polite">
     <div className="flex flex-col items-center gap-3">
       <div className="w-8 h-8 border-2 border-[#0B1F4A] border-t-transparent rounded-full animate-spin" aria-hidden="true" />
       <span className="text-xs font-medium text-[#4B5565]">Loading workspace...</span>
@@ -94,9 +94,47 @@ const LoadingFallback = () => (
   </div>
 );
 
+const ROUTE_TITLES: Array<[RegExp, string]> = [
+  [/^\/$/, "Sign In — EI HUB"],
+  [/^\/forgot-password/, "Forgot Password — EI HUB"],
+  [/^\/reset-password/, "Reset Password — EI HUB"],
+  [/^\/verify-receipt\//, "Verify Request Receipt — EI HUB"],
+  [/^\/verify-component\//, "Verify Component — EI HUB"],
+  [/\/dashboard$/, "Dashboard — EI HUB"],
+  [/\/browse$/, "Browse Lab Components — EI HUB"],
+  [/\/cart$/, "Request Cart — EI HUB"],
+  [/\/requests$/, "Requests — EI HUB"],
+  [/\/return$/, "Return Portal — EI HUB"],
+  [/\/history$/, "Request History — EI HUB"],
+  [/\/pending-requests$/, "Pending Requests — EI HUB"],
+  [/\/return-approvals$/, "Return Approvals — EI HUB"],
+  [/\/approval-history$/, "Approval History — EI HUB"],
+  [/\/inventory$/, "Inventory Management — EI HUB"],
+  [/\/outstanding$/, "Outstanding Components — EI HUB"],
+  [/\/purchases$/, "Stock Purchases — EI HUB"],
+  [/\/stock-entry-history$/, "Stock Entry History — EI HUB"],
+  [/\/reports\/email$/, "Email Reports — EI HUB"],
+  [/\/reports$/, "Reports & Analytics — EI HUB"],
+  [/\/users$/, "User Management — EI HUB"],
+  [/\/imports$/, "Data Imports — EI HUB"],
+  [/\/settings$/, "Settings — EI HUB"],
+  [/\/notifications$/, "Notifications — EI HUB"],
+  [/\/profile$/, "Profile — EI HUB"],
+];
+
+const RouteTitleSync: React.FC = () => {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    const match = ROUTE_TITLES.find(([re]) => re.test(pathname));
+    document.title = match ? match[1] : "EI HUB — Laboratory Operations & Inventory";
+  }, [pathname]);
+  return null;
+};
+
 export const AppRoutes: React.FC = () => {
   return (
     <Suspense fallback={<LoadingFallback />}>
+      <RouteTitleSync />
       <Routes>
         {/* Direct Login Page */}
         <Route path="/" element={<LoginPage />} />

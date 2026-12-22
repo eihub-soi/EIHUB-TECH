@@ -605,7 +605,7 @@ export const ApprovalHistory: React.FC = () => {
                     <div>
                       <p className="font-bold text-[#111827]">
                         Approved by Faculty (
-                        {selectedReq.approved_by_name || "Prof. Robert Chen"})
+                        {selectedReq.approved_by_name || selectedReq.approver_name || "Lab Faculty"})
                       </p>
                       <p className="text-[10px] text-gray-700">
                         {formatTimestamp(selectedReq.approved_at)}
@@ -631,7 +631,7 @@ export const ApprovalHistory: React.FC = () => {
                     <div>
                       <p className="font-bold text-[#111827]">
                         Rejected by Faculty (
-                        {selectedReq.approved_by_name || "Prof. Robert Chen"})
+                        {selectedReq.approved_by_name || selectedReq.approver_name || "Lab Faculty"})
                       </p>
                       <p className="text-[10px] text-gray-700">
                         Reason:{" "}

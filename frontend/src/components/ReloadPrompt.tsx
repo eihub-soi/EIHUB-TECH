@@ -27,6 +27,9 @@ export const ReloadPrompt: React.FC = () => {
         onNeedRefresh() {
           globalNeedRefresh = true;
           reloadListeners.forEach((l) => l(true));
+          if (globalUpdateSW) {
+            void globalUpdateSW(true);
+          }
         },
         onOfflineReady() {
           if (import.meta.env.DEV) {
@@ -34,6 +37,9 @@ export const ReloadPrompt: React.FC = () => {
           }
         },
         onRegistered(r) {
+          if (r) {
+            void r.update();
+          }
           if (import.meta.env.DEV) {
             console.log('SW Registered successfully:', r);
           }

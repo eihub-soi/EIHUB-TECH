@@ -24,6 +24,14 @@ import {
 } from "./rate_limit.ts";
 import { handlePublicAuthRoute, handleWorkflowRoute, processPendingAccountDeletions } from "./routes_workflows.ts";
 import { buildStockEntryInsertStmt, ensureStockEntriesTable, handleStockEntriesRoute } from "./stock_entries.ts";
+import {
+  getOpsMetricsSnapshot,
+  readOpsKvRecord,
+  recordApiTelemetry,
+  saveCronRunRecord,
+  sendOpsAlertEmail,
+  type CronRunRecord,
+} from "./ops_monitor.ts";
 
 export interface Env {
   DB: D1Database;
@@ -144,11 +152,14 @@ async function ensureComponentsActiveColumn(db: D1Database): Promise<void> {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    const reqStart = Date.now();
     const cors = corsHeaders(request, env);
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: cors });
     }
 
+    let isUnhandledException = false;
+    const response = await (async (): Promise<Response> => {
     try {
       const rl = checkPreAuthRateLimit(request, env);
       if (!rl.allowed) {
@@ -182,16 +193,29 @@ export default {
 
       // Unauthenticated endpoints
       if (path === "/api/health" && request.method === "GET") {
+        let dbConnected = false;
+        const startedAt = Date.now();
+        try {
+          const probe = await appDb.first<{ ok: number }>("SELECT 1 AS ok", []);
+          dbConnected = Number(probe?.ok) === 1;
+        } catch {
+          dbConnected = false;
+        }
+        const latencyMs = Date.now() - startedAt;
         return jsonResponse(
           {
-            status: "ok",
-            healthy: true,
+            status: dbConnected ? "ok" : "degraded",
+            healthy: dbConnected,
             runtime: "cloudflare-workers-ts",
-            database_connected: true,
+            database_connected: dbConnected,
+            db_latency_ms: latencyMs,
             r2_enabled: env.R2_ENABLED === "true",
           },
-          200,
-          cors,
+          dbConnected ? 200 : 503,
+          {
+            ...cors,
+            "cache-control": "no-store",
+          },
         );
       }
 
@@ -1762,6 +1786,37 @@ function sanitizeImageUrl(val: unknown): string {
         );
       }
 
+      // Admin Ops Status & Monitoring Dashboard Endpoint
+      if (path === "/api/admin/ops-status" && request.method === "GET") {
+        if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
+        let dbConnected = false;
+        const dbStart = Date.now();
+        try {
+          const probe = await appDb.first<{ ok: number }>("SELECT 1 AS ok", []);
+          dbConnected = Number(probe?.ok) === 1;
+        } catch {
+          dbConnected = false;
+        }
+        const dbLatencyMs = Date.now() - dbStart;
+        const [lastCron, lastBackup] = await Promise.all([
+          readOpsKvRecord<CronRunRecord>(env.FILES_KV, "ops:cron:last"),
+          readOpsKvRecord<Record<string, unknown>>(env.FILES_KV, "ops:backup:last"),
+        ]);
+        return jsonResponse(
+          {
+            service_health: dbConnected ? "healthy" : "degraded",
+            database_connected: dbConnected,
+            db_latency_ms: dbLatencyMs,
+            metrics: getOpsMetricsSnapshot(),
+            last_cron: lastCron,
+            last_backup: lastBackup,
+            checked_at: new Date().toISOString(),
+          },
+          200,
+          { ...cors, "cache-control": "no-store" },
+        );
+      }
+
       // Delegated workflow routes
       const wfRes = await handleWorkflowRoute(path, request.method, request, user, appDb, env.DB, env as unknown as Record<string, string | undefined>, jsonWithCors, cors);
       if (wfRes) return wfRes;
@@ -1771,14 +1826,70 @@ function sanitizeImageUrl(val: unknown): string {
       if (err instanceof HttpError) {
         return jsonResponse({ detail: err.message }, err.status, cors);
       }
+      isUnhandledException = true;
+      const msg = err instanceof Error ? err.message : "Unknown worker exception";
+      console.error("[WorkerException]", msg);
+      void sendOpsAlertEmail(env as unknown as Record<string, string | undefined>, "worker_exception", "Unhandled Worker Exception", [
+        `Error: ${msg.slice(0, 200)}`,
+        `Path: ${new URL(request.url).pathname}`,
+      ]);
       return jsonResponse({ detail: "Internal server error." }, 500, cors);
     }
+    })();
+
+    recordApiTelemetry(response.status, Date.now() - reqStart, {
+      isException: isUnhandledException,
+      isDbFailure: response.status === 503 && new URL(request.url).pathname === "/api/health",
+    });
+    return response;
   },
 
   async scheduled(_event: ScheduledEvent, env: Env): Promise<void> {
-    await runScheduledD1Cleanup(env.DB, env);
-    await processPendingAccountDeletions(env.DB, env as unknown as Record<string, string | undefined>);
-    await processComponentReturnReminders(env.DB, env);
+    const startedAt = Date.now();
+    const jobs: CronRunRecord["jobs"] = {};
+
+    const runJob = async (name: string, fn: () => Promise<unknown>) => {
+      const t0 = Date.now();
+      try {
+        await fn();
+        jobs[name] = { ok: true, duration_ms: Date.now() - t0 };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        jobs[name] = { ok: false, duration_ms: Date.now() - t0, error: msg.slice(0, 200) };
+        console.error(`[Cron:${name}] failed:`, msg);
+      }
+    };
+
+    await runJob("d1_cleanup", () => runScheduledD1Cleanup(env.DB, env));
+    await runJob("account_deletions", () =>
+      processPendingAccountDeletions(env.DB, env as unknown as Record<string, string | undefined>),
+    );
+    await runJob("return_reminders", () => processComponentReturnReminders(env.DB, env));
+
+    const failedJobs = Object.entries(jobs).filter(([, j]) => !j.ok);
+    const status: CronRunRecord["status"] =
+      failedJobs.length === 0
+        ? "ok"
+        : failedJobs.length === Object.keys(jobs).length
+          ? "failed"
+          : "partial_failure";
+
+    const record: CronRunRecord = {
+      ran_at: new Date().toISOString(),
+      duration_ms: Date.now() - startedAt,
+      status,
+      jobs,
+    };
+    await saveCronRunRecord(env.FILES_KV, record);
+
+    if (failedJobs.length > 0) {
+      await sendOpsAlertEmail(
+        env as unknown as Record<string, string | undefined>,
+        "cron_failure",
+        `Scheduled Cron ${status.toUpperCase()}`,
+        failedJobs.map(([name, j]) => `Job ${name} failed (${j.duration_ms}ms): ${j.error}`),
+      );
+    }
   },
 };
 

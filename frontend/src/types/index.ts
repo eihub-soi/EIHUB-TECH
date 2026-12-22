@@ -137,6 +137,7 @@ export interface BorrowRequest {
   status: RequestStatus;
   approved_by?: string;
   approved_by_name?: string;
+  approver_name?: string;
   rejection_reason?: string;
   requested_at: string;
   approved_at?: string;

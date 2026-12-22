@@ -25,30 +25,36 @@ export default async function middleware(request: Request): Promise<Response> {
   const rawHost = (request.headers.get("host") || url.hostname || "")
     .toLowerCase()
     .split(":")[0];
-  const ts = Math.floor(Date.now() / 1000).toString();
-  const nonce = crypto.randomUUID();
-  const canonical = `${request.method.toUpperCase()}|${url.pathname}|${rawHost}|${ts}|${nonce}`;
-
+  const method = request.method.toUpperCase();
   const encoder = new TextEncoder();
-  const key = await crypto.subtle.importKey(
+  const hmacKey = await crypto.subtle.importKey(
     "raw",
     encoder.encode(signingKey),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"],
   );
-  const sigBuf = await crypto.subtle.sign("HMAC", key, encoder.encode(canonical));
-  const sigHex = Array.from(new Uint8Array(sigBuf))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
 
-  const headers = new Headers(request.headers);
-  headers.set("x-edge-host", rawHost);
-  headers.set("x-edge-timestamp", ts);
-  headers.set("x-edge-nonce", nonce);
-  headers.set("x-edge-signature", sigHex);
+  const buildSignedHeaders = async (): Promise<Headers> => {
+    const ts = Math.floor(Date.now() / 1000).toString();
+    const nonce = crypto.randomUUID();
+    const canonical = `${method}|${url.pathname}|${rawHost}|${ts}|${nonce}`;
+    const sigBuf = await crypto.subtle.sign("HMAC", hmacKey, encoder.encode(canonical));
+    const sigHex = Array.from(new Uint8Array(sigBuf))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
 
-  const method = request.method.toUpperCase();
+    const signed = new Headers(request.headers);
+    signed.set("x-edge-host", rawHost);
+    signed.set("x-edge-timestamp", ts);
+    signed.set("x-edge-nonce", nonce);
+    signed.set("x-edge-signature", sigHex);
+    if (hasBody && bodyBuffer !== undefined) {
+      signed.delete("content-length");
+    }
+    return signed;
+  };
+
   const hasBody = !["GET", "HEAD"].includes(method);
   let bodyBuffer: ArrayBuffer | undefined;
   if (hasBody && request.body) {
@@ -62,7 +68,6 @@ export default async function middleware(request: Request): Promise<Response> {
         },
       );
     }
-    headers.delete("content-length");
   }
 
   const vercelEnv = (process.env.VERCEL_ENV || "").trim().toLowerCase();
@@ -143,11 +148,60 @@ export default async function middleware(request: Request): Promise<Response> {
   }
 
   const targetUrl = `${candidateOrigin}${url.pathname}${url.search}`;
+  const isIdempotent = method === "GET" || method === "HEAD";
+  const maxAttempts = isIdempotent ? 2 : 1;
+  const upstreamTimeoutMs = 15_000;
 
-  return fetch(targetUrl, {
-    method,
-    headers,
-    body: bodyBuffer,
-    redirect: "manual",
-  });
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const signedHeaders = await buildSignedHeaders();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), upstreamTimeoutMs);
+
+    try {
+      const response = await fetch(targetUrl, {
+        method,
+        headers: signedHeaders,
+        body: bodyBuffer,
+        redirect: "manual",
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+
+      if (
+        attempt < maxAttempts &&
+        (response.status === 502 || response.status === 503 || response.status === 504)
+      ) {
+        await new Promise((r) => setTimeout(r, 150));
+        continue;
+      }
+
+      return response;
+    } catch (err: unknown) {
+      clearTimeout(timer);
+      const isTimeout = err instanceof Error && err.name === "AbortError";
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 150));
+        continue;
+      }
+      return new Response(
+        JSON.stringify({
+          detail: isTimeout
+            ? "Upstream backend timed out. Please retry."
+            : "Upstream backend temporarily unavailable.",
+        }),
+        {
+          status: isTimeout ? 504 : 502,
+          headers: { "content-type": "application/json" },
+        },
+      );
+    }
+  }
+
+  return new Response(
+    JSON.stringify({ detail: "Upstream backend temporarily unavailable." }),
+    {
+      status: 502,
+      headers: { "content-type": "application/json" },
+    },
+  );
 }

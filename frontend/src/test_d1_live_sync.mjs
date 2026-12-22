@@ -266,12 +266,12 @@ await new Promise((r) => setTimeout(r, 50));
 assert.ok(apiFetchCount > countWhenHidden, "Returning to visible tab must trigger immediate sync");
 
 // API failure sets lastSyncError without throwing
+mockEngine.stopAutoSync();
+assert.equal(mockEngine.getSyncState().isAutoSyncActive, false);
+await mockEngine.syncWithD1(true);
 failNextFetch = true;
 await mockEngine.syncWithD1(true);
 assert.ok(mockEngine.getSyncState().lastSyncError, "Failed sync must populate lastSyncError");
 failNextFetch = false;
-
-mockEngine.stopAutoSync();
-assert.equal(mockEngine.getSyncState().isAutoSyncActive, false);
 
 console.log("ALL D1-TO-WEBSITE LIVE SYNCHRONIZATION TESTS PASSED");
