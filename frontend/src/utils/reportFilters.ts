@@ -21,35 +21,45 @@ export interface ReportFilterCriteria {
 }
 
 export const toIsoDateInput = (d: Date): string => {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(d);
 };
+
+function parseIstDateStr(dateStr: string, endOfDay = false): Date {
+  const clean = dateStr.trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return new Date(NaN);
+  return new Date(`${clean}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}+05:30`);
+}
+
+function shiftIstDate(baseIso: string, deltaDays: number): string {
+  const base = parseIstDateStr(baseIso, false);
+  base.setUTCDate(base.getUTCDate() + deltaDays);
+  return toIsoDateInput(base);
+}
 
 export function resolveDatePresetRange(
   preset: DatePreset,
   now: Date = new Date(),
 ): { fromDate: string; toDate: string } {
+  const today = toIsoDateInput(now);
   if (preset === "today") {
-    const today = toIsoDateInput(now);
     return { fromDate: today, toDate: today };
   }
   if (preset === "last7") {
-    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
-    return { fromDate: toIsoDateInput(start), toDate: toIsoDateInput(now) };
+    return { fromDate: shiftIstDate(today, -6), toDate: today };
   }
   if (preset === "last30") {
-    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
-    return { fromDate: toIsoDateInput(start), toDate: toIsoDateInput(now) };
+    return { fromDate: shiftIstDate(today, -29), toDate: today };
   }
   if (preset === "thisMonth") {
-    const start = new Date(now.getFullYear(), now.getMonth(), 1);
-    return { fromDate: toIsoDateInput(start), toDate: toIsoDateInput(now) };
+    return { fromDate: `${today.slice(0, 7)}-01`, toDate: today };
   }
   if (preset === "thisYear") {
-    const start = new Date(now.getFullYear(), 0, 1);
-    return { fromDate: toIsoDateInput(start), toDate: toIsoDateInput(now) };
+    return { fromDate: `${today.slice(0, 4)}-01-01`, toDate: today };
   }
   return { fromDate: "", toDate: "" };
 }
@@ -61,24 +71,28 @@ export function filterByDate<T extends Record<string, any>>(
   toDate?: string,
 ): T[] {
   if (!fromDate && !toDate) return items;
+  const from = fromDate ? parseIstDateStr(fromDate, false) : null;
+  const to = toDate ? parseIstDateStr(toDate, true) : null;
+
   return items.filter((item) => {
     const val = item[dateField];
     if (!val) return false;
     const itemDate = parseUTCDate(val);
     if (Number.isNaN(itemDate.getTime())) return false;
 
-    if (fromDate) {
-      const from = new Date(fromDate);
-      from.setHours(0, 0, 0, 0);
-      if (itemDate < from) return false;
-    }
-    if (toDate) {
-      const to = new Date(toDate);
-      to.setHours(23, 59, 59, 999);
-      if (itemDate > to) return false;
-    }
+    if (from && !Number.isNaN(from.getTime()) && itemDate < from) return false;
+    if (to && !Number.isNaN(to.getTime()) && itemDate > to) return false;
     return true;
   });
+}
+
+function isTimestampInRange(val: unknown, from: Date | null, to: Date | null): boolean {
+  if (!val) return false;
+  const itemDate = parseUTCDate(val as string | number | Date);
+  if (Number.isNaN(itemDate.getTime())) return false;
+  if (from && !Number.isNaN(from.getTime()) && itemDate < from) return false;
+  if (to && !Number.isNaN(to.getTime()) && itemDate > to) return false;
+  return true;
 }
 
 export function filterReportComponents<T extends Record<string, any>>(
@@ -87,12 +101,18 @@ export function filterReportComponents<T extends Record<string, any>>(
 ): T[] {
   const category = filters.category || "All";
   const component = filters.component || "All";
-  const dateFiltered = filterByDate(
-    rawComponents,
-    "created_at",
-    filters.fromDate,
-    filters.toDate,
-  );
+  // Components that existed up to the selected end date must remain visible;
+  // do not exclude components created prior to fromDate.
+  const to = filters.toDate ? parseIstDateStr(filters.toDate, true) : null;
+  const dateFiltered = !to || Number.isNaN(to.getTime())
+    ? rawComponents
+    : rawComponents.filter((c) => {
+        const createdVal = c.created_at || c.updated_at;
+        if (!createdVal) return true;
+        const createdDate = parseUTCDate(createdVal);
+        if (Number.isNaN(createdDate.getTime())) return true;
+        return createdDate <= to;
+      });
   return dateFiltered
     .filter((c) => {
       if (category !== "All" && c.category !== category) return false;
@@ -129,12 +149,18 @@ export function filterReportRequests<T extends Record<string, any>>(
   const faculty = filters.faculty || "All";
   const status = (filters.status || "All").toLowerCase();
 
-  const dateFiltered = filterByDate(
-    rawRequests,
-    "requested_at",
-    filters.fromDate,
-    filters.toDate,
-  );
+  const from = filters.fromDate ? parseIstDateStr(filters.fromDate, false) : null;
+  const to = filters.toDate ? parseIstDateStr(filters.toDate, true) : null;
+  const hasDateRange = Boolean((from && !Number.isNaN(from.getTime())) || (to && !Number.isNaN(to.getTime())));
+
+  const dateFiltered = !hasDateRange
+    ? rawRequests
+    : rawRequests.filter((r) =>
+        isTimestampInRange(r.requested_at || r.created_at, from, to) ||
+        isTimestampInRange(r.approved_at || r.reviewed_at, from, to) ||
+        isTimestampInRange(r.return_requested_at, from, to) ||
+        isTimestampInRange(r.returned_at, from, to),
+      );
   return dateFiltered.filter((r) => {
     if (category !== "All" && r.component_category !== category) return false;
     if (component !== "All" && r.component_name !== component) return false;

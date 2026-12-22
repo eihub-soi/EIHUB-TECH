@@ -72,30 +72,50 @@ export const ReportsAnalytics: React.FC = () => {
   const [exportExcel, setExportExcel] = useState(true);
   const [exportPdf, setExportPdf] = useState(true);
   const [isCompListModalOpen, setIsCompListModalOpen] = useState(false);
-  const [compListFormat, setCompListFormat] = useState<"pdf" | "xlsx">("pdf");
+  const [compListPdf, setCompListPdf] = useState(true);
+  const [compListXlsx, setCompListXlsx] = useState(true);
   const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+  const previewModalRef = React.useRef<HTMLDivElement>(null);
 
   useEscapeKey(() => setIsCompListModalOpen(false), isCompListModalOpen);
 
   const [rawComponents, setRawComponents] = useState<any[]>([]);
   const [rawRequests, setRawRequests] = useState<any[]>([]);
+  const [isLoadingData, setIsLoadingData] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+
+  const closePreviewModal = React.useCallback(() => {
+    setPreviewPdfUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+  }, []);
 
   useEscapeKey(() => setIsExportModalOpen(false), isExportModalOpen);
-  useEscapeKey(() => {
+  useEscapeKey(closePreviewModal, previewPdfUrl !== null);
+
+  React.useEffect(() => {
     if (previewPdfUrl) {
-      URL.revokeObjectURL(previewPdfUrl);
-      setPreviewPdfUrl(null);
+      previewModalRef.current?.focus();
     }
-  }, previewPdfUrl !== null);
+  }, [previewPdfUrl]);
 
   React.useEffect(() => {
     setRawComponents(mockEngine.getComponents());
     setRawRequests(mockEngine.getRequests());
-    mockEngine.syncWithD1(true);
+    setIsLoadingData(true);
+    mockEngine.syncWithD1(true).finally(() => {
+      const sync = mockEngine.getSyncState();
+      setFetchError(sync.lastSyncError);
+      setIsLoadingData(false);
+    });
 
     const unsubscribe = mockEngine.subscribe(() => {
       setRawComponents(mockEngine.getComponents());
       setRawRequests(mockEngine.getRequests());
+      const sync = mockEngine.getSyncState();
+      setFetchError(sync.lastSyncError);
+      if (!sync.isSyncing) setIsLoadingData(false);
     });
     return unsubscribe;
   }, []);
@@ -276,6 +296,10 @@ export const ReportsAnalytics: React.FC = () => {
 
   const handleDownloadComponentList = async () => {
     if (exportingFormat) return;
+    if (!compListPdf && !compListXlsx) {
+      toast.error("Please select at least one format (PDF or Excel).");
+      return;
+    }
     if (!user || (user.role !== "faculty" && user.role !== "admin")) {
       toast.error("Faculty or Admin privileges required to download component list.");
       return;
@@ -292,17 +316,20 @@ export const ReportsAnalytics: React.FC = () => {
         toast.error("No components found in inventory.");
         return;
       }
-      if (compListFormat === "pdf") {
+      const downloaded: string[] = [];
+      if (compListPdf) {
         generateComponentListPdf(list, {
           generatedBy: user.full_name
             ? `${user.full_name} (${user.role})`
             : "Authorized Staff",
         });
-        toast.success(`Downloaded Component List PDF (${list.length} components)!`);
-      } else {
-        exportLaboratoryComponentListExcel(list);
-        toast.success(`Downloaded Component List Excel (${list.length} components)!`);
+        downloaded.push("PDF");
       }
+      if (compListXlsx) {
+        exportLaboratoryComponentListExcel(list);
+        downloaded.push("Excel (.xlsx)");
+      }
+      toast.success(`Downloaded Component List ${downloaded.join(" & ")} (${list.length} components)!`);
       setIsCompListModalOpen(false);
     } catch (err: any) {
       toast.error(err?.message || "Failed to download component list.");
@@ -446,6 +473,28 @@ export const ReportsAnalytics: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* Loading / Sync Error Banner */}
+      {fetchError && (
+        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-center justify-between gap-3">
+          <span>Failed to refresh live report data: {fetchError}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setIsLoadingData(true);
+              mockEngine.syncWithD1(true).finally(() => setIsLoadingData(false));
+            }}
+            className="px-3 py-1 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-700"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+      {isLoadingData && rawComponents.length === 0 && (
+        <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-[#0B1F4A] text-xs font-medium">
+          Loading latest inventory and transaction records from D1...
+        </div>
+      )}
 
       {/* Report Filter Panel */}
       <div className="p-5 rounded-2xl bg-white border border-[#E5E7EB] shadow-card space-y-4">
@@ -825,11 +874,21 @@ export const ReportsAnalytics: React.FC = () => {
       {/* Actual Generated PDF Preview Modal */}
       {previewPdfUrl && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/55 backdrop-blur-[2px]"
+          ref={previewModalRef}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Enterprise Report Preview"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/55 backdrop-blur-[2px] outline-none"
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              closePreviewModal();
+            }
+          }}
           onClick={(e) => {
             if (e.target === e.currentTarget) {
-              URL.revokeObjectURL(previewPdfUrl);
-              setPreviewPdfUrl(null);
+              closePreviewModal();
             }
           }}
         >
@@ -860,11 +919,9 @@ export const ReportsAnalytics: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    URL.revokeObjectURL(previewPdfUrl);
-                    setPreviewPdfUrl(null);
-                  }}
+                  onClick={closePreviewModal}
                   aria-label="Close report preview"
+                  title="Close (ESC)"
                   className="p-1.5 rounded-lg text-gray-500 hover:text-[#111827] hover:bg-gray-100"
                 >
                   <X className="w-4 h-4" />
@@ -958,6 +1015,11 @@ export const ReportsAnalytics: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="comp-list-modal-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && exportingFormat !== "components") {
+              setIsCompListModalOpen(false);
+            }
+          }}
         >
           <div className="bg-white rounded-2xl border border-[#111827]/10 max-w-sm w-full p-6 shadow-dialog space-y-5 text-left">
             <div className="flex items-start justify-between gap-3">
@@ -966,7 +1028,7 @@ export const ReportsAnalytics: React.FC = () => {
                   Download Component List
                 </h2>
                 <p className="text-xs text-gray-500 mt-1">
-                  Export the complete laboratory inventory in your preferred format
+                  Select one or both formats to download the complete inventory
                 </p>
               </div>
               <button
@@ -983,12 +1045,10 @@ export const ReportsAnalytics: React.FC = () => {
             <div className="space-y-2.5 p-3.5 bg-slate-50 rounded-xl border border-[#E5E7EB]">
               <label className="flex items-center gap-3 p-2.5 rounded-lg bg-white border border-[#E5E7EB] cursor-pointer hover:border-blue-400 transition-colors">
                 <input
-                  type="radio"
-                  name="componentListFormat"
-                  value="pdf"
-                  checked={compListFormat === "pdf"}
-                  onChange={() => setCompListFormat("pdf")}
-                  className="w-4 h-4 text-[#0B1F4A] focus:ring-[#0B1F4A]"
+                  type="checkbox"
+                  checked={compListPdf}
+                  onChange={(e) => setCompListPdf(e.target.checked)}
+                  className="w-4 h-4 rounded text-[#0B1F4A] border-[#E5E7EB] focus:ring-[#0B1F4A]"
                 />
                 <span className="text-xs font-semibold text-[#111827] flex items-center gap-2">
                   <FileText className="w-4 h-4 text-red-600" /> PDF (.pdf)
@@ -997,12 +1057,10 @@ export const ReportsAnalytics: React.FC = () => {
 
               <label className="flex items-center gap-3 p-2.5 rounded-lg bg-white border border-[#E5E7EB] cursor-pointer hover:border-emerald-400 transition-colors">
                 <input
-                  type="radio"
-                  name="componentListFormat"
-                  value="xlsx"
-                  checked={compListFormat === "xlsx"}
-                  onChange={() => setCompListFormat("xlsx")}
-                  className="w-4 h-4 text-[#0B1F4A] focus:ring-[#0B1F4A]"
+                  type="checkbox"
+                  checked={compListXlsx}
+                  onChange={(e) => setCompListXlsx(e.target.checked)}
+                  className="w-4 h-4 rounded text-[#0B1F4A] border-[#E5E7EB] focus:ring-[#0B1F4A]"
                 />
                 <span className="text-xs font-semibold text-[#111827] flex items-center gap-2">
                   <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> Excel (.xlsx)
@@ -1022,7 +1080,7 @@ export const ReportsAnalytics: React.FC = () => {
               <button
                 type="button"
                 onClick={handleDownloadComponentList}
-                disabled={exportingFormat === "components"}
+                disabled={exportingFormat === "components" || (!compListPdf && !compListXlsx)}
                 className="flex-1 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#132F6E] disabled:opacity-50 text-white font-semibold text-xs transition-colors flex items-center justify-center gap-1.5"
               >
                 <Download className="w-3.5 h-3.5" />
