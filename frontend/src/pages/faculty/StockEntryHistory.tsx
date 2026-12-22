@@ -64,7 +64,7 @@ const ENTRY_TYPE_META: Record<
   { label: string; badgeClass: string; icon: React.ComponentType<{ className?: string }> }
 > = {
   manual: {
-    label: "Manual",
+    label: "Manual Entry",
     badgeClass: "bg-blue-50 text-blue-800 border-blue-200",
     icon: PackagePlus,
   },
@@ -259,8 +259,7 @@ export const StockEntryHistory: React.FC = () => {
             >
               <option value="all">All Entry Types</option>
               <option value="purchase">Purchase</option>
-              <option value="manual">Manual</option>
-              <option value="import">Import</option>
+              <option value="manual">Manual Entry</option>
             </select>
           </div>
 

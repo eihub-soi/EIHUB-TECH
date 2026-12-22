@@ -1,104 +1,42 @@
 import { AppDB, HttpError } from "./db.ts";
 
-const stockEntriesTableEnsured = new WeakSet<object>();
-
-export async function ensureStockEntriesTable(db: D1Database): Promise<void> {
-  if (!db || stockEntriesTableEnsured.has(db)) return;
-  try {
-    await db
-      .prepare(
-        `CREATE TABLE IF NOT EXISTS stock_entries (
-          id TEXT PRIMARY KEY,
-          entry_code TEXT NOT NULL,
-          component_id TEXT NOT NULL,
-          component_name TEXT NOT NULL,
-          component_code TEXT NOT NULL DEFAULT '',
-          component_category TEXT NOT NULL DEFAULT '',
-          component_image_url TEXT NOT NULL DEFAULT '',
-          entry_type TEXT NOT NULL,
-          quantity_entered INTEGER NOT NULL,
-          previous_stock INTEGER NOT NULL,
-          updated_stock INTEGER NOT NULL,
-          supplier_name TEXT NOT NULL DEFAULT '',
-          purchase_order_id TEXT NOT NULL DEFAULT '',
-          purchase_reference TEXT NOT NULL DEFAULT '',
-          invoice_number TEXT NOT NULL DEFAULT '',
-          purchase_date TEXT NOT NULL DEFAULT '',
-          entered_by TEXT NOT NULL,
-          entered_by_name TEXT NOT NULL DEFAULT '',
-          location TEXT NOT NULL DEFAULT '',
-          cabinet TEXT NOT NULL DEFAULT '',
-          shelf TEXT NOT NULL DEFAULT '',
-          remarks TEXT NOT NULL DEFAULT '',
-          created_at TEXT NOT NULL,
-          transaction_id TEXT NOT NULL DEFAULT '',
-          entered_by_role TEXT NOT NULL DEFAULT '',
-          import_filename TEXT NOT NULL DEFAULT '',
-          unit_cost REAL NOT NULL DEFAULT 0,
-          total_cost REAL NOT NULL DEFAULT 0,
-          item_status TEXT NOT NULL DEFAULT ''
-        )`,
-      )
-      .run();
-
-    const info = await db.prepare("PRAGMA table_info(stock_entries)").all<{ name?: string }>();
-    const existingCols = new Set((info.results || []).map((c) => String(c.name || "").toLowerCase()));
-    const extraCols: Array<[string, string]> = [
-      ["transaction_id", "TEXT NOT NULL DEFAULT ''"],
-      ["entered_by_role", "TEXT NOT NULL DEFAULT ''"],
-      ["import_filename", "TEXT NOT NULL DEFAULT ''"],
-      ["unit_cost", "REAL NOT NULL DEFAULT 0"],
-      ["total_cost", "REAL NOT NULL DEFAULT 0"],
-      ["item_status", "TEXT NOT NULL DEFAULT ''"],
-    ];
-    for (const [col, def] of extraCols) {
-      if (!existingCols.has(col)) {
-        await db.prepare(`ALTER TABLE stock_entries ADD COLUMN ${col} ${def}`).run();
-      }
-    }
-
-    await db
-      .prepare("CREATE INDEX IF NOT EXISTS idx_stock_entries_created ON stock_entries (created_at DESC, id DESC)")
-      .run();
-    await db
-      .prepare("CREATE INDEX IF NOT EXISTS idx_stock_entries_tx ON stock_entries (transaction_id, created_at DESC)")
-      .run();
-    stockEntriesTableEnsured.add(db);
-  } catch {
-    stockEntriesTableEnsured.add(db);
-  }
+export interface StockEntryItemDetail {
+  id: string;
+  component_id: string;
+  component_name: string;
+  component_code: string;
+  component_category: string;
+  component_image_url: string;
+  quantity_entered: number;
+  previous_stock: number;
+  updated_stock: number;
+  unit_cost: number;
+  total_cost: number;
+  location: string;
+  cabinet: string;
+  shelf: string;
+  remarks: string;
 }
 
-export type StockEntryType = "manual" | "purchase" | "import";
-
-export interface StockEntryInput {
-  transactionId?: string;
-  componentId: string;
-  componentName: string;
-  componentCode?: string;
-  componentCategory?: string;
-  componentImageUrl?: string;
-  entryType: StockEntryType;
-  quantityEntered: number;
-  previousStock: number;
-  updatedStock: number;
-  supplierName?: string;
-  purchaseOrderId?: string;
-  purchaseReference?: string;
-  invoiceNumber?: string;
-  purchaseDate?: string;
-  enteredBy: string;
-  enteredByName?: string;
-  enteredByRole?: string;
-  importFilename?: string;
-  unitCost?: number;
-  totalCost?: number;
-  itemStatus?: string;
-  location?: string;
-  cabinet?: string;
-  shelf?: string;
-  remarks?: string;
-  createdAt?: string;
+export interface UnifiedStockEntryTransaction {
+  id: string;
+  entry_code: string;
+  transaction_id: string;
+  entry_type: "purchase" | "manual";
+  reference: string;
+  supplier_name: string;
+  purchase_reference: string;
+  invoice_number: string;
+  purchase_date: string;
+  total_components: number;
+  total_quantity: number;
+  total_cost: number;
+  entered_by: string;
+  entered_by_name: string;
+  entered_by_role: string;
+  entry_date: string;
+  created_at: string;
+  items: StockEntryItemDetail[];
 }
 
 function splitLocationParts(location: string, cabinet?: string, shelf?: string): { location: string; cabinet: string; shelf: string } {
@@ -113,395 +51,241 @@ function splitLocationParts(location: string, cabinet?: string, shelf?: string):
   };
 }
 
-export function buildStockEntryInsertStmt(input: StockEntryInput): { sql: string; params: unknown[]; id: string; entryCode: string; transactionId: string } {
-  const id = `se_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
-  const entryCode = `SE-${id.slice(3, 11).toUpperCase()}`;
-  const createdAt = input.createdAt || new Date().toISOString();
-  const compCode = String(input.componentCode || `COMP-${input.componentId.slice(0, 4).toUpperCase()}`);
-  const locParts = splitLocationParts(input.location || "", input.cabinet, input.shelf);
-  const transactionId =
-    String(input.transactionId || "").trim() ||
-    (input.entryType === "purchase" && input.purchaseReference
-      ? `po:${input.purchaseReference}`
-      : `${input.entryType}:${id}`);
-
-  return {
-    id,
-    entryCode,
-    transactionId,
-    sql: `INSERT INTO stock_entries (
-      id, entry_code, component_id, component_name, component_code, component_category, component_image_url,
-      entry_type, quantity_entered, previous_stock, updated_stock,
-      supplier_name, purchase_order_id, purchase_reference, invoice_number, purchase_date,
-      entered_by, entered_by_name, location, cabinet, shelf, remarks, created_at,
-      transaction_id, entered_by_role, import_filename, unit_cost, total_cost, item_status
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    params: [
-      id,
-      entryCode,
-      input.componentId,
-      input.componentName,
-      compCode,
-      String(input.componentCategory || "General"),
-      String(input.componentImageUrl || ""),
-      input.entryType,
-      Number(input.quantityEntered),
-      Number(input.previousStock),
-      Number(input.updatedStock),
-      String(input.supplierName || ""),
-      String(input.purchaseOrderId || ""),
-      String(input.purchaseReference || ""),
-      String(input.invoiceNumber || ""),
-      String(input.purchaseDate || ""),
-      input.enteredBy,
-      String(input.enteredByName || ""),
-      locParts.location,
-      locParts.cabinet,
-      locParts.shelf,
-      String(input.remarks || ""),
-      createdAt,
-      transactionId,
-      String(input.enteredByRole || ""),
-      String(input.importFilename || ""),
-      Number(input.unitCost ?? 0),
-      Number(input.totalCost ?? 0),
-      String(input.itemStatus || ""),
-    ],
-  };
-}
-
-const backfilledDbs = new WeakSet<object>();
-
-export async function backfillHistoricalStockEntries(
-  appDb: AppDB,
-  db: D1Database,
-): Promise<void> {
-  if (backfilledDbs.has(db)) return;
-  await ensureStockEntriesTable(db);
-
-  const [components, purchaseOrders, existingEntries] = await Promise.all([
-    appDb.all<{
-      id: string;
-      name: string;
-      category?: string;
-      total_stock?: number;
-      location?: string;
-      image_url?: string;
-      sku?: string;
-      created_at?: string;
-    }>(
-      "SELECT id, name, category, total_stock, location, image_url, created_at FROM components ORDER BY created_at ASC, id ASC",
-    ),
-    appDb.all<{
-      id: string;
-      po_number?: string;
-      supplier_name?: string;
-      component_id?: string;
-      component_name?: string;
-      component_category?: string;
-      quantity?: number;
-      unit_cost?: number;
-      total_cost?: number;
-      purchased_by?: string;
-      purchased_by_name?: string;
-      purchased_at?: string;
-      created_at?: string;
-    }>(
-      "SELECT id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, purchased_by, purchased_by_name, purchased_at, created_at FROM purchase_orders ORDER BY COALESCE(purchased_at, created_at) ASC, id ASC",
-    ),
-    appDb.all<{ id: string; transaction_id?: string; entry_type?: string; purchase_reference?: string }>(
-      "SELECT id, transaction_id, entry_type, purchase_reference FROM stock_entries",
-    ),
-  ]);
-
-  const existingIds = new Set(existingEntries.map((r) => r.id));
-  const fixTxStmts: Array<{ sql: string; params: unknown[] }> = [];
-  for (const r of existingEntries) {
-    if (!r.transaction_id) {
-      const txId =
-        r.entry_type === "purchase" && r.purchase_reference
-          ? `po:${r.purchase_reference}`
-          : `${r.entry_type || "manual"}:${r.id}`;
-      fixTxStmts.push({
-        sql: "UPDATE stock_entries SET transaction_id = ? WHERE id = ?",
-        params: [txId, r.id],
-      });
-    }
-  }
-  if (fixTxStmts.length > 0) {
-    await appDb.batch(fixTxStmts);
-  }
-
-  const compMap = new Map(components.map((c) => [c.id, c]));
-  const posByComp = new Map<string, typeof purchaseOrders>();
-  for (const po of purchaseOrders) {
-    const cid = String(po.component_id || "").trim();
-    if (!cid) continue;
-    const list = posByComp.get(cid) || [];
-    list.push(po);
-    posByComp.set(cid, list);
-  }
-
-  const stmts: Array<{ sql: string; params: unknown[] }> = [];
-  const insertSql = `INSERT INTO stock_entries (
-    id, entry_code, component_id, component_name, component_code, component_category, component_image_url,
-    entry_type, quantity_entered, previous_stock, updated_stock,
-    supplier_name, purchase_order_id, purchase_reference, invoice_number, purchase_date,
-    entered_by, entered_by_name, location, cabinet, shelf, remarks, created_at,
-    transaction_id, entered_by_role, import_filename, unit_cost, total_cost, item_status
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
-
-  for (const comp of components) {
-    const compPos = posByComp.get(comp.id) || [];
-    const sumPoQty = compPos.reduce((acc, po) => acc + Math.max(0, Number(po.quantity ?? 0)), 0);
-    const totalStock = Math.max(0, Number(comp.total_stock ?? 0));
-    const initialQty = Math.max(0, totalStock - sumPoQty);
-    const locParts = splitLocationParts(String(comp.location || ""));
-    const compCode = String(comp.sku || `COMP-${comp.id.slice(0, 4).toUpperCase()}`);
-
-    if (initialQty > 0) {
-      const initId = `se_init_${comp.id}`;
-      const initCode = `SE-${comp.id.slice(0, 8).toUpperCase()}`;
-      if (!existingIds.has(initId)) {
-        existingIds.add(initId);
-        stmts.push({
-          sql: insertSql,
-          params: [
-            initId,
-            initCode,
-            comp.id,
-            comp.name,
-            compCode,
-            String(comp.category || "General"),
-            String(comp.image_url || ""),
-            "manual",
-            initialQty,
-            0,
-            initialQty,
-            "",
-            "",
-            "",
-            "",
-            "",
-            "legacy",
-            "Legacy / Initial Inventory",
-            locParts.location,
-            locParts.cabinet,
-            locParts.shelf,
-            "Legacy initial inventory record (original entry user/details unavailable)",
-            String(comp.created_at || new Date().toISOString()),
-            `manual:${initId}`,
-            "legacy",
-            "",
-            0,
-            0,
-            "created",
-          ],
-        });
-      }
-    }
-
-    let runningStock = initialQty;
-    for (const po of compPos) {
-      const qty = Math.max(0, Number(po.quantity ?? 0));
-      if (qty <= 0) continue;
-      const prev = runningStock;
-      const next = prev + qty;
-      runningStock = next;
-      const poEntryId = `se_po_${po.id}`;
-      const poEntryCode = `SE-${po.id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8).toUpperCase()}`;
-      const txDate = String(po.purchased_at || po.created_at || comp.created_at || new Date().toISOString());
-      const poRef = String(po.po_number || po.id);
-      if (!existingIds.has(poEntryId)) {
-        existingIds.add(poEntryId);
-        stmts.push({
-          sql: insertSql,
-          params: [
-            poEntryId,
-            poEntryCode,
-            comp.id,
-            String(po.component_name || comp.name),
-            compCode,
-            String(po.component_category || comp.category || "General"),
-            String(comp.image_url || ""),
-            "purchase",
-            qty,
-            prev,
-            next,
-            String(po.supplier_name || "Unavailable (Legacy)"),
-            po.id,
-            poRef,
-            String(po.po_number || ""),
-            txDate,
-            String(po.purchased_by || "legacy"),
-            String(po.purchased_by_name || "Unavailable (Legacy)"),
-            locParts.location,
-            locParts.cabinet,
-            locParts.shelf,
-            "Historical stock purchase",
-            txDate,
-            `po:${poRef}`,
-            "",
-            "",
-            Number(po.unit_cost ?? 0),
-            Number(po.total_cost ?? 0),
-            "",
-          ],
-        });
-      }
-    }
-  }
-
-  for (const po of purchaseOrders) {
-    const cid = String(po.component_id || "").trim();
-    if (!cid || compMap.has(cid)) continue;
-    const qty = Math.max(0, Number(po.quantity ?? 0));
-    if (qty <= 0) continue;
-    const poEntryId = `se_po_${po.id}`;
-    const poEntryCode = `SE-${po.id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 8).toUpperCase()}`;
-    const txDate = String(po.purchased_at || po.created_at || new Date().toISOString());
-    const poRef = String(po.po_number || po.id);
-    if (!existingIds.has(poEntryId)) {
-      existingIds.add(poEntryId);
-      stmts.push({
-        sql: insertSql,
-        params: [
-          poEntryId,
-          poEntryCode,
-          cid,
-          String(po.component_name || "Deleted Component"),
-          `COMP-${cid.slice(0, 4).toUpperCase()}`,
-          String(po.component_category || "General"),
-          "",
-          "purchase",
-          qty,
-          0,
-          qty,
-          String(po.supplier_name || "Unavailable (Legacy)"),
-          po.id,
-          poRef,
-          String(po.po_number || ""),
-          txDate,
-          String(po.purchased_by || "legacy"),
-          String(po.purchased_by_name || "Unavailable (Legacy)"),
-          "",
-          "",
-          "",
-          "Historical stock purchase (component record removed)",
-          txDate,
-          `po:${poRef}`,
-          "",
-          "",
-          Number(po.unit_cost ?? 0),
-          Number(po.total_cost ?? 0),
-          "",
-        ],
-      });
-    }
-  }
-
-  if (stmts.length > 0) {
-    await appDb.batch(stmts);
-  }
-  backfilledDbs.add(db);
-}
-
-interface RawStockEntryRow {
+interface RawPurchaseOrderRow {
   id: string;
-  entry_code: string;
-  component_id: string;
-  component_name: string;
-  component_code: string;
-  component_category: string;
-  component_image_url: string;
-  entry_type: string;
-  quantity_entered: number;
-  previous_stock: number;
-  updated_stock: number;
-  supplier_name: string;
-  purchase_order_id: string;
-  purchase_reference: string;
-  invoice_number: string;
-  purchase_date: string;
-  entered_by: string;
-  entered_by_name: string;
-  location: string;
-  cabinet: string;
-  shelf: string;
-  remarks: string;
-  created_at: string;
-  transaction_id?: string;
-  entered_by_role?: string;
-  import_filename?: string;
+  po_number?: string;
+  supplier_name?: string;
+  component_id?: string;
+  component_name?: string;
+  component_category?: string;
+  quantity?: number;
   unit_cost?: number;
   total_cost?: number;
-  item_status?: string;
+  purchased_by?: string;
+  purchased_by_name?: string;
+  status?: string;
+  purchased_at?: string;
+  created_at?: string;
 }
 
-function buildGroupedTransaction(groupId: string, rows: RawStockEntryRow[]) {
-  const first = rows[0];
-  const totalQuantity = rows.reduce((sum, r) => sum + Number(r.quantity_entered ?? 0), 0);
-  const totalAmount = rows.reduce((sum, r) => sum + Number(r.total_cost ?? 0), 0);
-  const latestCreatedAt = rows.reduce(
-    (max, r) => (String(r.created_at || "") > max ? String(r.created_at || "") : max),
-    String(first.created_at || ""),
-  );
-  const entryType = String(first.entry_type || "manual").toLowerCase();
-  const reference =
-    entryType === "purchase"
-      ? String(first.purchase_reference || first.invoice_number || first.purchase_order_id || groupId)
-      : entryType === "import"
-        ? String(groupId)
-        : String(first.purchase_reference || groupId);
-
-  const shortHash = groupId.replace(/^(po:|manual:|import:)/, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 8).toUpperCase();
-  const entryCode =
-    rows.length === 1 && first.entry_code
-      ? first.entry_code
-      : `SE-${shortHash || first.entry_code.replace(/^SE-/, "")}`;
-
-  return {
-    id: groupId,
-    entry_code: entryCode,
-    entry_type: entryType,
-    reference,
-    total_components: rows.length,
-    total_quantity: totalQuantity,
-    total_amount: totalAmount,
-    entered_by: first.entered_by,
-    entered_by_name: first.entered_by_name || first.entered_by,
-    entered_by_role: first.entered_by_role || "",
-    supplier_name: first.supplier_name || "",
-    purchase_reference: first.purchase_reference || "",
-    invoice_number: first.invoice_number || "",
-    purchase_date: first.purchase_date || "",
-    import_filename: first.import_filename || "",
-    remarks: first.remarks || "",
-    created_at: latestCreatedAt,
-    items: rows.map((r) => ({
-      id: r.id,
-      entry_code: r.entry_code,
-      component_id: r.component_id,
-      component_name: r.component_name,
-      component_code: r.component_code,
-      component_category: r.component_category,
-      component_image_url: r.component_image_url,
-      quantity_entered: Number(r.quantity_entered ?? 0),
-      previous_stock: Number(r.previous_stock ?? 0),
-      updated_stock: Number(r.updated_stock ?? 0),
-      location: r.location || "",
-      cabinet: r.cabinet || "",
-      shelf: r.shelf || "",
-      unit_cost: Number(r.unit_cost ?? 0),
-      total_cost: Number(r.total_cost ?? 0),
-      item_status: r.item_status || "",
-      remarks: r.remarks || "",
-      created_at: r.created_at,
-    })),
-  };
+interface RawComponentRow {
+  id: string;
+  sku?: string;
+  name: string;
+  category?: string;
+  total_stock?: number;
+  available_stock?: number;
+  unit_cost?: number;
+  location?: string;
+  cabinet?: string;
+  shelf?: string;
+  image_url?: string;
+  created_at?: string;
+  updated_at?: string;
 }
 
-export async function handleStockEntriesRoute(params: {
+interface RawAuditActorRow {
+  entity_id?: string;
+  actor_id?: string;
+  action?: string;
+  created_at?: string;
+}
+
+interface RawProfileRow {
+  id: string;
+  full_name?: string;
+  role?: string;
+}
+
+async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntryTransaction[]> {
+  const [poRows, compRows, auditRows, profRows] = await Promise.all([
+    appDb.all<RawPurchaseOrderRow>(
+      "SELECT * FROM purchase_orders ORDER BY COALESCE(purchased_at, created_at) DESC, id DESC",
+      [],
+    ),
+    appDb.all<RawComponentRow>(
+      "SELECT * FROM components ORDER BY COALESCE(created_at, updated_at) DESC, id DESC",
+      [],
+    ),
+    appDb
+      .all<RawAuditActorRow>(
+        "SELECT entity_id, actor_id, action, created_at FROM audit_logs WHERE action IN ('component.create', 'component.update', 'component.import') ORDER BY created_at DESC",
+        [],
+      )
+      .catch(() => []),
+    appDb
+      .all<RawProfileRow>("SELECT id, full_name, role FROM profiles", [])
+      .catch(() => []),
+  ]);
+
+  const compMap = new Map<string, RawComponentRow>();
+  for (const c of compRows) compMap.set(String(c.id), c);
+
+  const profMap = new Map<string, RawProfileRow>();
+  for (const p of profRows) profMap.set(String(p.id), p);
+
+  const actorByComp = new Map<string, { actor_id: string; name: string; role: string }>();
+  for (const a of auditRows) {
+    const cid = String(a.entity_id || "");
+    if (!cid || actorByComp.has(cid)) continue;
+    const prof = profMap.get(String(a.actor_id || ""));
+    if (prof) {
+      actorByComp.set(cid, {
+        actor_id: prof.id,
+        name: String(prof.full_name || "Lab Staff"),
+        role: String(prof.role || "staff"),
+      });
+    }
+  }
+
+  const poQtyByComp = new Map<string, number>();
+  const poGroups = new Map<string, RawPurchaseOrderRow[]>();
+  for (const po of poRows) {
+    const cid = String(po.component_id || "");
+    const qty = Math.max(0, Number(po.quantity ?? 0));
+    if (cid && qty > 0 && String(po.status || "").toLowerCase() !== "cancelled") {
+      poQtyByComp.set(cid, (poQtyByComp.get(cid) ?? 0) + qty);
+    }
+    const poNum = String(po.po_number || "").trim();
+    const gKey = poNum || String(po.id);
+    const list = poGroups.get(gKey) ?? [];
+    list.push(po);
+    poGroups.set(gKey, list);
+  }
+
+  const transactions: UnifiedStockEntryTransaction[] = [];
+
+  // 1. Purchase transactions directly from purchase_orders
+  for (const [gKey, rows] of poGroups.entries()) {
+    const first = rows[0];
+    const poNumber = String(first.po_number || gKey);
+    const txId = `po:${gKey}`;
+    const entryDate = String(first.purchased_at || first.created_at || "");
+    const supplier = String(first.supplier_name || "Supplier");
+    const enteredBy = String(first.purchased_by || "");
+    const prof = profMap.get(enteredBy);
+    const enteredByName = String(first.purchased_by_name || prof?.full_name || "Staff");
+    const enteredByRole = String(prof?.role || "staff");
+
+    let totalQty = 0;
+    let totalCost = 0;
+    const items: StockEntryItemDetail[] = rows.map((po) => {
+      const cid = String(po.component_id || "");
+      const comp = compMap.get(cid);
+      const qty = Math.max(0, Number(po.quantity ?? 0));
+      const uCost = Number(po.unit_cost ?? comp?.unit_cost ?? 0);
+      const tCost = Number(po.total_cost ?? qty * uCost);
+      totalQty += qty;
+      totalCost += Number.isFinite(tCost) ? tCost : 0;
+      const loc = splitLocationParts(String(comp?.location || ""), comp?.cabinet, comp?.shelf);
+      return {
+        id: String(po.id),
+        component_id: cid,
+        component_name: String(po.component_name || comp?.name || "Component"),
+        component_code: String(comp?.sku || (cid ? `COMP-${cid.slice(0, 4).toUpperCase()}` : "—")),
+        component_category: String(po.component_category || comp?.category || "General"),
+        component_image_url: String(comp?.image_url || ""),
+        quantity_entered: qty,
+        previous_stock: 0,
+        updated_stock: Number(comp?.total_stock ?? qty),
+        unit_cost: Number.isFinite(uCost) ? uCost : 0,
+        total_cost: Number.isFinite(tCost) ? tCost : 0,
+        location: loc.location,
+        cabinet: loc.cabinet,
+        shelf: loc.shelf,
+        remarks: `Purchase Order (${String(po.status || "delivered")})`,
+      };
+    });
+
+    transactions.push({
+      id: txId,
+      entry_code: poNumber,
+      transaction_id: txId,
+      entry_type: "purchase",
+      reference: poNumber,
+      supplier_name: supplier,
+      purchase_reference: poNumber,
+      invoice_number: poNumber,
+      purchase_date: entryDate,
+      total_components: items.length,
+      total_quantity: totalQty,
+      total_cost: totalCost,
+      entered_by: enteredBy,
+      entered_by_name: enteredByName,
+      entered_by_role: enteredByRole,
+      entry_date: entryDate,
+      created_at: entryDate,
+      items,
+    });
+  }
+
+  // 2. Manual stock entries directly from components (+ audit_logs actor)
+  for (const comp of compRows) {
+    const cid = String(comp.id);
+    const totalStock = Math.max(0, Number(comp.total_stock ?? 0));
+    const poQty = poQtyByComp.get(cid) ?? 0;
+    const manualQty = Math.max(0, totalStock - poQty);
+    if (poQty > 0 && manualQty === 0) continue;
+
+    const actor = actorByComp.get(cid);
+    const txId = `manual:${cid}`;
+    const compCode = String(comp.sku || `COMP-${cid.slice(0, 4).toUpperCase()}`);
+    const entryCode = `MAN-${cid.replace(/^comp_/, "").slice(0, 8).toUpperCase()}`;
+    const entryDate = String(comp.created_at || comp.updated_at || "");
+    const loc = splitLocationParts(String(comp.location || ""), comp.cabinet, comp.shelf);
+    const qty = poQty > 0 ? manualQty : totalStock;
+    const uCost = Number(comp.unit_cost ?? 0);
+
+    transactions.push({
+      id: txId,
+      entry_code: entryCode,
+      transaction_id: txId,
+      entry_type: "manual",
+      reference: compCode,
+      supplier_name: "",
+      purchase_reference: "",
+      invoice_number: "",
+      purchase_date: "",
+      total_components: 1,
+      total_quantity: qty,
+      total_cost: Number.isFinite(uCost) ? qty * uCost : 0,
+      entered_by: actor?.actor_id || "",
+      entered_by_name: actor?.name || "Lab Staff",
+      entered_by_role: actor?.role || "staff",
+      entry_date: entryDate,
+      created_at: entryDate,
+      items: [
+        {
+          id: cid,
+          component_id: cid,
+          component_name: String(comp.name || "Component"),
+          component_code: compCode,
+          component_category: String(comp.category || "General"),
+          component_image_url: String(comp.image_url || ""),
+          quantity_entered: qty,
+          previous_stock: 0,
+          updated_stock: totalStock,
+          unit_cost: Number.isFinite(uCost) ? uCost : 0,
+          total_cost: Number.isFinite(uCost) ? qty * uCost : 0,
+          location: loc.location,
+          cabinet: loc.cabinet,
+          shelf: loc.shelf,
+          remarks: "Manual inventory stock entry",
+        },
+      ],
+    });
+  }
+
+  transactions.sort((a, b) => {
+    const cmp = String(b.entry_date || "").localeCompare(String(a.entry_date || ""));
+    if (cmp !== 0) return cmp;
+    return String(b.id).localeCompare(String(a.id));
+  });
+
+  return transactions;
+}
+
+export async function handleStockEntriesRoute(opts: {
   path: string;
   method: string;
   url: URL;
@@ -510,15 +294,13 @@ export async function handleStockEntriesRoute(params: {
   isFacultyOrAdmin: boolean;
   cors: Record<string, string>;
 }): Promise<Response | null> {
-  const { path, method, url, appDb, db, isFacultyOrAdmin, cors } = params;
+  const { path, method, url, appDb, isFacultyOrAdmin, cors } = opts;
   if (path !== "/api/stock-entries" && !path.startsWith("/api/stock-entries/")) {
     return null;
   }
   if (!isFacultyOrAdmin) {
     throw new HttpError(403, "Faculty or admin privileges required.");
   }
-  await ensureStockEntriesTable(db);
-  await backfillHistoricalStockEntries(appDb, db);
 
   const json = (data: unknown, status = 200) =>
     new Response(JSON.stringify(data), {
@@ -538,97 +320,41 @@ export async function handleStockEntriesRoute(params: {
     const limit = Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 100 ? rawLimit : 10;
     const offset = (page - 1) * limit;
 
-    const whereParts: string[] = [];
-    const sqlParams: unknown[] = [];
+    const allTx = await buildUnifiedTransactions(appDb);
+    const filtered = allTx.filter((tx) => {
+      if (entryType && entryType !== "all" && tx.entry_type !== entryType) {
+        return false;
+      }
+      if (category && category !== "all") {
+        const hasCat = tx.items.some((it) => it.component_category.toLowerCase() === category);
+        if (!hasCat) return false;
+      }
+      const dateStr = String(tx.entry_date || "").slice(0, 10);
+      if (fromDate && (!dateStr || dateStr < fromDate)) return false;
+      if (toDate && (!dateStr || dateStr > toDate)) return false;
 
-    if (entryType && entryType !== "all") {
-      whereParts.push("LOWER(entry_type) = ?");
-      sqlParams.push(entryType);
-    }
-    if (category && category !== "all") {
-      whereParts.push("LOWER(component_category) = ?");
-      sqlParams.push(category);
-    }
-    if (fromDate) {
-      whereParts.push("SUBSTR(created_at, 1, 10) >= ?");
-      sqlParams.push(fromDate);
-    }
-    if (toDate) {
-      whereParts.push("SUBSTR(created_at, 1, 10) <= ?");
-      sqlParams.push(toDate);
-    }
-
-    const whereClause = whereParts.length > 0 ? `WHERE ${whereParts.join(" AND ")}` : "";
-    const matchingRows = await appDb.all<RawStockEntryRow>(
-      `SELECT * FROM stock_entries ${whereClause} ORDER BY created_at DESC, id DESC`,
-      sqlParams,
-    );
-
-    const matchingGroupOrder: string[] = [];
-    const seenGroups = new Set<string>();
-    for (const r of matchingRows) {
       if (search) {
         const hay = [
-          r.entry_code,
-          r.transaction_id,
-          r.component_name,
-          r.component_code,
-          r.supplier_name,
-          r.purchase_reference,
-          r.invoice_number,
-          r.entered_by_name,
+          tx.entry_code,
+          tx.reference,
+          tx.supplier_name,
+          tx.purchase_reference,
+          tx.invoice_number,
+          tx.entered_by_name,
+          ...tx.items.flatMap((it) => [it.component_name, it.component_code, it.component_category]),
         ]
           .map((v) => String(v || "").toLowerCase())
           .join(" ");
-        if (!hay.includes(search)) continue;
+        if (!hay.includes(search)) return false;
       }
-      const gid = String(r.transaction_id || r.id);
-      if (!seenGroups.has(gid)) {
-        seenGroups.add(gid);
-        matchingGroupOrder.push(gid);
-      }
-    }
+      return true;
+    });
 
-    const total = matchingGroupOrder.length;
+    const total = filtered.length;
     const totalPages = Math.max(1, Math.ceil(total / limit));
-    const pageGroupIds = matchingGroupOrder.slice(offset, offset + limit);
-
-    if (pageGroupIds.length === 0) {
-      return json({
-        items: [],
-        page,
-        limit,
-        total,
-        total_pages: totalPages,
-        has_more: false,
-      });
-    }
-
-    const ph = pageGroupIds.map(() => "?").join(", ");
-    const allRows = await appDb.all<RawStockEntryRow>(
-      `SELECT * FROM stock_entries
-       WHERE transaction_id IN (${ph})
-       ORDER BY created_at ASC, id ASC`,
-      pageGroupIds,
-    );
-
-    const rowsByGroup = new Map<string, RawStockEntryRow[]>();
-    for (const r of allRows) {
-      const gid = String(r.transaction_id || r.id);
-      const list = rowsByGroup.get(gid) || [];
-      list.push(r);
-      rowsByGroup.set(gid, list);
-    }
-
-    const items = pageGroupIds
-      .map((gid) => {
-        const groupRows = rowsByGroup.get(gid);
-        return groupRows && groupRows.length > 0 ? buildGroupedTransaction(gid, groupRows) : null;
-      })
-      .filter(Boolean);
-
+    const pageItems = filtered.slice(offset, offset + limit);
     return json({
-      items,
+      items: pageItems,
       page,
       limit,
       total,
@@ -638,29 +364,15 @@ export async function handleStockEntriesRoute(params: {
   }
 
   if (path.startsWith("/api/stock-entries/") && method === "GET") {
-    const rawId = path.slice("/api/stock-entries/".length).trim();
-    let targetId = rawId;
-    try {
-      targetId = decodeURIComponent(rawId);
-    } catch {
-      targetId = rawId;
+    const rawId = decodeURIComponent(path.slice("/api/stock-entries/".length)).trim();
+    if (!rawId) throw new HttpError(400, "Stock entry transaction ID is required.");
+    const allTx = await buildUnifiedTransactions(appDb);
+    const match = allTx.find((tx) => tx.id === rawId || tx.entry_code === rawId || tx.transaction_id === rawId);
+    if (!match) {
+      throw new HttpError(404, "Stock entry transaction not found.");
     }
-    if (!targetId) throw new HttpError(400, "Stock entry ID is required.");
-
-    let rows = await appDb.all<RawStockEntryRow>(
-      "SELECT * FROM stock_entries WHERE transaction_id = ? ORDER BY created_at ASC, id ASC",
-      [targetId],
-    );
-    if (rows.length === 0) {
-      rows = await appDb.all<RawStockEntryRow>(
-        "SELECT * FROM stock_entries WHERE id = ? ORDER BY created_at ASC, id ASC",
-        [targetId],
-      );
-    }
-    if (rows.length === 0) throw new HttpError(404, "Stock entry not found.");
-    const gid = String(rows[0].transaction_id || rows[0].id);
-    return json(buildGroupedTransaction(gid, rows));
+    return json(match);
   }
 
-  return null;
+  throw new HttpError(405, "Method not allowed.");
 }

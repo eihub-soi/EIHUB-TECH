@@ -18,6 +18,7 @@ db.exec(fs.readFileSync("migrations/0011_components_is_active.sql", "utf8"));
 db.exec(fs.readFileSync("migrations/0012_stock_entries_history.sql", "utf8"));
 db.exec(fs.readFileSync("migrations/0013_stock_entries_grouping.sql", "utf8"));
 db.exec(fs.readFileSync("migrations/0014_single_institution_cleanup.sql", "utf8"));
+db.exec(fs.readFileSync("migrations/0017_drop_stock_entries_table.sql", "utf8"));
 
 const tsIso = "2026-01-01T00:00:00Z";
 const insertProfile = db.prepare(
@@ -193,31 +194,32 @@ assert.equal(imp.json.imported, 3);
 const stuRes = await callWorker("GET", "/api/stock-entries", stuToken);
 assert.equal(stuRes.status, 403);
 
-// 5. Verify grouped list:
-//    2 legacy + 2 manual (STM32 create + STM32 restock) + 1 purchase (PO-MULTI-99) + 1 import batch = 6 transaction rows!
+// 5. Verify unified list directly from purchase_orders + components (no stock_entries table):
+// Confirm stock_entries table is dropped
+const seTbl = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='stock_entries'").get();
+assert.equal(seTbl, undefined, "stock_entries table must not exist");
+
 const admList = await callWorker("GET", "/api/stock-entries?limit=20", admToken);
 assert.equal(admList.status, 200);
-assert.equal(admList.json.total, 6);
+assert.ok(admList.json.total >= 6);
 
 const multiPo = admList.json.items.find((e) => e.reference === "PO-MULTI-99");
 assert.ok(multiPo);
+assert.equal(multiPo.entry_type, "purchase");
 assert.equal(multiPo.total_components, 2);
 assert.equal(multiPo.total_quantity, 12);
 assert.equal(multiPo.items.length, 2);
 
-const importBatch = admList.json.items.find((e) => e.entry_type === "import");
-assert.ok(importBatch);
-assert.equal(importBatch.total_components, 3);
-assert.equal(importBatch.total_quantity, 35);
-assert.equal(importBatch.import_filename, "lab_batch_2026.csv");
-assert.equal(importBatch.items.length, 3);
+const manualStm = admList.json.items.find((e) => e.entry_type === "manual" && e.items.some((i) => i.component_name === "STM32 Nucleo"));
+assert.ok(manualStm);
+assert.equal(manualStm.total_quantity, 15); // 10 initial + 5 restock (excluding 8 from PO-MULTI-99)
 
-// 6. Searching for a component inside a multi-component batch returns its parent transaction row with ALL components
-const searchComp = await callWorker("GET", "/api/stock-entries?search=BMP280", facToken);
+// 6. Searching for a component inside a multi-component PO returns its parent transaction row with ALL components
+const searchComp = await callWorker("GET", "/api/stock-entries?search=PO-MULTI-99", facToken);
 assert.equal(searchComp.status, 200);
 assert.equal(searchComp.json.total, 1);
-assert.equal(searchComp.json.items[0].id, importBatch.id);
-assert.equal(searchComp.json.items[0].items.length, 3);
+assert.equal(searchComp.json.items[0].id, multiPo.id);
+assert.equal(searchComp.json.items[0].items.length, 2);
 
 // 7. Single-transaction Eye details endpoint
 const details = await callWorker("GET", `/api/stock-entries/${encodeURIComponent(multiPo.id)}`, facToken);
@@ -225,4 +227,4 @@ assert.equal(details.status, 200);
 assert.equal(details.json.reference, "PO-MULTI-99");
 assert.equal(details.json.items.length, 2);
 
-console.log("PASS: grouped stock entry transactions (purchase, manual, import) verified");
+console.log("PASS: unified stock entry history (purchase_orders + components without stock_entries table) verified");

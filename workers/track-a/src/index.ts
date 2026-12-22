@@ -23,7 +23,7 @@ import {
   recordAuthFailure,
 } from "./rate_limit.ts";
 import { handlePublicAuthRoute, handleWorkflowRoute, processPendingAccountDeletions } from "./routes_workflows.ts";
-import { buildStockEntryInsertStmt, ensureStockEntriesTable, handleStockEntriesRoute } from "./stock_entries.ts";
+import { handleStockEntriesRoute } from "./stock_entries.ts";
 import {
   getOpsMetricsSnapshot,
   readOpsKvRecord,
@@ -685,35 +685,10 @@ function sanitizeImageUrl(val: unknown): string {
         const isActive = body.is_active === false || body.is_active === 0 ? 0 : 1;
         const id = `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
         const now = new Date().toISOString();
-        await ensureStockEntriesTable(env.DB);
-        const compInsert = {
-          sql: "INSERT INTO components (id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-          params: [id, name, category, description, stock, avail, location, imageUrl, unit, isActive, now, now],
-        };
-        if (stock > 0) {
-          const se = buildStockEntryInsertStmt({
-            componentId: id,
-            componentName: name,
-            componentCategory: category,
-            componentImageUrl: imageUrl,
-            entryType: "manual",
-            quantityEntered: stock,
-            previousStock: 0,
-            updatedStock: stock,
-            enteredBy: user.id,
-            enteredByName: user.full_name,
-            enteredByRole: user.role,
-            itemStatus: "created",
-            location,
-            cabinet: body.cabinet,
-            shelf: body.shelf,
-            remarks: "Initial manual component entry",
-            createdAt: now,
-          });
-          await appDb.batch([compInsert, { sql: se.sql, params: se.params }]);
-        } else {
-          await appDb.run(compInsert.sql, compInsert.params);
-        }
+        await appDb.run(
+          "INSERT INTO components (id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          [id, name, category, description, stock, avail, location, imageUrl, unit, isActive, now, now],
+        );
         await writeAuditLog(appDb, user.id, "component.create", "component", id);
         return jsonResponse(
           formatComponentRow({
@@ -870,33 +845,8 @@ function sanitizeImageUrl(val: unknown): string {
               params: [nextName, nextCat, nextDesc, nextTot, nextAvail, nextLoc, imageUrlParam, nextUnit, nextActive, now, compId],
             };
 
-        if (stockAdded > 0) {
-          await ensureStockEntriesTable(env.DB);
-          const se = buildStockEntryInsertStmt({
-            componentId: compId,
-            componentName: nextName,
-            componentCode: String(existingComp.sku || `COMP-${compId.slice(0, 4).toUpperCase()}`),
-            componentCategory: nextCat,
-            componentImageUrl: imageUrlParam,
-            entryType: "manual",
-            quantityEntered: stockAdded,
-            previousStock: curTot,
-            updatedStock: nextTot,
-            enteredBy: user.id,
-            enteredByName: user.full_name,
-            enteredByRole: user.role,
-            itemStatus: "updated",
-            location: nextLoc,
-            cabinet: body.cabinet,
-            shelf: body.shelf,
-            remarks: stockDelta !== null ? "Manual stock restock" : "Manual stock increase",
-            createdAt: now,
-          });
-          await appDb.batch([updateStmt, { sql: se.sql, params: se.params }]);
-        } else {
-          const changes = await appDb.run(updateStmt.sql, updateStmt.params);
-          if (changes === 0) throw new HttpError(400, "Component update rejected due to concurrent stock change.");
-        }
+        const changes = await appDb.run(updateStmt.sql, updateStmt.params);
+        if (changes === 0) throw new HttpError(400, "Component update rejected due to concurrent stock change.");
         await writeAuditLog(appDb, user.id, "component.update", "component", compId);
         const updated = await appDb.first<Record<string, unknown>>(
           "SELECT id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components WHERE id = ?",
@@ -1583,41 +1533,12 @@ function sanitizeImageUrl(val: unknown): string {
               params: [quantity, quantity, now, targetCompId],
             };
 
-        await ensureStockEntriesTable(env.DB);
-        const se = buildStockEntryInsertStmt({
-          transactionId: `po:${poNum}`,
-          componentId: targetCompId,
-          componentName: compName,
-          componentCategory: compResolvedCat,
-          componentImageUrl: compImgUrl,
-          entryType: "purchase",
-          quantityEntered: quantity,
-          previousStock: prevStock,
-          updatedStock: prevStock + quantity,
-          supplierName: supplier,
-          purchaseOrderId: id,
-          purchaseReference: poNum,
-          invoiceNumber: poNum,
-          purchaseDate: now,
-          enteredBy: user.id,
-          enteredByName: user.full_name,
-          enteredByRole: user.role,
-          unitCost,
-          totalCost,
-          location: compResolvedLoc,
-          cabinet: body.cabinet,
-          shelf: body.shelf,
-          remarks: createComponent ? "Stock Purchase (New Component)" : "Stock Purchase",
-          createdAt: now,
-        });
-
         await appDb.batch([
           {
             sql: "INSERT INTO purchase_orders (id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, purchased_by, purchased_by_name, status, purchased_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?)",
             params: [id, poNum, supplier, targetCompId, compName, category, quantity, unitCost, totalCost, user.id, user.full_name, now, now],
           },
           compStmt,
-          { sql: se.sql, params: se.params },
         ]);
         await writeAuditLog(appDb, user.id, "po.create", "purchase_order", id);
         const created = await appDb.getById<Record<string, unknown>>("purchase_orders", id);

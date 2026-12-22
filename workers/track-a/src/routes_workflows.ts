@@ -15,7 +15,6 @@ import {
 import { getStaffRecipientsForDepartment, notifyUsers } from "./notifications.ts";
 import { buildTimestampCursor, parseTimestampPagination } from "./pagination.ts";
 import { generateReportPdfBytes } from "./pdf.ts";
-import { buildStockEntryInsertStmt, ensureStockEntriesTable } from "./stock_entries.ts";
 
 const EMAIL_RE = /^[a-z0-9_.+-]+@[a-z0-9-]+\.[a-z0-9-.]+$/;
 const OTP_RE = /^\d{6}$/;
@@ -1247,7 +1246,7 @@ export async function handleWorkflowRoute(
     if (activeLoans) {
       throw new HttpError(400, "Cannot delete profile: User has active borrowed components or pending requests.");
     }
-    const [histReqStu, histReqRev, histReqRetRev, histLog, histPo, histRetStu, histRetRev, histStock] = await Promise.all([
+    const [histReqStu, histReqRev, histReqRetRev, histLog, histPo, histRetStu, histRetRev] = await Promise.all([
       appDb.first<{ id: string }>("SELECT id FROM requests WHERE student_id = ? LIMIT 1", [pid]),
       appDb.first<{ id: string }>("SELECT id FROM requests WHERE reviewed_by = ? LIMIT 1", [pid]),
       appDb.first<{ id: string }>("SELECT id FROM requests WHERE return_reviewed_by = ? LIMIT 1", [pid]),
@@ -1255,9 +1254,8 @@ export async function handleWorkflowRoute(
       appDb.first<{ id: string }>("SELECT id FROM purchase_orders WHERE purchased_by = ? LIMIT 1", [pid]),
       appDb.first<{ id: string }>("SELECT id FROM return_requests WHERE student_id = ? LIMIT 1", [pid]),
       appDb.first<{ id: string }>("SELECT id FROM return_requests WHERE reviewed_by = ? LIMIT 1", [pid]),
-      appDb.first<{ id: string }>("SELECT id FROM stock_entries WHERE entered_by = ? LIMIT 1", [pid]),
     ]);
-    const hasHistory = Boolean(histReqStu || histReqRev || histReqRetRev || histLog || histPo || histRetStu || histRetRev || histStock);
+    const hasHistory = Boolean(histReqStu || histReqRev || histReqRetRev || histLog || histPo || histRetStu || histRetRev);
     const deletionMode = hasHistory ? "deactivate" : "delete";
     if (!isValidFirebaseUid(prof.firebase_uid)) {
       throw new HttpError(400, "Profile has invalid or missing firebase_uid for deletion.");
@@ -1979,34 +1977,6 @@ export async function handleWorkflowRoute(
           sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ? AND total_stock + ? >= 0 AND available_stock + ? >= 0",
           params: [qtyDiff, qtyDiff, nowIso, po.component_id, qtyDiff, qtyDiff],
         });
-        if (qtyDiff > 0) {
-          await ensureStockEntriesTable(db);
-          const se = buildStockEntryInsertStmt({
-            transactionId: `po:${nextPoNumber || po.po_number || poId}`,
-            componentId: comp.id,
-            componentName: String(comp.name || po.component_name || "Component"),
-            componentCategory: String(comp.category || po.component_category || "General"),
-            componentImageUrl: String(comp.image_url || ""),
-            entryType: "purchase",
-            quantityEntered: qtyDiff,
-            previousStock: Number(comp.total_stock),
-            updatedStock: Number(comp.total_stock) + qtyDiff,
-            supplierName: nextSupplier || String(po.supplier_name || ""),
-            purchaseOrderId: poId,
-            purchaseReference: String(nextPoNumber || po.po_number || poId),
-            invoiceNumber: String(nextPoNumber || po.po_number || ""),
-            purchaseDate: String(body.purchased_at || po.purchased_at || nowIso),
-            enteredBy: user.id,
-            enteredByName: user.full_name,
-            enteredByRole: user.role,
-            unitCost: newUnitCost,
-            totalCost: qtyDiff * newUnitCost,
-            location: String(comp.location || ""),
-            remarks: "Purchase order quantity increase",
-            createdAt: nowIso,
-          });
-          batchStmts.push({ sql: se.sql, params: se.params });
-        }
       }
     }
 
@@ -2823,9 +2793,6 @@ export async function handleWorkflowRoute(
     let skipped = 0;
     let importedCount = 0;
 
-    await ensureStockEntriesTable(db);
-    const importBatchId = `IMP-${crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
-    const importFilename = sanitizeText(body.filename || "", 180);
     for (const item of items) {
       const name = sanitizeText(item.name, 120);
       const cat = sanitizeText(item.category || "General", 80);
@@ -2844,28 +2811,6 @@ export async function handleWorkflowRoute(
         sql: "INSERT INTO components (id, name, category, total_stock, available_stock, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         params: [compId, name, cat, stock, stock, loc, now, now],
       });
-      if (stock > 0) {
-        const se = buildStockEntryInsertStmt({
-          transactionId: importBatchId,
-          componentId: compId,
-          componentName: name,
-          componentCategory: cat,
-          entryType: "import",
-          quantityEntered: stock,
-          previousStock: 0,
-          updatedStock: stock,
-          purchaseReference: importBatchId,
-          enteredBy: user.id,
-          enteredByName: user.full_name,
-          enteredByRole: user.role,
-          importFilename,
-          itemStatus: "created",
-          location: loc,
-          remarks: "CSV/Excel component import",
-          createdAt: now,
-        });
-        stmts.push({ sql: se.sql, params: se.params });
-      }
       importedCount++;
     }
     if (stmts.length > 0) {
@@ -2948,19 +2893,12 @@ export async function handleWorkflowRoute(
       for (const r of found) existingCompMap.set(r.id, r);
     }
 
-    await ensureStockEntriesTable(db);
-    const invoiceNum = sanitizeText(body.metadata?.invoice_number || poNum, 64);
     const stmts: Array<{ sql: string; params: unknown[] }> = [
       {
         sql: "INSERT INTO purchase_orders (id, po_number, supplier_name, component_id, quantity, total_cost, purchased_by, purchased_by_name, status, purchased_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?)",
         params: [poId, poNum, supplier, firstCompId, totalQty, totalCost, user.id, user.full_name, now, now],
       },
     ];
-
-    const runningStock = new Map<string, number>();
-    for (const [cid, c] of existingCompMap.entries()) {
-      runningStock.set(cid, Number(c.total_stock ?? 0));
-    }
 
     for (const it of cappedItems) {
       if (it.component_id) {
@@ -2970,40 +2908,10 @@ export async function handleWorkflowRoute(
           throw new HttpError(404, `Component '${cid}' not found.`);
         }
         const qty = Number(it.quantity ?? 0);
-        const unitCost = Number(it.unit_cost ?? 0);
-        const prev = runningStock.get(cid) ?? Number(comp.total_stock ?? 0);
-        const next = prev + qty;
-        runningStock.set(cid, next);
         stmts.push({
           sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ?",
           params: [qty, qty, now, cid],
         });
-        const se = buildStockEntryInsertStmt({
-          transactionId: `po:${poNum}`,
-          componentId: cid,
-          componentName: comp.name,
-          componentCategory: comp.category,
-          componentImageUrl: comp.image_url,
-          entryType: "purchase",
-          quantityEntered: qty,
-          previousStock: prev,
-          updatedStock: next,
-          supplierName: supplier,
-          purchaseOrderId: poId,
-          purchaseReference: poNum,
-          invoiceNumber: invoiceNum,
-          purchaseDate: now,
-          enteredBy: user.id,
-          enteredByName: user.full_name,
-          enteredByRole: user.role,
-          unitCost,
-          totalCost: qty * unitCost,
-          itemStatus: "updated",
-          location: comp.location,
-          remarks: "Imported purchase bill",
-          createdAt: now,
-        });
-        stmts.push({ sql: se.sql, params: se.params });
       }
     }
 
