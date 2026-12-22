@@ -2,12 +2,15 @@ import type { AuthenticatedUser } from "./auth.ts";
 import { AppDB, HttpError, sanitizeText, timingSafeHexEqual } from "./db.ts";
 import { sendTrackAEmail, type EmailAttachment } from "./email.ts";
 import {
+  createFirebaseAuthUser,
   deleteFirebaseUser,
   deleteFirestoreUserDoc,
   generateFirebasePasswordResetLink,
   isValidFirebaseUid,
   lookupFirebaseUser,
   parseServiceAccount,
+  type ServiceAccountCreds,
+  setFirebaseUserDisabled,
 } from "./firebase_admin.ts";
 import { getStaffRecipientsForDepartment, notifyUsers } from "./notifications.ts";
 import { buildTimestampCursor, parseTimestampPagination } from "./pagination.ts";
@@ -826,6 +829,7 @@ export async function handleWorkflowRoute(
       batch_id?: string;
       batch_name?: string;
       username?: string;
+      password?: string;
     };
     const requestedId = body.id ? sanitizeText(body.id, 128) : (body.user_id ? sanitizeText(body.user_id, 128) : "");
     if (!isAdmin && requestedId && requestedId !== user.id) {
@@ -835,7 +839,9 @@ export async function handleWorkflowRoute(
       throw new HttpError(403, "Cannot synchronize profile with a different email.");
     }
     const targetId = isAdmin && requestedId ? requestedId : user.id;
-    const targetFbUid = isAdmin && body.firebase_uid ? sanitizeText(body.firebase_uid, 128) : user.firebase_uid;
+    let targetFbUid: string | null = isAdmin
+      ? (body.firebase_uid ? sanitizeText(body.firebase_uid, 128) : (targetId === user.id ? user.firebase_uid : null))
+      : user.firebase_uid;
     const roleToSet =
       isAdmin && (body.role === "student" || body.role === "faculty" || body.role === "admin")
         ? body.role
@@ -946,33 +952,64 @@ export async function handleWorkflowRoute(
       if (!emailVal) {
         throw new HttpError(403, "Verified email is required to provision profile.");
       }
-      await appDb.run(
-        `INSERT INTO profiles (
-          id, firebase_uid, email, full_name, role, department, department_id, phone,
-          register_number, roll_number, institution, year_of_study, academic_year_id,
-          batch_id, batch_name, username, is_active, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
-        [
-          targetId,
-          targetFbUid || null,
-          emailVal,
-          body.full_name ? sanitizeText(body.full_name, 120) : "User",
-          roleToSet,
-          resolvedDept || "Electronics & Communication Engineering",
-          resolvedDeptId,
-          rawPhone ? sanitizeText(rawPhone, 32) : "",
-          body.register_number ? sanitizeText(body.register_number, 64) : null,
-          body.roll_number ? sanitizeText(body.roll_number, 64) : null,
-          body.institution ? sanitizeText(body.institution, 160) : "KGISL Institute of Technology",
-          resolvedYear,
-          resolvedYearId,
-          resolvedBatchId,
-          resolvedBatchName,
-          body.username ? sanitizeText(body.username, 120) : emailVal,
-          nowIso,
-          nowIso,
-        ],
+      const dupEmail = await appDb.first<{ id: string }>(
+        "SELECT id FROM profiles WHERE LOWER(TRIM(email)) = ? LIMIT 1",
+        [emailVal],
       );
+      if (dupEmail) {
+        throw new HttpError(409, "A profile with this email already exists.");
+      }
+
+      const fullNameVal = body.full_name ? sanitizeText(body.full_name, 120) : "User";
+      let createdFbUid: string | null = null;
+      let saForCreate: ServiceAccountCreds | null = null;
+      if (isAdmin && !targetFbUid && body.password && env.FIREBASE_SERVICE_ACCOUNT_JSON && env.FIREBASE_PROJECT_ID) {
+        saForCreate = parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+        const createdAuth = await createFirebaseAuthUser(
+          env.FIREBASE_PROJECT_ID,
+          emailVal,
+          String(body.password),
+          fullNameVal,
+          saForCreate,
+        );
+        createdFbUid = createdAuth.localId;
+        targetFbUid = createdFbUid;
+      }
+
+      try {
+        await appDb.run(
+          `INSERT INTO profiles (
+            id, firebase_uid, email, full_name, role, department, department_id, phone,
+            register_number, roll_number, institution, year_of_study, academic_year_id,
+            batch_id, batch_name, username, is_active, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+          [
+            targetId,
+            targetFbUid || null,
+            emailVal,
+            fullNameVal,
+            roleToSet,
+            resolvedDept || "Electronics & Communication Engineering",
+            resolvedDeptId,
+            rawPhone ? sanitizeText(rawPhone, 32) : "",
+            body.register_number ? sanitizeText(body.register_number, 64) : null,
+            body.roll_number ? sanitizeText(body.roll_number, 64) : null,
+            body.institution ? sanitizeText(body.institution, 160) : "KGISL Institute of Technology",
+            resolvedYear,
+            resolvedYearId,
+            resolvedBatchId,
+            resolvedBatchName,
+            body.username ? sanitizeText(body.username, 120) : emailVal,
+            nowIso,
+            nowIso,
+          ],
+        );
+      } catch (dbErr) {
+        if (createdFbUid && saForCreate && env.FIREBASE_PROJECT_ID) {
+          await deleteFirebaseUser(env.FIREBASE_PROJECT_ID, createdFbUid, saForCreate).catch(() => {});
+        }
+        throw dbErr;
+      }
     }
     const updated = await appDb.getById<Record<string, unknown>>("profiles", targetId);
     if (!updated) throw new HttpError(404, "Profile not found.");
@@ -1105,46 +1142,71 @@ export async function handleWorkflowRoute(
       if (body.is_active === true || body.is_active === 1) safeActive = 1;
       else if (body.is_active === false || body.is_active === 0) safeActive = 0;
     }
+    const prevActive = currentProf.is_active === 1 || currentProf.is_active === true ? 1 : 0;
+    const fbUid = typeof currentProf.firebase_uid === "string" ? currentProf.firebase_uid.trim() : "";
+    let saForDisable: ServiceAccountCreds | null = null;
+    let syncedFirebaseDisabled = false;
+    if (
+      isAdmin &&
+      safeActive !== null &&
+      safeActive !== prevActive &&
+      isValidFirebaseUid(fbUid) &&
+      env.FIREBASE_SERVICE_ACCOUNT_JSON &&
+      env.FIREBASE_PROJECT_ID
+    ) {
+      saForDisable = parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+      await setFirebaseUserDisabled(env.FIREBASE_PROJECT_ID, fbUid, safeActive === 0, saForDisable);
+      syncedFirebaseDisabled = true;
+    }
+
     const rawPhone = body.phone !== undefined ? body.phone : body.mobile_number;
-    const ch = await appDb.run(
-      `UPDATE profiles SET
-        full_name = COALESCE(?, full_name),
-        role = COALESCE(?, role),
-        is_active = COALESCE(?, is_active),
-        department = COALESCE(?, department),
-        department_id = COALESCE(?, department_id),
-        phone = COALESCE(?, phone),
-        register_number = COALESCE(?, register_number),
-        roll_number = COALESCE(?, roll_number),
-        institution = COALESCE(?, institution),
-        year_of_study = COALESCE(?, year_of_study),
-        academic_year_id = COALESCE(?, academic_year_id),
-        batch_id = COALESCE(?, batch_id),
-        batch_name = COALESCE(?, batch_name),
-        faculty_id = COALESCE(?, faculty_id),
-        username = COALESCE(?, username),
-        updated_at = ?
-      WHERE id = ?`,
-      [
-        body.full_name ? sanitizeText(body.full_name, 120) : null,
-        safeRole,
-        safeActive,
-        resolvedDept,
-        resolvedDeptId,
-        rawPhone !== undefined && rawPhone !== null ? sanitizeText(rawPhone, 32) : null,
-        body.register_number !== undefined && body.register_number !== null ? sanitizeText(body.register_number, 64) : null,
-        body.roll_number !== undefined && body.roll_number !== null ? sanitizeText(body.roll_number, 64) : null,
-        body.institution !== undefined && body.institution !== null ? sanitizeText(body.institution, 160) : null,
-        resolvedYear,
-        resolvedYearId,
-        resolvedBatchId,
-        resolvedBatchName,
-        body.faculty_id !== undefined && body.faculty_id !== null ? sanitizeText(body.faculty_id, 64) : null,
-        body.username !== undefined && body.username !== null ? sanitizeText(body.username, 120) : null,
-        new Date().toISOString(),
-        pid,
-      ],
-    );
+    let ch = 0;
+    try {
+      ch = await appDb.run(
+        `UPDATE profiles SET
+          full_name = COALESCE(?, full_name),
+          role = COALESCE(?, role),
+          is_active = COALESCE(?, is_active),
+          department = COALESCE(?, department),
+          department_id = COALESCE(?, department_id),
+          phone = COALESCE(?, phone),
+          register_number = COALESCE(?, register_number),
+          roll_number = COALESCE(?, roll_number),
+          institution = COALESCE(?, institution),
+          year_of_study = COALESCE(?, year_of_study),
+          academic_year_id = COALESCE(?, academic_year_id),
+          batch_id = COALESCE(?, batch_id),
+          batch_name = COALESCE(?, batch_name),
+          faculty_id = COALESCE(?, faculty_id),
+          username = COALESCE(?, username),
+          updated_at = ?
+        WHERE id = ?`,
+        [
+          body.full_name ? sanitizeText(body.full_name, 120) : null,
+          safeRole,
+          safeActive,
+          resolvedDept,
+          resolvedDeptId,
+          rawPhone !== undefined && rawPhone !== null ? sanitizeText(rawPhone, 32) : null,
+          body.register_number !== undefined && body.register_number !== null ? sanitizeText(body.register_number, 64) : null,
+          body.roll_number !== undefined && body.roll_number !== null ? sanitizeText(body.roll_number, 64) : null,
+          body.institution !== undefined && body.institution !== null ? sanitizeText(body.institution, 160) : null,
+          resolvedYear,
+          resolvedYearId,
+          resolvedBatchId,
+          resolvedBatchName,
+          body.faculty_id !== undefined && body.faculty_id !== null ? sanitizeText(body.faculty_id, 64) : null,
+          body.username !== undefined && body.username !== null ? sanitizeText(body.username, 120) : null,
+          new Date().toISOString(),
+          pid,
+        ],
+      );
+    } catch (dbErr) {
+      if (syncedFirebaseDisabled && saForDisable && env.FIREBASE_PROJECT_ID) {
+        await setFirebaseUserDisabled(env.FIREBASE_PROJECT_ID, fbUid, prevActive === 0, saForDisable).catch(() => {});
+      }
+      throw dbErr;
+    }
     if (ch === 0) throw new HttpError(404, "Profile not found.");
     const updated = await appDb.getById<Record<string, unknown>>("profiles", pid);
     if (!updated) throw new HttpError(404, "Profile not found.");

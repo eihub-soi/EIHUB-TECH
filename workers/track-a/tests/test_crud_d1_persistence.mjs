@@ -343,4 +343,128 @@ const retApp = await callApi("POST", `/api/return-requests/${retSub.data.id}/app
 assert.equal(retApp.status, 200, JSON.stringify(retApp.data));
 assert.equal(retApp.data.parent_status, "partially-returned");
 
+// 9. Firebase Auth <-> D1 Profile Sync (Admin Create + Disable/Enable + RBAC)
+const { privateKey: saPriv } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const saJson = JSON.stringify({
+  client_email: "firebase-adminsdk@synthetic-track-a-dev.iam.gserviceaccount.com",
+  private_key: saPriv.export({ type: "pkcs8", format: "pem" }).toString(),
+  token_uri: "https://oauth2.googleapis.com/token",
+});
+let fbCreateCalled = false;
+let fbDisableCalled = null;
+const origFetchCrud = globalThis.fetch;
+globalThis.fetch = async (url, init = {}) => {
+  const u = typeof url === "string" ? url : url.url;
+  if (u === "https://oauth2.googleapis.com/token") {
+    return new Response(JSON.stringify({ access_token: "crud_sa_tok", expires_in: 3600 }), { status: 200 });
+  }
+  if (u.endsWith("/accounts")) {
+    fbCreateCalled = true;
+    return new Response(JSON.stringify({ localId: "uid_new_fac_1" }), { status: 200 });
+  }
+  if (u.endsWith("/accounts:update")) {
+    const b = JSON.parse(String(init.body || "{}"));
+    fbDisableCalled = b.disableUser;
+    return new Response(JSON.stringify({ localId: b.localId }), { status: 200 });
+  }
+  return origFetchCrud(url, init);
+};
+
+try {
+  // Non-admin cannot create another user's profile
+  assert.equal(
+    (
+      await callApi("POST", "/api/profiles/sync", {
+        token: tokStu,
+        body: { id: "prof_unauth", email: "x@kgkite.ac.in", role: "admin" },
+      })
+    ).status,
+    403,
+  );
+
+  // Admin creates new Faculty with password -> creates Firebase Auth user + D1 profile with its own firebase_uid
+  const ts = String(Math.floor(Date.now() / 1000));
+  const nonce = `n-${crypto.randomUUID()}`;
+  const sig = crypto
+    .createHmac("sha256", SIGNING_KEY)
+    .update(`POST|/api/profiles/sync|${HOST}|${ts}|${nonce}`)
+    .digest("hex");
+  const createProfRes = await worker.fetch(
+    new Request(`https://${HOST}/api/profiles/sync`, {
+      method: "POST",
+      headers: {
+        host: HOST,
+        origin: ALLOWED_ORIGIN,
+        authorization: `Bearer ${tokAdm}`,
+        "x-edge-host": HOST,
+        "x-edge-timestamp": ts,
+        "x-edge-nonce": nonce,
+        "x-edge-signature": sig,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        id: "prof_new_fac",
+        email: "newfac@kgkite.ac.in",
+        full_name: "New Faculty",
+        role: "faculty",
+        password: "TempPassword123!",
+      }),
+    }),
+    {
+      ENVIRONMENT: "development",
+      FIREBASE_PROJECT_ID: PROJECT_ID,
+      FIREBASE_SERVICE_ACCOUNT_JSON: saJson,
+      DEV_JWKS_JSON: jwksJson,
+      ALLOWED_ORIGINS: ALLOWED_ORIGIN,
+      EDGE_REQUIRE_SIGNATURE: "true",
+      EDGE_SIGNING_KEY: SIGNING_KEY,
+      DB: d1,
+    },
+  );
+  assert.equal(createProfRes.status, 200);
+  const createdProf = await createProfRes.json();
+  assert.equal(fbCreateCalled, true, "Admin profile creation with password must provision Firebase Auth");
+  assert.equal(createdProf.firebase_uid, "uid_new_fac_1", "New profile must NOT inherit Admin's firebase_uid");
+
+  // Admin disables user -> syncs disableUser: true to Firebase Auth + is_active: 0 to D1
+  const ts2 = String(Math.floor(Date.now() / 1000));
+  const nonce2 = `n-${crypto.randomUUID()}`;
+  const sig2 = crypto
+    .createHmac("sha256", SIGNING_KEY)
+    .update(`PUT|/api/profiles/prof_new_fac|${HOST}|${ts2}|${nonce2}`)
+    .digest("hex");
+  const disRes = await worker.fetch(
+    new Request(`https://${HOST}/api/profiles/prof_new_fac`, {
+      method: "PUT",
+      headers: {
+        host: HOST,
+        origin: ALLOWED_ORIGIN,
+        authorization: `Bearer ${tokAdm}`,
+        "x-edge-host": HOST,
+        "x-edge-timestamp": ts2,
+        "x-edge-nonce": nonce2,
+        "x-edge-signature": sig2,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ is_active: false }),
+    }),
+    {
+      ENVIRONMENT: "development",
+      FIREBASE_PROJECT_ID: PROJECT_ID,
+      FIREBASE_SERVICE_ACCOUNT_JSON: saJson,
+      DEV_JWKS_JSON: jwksJson,
+      ALLOWED_ORIGINS: ALLOWED_ORIGIN,
+      EDGE_REQUIRE_SIGNATURE: "true",
+      EDGE_SIGNING_KEY: SIGNING_KEY,
+      DB: d1,
+    },
+  );
+  assert.equal(disRes.status, 200);
+  assert.equal(fbDisableCalled, true, "Disabling profile must sync disableUser=true to Firebase Auth");
+  const disBody = await disRes.json();
+  assert.equal(disBody.user.is_active, false);
+} finally {
+  globalThis.fetch = origFetchCrud;
+}
+
 console.log("ALL FACULTY & ADMIN CRUD + D1 PERSISTENCE + RBAC TESTS PASSED");

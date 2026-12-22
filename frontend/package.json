@@ -7,7 +7,7 @@
     "dev": "concurrently -n \"vite,worker\" -c \"blue,green\" \"vite\" \"wrangler dev --config ../workers/track-a/wrangler.jsonc --local --port 8787\"",
     "build": "tsc && vite build",
     "lint": "tsc --noEmit",
-    "test": "node src/test_email_validation.js && node src/test_auth_profile.mjs && node src/test_api_response_compat.mjs && node src/test_admin_profiles_prefetch.mjs",
+    "test": "node src/test_email_validation.js && node src/test_auth_profile.mjs && node src/test_api_response_compat.mjs && node src/test_admin_profiles_prefetch.mjs && node src/test_d1_live_sync.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

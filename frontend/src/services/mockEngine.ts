@@ -11,6 +11,24 @@ import { normalizeListResponse } from "../utils/apiResponse";
 import { calculateOutstandingStock, calculateOutstandingStockBreakdown } from "../utils/inventoryStats";
 import { auth as firebaseAuth } from "../firebase/client";
 import { generateStudentReceiptPdf } from "../utils/pdfGenerator";
+import { invalidateAdminProfilesCache } from "./adminProfilesCache";
+
+const DEFAULT_SYNC_POLL_INTERVAL_MS = 12_000;
+
+function resolveSyncPollIntervalMs(overrideMs?: number): number {
+  if (typeof overrideMs === "number" && Number.isFinite(overrideMs) && overrideMs > 0) {
+    return overrideMs;
+  }
+  const raw =
+    typeof import.meta !== "undefined"
+      ? (import.meta as { env?: { VITE_SYNC_POLL_INTERVAL_MS?: string } }).env?.VITE_SYNC_POLL_INTERVAL_MS
+      : undefined;
+  const parsed = Number.parseInt(String(raw ?? "").trim(), 10);
+  if (Number.isFinite(parsed) && parsed >= 10_000 && parsed <= 15_000) {
+    return parsed;
+  }
+  return DEFAULT_SYNC_POLL_INTERVAL_MS;
+}
 
 const IS_DEV = Boolean(
   typeof import.meta !== "undefined" &&
@@ -33,13 +51,64 @@ class MockEngine {
   private isSyncing: boolean = false;
   private hasSyncedOnce: boolean = false;
   private lastSyncError: string | null = null;
+  private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private visibilityListener: (() => void) | null = null;
+  private focusListener: (() => void) | null = null;
 
   public getSyncState() {
     return {
       isSyncing: this.isSyncing,
       hasSyncedOnce: this.hasSyncedOnce,
       lastSyncError: this.lastSyncError,
+      isAutoSyncActive: this.pollTimer !== null,
     };
+  }
+
+  public startAutoSync(intervalMsOverride?: number): void {
+    if (typeof window === "undefined") return;
+    this.stopAutoSync();
+    const intervalMs = resolveSyncPollIntervalMs(intervalMsOverride);
+
+    const runIfVisibleAndAuthed = (force = false) => {
+      if (!this.hasAuthSession()) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void this.syncWithD1(force);
+    };
+
+    this.pollTimer = setInterval(() => {
+      runIfVisibleAndAuthed(true);
+    }, intervalMs);
+
+    if (typeof document !== "undefined") {
+      this.visibilityListener = () => {
+        if (document.visibilityState === "visible") {
+          runIfVisibleAndAuthed(true);
+        }
+      };
+      document.addEventListener("visibilitychange", this.visibilityListener);
+    }
+
+    this.focusListener = () => {
+      runIfVisibleAndAuthed(false);
+    };
+    window.addEventListener("focus", this.focusListener);
+
+    runIfVisibleAndAuthed(true);
+  }
+
+  public stopAutoSync(): void {
+    if (this.pollTimer !== null) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = null;
+    }
+    if (this.visibilityListener && typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.visibilityListener);
+      this.visibilityListener = null;
+    }
+    if (this.focusListener && typeof window !== "undefined") {
+      window.removeEventListener("focus", this.focusListener);
+      this.focusListener = null;
+    }
   }
 
   constructor() {
@@ -212,6 +281,16 @@ class MockEngine {
         this.lastSyncError = coreErrors.length > 0 ? coreErrors.join("; ") : null;
         if (coreErrors.length === 0) {
           this.hasSyncedOnce = true;
+          if (currentRole === "admin") {
+            invalidateAdminProfilesCache();
+          }
+          if (typeof window !== "undefined") {
+            window.dispatchEvent(
+              new CustomEvent("ei_hub_d1_synced", {
+                detail: { role: currentRole, at: Date.now() },
+              }),
+            );
+          }
         }
       } catch (e: any) {
         this.lastSyncError = e?.message || "Failed to synchronize with backend";

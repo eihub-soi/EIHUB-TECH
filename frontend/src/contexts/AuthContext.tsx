@@ -751,12 +751,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     } else if (isD1Configured) {
       d1.auth.signOut();
     }
+    mockEngine.stopAutoSync();
     setUser(null);
     clearAuthStorage();
   };
 
   useEffect(() => {
     const handleInvalidAuth = () => {
+      mockEngine.stopAutoSync();
       if (isFirebaseConfigured && firebaseAuth) {
         firebaseSignOut(firebaseAuth).catch(() => {});
       }
@@ -771,16 +773,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   useEffect(() => {
     if (user?.id) {
-      mockEngine
-        .syncWithD1()
-        .catch((err) => console.error("D1 sync on user change failed:", err));
+      mockEngine.startAutoSync();
       if (isAdminRole(user.role)) {
         void prefetchAdminProfiles({
           userId: user.id,
           role: user.role,
         });
       }
+      return () => {
+        mockEngine.stopAutoSync();
+      };
     }
+    mockEngine.stopAutoSync();
+    return undefined;
   }, [user?.id, user?.role]);
 
   useEffect(() => {

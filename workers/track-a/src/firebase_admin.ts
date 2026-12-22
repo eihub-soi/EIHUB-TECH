@@ -63,11 +63,16 @@ export function clearFirebaseAdminTokenCache(): void {
 }
 
 export function parseServiceAccount(rawJson?: string): ServiceAccountCreds {
-  if (!rawJson || !rawJson.trim()) {
+  const trimmed = (rawJson || "").trim();
+  if (!trimmed) {
     throw new HttpError(503, "Firebase service account not configured in Workers.");
   }
   try {
-    const parsed = JSON.parse(rawJson) as Partial<ServiceAccountCreds>;
+    let jsonText = trimmed;
+    if (!jsonText.startsWith("{")) {
+      jsonText = atob(jsonText);
+    }
+    const parsed = JSON.parse(jsonText) as Partial<ServiceAccountCreds>;
     if (
       typeof parsed.client_email !== "string" ||
       !parsed.client_email.includes("@") ||
@@ -335,4 +340,80 @@ export async function cleanupOldFirestoreAuditLogs(
   }
 
   return { deleted: docNames.length };
+}
+
+/**
+ * Creates a Firebase Auth user via Identity Toolkit Admin API.
+ */
+export async function createFirebaseAuthUser(
+  projectId: string,
+  email: string,
+  password: string,
+  displayName: string,
+  sa: ServiceAccountCreds,
+): Promise<{ localId: string }> {
+  if (!projectId || projectId.startsWith("REPLACE_WITH_")) {
+    throw new HttpError(503, "FIREBASE_PROJECT_ID not configured.");
+  }
+  if (!password || password.length < 6) {
+    throw new HttpError(400, "Password must be at least 6 characters.");
+  }
+  const token = await getGoogleAccessToken(sa);
+  const resp = await fetchWithTimeoutAndRetry(
+    `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts`,
+    {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        email,
+        password,
+        displayName,
+        emailVerified: true,
+      }),
+    },
+  );
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => "");
+    if (resp.status === 400 && errText.includes("EMAIL_EXISTS")) {
+      throw new HttpError(409, "An account with this email already exists in Firebase Authentication.");
+    }
+    throw new HttpError(502, `Firebase Auth user creation failed (${resp.status}).`);
+  }
+  const data = (await resp.json().catch(() => null)) as { localId?: unknown } | null;
+  if (!data || typeof data.localId !== "string" || !isValidFirebaseUid(data.localId)) {
+    throw new HttpError(502, "Firebase Auth user creation response missing valid localId.");
+  }
+  return { localId: data.localId };
+}
+
+/**
+ * Enables or disables a Firebase Auth user via Identity Toolkit Admin API.
+ */
+export async function setFirebaseUserDisabled(
+  projectId: string,
+  firebaseUid: string,
+  disabled: boolean,
+  sa: ServiceAccountCreds,
+): Promise<void> {
+  if (!projectId || projectId.startsWith("REPLACE_WITH_")) {
+    throw new HttpError(503, "FIREBASE_PROJECT_ID not configured.");
+  }
+  if (!isValidFirebaseUid(firebaseUid)) {
+    throw new HttpError(400, "Invalid firebase_uid format.");
+  }
+  const token = await getGoogleAccessToken(sa);
+  const resp = await fetchWithTimeoutAndRetry(
+    `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:update`,
+    {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        localId: firebaseUid,
+        disableUser: disabled,
+      }),
+    },
+  );
+  if (!resp.ok) {
+    throw new HttpError(502, `Firebase Auth status update failed (${resp.status}).`);
+  }
 }
