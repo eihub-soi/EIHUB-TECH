@@ -49,6 +49,7 @@ for (const mig of [
   "../migrations/0012_stock_entries_history.sql",
   "../migrations/0013_stock_entries_grouping.sql",
   "../migrations/0014_single_institution_cleanup.sql",
+  "../migrations/0016_request_approval_audit_fields.sql",
 ]) {
   sqlite.exec(fs.readFileSync(new URL(mig, import.meta.url), "utf8"));
 }
@@ -185,7 +186,44 @@ const subReq = await callApi("POST", "/api/requests/submit", {
 assert.equal(subReq.status, 201);
 const reqId = subReq.json.id;
 
-assert.equal((await callApi("POST", `/api/requests/${reqId}/approve`, { token: facJwt, body: { notes: "Approved" } })).status, 200);
+const appRes = await callApi("POST", `/api/requests/${reqId}/approve`, { token: facJwt, body: { notes: "Approved for embedded lab" } });
+assert.equal(appRes.status, 200);
+assert.equal(appRes.json.approved_by_id, "fac-1");
+assert.equal(appRes.json.approved_by_name, "Test Faculty");
+assert.equal(appRes.json.approved_by_email, "faculty@kgkite.ac.in");
+assert.equal(appRes.json.approval_status, "Approved");
+assert.equal(appRes.json.approval_remarks, "Approved for embedded lab");
+assert.ok(appRes.json.approved_at);
+
+const dbReqRow = sqlite.prepare("SELECT approved_by_id, approved_by_name, approved_by_email, approved_at, approval_status, approval_remarks FROM requests WHERE id = ?").get(reqId);
+assert.equal(dbReqRow.approved_by_id, "fac-1");
+assert.equal(dbReqRow.approved_by_name, "Test Faculty");
+assert.equal(dbReqRow.approved_by_email, "faculty@kgkite.ac.in");
+assert.equal(dbReqRow.approval_status, "Approved");
+assert.equal(dbReqRow.approval_remarks, "Approved for embedded lab");
+assert.ok(dbReqRow.approved_at);
+
+const stuReqDetail = await callApi("GET", `/api/requests/${reqId}`, { token: stuJwt });
+assert.equal(stuReqDetail.status, 200);
+assert.equal(stuReqDetail.json.approved_by_name, "Test Faculty");
+assert.equal(stuReqDetail.json.approved_by_email, "faculty@kgkite.ac.in");
+assert.equal(stuReqDetail.json.approval_status, "Approved");
+assert.equal(stuReqDetail.json.approval_remarks, "Approved for embedded lab");
+
+// Test rejection audit trail too
+const subRejReq = await callApi("POST", "/api/requests/submit", {
+  token: stuJwt,
+  body: { purpose: "Extra sensor", expected_return_date: "2026-12-30", items: [{ component_id: "comp-active", quantity: 1 }] },
+});
+assert.equal(subRejReq.status, 201);
+const rejRes = await callApi("POST", `/api/requests/${subRejReq.json.id}/reject`, { token: facJwt, body: { reason: "Insufficient justification" } });
+assert.equal(rejRes.status, 200);
+assert.equal(rejRes.json.approved_by_id, "fac-1");
+assert.equal(rejRes.json.approved_by_name, "Test Faculty");
+assert.equal(rejRes.json.approved_by_email, "faculty@kgkite.ac.in");
+assert.equal(rejRes.json.approval_status, "Rejected");
+assert.equal(rejRes.json.approval_remarks, "Insufficient justification");
+
 assert.equal(sqlite.prepare("SELECT available_stock FROM components WHERE id = 'comp-active'").get().available_stock, 8);
 
 const retSub = await callApi("POST", `/api/requests/${reqId}/return-request`, {

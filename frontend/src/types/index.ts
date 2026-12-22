@@ -101,6 +101,9 @@ export interface ComponentItem {
   total_stock: number;
   available_stock: number;
   borrowed_stock: number;
+  min_threshold?: number;
+  min_stock_threshold?: number;
+  min_stock?: number;
   cabinet: string;
   shelf: string;
   location_details?: string;
@@ -136,8 +139,12 @@ export interface BorrowRequest {
   notes?: string;
   status: RequestStatus;
   approved_by?: string;
+  approved_by_id?: string;
   approved_by_name?: string;
+  approved_by_email?: string;
   approver_name?: string;
+  approval_status?: string;
+  approval_remarks?: string;
   rejection_reason?: string;
   requested_at: string;
   approved_at?: string;

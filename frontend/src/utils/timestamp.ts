@@ -98,3 +98,37 @@ export function formatTimeOnly(date: Date | string | number): string {
 
   return `${hour}:${minute}`;
 }
+
+/**
+ * Formats a date to: DD Month YYYY (using Asia/Kolkata timezone).
+ * E.g., "22 December 2026"
+ */
+export function formatDateLongIST(date: Date | string | number): string {
+  const d = parseUTCDate(date);
+  if (isNaN(d.getTime())) return "N/A";
+
+  return Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+  }).format(d);
+}
+
+/**
+ * Formats a time to: hh:mm AM/PM IST (using Asia/Kolkata timezone).
+ * E.g., "02:35 PM IST"
+ */
+export function formatTime12hIST(date: Date | string | number): string {
+  const d = parseUTCDate(date);
+  if (isNaN(d.getTime())) return "N/A";
+
+  const formatted = Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  }).format(d);
+
+  return `${formatted} IST`;
+}

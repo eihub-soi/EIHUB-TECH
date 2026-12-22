@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { mockEngine } from "../../services/mockEngine";
 import { BorrowRequest } from "../../types";
 import { RequestDetailsModal } from "../../components/common/RequestDetailsModal";
+import { ApprovalInfoSection } from "../../components/common/ApprovalInfoSection";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { usePagination } from "../../hooks/usePagination";
 import { PaginationBar } from "../../components/common/PaginationBar";
@@ -578,6 +579,9 @@ export const ApprovalHistory: React.FC = () => {
                   </p>
                 </div>
               </div>
+
+              {/* Faculty Approval Information */}
+              <ApprovalInfoSection request={selectedReq} />
 
               {/* Resolution details timeline */}
               <div className="space-y-3 pt-2">

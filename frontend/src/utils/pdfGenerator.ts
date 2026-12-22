@@ -916,3 +916,143 @@ export const generateEnterpriseReportPdf = (
   }
   return doc;
 };
+
+/**
+ * Generates a standalone Laboratory Component List PDF with institutional header and pagination.
+ */
+export const generateComponentListPdf = (
+  components: ComponentItem[],
+  options?: {
+    generatedBy?: string;
+    filename?: string;
+    download?: boolean;
+  },
+) => {
+  const doc = new jsPDF({
+    orientation: "landscape",
+    unit: "mm",
+    format: "a4",
+  });
+
+  const MARGIN_LEFT = 14;
+  const MARGIN_RIGHT = 14;
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const primaryNavy: [number, number, number] = [11, 31, 74];
+  const textMuted: [number, number, number] = [75, 85, 101];
+  const currDate = new Date().toISOString().split("T")[0];
+
+  // Institutional Header
+  doc.setFillColor(...primaryNavy);
+  doc.rect(0, 0, pageW, 24, "F");
+
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(14);
+  doc.setTextColor(255, 255, 255);
+  doc.text("EI HUB – School of Innovation", MARGIN_LEFT, 10.5);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9.5);
+  doc.setTextColor(219, 234, 254);
+  doc.text("KGISL Institute of Technology • Complete Laboratory Component List", MARGIN_LEFT, 17);
+
+  doc.setFontSize(8.5);
+  doc.setTextColor(255, 255, 255);
+  doc.text(`Total Components: ${components.length}`, pageW - MARGIN_RIGHT, 10.5, { align: "right" });
+  doc.text(`Generated: ${formatTimestamp(new Date())}`, pageW - MARGIN_RIGHT, 17, { align: "right" });
+
+  if (options?.generatedBy) {
+    doc.setFontSize(8);
+    doc.setTextColor(...textMuted);
+    doc.text(`Prepared By: ${options.generatedBy}`, MARGIN_LEFT, 30);
+  }
+
+  const tableRows = components.map((c) => {
+    const total = Number(c.total_stock ?? 0);
+    const available =
+      typeof c.available_stock === "number" && Number.isFinite(c.available_stock)
+        ? Math.max(0, Math.min(total, c.available_stock))
+        : total;
+    const minLevel = Number(
+      c.min_stock_threshold ?? c.min_threshold ?? c.min_stock ?? 0,
+    );
+    const locParts = [c.location, c.cabinet, c.shelf].filter(
+      (v) => typeof v === "string" && v.trim().length > 0,
+    );
+    const locationText =
+      locParts.length > 0
+        ? locParts.join(" / ")
+        : c.location_details?.trim() || "—";
+
+    return [
+      c.sku || c.id || "",
+      c.name || "",
+      c.category || "",
+      String(available),
+      String(Number.isFinite(minLevel) ? minLevel : 0),
+      c.unit || "pcs",
+      locationText,
+    ];
+  });
+
+  autoTable(doc, {
+    startY: options?.generatedBy ? 34 : 30,
+    margin: { left: MARGIN_LEFT, right: MARGIN_RIGHT, bottom: 20 },
+    head: [[
+      "Component ID / Code",
+      "Component Name",
+      "Category",
+      "Available Qty",
+      "Min Stock Level",
+      "Unit",
+      "Location",
+    ]],
+    body: tableRows.length > 0 ? tableRows : [["—", "No laboratory components found", "—", "0", "0", "—", "—"]],
+    theme: "grid",
+    styles: {
+      font: "helvetica",
+      fontSize: 8.5,
+      cellPadding: 2.5,
+      textColor: [17, 24, 39],
+      lineColor: [226, 232, 240],
+      lineWidth: 0.2,
+    },
+    headStyles: {
+      fillColor: primaryNavy,
+      textColor: [255, 255, 255],
+      fontStyle: "bold",
+      fontSize: 8.5,
+    },
+    alternateRowStyles: {
+      fillColor: [248, 250, 252],
+    },
+    columnStyles: {
+      0: { cellWidth: 36 },
+      1: { cellWidth: 64 },
+      2: { cellWidth: 42 },
+      3: { cellWidth: 24, halign: "right" },
+      4: { cellWidth: 26, halign: "right" },
+      5: { cellWidth: 18, halign: "center" },
+      6: { cellWidth: "auto" },
+    },
+    showHead: "everyPage",
+  });
+
+  const totalPages = doc.getNumberOfPages();
+  for (let p = 1; p <= totalPages; p++) {
+    doc.setPage(p);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.4);
+    doc.line(MARGIN_LEFT, pageH - 14, pageW - MARGIN_RIGHT, pageH - 14);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.5);
+    doc.setTextColor(148, 163, 184);
+    doc.text("EI HUB – School of Innovation • KGISL Institute of Technology", MARGIN_LEFT, pageH - 9);
+    doc.text(`Page ${p} of ${totalPages}`, pageW - MARGIN_RIGHT, pageH - 9, { align: "right" });
+  }
+
+  if (options?.download !== false) {
+    doc.save(options?.filename || `EIHUB_Component_List_${currDate}.pdf`);
+  }
+  return doc;
+};

@@ -16,6 +16,7 @@ import {
 import { BorrowRequest } from "../../types";
 import { mockEngine } from "../../services/mockEngine";
 import { formatDateOnly, formatTimestamp } from "../../utils/timestamp";
+import { ApprovalInfoSection } from "./ApprovalInfoSection";
 import { extractDueDate } from "../../utils/purposeParser";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { toast } from "sonner";
@@ -242,25 +243,14 @@ export const RequestDetailsModal: React.FC<RequestDetailsModalProps> = ({
                   })()}
                 </span>
               </p>
-              {(detail.approved_by_name || detail.approver_name) && (
-                <p className="text-[#4B5565]">
-                  {detail.status === "rejected" ? "Reviewed By:" : "Accepted By (Faculty):"}{" "}
-                  <span className="font-medium text-[#111827]">
-                    {detail.approved_by_name || detail.approver_name}
-                  </span>
-                </p>
-              )}
-              {detail.return_reviewed_by_name && (
-                <p className="text-[#4B5565]">
-                  Return Reviewed By:{" "}
-                  <span className="font-medium text-[#111827]">{detail.return_reviewed_by_name}</span>
-                </p>
-              )}
               <p className="text-[#4B5565]">
                 Total Components: <span className="font-mono font-bold text-[#0B1F4A]">{items.length}</span>
               </p>
             </div>
           </div>
+
+          {/* Faculty Approval Information */}
+          <ApprovalInfoSection request={detail} />
 
           {/* Purpose & Previous Remarks */}
           <div className="p-4 rounded-xl bg-white border border-[#111827]/10 space-y-2">

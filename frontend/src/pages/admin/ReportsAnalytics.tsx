@@ -1,7 +1,10 @@
 import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { mockEngine } from "../../services/mockEngine";
-import { generateEnterpriseReportPdf } from "../../utils/pdfGenerator";
+import {
+  generateEnterpriseReportPdf,
+  generateComponentListPdf,
+} from "../../utils/pdfGenerator";
 import {
   exportEnterpriseReportExcel,
   exportLaboratoryComponentListExcel,
@@ -68,7 +71,11 @@ export const ReportsAnalytics: React.FC = () => {
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [exportExcel, setExportExcel] = useState(true);
   const [exportPdf, setExportPdf] = useState(true);
+  const [isCompListModalOpen, setIsCompListModalOpen] = useState(false);
+  const [compListFormat, setCompListFormat] = useState<"pdf" | "xlsx">("pdf");
   const [previewPdfUrl, setPreviewPdfUrl] = useState<string | null>(null);
+
+  useEscapeKey(() => setIsCompListModalOpen(false), isCompListModalOpen);
 
   const [rawComponents, setRawComponents] = useState<any[]>([]);
   const [rawRequests, setRawRequests] = useState<any[]>([]);
@@ -269,12 +276,34 @@ export const ReportsAnalytics: React.FC = () => {
 
   const handleDownloadComponentList = async () => {
     if (exportingFormat) return;
+    if (!user || (user.role !== "faculty" && user.role !== "admin")) {
+      toast.error("Faculty or Admin privileges required to download component list.");
+      return;
+    }
     setExportingFormat("components");
     try {
       const liveComponents = await fetchAllPaginated("/api/components");
-      const list = Array.isArray(liveComponents) ? liveComponents : [];
-      exportLaboratoryComponentListExcel(list);
-      toast.success(`Downloaded Laboratory Component List (${list.length} components)!`);
+      const list = Array.isArray(liveComponents)
+        ? liveComponents
+        : Array.isArray(liveComponents?.items)
+          ? liveComponents.items
+          : [];
+      if (list.length === 0) {
+        toast.error("No components found in inventory.");
+        return;
+      }
+      if (compListFormat === "pdf") {
+        generateComponentListPdf(list, {
+          generatedBy: user.full_name
+            ? `${user.full_name} (${user.role})`
+            : "Authorized Staff",
+        });
+        toast.success(`Downloaded Component List PDF (${list.length} components)!`);
+      } else {
+        exportLaboratoryComponentListExcel(list);
+        toast.success(`Downloaded Component List Excel (${list.length} components)!`);
+      }
+      setIsCompListModalOpen(false);
     } catch (err: any) {
       toast.error(err?.message || "Failed to download component list.");
     } finally {
@@ -408,7 +437,7 @@ export const ReportsAnalytics: React.FC = () => {
           <span className="hidden sm:inline-block h-6 w-px bg-[#E5E7EB] mx-0.5" aria-hidden="true" />
           <button
             type="button"
-            onClick={handleDownloadComponentList}
+            onClick={() => setIsCompListModalOpen(true)}
             disabled={exportingFormat !== null}
             className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 disabled:opacity-50 text-emerald-900 font-bold text-xs transition-colors"
           >
@@ -916,6 +945,88 @@ export const ReportsAnalytics: React.FC = () => {
                 className="flex-1 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition-colors flex items-center justify-center gap-1.5"
               >
                 Continue
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Download Component List Format Modal */}
+      {isCompListModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="comp-list-modal-title"
+        >
+          <div className="bg-white rounded-2xl border border-[#111827]/10 max-w-sm w-full p-6 shadow-dialog space-y-5 text-left">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 id="comp-list-modal-title" className="text-base font-semibold text-[#111827]">
+                  Download Component List
+                </h2>
+                <p className="text-xs text-gray-500 mt-1">
+                  Export the complete laboratory inventory in your preferred format
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCompListModalOpen(false)}
+                disabled={exportingFormat === "components"}
+                aria-label="Close dialog"
+                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 p-3.5 bg-slate-50 rounded-xl border border-[#E5E7EB]">
+              <label className="flex items-center gap-3 p-2.5 rounded-lg bg-white border border-[#E5E7EB] cursor-pointer hover:border-blue-400 transition-colors">
+                <input
+                  type="radio"
+                  name="componentListFormat"
+                  value="pdf"
+                  checked={compListFormat === "pdf"}
+                  onChange={() => setCompListFormat("pdf")}
+                  className="w-4 h-4 text-[#0B1F4A] focus:ring-[#0B1F4A]"
+                />
+                <span className="text-xs font-semibold text-[#111827] flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-red-600" /> PDF (.pdf)
+                </span>
+              </label>
+
+              <label className="flex items-center gap-3 p-2.5 rounded-lg bg-white border border-[#E5E7EB] cursor-pointer hover:border-emerald-400 transition-colors">
+                <input
+                  type="radio"
+                  name="componentListFormat"
+                  value="xlsx"
+                  checked={compListFormat === "xlsx"}
+                  onChange={() => setCompListFormat("xlsx")}
+                  className="w-4 h-4 text-[#0B1F4A] focus:ring-[#0B1F4A]"
+                />
+                <span className="text-xs font-semibold text-[#111827] flex items-center gap-2">
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-600" /> Excel (.xlsx)
+                </span>
+              </label>
+            </div>
+
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setIsCompListModalOpen(false)}
+                disabled={exportingFormat === "components"}
+                className="flex-1 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 disabled:opacity-50 text-slate-800 font-semibold text-xs transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadComponentList}
+                disabled={exportingFormat === "components"}
+                className="flex-1 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#132F6E] disabled:opacity-50 text-white font-semibold text-xs transition-colors flex items-center justify-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                {exportingFormat === "components" ? "Downloading..." : "Download"}
               </button>
             </div>
           </div>

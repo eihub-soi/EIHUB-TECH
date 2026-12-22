@@ -10,6 +10,7 @@ import {
 } from "../../utils/timestamp";
 import { BorrowRequest, RequestStatus } from "../../types";
 import { RequestDetailsModal } from "../../components/common/RequestDetailsModal";
+import { ApprovalInfoSection } from "../../components/common/ApprovalInfoSection";
 import { PaginationBar } from "../../components/common/PaginationBar";
 import { usePagination } from "../../hooks/usePagination";
 import { generateStudentReceiptPdf } from "../../utils/pdfGenerator";
@@ -535,6 +536,9 @@ export const MyRequests: React.FC = () => {
                   </p>
                 </div>
               </div>
+
+              {/* Faculty Approval Information */}
+              <ApprovalInfoSection request={selectedReq} />
 
               {/* Workflow timeline */}
               <div className="space-y-3 pt-2">

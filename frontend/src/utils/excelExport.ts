@@ -199,27 +199,25 @@ export function exportLaboratoryComponentListExcel(
       typeof c.available_stock === "number" && Number.isFinite(c.available_stock)
         ? Math.max(0, Math.min(total, c.available_stock))
         : total;
-    const borrowed =
-      typeof c.borrowed_stock === "number" && Number.isFinite(c.borrowed_stock)
-        ? Math.max(0, c.borrowed_stock)
-        : Math.max(0, total - available);
+    const minLevel = Number(
+      c.min_stock_threshold ?? c.min_threshold ?? c.min_stock ?? 0,
+    );
+    const locParts = [c.location, c.cabinet, c.shelf].filter(
+      (v) => typeof v === "string" && v.trim().length > 0,
+    );
+    const locationText =
+      locParts.length > 0
+        ? locParts.join(" / ")
+        : c.location_details?.trim() || "—";
 
     return {
-      "Component ID": c.id || "",
-      SKU: c.sku || c.id || "",
+      "Component ID / Code": c.sku || c.id || "",
       "Component Name": c.name || "",
       Category: c.category || "",
-      Description: c.description || "",
-      "Total Quantity": total,
       "Available Quantity": available,
-      "Borrowed Quantity": borrowed,
+      "Minimum Stock Level": Number.isFinite(minLevel) ? minLevel : 0,
       Unit: c.unit || "pcs",
-      "Unit Cost (INR)": Number(Number(c.unit_cost ?? 0).toFixed(2)),
-      Cabinet: c.cabinet || "",
-      Shelf: c.shelf || "",
-      Location: c.location || "",
-      "Location Details": c.location_details || "",
-      "Last Updated": c.updated_at || c.created_at || "",
+      Location: locationText,
     };
   });
 
@@ -227,9 +225,13 @@ export function exportLaboratoryComponentListExcel(
     rows.length > 0 ? rows : [{ Notice: "No laboratory components found" }],
   );
   ws["!cols"] = [
-    { wch: 20 }, { wch: 16 }, { wch: 30 }, { wch: 20 }, { wch: 32 },
-    { wch: 14 }, { wch: 16 }, { wch: 16 }, { wch: 10 }, { wch: 14 },
-    { wch: 14 }, { wch: 12 }, { wch: 20 }, { wch: 24 }, { wch: 24 },
+    { wch: 22 },
+    { wch: 32 },
+    { wch: 22 },
+    { wch: 18 },
+    { wch: 20 },
+    { wch: 12 },
+    { wch: 28 },
   ];
   XLSX.utils.book_append_sheet(wb, ws, "Laboratory Component List");
 

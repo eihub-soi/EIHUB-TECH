@@ -76,6 +76,7 @@ for (const mig of [
   "../migrations/0012_stock_entries_history.sql",
   "../migrations/0013_stock_entries_grouping.sql",
   "../migrations/0014_single_institution_cleanup.sql",
+  "../migrations/0016_request_approval_audit_fields.sql",
 ]) {
   sqlite.exec(fs.readFileSync(new URL(mig, import.meta.url), "utf8"));
 }

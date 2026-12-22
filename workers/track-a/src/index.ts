@@ -1182,10 +1182,27 @@ function sanitizeImageUrl(val: unknown): string {
             }
           }
           const nextParentStatus = approvedItems.length > 0 ? "approved" : "rejected";
+          const nextApprovalStatus = nextParentStatus === "approved" ? "Approved" : "Rejected";
           const stmts: Array<{ sql: string; params: unknown[] }> = [
             {
-              sql: "UPDATE requests SET status = ?, reviewed_by = ?, reviewed_at = ?, reject_reason = ? WHERE id = ? AND status = 'pending'",
-              params: [nextParentStatus, user.id, nowIso, remark, reqId],
+              sql: `UPDATE requests
+                    SET status = ?, reviewed_by = ?, reviewed_at = ?, reject_reason = ?,
+                        approved_by_id = ?, approved_by_name = ?, approved_by_email = ?,
+                        approved_at = ?, approval_status = ?, approval_remarks = ?
+                    WHERE id = ? AND status = 'pending'`,
+              params: [
+                nextParentStatus,
+                user.id,
+                nowIso,
+                remark,
+                user.id,
+                user.full_name,
+                user.email,
+                nowIso,
+                nextApprovalStatus,
+                remark,
+                reqId,
+              ],
             },
           ];
           for (const ai of approvedItems) {
@@ -1273,17 +1290,34 @@ function sanitizeImageUrl(val: unknown): string {
             }
           }
 
-          return jsonResponse({ id: reqId, status: nextParentStatus }, 200, cors);
+          return jsonResponse(
+            {
+              id: reqId,
+              status: nextParentStatus,
+              approved_by_id: user.id,
+              approved_by: user.id,
+              approved_by_name: user.full_name,
+              approved_by_email: user.email,
+              approver_name: user.full_name,
+              approved_at: nowIso,
+              approval_status: nextApprovalStatus,
+              approval_remarks: remark,
+            },
+            200,
+            cors,
+          );
         }
 
         const batchRes = await env.DB.batch([
           env.DB.prepare(
             `UPDATE requests
-             SET status = 'approved', reviewed_by = ?, reviewed_at = ?, reject_reason = ?
+             SET status = 'approved', reviewed_by = ?, reviewed_at = ?, reject_reason = ?,
+                 approved_by_id = ?, approved_by_name = ?, approved_by_email = ?,
+                 approved_at = ?, approval_status = 'Approved', approval_remarks = ?
              WHERE id = ? AND status = 'pending' AND (
                SELECT available_stock FROM components WHERE id = requests.component_id
              ) >= quantity`,
-          ).bind(user.id, nowIso, remark, reqId),
+          ).bind(user.id, nowIso, remark, user.id, user.full_name, user.email, nowIso, remark, reqId),
           env.DB.prepare(
             `UPDATE components
              SET available_stock = available_stock - ?, updated_at = ?
@@ -1320,7 +1354,22 @@ function sanitizeImageUrl(val: unknown): string {
             dedupKey: `req_approve:${reqId}`,
           });
         }
-        return jsonResponse({ id: reqId, status: "approved" }, 200, cors);
+        return jsonResponse(
+          {
+            id: reqId,
+            status: "approved",
+            approved_by_id: user.id,
+            approved_by: user.id,
+            approved_by_name: user.full_name,
+            approved_by_email: user.email,
+            approver_name: user.full_name,
+            approved_at: nowIso,
+            approval_status: "Approved",
+            approval_remarks: remark,
+          },
+          200,
+          cors,
+        );
       }
 
       if (path.startsWith("/api/requests/") && path.endsWith("/reject") && request.method === "POST") {
@@ -1335,8 +1384,12 @@ function sanitizeImageUrl(val: unknown): string {
         }
         const nowIso = new Date().toISOString();
         const changes = await appDb.run(
-          "UPDATE requests SET status = 'rejected', reject_reason = ?, reviewed_by = ?, reviewed_at = ? WHERE id = ? AND status = 'pending'",
-          [reason, user.id, nowIso, reqId],
+          `UPDATE requests
+           SET status = 'rejected', reject_reason = ?, reviewed_by = ?, reviewed_at = ?,
+               approved_by_id = ?, approved_by_name = ?, approved_by_email = ?,
+               approved_at = ?, approval_status = 'Rejected', approval_remarks = ?
+           WHERE id = ? AND status = 'pending'`,
+          [reason, user.id, nowIso, user.id, user.full_name, user.email, nowIso, reason, reqId],
         );
         if (changes === 0) throw new HttpError(400, "Request not found or already processed.");
         await appDb.run(
@@ -1366,7 +1419,24 @@ function sanitizeImageUrl(val: unknown): string {
             dedupKey: `req_reject:${reqId}`,
           });
         }
-        return jsonResponse({ id: reqId, status: "rejected", reject_reason: reason, rejection_reason: reason }, 200, cors);
+        return jsonResponse(
+          {
+            id: reqId,
+            status: "rejected",
+            reject_reason: reason,
+            rejection_reason: reason,
+            approved_by_id: user.id,
+            approved_by: user.id,
+            approved_by_name: user.full_name,
+            approved_by_email: user.email,
+            approver_name: user.full_name,
+            approved_at: nowIso,
+            approval_status: "Rejected",
+            approval_remarks: reason,
+          },
+          200,
+          cors,
+        );
       }
 
       if (path.startsWith("/api/requests/") && request.method === "GET") {
@@ -2176,7 +2246,7 @@ async function enrichRequestRowsWithItems(
   return rows.map((r) => {
     const rid = String(r.id || "");
     const stu = profMap.get(String(r.student_id || ""));
-    const app = profMap.get(String(r.reviewed_by || ""));
+    const app = profMap.get(String(r.approved_by_id || r.reviewed_by || ""));
     const retApp = profMap.get(String(r.return_reviewed_by || ""));
     const comp = compMap.get(String(r.component_id || ""));
     const items = riByReq.get(rid) ?? (
@@ -2222,7 +2292,7 @@ async function enrichRequestRowsWithItems(
       student_phone: stu?.phone ?? r.student_phone ?? null,
       student_roll_no: stu?.roll_number ?? r.student_roll_no ?? null,
       student_institution: stu?.institution ?? r.student_institution ?? null,
-      approver_name: app?.full_name ?? r.approver_name ?? null,
+      approver_name: (r.approved_by_name as string | null | undefined) || app?.full_name || (r.approver_name as string | null | undefined) || null,
       return_reviewed_by_name: retApp?.full_name ?? r.return_reviewed_by_name ?? null,
       component_name: compDisplay,
       component_category: comp?.category ?? r.component_category ?? null,
@@ -2231,9 +2301,19 @@ async function enrichRequestRowsWithItems(
       purpose: r.purpose || r.notes || "",
       reject_reason: r.reject_reason ?? "",
       rejection_reason: r.rejection_reason ?? r.reject_reason ?? "",
-      approved_by: r.approved_by ?? r.reviewed_by ?? null,
-      approved_at: r.approved_at ?? r.reviewed_at ?? null,
-      approved_by_name: r.approved_by_name ?? app?.full_name ?? "",
+      approved_by_id: (r.approved_by_id as string | null | undefined) ?? (r.reviewed_by as string | null | undefined) ?? null,
+      approved_by: (r.approved_by_id as string | null | undefined) ?? r.approved_by ?? r.reviewed_by ?? null,
+      approved_at: (r.approved_at as string | null | undefined) ?? r.reviewed_at ?? null,
+      approved_by_name: (r.approved_by_name as string | null | undefined) || app?.full_name || "",
+      approved_by_email: (r.approved_by_email as string | null | undefined) || app?.email || null,
+      approval_status:
+        (r.approval_status as string | null | undefined) ||
+        (String(r.status || "").toLowerCase() === "rejected"
+          ? "Rejected"
+          : String(r.status || "").toLowerCase() === "pending"
+            ? "Pending"
+            : "Approved"),
+      approval_remarks: (r.approval_remarks as string | null | undefined) ?? (r.reject_reason as string | null | undefined) ?? "",
       items,
       return_history: rrByReq.get(rid) ?? [],
       total_items: items.length,
