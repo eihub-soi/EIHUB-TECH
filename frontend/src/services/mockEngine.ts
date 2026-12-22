@@ -315,6 +315,23 @@ class MockEngine {
     this.notify();
   }
 
+  public async setComponentStatus(
+    id: string,
+    isActive: boolean,
+  ): Promise<ComponentItem | null> {
+    this.requireAuthSession();
+
+    await apiRequest(`/api/components/${id}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ is_active: isActive }),
+    });
+
+    await this.syncWithD1(true);
+    this.notify();
+
+    return this.getComponents().find((c) => c.id === id) || null;
+  }
+
   public async deleteComponent(id: string): Promise<void> {
     this.requireAuthSession();
 

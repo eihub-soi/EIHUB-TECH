@@ -77,8 +77,9 @@ const NAV_BY_ROLE: Record<"student" | "faculty" | "admin", NavGroup[]> = {
     {
       heading: "INVENTORY",
       items: [
-        { to: "/faculty/inventory", label: "Inventory", icon: Boxes },
+        { to: "/faculty/inventory", label: "Inventory Management", icon: Boxes },
         { to: "/faculty/purchases", label: "Stock Purchases", icon: ShoppingBag },
+        { to: "/faculty/stock-entry-history", label: "History – Stock Entry", icon: History },
         { to: "/faculty/outstanding", label: "Outstanding Components", icon: PackageCheck },
       ],
     },
@@ -117,6 +118,7 @@ const NAV_BY_ROLE: Record<"student" | "faculty" | "admin", NavGroup[]> = {
       items: [
         { to: "/admin/inventory", label: "Inventory Management", icon: Boxes },
         { to: "/admin/purchases", label: "Stock Purchases", icon: ShoppingBag },
+        { to: "/admin/stock-entry-history", label: "History – Stock Entry", icon: History },
         { to: "/admin/outstanding", label: "Outstanding Components", icon: PackageCheck },
       ],
     },

@@ -48,6 +48,7 @@ export const CartPage: React.FC = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const filteredInventory = inventory.filter((c) => {
+    if (c.is_active === false) return false;
     if (c.available_stock <= 0) return false;
     const q = pickerSearch.trim().toLowerCase();
     if (!q) return true;
@@ -62,6 +63,10 @@ export const CartPage: React.FC = () => {
     const comp = inventory.find((c) => c.id === selectedCompId);
     if (!comp) {
       toast.error("Please select a component from inventory");
+      return;
+    }
+    if (comp.is_active === false) {
+      toast.error(`${comp.name} is currently disabled and cannot be requested`);
       return;
     }
     if (comp.available_stock <= 0) {
@@ -89,6 +94,15 @@ export const CartPage: React.FC = () => {
   const handleSubmitRequest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (cart.length === 0 || !user) return;
+
+    const disabledItem = cart.find((item) => {
+      const latest = inventory.find((c) => c.id === item.component.id);
+      return item.component.is_active === false || latest?.is_active === false;
+    });
+    if (disabledItem) {
+      toast.error(`${disabledItem.component.name} is currently disabled. Remove it from your cart before submitting.`);
+      return;
+    }
 
     if (!purpose.trim()) {
       toast.error("Please type your project purpose");

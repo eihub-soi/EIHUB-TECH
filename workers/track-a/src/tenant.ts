@@ -159,6 +159,7 @@ const ALLOWED_TABLES = new Set([
   "academic_years",
   "batches",
   "purchase_orders",
+  "stock_entries",
   "notifications",
   "audit_logs",
   "tenant_settings",

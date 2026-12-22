@@ -60,6 +60,9 @@ const OutstandingComponents = lazy(() =>
 const PurchaseOrders = lazy(() =>
   import("../pages/faculty/PurchaseOrders").then((m) => ({ default: m.PurchaseOrders }))
 );
+const StockEntryHistory = lazy(() =>
+  import("../pages/faculty/StockEntryHistory").then((m) => ({ default: m.StockEntryHistory }))
+);
 
 // Admin Pages
 const AdminDashboard = lazy(() =>
@@ -158,6 +161,7 @@ export const AppRoutes: React.FC = () => {
           <Route path="inventory" element={<InventoryManagement />} />
           <Route path="outstanding" element={<OutstandingComponents />} />
           <Route path="purchases" element={<PurchaseOrders />} />
+          <Route path="stock-entry-history" element={<StockEntryHistory />} />
           <Route path="reports" element={<ReportsAnalytics />} />
           <Route path="reports/email" element={<EmailSendingPage />} />
           <Route path="imports" element={<ImportManager />} />
@@ -184,6 +188,7 @@ export const AppRoutes: React.FC = () => {
           <Route path="inventory" element={<InventoryManagement />} />
           <Route path="outstanding" element={<OutstandingComponents />} />
           <Route path="purchases" element={<PurchaseOrders />} />
+          <Route path="stock-entry-history" element={<StockEntryHistory />} />
           <Route path="reports" element={<ReportsAnalytics />} />
           <Route path="reports/email" element={<EmailSendingPage />} />
           <Route path="requests" element={<PendingRequests />} />

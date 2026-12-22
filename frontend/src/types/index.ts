@@ -110,6 +110,7 @@ export interface ComponentItem {
   unit_cost: number;
   unit?: string;
   location?: string;
+  is_active?: boolean;
   created_at: string;
   updated_at: string;
 }

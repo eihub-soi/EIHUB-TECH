@@ -29,6 +29,7 @@ import {
 } from "./rate_limit.ts";
 import { handlePlatformRoute, handleTenantAdminRoute } from "./routes_platform_and_tenant.ts";
 import { handlePublicAuthRoute, handleWorkflowRoute, processPendingAccountDeletions } from "./routes_workflows.ts";
+import { buildStockEntryInsertStmt, ensureStockEntriesTable, handleStockEntriesRoute } from "./stock_entries.ts";
 import {
   HttpError,
   TenantScopedDB,
@@ -131,6 +132,23 @@ async function writeAuditLog(
     "INSERT INTO audit_logs (id, tenant_id, user_id, action, details, created_at) VALUES (?, ?, ?, ?, ?, ?)",
     [id, tdb.tenantId, userId, action, details, now],
   );
+}
+
+const componentsActiveColumnEnsured = new WeakSet<object>();
+
+async function ensureComponentsActiveColumn(db: D1Database): Promise<void> {
+  if (!db || componentsActiveColumnEnsured.has(db)) return;
+  try {
+    const info = await db.prepare("PRAGMA table_info(components)").all<{ name?: string }>();
+    const hasCol = (info.results || []).some((col) => String(col.name || "").toLowerCase() === "is_active");
+    if (!hasCol) {
+      await db.prepare("ALTER TABLE components ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1").run();
+    }
+    componentsActiveColumnEnsured.add(db);
+  } catch {
+    // Ignore concurrent duplicate column errors if two requests race during cold start
+    componentsActiveColumnEnsured.add(db);
+  }
 }
 
 export default {
@@ -307,18 +325,22 @@ export default {
         }
 
         // Component QR lookup (by id or sku within active tenant, avoiding OR predicate for TenantScopedDB)
+        await ensureComponentsActiveColumn(env.DB);
         let comp = await tdb.first<Record<string, unknown>>(
-          "SELECT id, sku, name, category, description, total_stock, available_stock, borrowed_stock, cabinet, shelf, location, location_details, unit, image_url, created_at, updated_at FROM components WHERE tenant_id = ? AND id = ? LIMIT 1",
+          "SELECT id, sku, name, category, description, total_stock, available_stock, borrowed_stock, cabinet, shelf, location, location_details, unit, image_url, is_active, created_at, updated_at FROM components WHERE tenant_id = ? AND id = ? LIMIT 1",
           [tenantCtx.tenantId, codeOrToken],
         );
         if (!comp) {
           comp = await tdb.first<Record<string, unknown>>(
-            "SELECT id, sku, name, category, description, total_stock, available_stock, borrowed_stock, cabinet, shelf, location, location_details, unit, image_url, created_at, updated_at FROM components WHERE tenant_id = ? AND LOWER(COALESCE(sku, '')) = LOWER(?) LIMIT 1",
+            "SELECT id, sku, name, category, description, total_stock, available_stock, borrowed_stock, cabinet, shelf, location, location_details, unit, image_url, is_active, created_at, updated_at FROM components WHERE tenant_id = ? AND LOWER(COALESCE(sku, '')) = LOWER(?) LIMIT 1",
             [tenantCtx.tenantId, codeOrToken],
           );
         }
         if (!comp) {
           throw new HttpError(404, isComponentVerifyRoute ? "Component not found." : "Receipt or component not found.");
+        }
+        if (!isCallerStaff && Number(comp.is_active ?? 1) === 0) {
+          throw new HttpError(403, "This component is currently disabled and unavailable.");
         }
         const outstandingMap = await computeTenantOutstandingByComponent(tdb, tenantCtx.tenantId);
         const total = Math.max(0, Number(comp.total_stock ?? 0));
@@ -334,6 +356,7 @@ export default {
             component: {
               ...comp,
               sku: comp.sku || comp.id,
+              is_active: Number(comp.is_active ?? 1) !== 0,
               total_stock: total,
               available_stock: available,
               borrowed_stock: outstanding,
@@ -547,11 +570,13 @@ function sanitizeImageUrl(val: unknown): string {
           shelf: loc.includes(",") ? parts.slice(1).join(",").trim() : "Shelf 1",
           unit: String(row.unit || "pcs"),
           unit_cost: Number(row.unit_cost ?? 0),
+          is_active: row.is_active === undefined || row.is_active === null ? true : Boolean(Number(row.is_active)),
         };
       }
 
       // Components
       if (path === "/api/components" && request.method === "GET") {
+        await ensureComponentsActiveColumn(env.DB);
         const search = (url.searchParams.get("search") || "").trim();
         const category = (url.searchParams.get("category") || "").trim();
         const pageParam = Number(url.searchParams.get("page"));
@@ -560,6 +585,9 @@ function sanitizeImageUrl(val: unknown): string {
           const pageLimit = Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 100 ? rawLimit : 10;
           const offset = (pageParam - 1) * pageLimit;
           const whereParts = ["tenant_id = ?"];
+          if (!isFacultyOrAdmin) {
+            whereParts.push("COALESCE(is_active, 1) = 1");
+          }
           const params: unknown[] = [tenantCtx.tenantId];
           if (search) {
             whereParts.push("(LOWER(name) LIKE ? OR LOWER(category) LIKE ?)");
@@ -575,7 +603,7 @@ function sanitizeImageUrl(val: unknown): string {
               params,
             ),
             tdb.all<Record<string, unknown>>(
-              `SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at FROM components WHERE ${whereParts.join(" AND ")} ORDER BY name ASC, id ASC LIMIT ? OFFSET ?`,
+              `SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components WHERE ${whereParts.join(" AND ")} ORDER BY name ASC, id ASC LIMIT ? OFFSET ?`,
               [...params, pageLimit, offset],
             ),
             computeTenantOutstandingByComponent(tdb, tenantCtx.tenantId),
@@ -608,6 +636,9 @@ function sanitizeImageUrl(val: unknown): string {
             500,
           );
           const whereParts = ["tenant_id = ?"];
+          if (!isFacultyOrAdmin) {
+            whereParts.push("COALESCE(is_active, 1) = 1");
+          }
           const params: unknown[] = [tenantCtx.tenantId];
           if (search) {
             whereParts.push("name LIKE ?");
@@ -619,7 +650,7 @@ function sanitizeImageUrl(val: unknown): string {
           }
           const [fetched, outstandingMap] = await Promise.all([
             tdb.all<Record<string, unknown>>(
-              `SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at FROM components WHERE ${whereParts.join(" AND ")} ORDER BY created_at DESC, id DESC LIMIT ?`,
+              `SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components WHERE ${whereParts.join(" AND ")} ORDER BY created_at DESC, id DESC LIMIT ?`,
               [...params, limit + 1],
             ),
             computeTenantOutstandingByComponent(tdb, tenantCtx.tenantId),
@@ -651,14 +682,15 @@ function sanitizeImageUrl(val: unknown): string {
           );
         }
 
+        const activeClause = isFacultyOrAdmin ? "" : " AND COALESCE(is_active, 1) = 1";
         const [rows, outstandingMap] = await Promise.all([
           search
             ? tdb.all<Record<string, unknown>>(
-                "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at FROM components WHERE tenant_id = ? AND name LIKE ? ORDER BY name ASC",
+                `SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components WHERE tenant_id = ?${activeClause} AND name LIKE ? ORDER BY name ASC`,
                 [tenantCtx.tenantId, `%${search}%`],
               )
             : tdb.all<Record<string, unknown>>(
-                "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at FROM components WHERE tenant_id = ? ORDER BY name ASC",
+                `SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components WHERE tenant_id = ?${activeClause} ORDER BY name ASC`,
                 [tenantCtx.tenantId],
               ),
           computeTenantOutstandingByComponent(tdb, tenantCtx.tenantId),
@@ -668,6 +700,7 @@ function sanitizeImageUrl(val: unknown): string {
 
       if (path === "/api/components" && request.method === "POST") {
         if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+        await ensureComponentsActiveColumn(env.DB);
         const body = (await request.json()) as {
           name?: string;
           category?: string;
@@ -679,6 +712,7 @@ function sanitizeImageUrl(val: unknown): string {
           shelf?: string;
           unit?: string;
           image_url?: string;
+          is_active?: boolean | number;
         };
         const name = sanitizeText(body.name, 120);
         const category = sanitizeText(body.category || "General", 80);
@@ -698,12 +732,37 @@ function sanitizeImageUrl(val: unknown): string {
         const location = composeComponentLocation(body);
         const unit = sanitizeText(body.unit || "pcs", 40) || "pcs";
         const imageUrl = sanitizeImageUrl(body.image_url);
+        const isActive = body.is_active === false || body.is_active === 0 ? 0 : 1;
         const id = `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
         const now = new Date().toISOString();
-        await tdb.run(
-          "INSERT INTO components (id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-          [id, tenantCtx.tenantId, name, category, description, stock, avail, location, imageUrl, unit, now, now],
-        );
+        await ensureStockEntriesTable(env.DB);
+        const compInsert = {
+          sql: "INSERT INTO components (id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          params: [id, tenantCtx.tenantId, name, category, description, stock, avail, location, imageUrl, unit, isActive, now, now],
+        };
+        if (stock > 0) {
+          const se = buildStockEntryInsertStmt({
+            tenantId: tenantCtx.tenantId,
+            componentId: id,
+            componentName: name,
+            componentCategory: category,
+            componentImageUrl: imageUrl,
+            entryType: "manual",
+            quantityEntered: stock,
+            previousStock: 0,
+            updatedStock: stock,
+            enteredBy: user.id,
+            enteredByName: user.full_name,
+            location,
+            cabinet: body.cabinet,
+            shelf: body.shelf,
+            remarks: "Initial manual component entry",
+            createdAt: now,
+          });
+          await tdb.batch([compInsert, { sql: se.sql, params: se.params }]);
+        } else {
+          await tdb.run(compInsert.sql, compInsert.params);
+        }
         await writeAuditLog(tdb, user.id, "component.create", "component", id);
         return jsonResponse(
           formatComponentRow({
@@ -717,6 +776,7 @@ function sanitizeImageUrl(val: unknown): string {
             location,
             image_url: imageUrl,
             unit,
+            is_active: isActive,
             created_at: now,
             updated_at: now,
           }),
@@ -725,11 +785,59 @@ function sanitizeImageUrl(val: unknown): string {
         );
       }
 
+      if (path.startsWith("/api/components/") && !path.startsWith("/api/components/verify/") && request.method === "GET") {
+        await ensureComponentsActiveColumn(env.DB);
+        const compId = path.slice("/api/components/".length).trim();
+        const comp = await tdb.first<Record<string, unknown>>(
+          "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components WHERE id = ? AND tenant_id = ?",
+          [compId, tenantCtx.tenantId],
+        );
+        if (!comp) throw new HttpError(404, "Component not found.");
+        if (!isFacultyOrAdmin && Number(comp.is_active ?? 1) === 0) {
+          throw new HttpError(403, "This component is currently disabled and unavailable.");
+        }
+        const outstandingMap = await computeTenantOutstandingByComponent(tdb, tenantCtx.tenantId);
+        return jsonResponse(formatComponentRow(comp, outstandingMap), 200, cors);
+      }
+
+      if (path.startsWith("/api/components/") && path.endsWith("/status") && request.method === "PATCH") {
+        if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+        await ensureComponentsActiveColumn(env.DB);
+        const compId = path.slice("/api/components/".length, -"/status".length).trim();
+        if (!compId) throw new HttpError(400, "Component id is required.");
+        const existingComp = await tdb.first<Record<string, unknown>>(
+          "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components WHERE id = ? AND tenant_id = ?",
+          [compId, tenantCtx.tenantId],
+        );
+        if (!existingComp) throw new HttpError(404, "Component not found.");
+
+        const body = (await request.json()) as { is_active?: boolean | number };
+        if (body.is_active === undefined || (typeof body.is_active !== "boolean" && body.is_active !== 0 && body.is_active !== 1)) {
+          throw new HttpError(400, "is_active boolean is required.");
+        }
+        const nextActive = body.is_active === true || body.is_active === 1 ? 1 : 0;
+        const now = new Date().toISOString();
+        await tdb.run(
+          "UPDATE components SET is_active = ?, updated_at = ? WHERE id = ? AND tenant_id = ?",
+          [nextActive, now, compId, tenantCtx.tenantId],
+        );
+        await writeAuditLog(tdb, user.id, nextActive === 1 ? "component.enable" : "component.disable", "component", compId);
+        const [updated, outstandingMap] = await Promise.all([
+          tdb.first<Record<string, unknown>>(
+            "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components WHERE id = ? AND tenant_id = ?",
+            [compId, tenantCtx.tenantId],
+          ),
+          computeTenantOutstandingByComponent(tdb, tenantCtx.tenantId),
+        ]);
+        return jsonResponse({ ...formatComponentRow(updated ?? { id: compId, is_active: nextActive }, outstandingMap), updated: true }, 200, cors);
+      }
+
       if (path.startsWith("/api/components/") && request.method === "PUT") {
         if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+        await ensureComponentsActiveColumn(env.DB);
         const compId = path.slice("/api/components/".length);
         const existingComp = await tdb.first<Record<string, unknown>>(
-          "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at FROM components WHERE id = ? AND tenant_id = ?",
+          "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components WHERE id = ? AND tenant_id = ?",
           [compId, tenantCtx.tenantId],
         );
         if (!existingComp) throw new HttpError(404, "Component not found.");
@@ -746,6 +854,7 @@ function sanitizeImageUrl(val: unknown): string {
           shelf?: string;
           unit?: string;
           image_url?: string | null;
+          is_active?: boolean | number;
         };
         const curTot = Number(existingComp.total_stock ?? 0);
         const curAvail = Number(existingComp.available_stock ?? curTot);
@@ -789,27 +898,57 @@ function sanitizeImageUrl(val: unknown): string {
         const nextDesc = body.description !== undefined ? sanitizeText(body.description, 1000) : String(existingComp.description ?? "");
         const nextLoc = composeComponentLocation(body, String(existingComp.location ?? "Lab A, Shelf 1"));
         const nextUnit = body.unit !== undefined ? sanitizeText(body.unit, 40) || "pcs" : String(existingComp.unit ?? "pcs");
+        const nextActive =
+          body.is_active !== undefined
+            ? (body.is_active === true || body.is_active === 1 ? 1 : 0)
+            : Number(existingComp.is_active ?? 1);
         const now = new Date().toISOString();
-
-        const changes = stockDelta !== null
-          ? await tdb.run(
-              `UPDATE components SET
+        const stockAdded = nextTot - curTot;
+        const updateStmt = stockDelta !== null
+          ? {
+              sql: `UPDATE components SET
                 name = ?, category = ?, description = ?, total_stock = total_stock + ?, available_stock = available_stock + ?,
-                location = ?, image_url = ?, unit = ?, updated_at = ?
+                location = ?, image_url = ?, unit = ?, is_active = ?, updated_at = ?
               WHERE id = ? AND tenant_id = ? AND total_stock + ? >= 0 AND available_stock + ? >= 0`,
-              [nextName, nextCat, nextDesc, stockDelta, stockDelta, nextLoc, imageUrlParam, nextUnit, now, compId, tenantCtx.tenantId, stockDelta, stockDelta],
-            )
-          : await tdb.run(
-              `UPDATE components SET
+              params: [nextName, nextCat, nextDesc, stockDelta, stockDelta, nextLoc, imageUrlParam, nextUnit, nextActive, now, compId, tenantCtx.tenantId, stockDelta, stockDelta],
+            }
+          : {
+              sql: `UPDATE components SET
                 name = ?, category = ?, description = ?, total_stock = ?, available_stock = ?,
-                location = ?, image_url = ?, unit = ?, updated_at = ?
+                location = ?, image_url = ?, unit = ?, is_active = ?, updated_at = ?
               WHERE id = ? AND tenant_id = ?`,
-              [nextName, nextCat, nextDesc, nextTot, nextAvail, nextLoc, imageUrlParam, nextUnit, now, compId, tenantCtx.tenantId],
-            );
-        if (changes === 0) throw new HttpError(400, "Component update rejected due to concurrent stock change.");
+              params: [nextName, nextCat, nextDesc, nextTot, nextAvail, nextLoc, imageUrlParam, nextUnit, nextActive, now, compId, tenantCtx.tenantId],
+            };
+
+        if (stockAdded > 0) {
+          await ensureStockEntriesTable(env.DB);
+          const se = buildStockEntryInsertStmt({
+            tenantId: tenantCtx.tenantId,
+            componentId: compId,
+            componentName: nextName,
+            componentCode: String(existingComp.sku || `COMP-${compId.slice(0, 4).toUpperCase()}`),
+            componentCategory: nextCat,
+            componentImageUrl: imageUrlParam,
+            entryType: "manual",
+            quantityEntered: stockAdded,
+            previousStock: curTot,
+            updatedStock: nextTot,
+            enteredBy: user.id,
+            enteredByName: user.full_name,
+            location: nextLoc,
+            cabinet: body.cabinet,
+            shelf: body.shelf,
+            remarks: stockDelta !== null ? "Manual stock restock" : "Manual stock increase",
+            createdAt: now,
+          });
+          await tdb.batch([updateStmt, { sql: se.sql, params: se.params }]);
+        } else {
+          const changes = await tdb.run(updateStmt.sql, updateStmt.params);
+          if (changes === 0) throw new HttpError(400, "Component update rejected due to concurrent stock change.");
+        }
         await writeAuditLog(tdb, user.id, "component.update", "component", compId);
         const updated = await tdb.first<Record<string, unknown>>(
-          "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at FROM components WHERE id = ? AND tenant_id = ?",
+          "SELECT id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components WHERE id = ? AND tenant_id = ?",
           [compId, tenantCtx.tenantId],
         );
         return jsonResponse({ ...formatComponentRow(updated ?? { id: compId }), updated: true }, 200, cors);
@@ -973,9 +1112,13 @@ function sanitizeImageUrl(val: unknown): string {
           merged.set(cid, (merged.get(cid) ?? 0) + qty);
         }
 
+        await ensureComponentsActiveColumn(env.DB);
         for (const cid of orderedCids) {
-          const comp = await tdb.getById<{ id: string; name?: string; available_stock?: number }>("components", cid);
+          const comp = await tdb.getById<{ id: string; name?: string; available_stock?: number; is_active?: number }>("components", cid);
           if (!comp) throw new HttpError(400, "Component not found in this tenant.");
+          if (Number(comp.is_active ?? 1) === 0) {
+            throw new HttpError(400, `${comp.name || cid} is currently disabled and cannot be requested.`);
+          }
           const need = merged.get(cid) ?? 0;
           if (Number(comp.available_stock ?? 0) < need) {
             throw new HttpError(400, `Insufficient stock for ${comp.name || cid}.`);
@@ -1392,16 +1535,28 @@ function sanitizeImageUrl(val: unknown): string {
 
         let targetCompId = sanitizeText(body.component_id || "", 80);
         let createComponent = false;
+        let prevStock = 0;
+        let compImgUrl = "";
+        let compResolvedLoc = loc;
+        let compResolvedCat = category;
         if (targetCompId) {
-          const existing = await tdb.getById<{ id: string }>("components", targetCompId);
+          const existing = await tdb.getById<{ id: string; total_stock?: number; image_url?: string; location?: string; category?: string }>("components", targetCompId);
           if (!existing) throw new HttpError(404, "Referenced component not found.");
+          prevStock = Number(existing.total_stock ?? 0);
+          compImgUrl = String(existing.image_url ?? "");
+          compResolvedLoc = String(existing.location ?? loc);
+          compResolvedCat = String(existing.category ?? category);
         } else {
-          const byName = await tdb.first<{ id: string }>(
-            "SELECT id FROM components WHERE LOWER(name) = LOWER(?) AND tenant_id = ? LIMIT 1",
+          const byName = await tdb.first<{ id: string; total_stock?: number; image_url?: string; location?: string; category?: string }>(
+            "SELECT id, total_stock, image_url, location, category FROM components WHERE LOWER(name) = LOWER(?) AND tenant_id = ? LIMIT 1",
             [compName, tenantCtx.tenantId],
           );
           if (byName) {
             targetCompId = byName.id;
+            prevStock = Number(byName.total_stock ?? 0);
+            compImgUrl = String(byName.image_url ?? "");
+            compResolvedLoc = String(byName.location ?? loc);
+            compResolvedCat = String(byName.category ?? category);
           } else {
             targetCompId = `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
             createComponent = true;
@@ -1419,17 +1574,55 @@ function sanitizeImageUrl(val: unknown): string {
               params: [quantity, quantity, now, targetCompId, tenantCtx.tenantId],
             };
 
+        await ensureStockEntriesTable(env.DB);
+        const se = buildStockEntryInsertStmt({
+          tenantId: tenantCtx.tenantId,
+          componentId: targetCompId,
+          componentName: compName,
+          componentCategory: compResolvedCat,
+          componentImageUrl: compImgUrl,
+          entryType: "purchase",
+          quantityEntered: quantity,
+          previousStock: prevStock,
+          updatedStock: prevStock + quantity,
+          supplierName: supplier,
+          purchaseOrderId: id,
+          purchaseReference: poNum,
+          invoiceNumber: poNum,
+          purchaseDate: now,
+          enteredBy: user.id,
+          enteredByName: user.full_name,
+          location: compResolvedLoc,
+          cabinet: body.cabinet,
+          shelf: body.shelf,
+          remarks: createComponent ? "Stock Purchase (New Component)" : "Stock Purchase",
+          createdAt: now,
+        });
+
         await tdb.batch([
           {
             sql: "INSERT INTO purchase_orders (id, tenant_id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, purchased_by, purchased_by_name, status, purchased_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?)",
             params: [id, tenantCtx.tenantId, poNum, supplier, targetCompId, compName, category, quantity, unitCost, totalCost, user.id, user.full_name, now, now],
           },
           compStmt,
+          { sql: se.sql, params: se.params },
         ]);
         await writeAuditLog(tdb, user.id, "po.create", "purchase_order", id);
         const created = await tdb.getById<Record<string, unknown>>("purchase_orders", id);
         return jsonResponse(created ?? { id, po_number: poNum, component_id: targetCompId, status: "delivered" }, 201, cors);
       }
+
+      const stockEntriesRes = await handleStockEntriesRoute({
+        path,
+        method: request.method,
+        url,
+        tdb,
+        db: env.DB,
+        tenantId: tenantCtx.tenantId,
+        isFacultyOrAdmin,
+        cors,
+      });
+      if (stockEntriesRes) return stockEntriesRes;
 
       // Notifications & Push Subscriptions & Preferences
       if (path === "/api/notifications/vapid-public-key" && request.method === "GET") {

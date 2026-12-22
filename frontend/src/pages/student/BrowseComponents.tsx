@@ -85,9 +85,11 @@ export const BrowseComponents: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [brokenImages, setBrokenImages] = useState<Record<string, boolean>>({});
 
+  const activeComponents = components.filter((c) => c.is_active !== false);
+
   const categoriesList = [
     "All",
-    ...Array.from(new Set(components.map((c) => c.category))),
+    ...Array.from(new Set(activeComponents.map((c) => c.category))),
   ];
 
   // Checkout Wizard Modal State
@@ -102,7 +104,7 @@ export const BrowseComponents: React.FC = () => {
   const [projectDescription, setProjectDescription] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const filteredComponents = components.filter((comp) => {
+  const filteredComponents = activeComponents.filter((comp) => {
     const matchesCategory =
       selectedCategory === "All" || comp.category === selectedCategory;
     const matchesSearch =
@@ -124,6 +126,10 @@ export const BrowseComponents: React.FC = () => {
   } = usePagination(filteredComponents, [selectedCategory, searchQuery]);
 
   const handleAddToCart = (comp: ComponentItem) => {
+    if (comp.is_active === false) {
+      toast.error("This component is currently disabled and cannot be requested.");
+      return;
+    }
     if (comp.available_stock <= 0) {
       toast.error("Item is currently out of stock.");
       return;
@@ -288,7 +294,7 @@ export const BrowseComponents: React.FC = () => {
                 {/* Image Showcase Box */}
                 <div
                   className={`relative h-44 rounded-lg overflow-hidden bg-[#F6F7F9] border border-[#111827]/6 flex items-center justify-center ${
-                    showImage ? "p-4" : "px-4 pt-9 pb-4"
+                    showImage ? "p-4" : "px-4 py-8"
                   }`}
                 >
                   {showImage ? (
@@ -314,20 +320,16 @@ export const BrowseComponents: React.FC = () => {
                   </span>
                 </div>
 
-                {(showImage || cleanDesc) && (
-                  <div>
-                    {showImage && (
-                      <h3 className="text-sm font-bold text-[#111827] group-hover:text-indigo-900 transition-colors">
-                        {comp.name}
-                      </h3>
-                    )}
-                    {cleanDesc && (
-                      <p className={`text-[11px] text-gray-700 line-clamp-2 ${showImage ? "mt-1" : ""}`}>
-                        {cleanDesc}
-                      </p>
-                    )}
-                  </div>
-                )}
+                <div>
+                  <h3 className="text-sm font-bold text-[#111827] group-hover:text-indigo-900 transition-colors">
+                    {comp.name}
+                  </h3>
+                  {cleanDesc && (
+                    <p className="text-[11px] text-gray-700 line-clamp-2 mt-1">
+                      {cleanDesc}
+                    </p>
+                  )}
+                </div>
               </div>
 
               {/* Stock status & Add to Cart / Inline Stepper */}

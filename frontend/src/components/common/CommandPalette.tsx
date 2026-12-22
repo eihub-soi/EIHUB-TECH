@@ -34,9 +34,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
 
   const filteredComponents = components.filter(
     (c) =>
-      c.name.toLowerCase().includes(q) ||
-      (c.sku && c.sku.toLowerCase().includes(q)) ||
-      (c.category && c.category.toLowerCase().includes(q))
+      (role !== "student" || c.is_active !== false) &&
+      (c.name.toLowerCase().includes(q) ||
+        (c.sku && c.sku.toLowerCase().includes(q)) ||
+        (c.category && c.category.toLowerCase().includes(q)))
   );
 
   const browseRoute = role === "student" ? "/student/browse" : role === "admin" ? "/admin/inventory" : "/faculty/inventory";

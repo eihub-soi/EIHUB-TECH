@@ -11,6 +11,7 @@ import {
 import { getStaffRecipientsForDepartment, notifyUsers } from "./notifications.ts";
 import { buildTimestampCursor, parseTimestampPagination } from "./pagination.ts";
 import { generateReportPdfBytes } from "./pdf.ts";
+import { buildStockEntryInsertStmt, ensureStockEntriesTable } from "./stock_entries.ts";
 import { DEFAULT_TENANT_ID, HttpError, TenantScopedDB, sanitizeText, timingSafeHexEqual, type TenantContext } from "./tenant.ts";
 
 const EMAIL_RE = /^[a-z0-9_.+-]+@[a-z0-9-]+\.[a-z0-9-.]+$/;
@@ -1924,7 +1925,7 @@ export async function handleWorkflowRoute(
   if (path.startsWith("/api/purchase-orders/") && method === "PUT") {
     if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
     const poId = path.slice("/api/purchase-orders/".length);
-    const po = await tdb.getById<{ id: string; component_id?: string; quantity?: number; supplier_name?: string; unit_cost?: number; status?: string }>(
+    const po = await tdb.getById<{ id: string; po_number?: string; component_id?: string; component_name?: string; component_category?: string; quantity?: number; supplier_name?: string; unit_cost?: number; status?: string; purchased_at?: string }>(
       "purchase_orders",
       poId,
     );
@@ -1940,7 +1941,7 @@ export async function handleWorkflowRoute(
     const nowIso = new Date().toISOString();
 
     if (po.component_id && qtyDiff !== 0) {
-      const comp = await tdb.getById<{ id: string; total_stock: number; available_stock: number }>("components", po.component_id);
+      const comp = await tdb.getById<{ id: string; name?: string; category?: string; location?: string; image_url?: string; total_stock: number; available_stock: number }>("components", po.component_id);
       if (comp) {
         const borrowedUnits = Number(comp.total_stock) - Number(comp.available_stock);
         if (Number(comp.total_stock) + qtyDiff < borrowedUnits || Number(comp.available_stock) + qtyDiff < 0) {
@@ -1951,6 +1952,31 @@ export async function handleWorkflowRoute(
           [qtyDiff, qtyDiff, nowIso, po.component_id, tenantCtx.tenantId, qtyDiff, qtyDiff],
         );
         if (stCh === 0) throw new HttpError(400, "Concurrent stock change prevented purchase order update.");
+        if (qtyDiff > 0) {
+          await ensureStockEntriesTable(db);
+          const se = buildStockEntryInsertStmt({
+            tenantId: tenantCtx.tenantId,
+            componentId: comp.id,
+            componentName: String(comp.name || po.component_name || "Component"),
+            componentCategory: String(comp.category || po.component_category || "General"),
+            componentImageUrl: String(comp.image_url || ""),
+            entryType: "purchase",
+            quantityEntered: qtyDiff,
+            previousStock: Number(comp.total_stock),
+            updatedStock: Number(comp.total_stock) + qtyDiff,
+            supplierName: body.supplier_name ? sanitizeText(body.supplier_name, 120) : String(po.supplier_name || ""),
+            purchaseOrderId: poId,
+            purchaseReference: String(po.po_number || poId),
+            invoiceNumber: String(po.po_number || ""),
+            purchaseDate: String(po.purchased_at || nowIso),
+            enteredBy: user.id,
+            enteredByName: user.full_name,
+            location: String(comp.location || ""),
+            remarks: "Purchase order quantity increase",
+            createdAt: nowIso,
+          });
+          await tdb.run(se.sql, se.params);
+        }
       }
     }
 
@@ -2745,7 +2771,9 @@ export async function handleWorkflowRoute(
     const existingNames = new Set(existing.map((c) => c.name.trim().toLowerCase()));
     const stmts: Array<{ sql: string; params: unknown[] }> = [];
     let skipped = 0;
+    let importedCount = 0;
 
+    await ensureStockEntriesTable(db);
     for (const item of items) {
       const name = sanitizeText(item.name, 120);
       const cat = sanitizeText(item.category || "General", 80);
@@ -2758,15 +2786,36 @@ export async function handleWorkflowRoute(
         continue;
       }
       existingNames.add(name.toLowerCase());
+      const compId = `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+      const loc = sanitizeText(item.location || "", 80);
       stmts.push({
         sql: "INSERT INTO components (id, tenant_id, name, category, total_stock, available_stock, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        params: [`comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, tenantCtx.tenantId, name, cat, stock, stock, sanitizeText(item.location || "", 80), now, now],
+        params: [compId, tenantCtx.tenantId, name, cat, stock, stock, loc, now, now],
       });
+      if (stock > 0) {
+        const se = buildStockEntryInsertStmt({
+          tenantId: tenantCtx.tenantId,
+          componentId: compId,
+          componentName: name,
+          componentCategory: cat,
+          entryType: "import",
+          quantityEntered: stock,
+          previousStock: 0,
+          updatedStock: stock,
+          enteredBy: user.id,
+          enteredByName: user.full_name,
+          location: loc,
+          remarks: "CSV/Excel component import",
+          createdAt: now,
+        });
+        stmts.push({ sql: se.sql, params: se.params });
+      }
+      importedCount++;
     }
     if (stmts.length > 0) {
       await tdb.batch(stmts);
     }
-    return json({ status: "success", imported: stmts.length, skipped }, 200);
+    return json({ status: "success", imported: importedCount, skipped }, 200);
   }
 
   if ((path === "/api/imports/purchase/ocr" || path === "/api/purchases/import/preview") && method === "POST") {
@@ -2833,16 +2882,18 @@ export async function handleWorkflowRoute(
     const totalQty = items.reduce((sum, it) => sum + Math.max(0, Number(it.quantity ?? 0)), 0);
     const cappedItems = items;
     const refIds = Array.from(new Set(cappedItems.map((it) => (it.component_id ? sanitizeText(it.component_id, 64) : "")).filter(Boolean)));
-    const existingCompIds = new Set<string>();
+    const existingCompMap = new Map<string, { id: string; name: string; category: string; total_stock: number; location: string; image_url: string }>();
     if (refIds.length > 0) {
       const ph = refIds.map(() => "?").join(", ");
-      const found = await tdb.all<{ id: string }>(
-        `SELECT id FROM components WHERE tenant_id = ? AND id IN (${ph})`,
+      const found = await tdb.all<{ id: string; name: string; category: string; total_stock: number; location: string; image_url: string }>(
+        `SELECT id, name, category, total_stock, location, image_url FROM components WHERE tenant_id = ? AND id IN (${ph})`,
         [tenantCtx.tenantId, ...refIds],
       );
-      for (const r of found) existingCompIds.add(r.id);
+      for (const r of found) existingCompMap.set(r.id, r);
     }
 
+    await ensureStockEntriesTable(db);
+    const invoiceNum = sanitizeText(body.metadata?.invoice_number || poNum, 64);
     const stmts: Array<{ sql: string; params: unknown[] }> = [
       {
         sql: "INSERT INTO purchase_orders (id, tenant_id, po_number, supplier_name, component_id, quantity, total_cost, purchased_by, purchased_by_name, status, purchased_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?)",
@@ -2850,17 +2901,48 @@ export async function handleWorkflowRoute(
       },
     ];
 
+    const runningStock = new Map<string, number>();
+    for (const [cid, c] of existingCompMap.entries()) {
+      runningStock.set(cid, Number(c.total_stock ?? 0));
+    }
+
     for (const it of cappedItems) {
       if (it.component_id) {
         const cid = sanitizeText(it.component_id, 64);
-        if (!existingCompIds.has(cid)) {
+        const comp = existingCompMap.get(cid);
+        if (!comp) {
           throw new HttpError(404, `Component '${cid}' not found in tenant.`);
         }
         const qty = Number(it.quantity ?? 0);
+        const prev = runningStock.get(cid) ?? Number(comp.total_stock ?? 0);
+        const next = prev + qty;
+        runningStock.set(cid, next);
         stmts.push({
           sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ? AND tenant_id = ?",
           params: [qty, qty, now, cid, tenantCtx.tenantId],
         });
+        const se = buildStockEntryInsertStmt({
+          tenantId: tenantCtx.tenantId,
+          componentId: cid,
+          componentName: comp.name,
+          componentCategory: comp.category,
+          componentImageUrl: comp.image_url,
+          entryType: "purchase",
+          quantityEntered: qty,
+          previousStock: prev,
+          updatedStock: next,
+          supplierName: supplier,
+          purchaseOrderId: poId,
+          purchaseReference: poNum,
+          invoiceNumber: invoiceNum,
+          purchaseDate: now,
+          enteredBy: user.id,
+          enteredByName: user.full_name,
+          location: comp.location,
+          remarks: "Imported purchase bill",
+          createdAt: now,
+        });
+        stmts.push({ sql: se.sql, params: se.params });
       }
     }
 
