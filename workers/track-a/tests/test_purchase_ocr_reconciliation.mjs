@@ -1,0 +1,196 @@
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import worker from "../src/index.ts";
+
+const SIGNING_KEY = "dev-po-hmac-key-00000000000000000000000000";
+const PROJECT_ID = "synthetic-track-a-dev";
+
+const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const jwk = publicKey.export({ format: "jwk" });
+jwk.kid = "po-test-kid";
+const privPem = privateKey.export({ type: "pkcs8", format: "pem" });
+
+const b64u = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
+function makeJwt(uid, email) {
+  const now = Math.floor(Date.now() / 1000);
+  const h = b64u({ alg: "RS256", typ: "JWT", kid: "po-test-kid" });
+  const p = b64u({
+    iss: `https://securetoken.google.com/${PROJECT_ID}`,
+    aud: PROJECT_ID,
+    uid,
+    sub: uid,
+    email,
+    iat: now,
+    exp: now + 3600,
+  });
+  const s = crypto.createSign("RSA-SHA256").update(`${h}.${p}`).sign(privPem).toString("base64url");
+  return `${h}.${p}.${s}`;
+}
+
+function signEdge(method, path, host = "testcase-ei.vercel.app") {
+  const ts = String(Math.floor(Date.now() / 1000));
+  const nonce = crypto.randomUUID();
+  const sig = crypto
+    .createHmac("sha256", SIGNING_KEY)
+    .update(`${method.toUpperCase()}|${path}|${host}|${ts}|${nonce}`)
+    .digest("hex");
+  return {
+    "x-edge-host": host,
+    "x-edge-timestamp": ts,
+    "x-edge-nonce": nonce,
+    "x-edge-signature": sig,
+  };
+}
+
+const sqlite = new DatabaseSync(":memory:");
+sqlite.exec(`
+  CREATE TABLE profiles (id TEXT PRIMARY KEY, firebase_uid TEXT, email TEXT NOT NULL, full_name TEXT NOT NULL, role TEXT NOT NULL, faculty_id TEXT, phone TEXT, department TEXT, register_number TEXT, roll_number TEXT, year_of_study TEXT, batch_id TEXT, batch_name TEXT, is_active INTEGER DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+  CREATE TABLE edge_nonces (nonce TEXT PRIMARY KEY, host TEXT NOT NULL, expires_at INTEGER NOT NULL);
+  CREATE TABLE audit_logs (id TEXT PRIMARY KEY, user_id TEXT, actor_id TEXT, action TEXT NOT NULL, entity_type TEXT, entity_id TEXT, details TEXT DEFAULT '{}', details_json TEXT DEFAULT '{}', created_at TEXT NOT NULL);
+  CREATE TABLE components (id TEXT PRIMARY KEY, sku TEXT, name TEXT NOT NULL, category TEXT NOT NULL, description TEXT DEFAULT '', total_stock INTEGER DEFAULT 0, available_stock INTEGER DEFAULT 0, location TEXT DEFAULT '', image_url TEXT DEFAULT '', unit TEXT DEFAULT 'pcs', is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+  CREATE TABLE purchase_orders (id TEXT PRIMARY KEY, po_number TEXT NOT NULL UNIQUE, supplier_name TEXT NOT NULL, component_id TEXT, quantity INTEGER NOT NULL, total_cost REAL NOT NULL, purchased_by TEXT, purchased_by_name TEXT, status TEXT NOT NULL, purchased_at TEXT NOT NULL, created_at TEXT NOT NULL);
+  INSERT INTO profiles (id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES
+    ('p_adm', 'uid_adm', 'admin@kgkite.ac.in', 'Admin User', 'admin', 1, '2026-01-01', '2026-01-01'),
+    ('p_fac', 'uid_fac', 'faculty@kgkite.ac.in', 'Faculty User', 'faculty', 1, '2026-01-01', '2026-01-01');
+  INSERT INTO components (id, name, category, total_stock, available_stock, created_at, updated_at) VALUES
+    ('comp_uno', 'Arduino Uno R3', 'Microcontrollers', 5, 5, '2026-01-01', '2026-01-01');
+`);
+
+const wrapStmt = (sql) => ({
+  params: [],
+  bind(...args) { this.params = args; return this; },
+  async first() { const r = sqlite.prepare(sql).get(...this.params); return r ? { ...r } : null; },
+  async all() { return { results: sqlite.prepare(sql).all(...this.params).map((r) => ({ ...r })) }; },
+  async run() { const info = sqlite.prepare(sql).run(...this.params); return { meta: { changes: Number(info.changes ?? 0) } }; },
+});
+
+const env = {
+  DB: {
+    prepare: (sql) => wrapStmt(sql),
+    async batch(stmts) { const out = []; for (const s of stmts) out.push(await s.run()); return out; },
+  },
+  ENVIRONMENT: "test",
+  FIREBASE_PROJECT_ID: PROJECT_ID,
+  EDGE_SIGNING_KEY: SIGNING_KEY,
+  EDGE_REQUIRE_SIGNATURE: "true",
+  DEV_JWKS_JSON: JSON.stringify({ keys: [jwk] }),
+  ALLOWED_ORIGINS: "https://testcase-ei.vercel.app",
+};
+
+const admTok = makeJwt("uid_adm", "admin@kgkite.ac.in");
+const facTok = makeJwt("uid_fac", "faculty@kgkite.ac.in");
+
+async function postJson(path, body) {
+  return worker.fetch(
+    new Request(`https://testcase-ei.vercel.app${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${admTok}`,
+        ...signEdge("POST", path),
+      },
+      body: JSON.stringify(body),
+    }),
+    env,
+  );
+}
+
+// 1. Verify matches existing component and flags new component
+const verifyRes = await postJson("/api/imports/purchase/verify", {
+  metadata: { supplier_name: "Robocraze", invoice_number: "INV-2026-77" },
+  line_items: [
+    { item_name: "Arduino Uno R3", category: "Microcontrollers", quantity: 4, unit_price: 450 },
+    { item_name: "OLED 0.96 Display", category: "Displays", quantity: 6, unit_price: 180 },
+  ],
+});
+assert.equal(verifyRes.status, 200);
+const verifyJson = await verifyRes.json();
+assert.equal(verifyJson.line_items[0].matched_component_id, "comp_uno");
+assert.equal(verifyJson.line_items[0].is_existing, true);
+assert.equal(verifyJson.line_items[1].matched_component_id, null);
+assert.equal(verifyJson.line_items[1].is_new, true);
+
+// 2. Unacknowledged discrepancy must be rejected with 400
+const unackRes = await postJson("/api/imports/purchase/confirm", {
+  metadata: {
+    supplier_name: "Robocraze",
+    invoice_number: "INV-2026-77",
+    calculated_grand_total: 2880,
+    has_discrepancy: true,
+    acknowledge_mismatch: false,
+  },
+  line_items: verifyJson.line_items,
+});
+assert.equal(unackRes.status, 400);
+
+// 3. Acknowledged discrepancy WITH reason succeeds, updates stock, inserts new component, and logs audit
+const okRes = await postJson("/api/imports/purchase/confirm", {
+  metadata: {
+    supplier_name: "Robocraze",
+    supplier_gst: "29AABCR1234F1Z5",
+    invoice_number: "INV-2026-77",
+    invoice_date: "2026-12-20",
+    calculated_grand_total: 2980,
+    has_discrepancy: true,
+    acknowledge_mismatch: true,
+    discrepancy_reason: "Includes 100 INR shipping fee",
+  },
+  line_items: verifyJson.line_items,
+});
+assert.equal(okRes.status, 200);
+const okJson = await okRes.json();
+assert.equal(okJson.metrics.new_components, 1);
+assert.equal(okJson.metrics.updated_components, 1);
+
+const unoAfter = sqlite.prepare("SELECT total_stock, available_stock FROM components WHERE id = 'comp_uno'").get();
+assert.equal(unoAfter.total_stock, 9);
+const oledAfter = sqlite.prepare("SELECT name, total_stock FROM components WHERE name = 'OLED 0.96 Display'").get();
+assert.equal(oledAfter.total_stock, 6);
+const audit = sqlite.prepare("SELECT action, details_json FROM audit_logs WHERE action = 'purchase.import.confirm'").get();
+assert.ok(audit);
+assert.ok(audit.details_json.includes("Includes 100 INR shipping fee"));
+
+// 4. Duplicate invoice submission must fail with 409
+const dupRes = await postJson("/api/imports/purchase/confirm", {
+  metadata: {
+    supplier_name: "Robocraze",
+    invoice_number: "INV-2026-77",
+    calculated_grand_total: 2980,
+  },
+  line_items: verifyJson.line_items,
+});
+assert.equal(dupRes.status, 409);
+
+// 5. Non-admin (Faculty) commit must be rejected with 403
+const facCommitRes = await worker.fetch(
+  new Request("https://testcase-ei.vercel.app/api/imports/purchase/confirm", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${facTok}`,
+      ...signEdge("POST", "/api/imports/purchase/confirm"),
+    },
+    body: JSON.stringify({
+      metadata: { supplier_name: "Robocraze", invoice_number: "INV-FAC-1", calculated_grand_total: 100 },
+      line_items: [{ item_name: "Test", category: "General", quantity: 1, unit_price: 100 }],
+    }),
+  }),
+  env,
+);
+assert.equal(facCommitRes.status, 403);
+
+// 6. Import history endpoint returns committed audit entries
+const histRes = await worker.fetch(
+  new Request("https://testcase-ei.vercel.app/api/imports/history", {
+    method: "GET",
+    headers: { authorization: `Bearer ${admTok}`, ...signEdge("GET", "/api/imports/history") },
+  }),
+  env,
+);
+assert.equal(histRes.status, 200);
+const histJson = await histRes.json();
+assert.ok(Array.isArray(histJson.items) && histJson.items.length >= 1);
+assert.equal(histJson.items[0].import_type, "purchase_ocr");
+
+console.log("ALL PURCHASE OCR RECONCILIATION & REGISTER TESTS PASSED");

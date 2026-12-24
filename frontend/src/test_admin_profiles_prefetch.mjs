@@ -359,6 +359,25 @@ const cursorResult = await fetchAdminProfiles(admScope, {
 assert.equal(cursorCalls, 3, "Cursor pagination must fetch all 3 pages");
 assert.equal(cursorResult.length, 750, "Cursor pagination must retrieve all 750 users");
 
+// 22. invalidateAdminProfilesCache preserves existing items (marks stale) instead of clearing table
+invalidateAdminProfilesCache(admScope);
+const stalePreserved = getCachedAdminProfiles(admScope);
+assert.ok(stalePreserved, "Invalidation must preserve existing cached items so UI never flashes empty");
+assert.equal(stalePreserved.isFresh, false, "Invalidated cache entry must be marked stale");
+assert.equal(stalePreserved.items.length, 750, "All 750 cached items must remain visible while refetching");
+
+// 23. Static regression checks for AuthContext & UserManagement sync guarantees
+assert.equal(
+  (authContextSrc.match(/await preloadSessionData\(/g) || []).length >= 3,
+  true,
+  "AuthContext must await preloadSessionData in onAuthStateChanged, loginWithEmail, and loginWithGoogle",
+);
+assert.equal(
+  userMgmtSrc.includes("if (isD1Configured)"),
+  true,
+  "UserManagement mockEngine.subscribe must not fall back to single-user mockEngine.getProfiles() in D1 mode",
+);
+
 console.log(
   `ALL STAGE 202 PREFETCH & PERFORMANCE TESTS PASSED (prefetch_start=${(tPrefetchStart - tLoginDone).toFixed(2)}ms, api_ms=${(tPrefetchDone - tPrefetchStart).toFixed(2)}ms, ui_open_plus_roles_ms=${(tRolesReady - tOpenStart).toFixed(2)}ms, bulk_750_ms=${(tBulkEnd - tBulkStart).toFixed(2)}ms, calls=${apiCalls})`,
 );

@@ -36,8 +36,9 @@ import {
   Percent,
   CheckCheck
 } from 'lucide-react';
-import { apiRequest, getAuthHeaders, buildApiUrl } from '../../utils/api';
+import { apiRequest } from '../../utils/api';
 import { mergeComponentCategories } from '../../utils/apiResponse';
+import { mockEngine } from '../../services/mockEngine';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -306,9 +307,12 @@ export const PurchaseBillImport: React.FC = () => {
   const [warnings, setWarnings] = useState<string[]>([]);
 
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
+  const [extractionStatus, setExtractionStatus] = useState<'not_completed' | 'failed' | 'completed_no_items' | 'completed'>('not_completed');
+  const [ocrError, setOcrError] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
   const [isConfirming, setIsConfirming] = useState<boolean>(false);
   const [acknowledgeMismatch, setAcknowledgeMismatch] = useState<boolean>(false);
+  const [discrepancyReason, setDiscrepancyReason] = useState<string>('');
   const [allowDuplicateCommit, setAllowDuplicateCommit] = useState<boolean>(false);
 
   // Confirmation Checklist
@@ -358,8 +362,8 @@ export const PurchaseBillImport: React.FC = () => {
 
   const handleSelectFile = async (selectedFile: File) => {
     const ext = selectedFile.name.split('.').pop()?.toLowerCase();
-    if (!ext || !['pdf', 'png', 'jpg', 'jpeg'].includes(ext)) {
-      toast.error('Unsupported file format. Please upload a PDF, PNG, JPG, or JPEG file.');
+    if (!ext || !['pdf', 'png', 'jpg', 'jpeg', 'webp', 'tif', 'tiff'].includes(ext)) {
+      toast.error('Unsupported file format. Please upload a PDF, PNG, JPG, JPEG, WEBP, or TIFF file.');
       return;
     }
     if (selectedFile.size > 5 * 1024 * 1024) {
@@ -389,6 +393,8 @@ export const PurchaseBillImport: React.FC = () => {
 
   const processOCR = async (selectedFile: File) => {
     setIsProcessing(true);
+    setExtractionStatus('not_completed');
+    setOcrError(null);
     setExtractionProgress(20);
     setExtractionStage('Preprocessing document and sharpening image...');
 
@@ -524,6 +530,23 @@ export const PurchaseBillImport: React.FC = () => {
       setLineItems(parsedItems);
       setExcludedItems(result.excluded_items || []);
       setWarnings(result.warnings || []);
+      setExtractionStatus(
+        result.extraction_status || (parsedItems.length > 0 ? 'completed' : 'completed_no_items')
+      );
+
+      if (parsedItems.length > 0) {
+        try {
+          const verifyRes = await apiRequest(`/api/imports/purchase/verify`, {
+            method: 'POST',
+            body: JSON.stringify({ metadata: meta, line_items: parsedItems }),
+          });
+          if (Array.isArray(verifyRes?.line_items)) {
+            setLineItems(verifyRes.line_items);
+          }
+        } catch {
+          // Non-fatal: admin can still review and click Verify
+        }
+      }
 
       // Delay transition slightly for smooth visual progression
       setTimeout(() => {
@@ -531,9 +554,15 @@ export const PurchaseBillImport: React.FC = () => {
       }, 300);
 
     } catch (err: any) {
-      toast.error(`OCR Extraction Error: ${err.message}`);
-      setStep(1);
-      setFile(null);
+      clearTimeout(stageTimer1);
+      clearTimeout(stageTimer2);
+      clearTimeout(stageTimer3);
+      const errMsg = err?.message || 'OCR extraction failed';
+      setOcrError(errMsg);
+      setExtractionStatus('failed');
+      setLineItems([]);
+      toast.error(`OCR Extraction Failed: ${errMsg}. You can still enter line items manually.`);
+      setStep(3);
     } finally {
       setIsProcessing(false);
     }
@@ -692,6 +721,10 @@ export const PurchaseBillImport: React.FC = () => {
       toast.error(`Category selection required for component '${missingCatItem.item_name || 'Item'}'. Please select a category before confirming.`);
       return;
     }
+    if (hasTotalMismatch && (!acknowledgeMismatch || !discrepancyReason.trim())) {
+      toast.error("Please acknowledge the financial discrepancy and enter a reason before confirming.");
+      return;
+    }
 
     setIsConfirming(true);
     try {
@@ -713,6 +746,9 @@ export const PurchaseBillImport: React.FC = () => {
             printed_gst_tax: printedTotalGst,
             calculated_grand_total: calculatedGrandTotal,
             printed_grand_total: printedGrandTotal,
+            has_discrepancy: hasTotalMismatch,
+            acknowledge_mismatch: acknowledgeMismatch,
+            discrepancy_reason: discrepancyReason.trim(),
             allow_duplicate: allowDuplicateCommit,
             duplicates_merged: lineItems.filter(r => r.warnings.some(w => w.includes("Merged"))).length
           },
@@ -722,6 +758,7 @@ export const PurchaseBillImport: React.FC = () => {
 
       setImportSummary(response.metrics);
       setStep(5);
+      void mockEngine.syncWithD1(true);
       toast.success("Purchase bill committed successfully! Inventory stocks and register updated.");
     } catch (error: any) {
       toast.error(`Commit Failed: ${error.message}`);
@@ -1101,7 +1138,7 @@ export const PurchaseBillImport: React.FC = () => {
               type="file"
               ref={fileInputRef}
               onChange={handleFileInputChange}
-              accept=".pdf, .png, .jpg, .jpeg"
+              accept=".pdf, .png, .jpg, .jpeg, .webp, .tif, .tiff"
               className="hidden"
             />
             {/* Mobile Camera input with capture="environment" */}
@@ -1590,6 +1627,24 @@ export const PurchaseBillImport: React.FC = () => {
 
             {/* Card 3: Line Items Table (Practical for 40+ Items) */}
             <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
+              {extractionStatus === 'failed' && (
+                <div className="p-3.5 bg-red-50 border-b border-red-200 flex items-start justify-between gap-3 text-xs text-red-800">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />
+                    <div>
+                      <span className="font-bold">OCR Extraction Failed:</span> {ocrError || 'Unable to read invoice automatically.'} Use <span className="font-semibold">Add Item</span> below to enter line items manually from the preview.
+                    </div>
+                  </div>
+                </div>
+              )}
+              {extractionStatus === 'completed_no_items' && lineItems.length === 0 && (
+                <div className="p-3.5 bg-amber-50 border-b border-amber-200 flex items-start gap-2 text-xs text-amber-900">
+                  <AlertCircle className="w-4 h-4 text-amber-600 mt-0.5 shrink-0" />
+                  <div>
+                    <span className="font-bold">Extraction Completed — No Line Items Detected:</span> The document was scanned ({Math.round(metadata.confidence?.overall || 0)}% confidence), but no tabular items matched automatically. Click <span className="font-semibold">Add Item</span> to add items manually.
+                  </div>
+                </div>
+              )}
               {/* Table Toolbar */}
               <div className="p-4 bg-gray-50/80 border-b border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -2201,6 +2256,20 @@ export const PurchaseBillImport: React.FC = () => {
                     />
                     <span>I acknowledge the difference of ₹{reconciliationDifference.toFixed(2)} between the printed invoice total and calculated line items.</span>
                   </label>
+                  {acknowledgeMismatch && (
+                    <div className="mt-2.5">
+                      <label className="block text-[11px] font-bold text-amber-950 mb-1">
+                        Override Reason (Required for Audit Log)
+                      </label>
+                      <input
+                        type="text"
+                        value={discrepancyReason}
+                        onChange={(e) => setDiscrepancyReason(e.target.value)}
+                        placeholder="e.g., Freight/packaging included in printed total, supplier rounding adjustment..."
+                        className="w-full px-3 py-1.5 text-xs rounded-xl border border-amber-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -2365,7 +2434,7 @@ export const PurchaseBillImport: React.FC = () => {
                 disabled={
                   isConfirming ||
                   !(checklist.details && checklist.components && checklist.stock && checklist.total) ||
-                  (totalMismatch && !acknowledgeMismatch) ||
+                  (totalMismatch && (!acknowledgeMismatch || !discrepancyReason.trim())) ||
                   (metadata.is_duplicate && !allowDuplicateCommit) ||
                   lineItems.some(r => r.selected && (!r.category || !r.category.trim() || r.category === 'Select Category'))
                 }

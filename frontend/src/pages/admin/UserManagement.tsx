@@ -205,12 +205,17 @@ export const UserManagement: React.FC = () => {
 
     // 2. Subscribe to mockEngine updates (which triggers on live D1 Realtime Channel events)
     const unsubscribe = mockEngine.subscribe(() => {
-      const cached = getCachedAdminProfiles(adminScope);
-      if (cached) {
-        setProfiles(cached.items);
-      } else {
-        setProfiles(mockEngine.getProfiles());
+      if (isD1Configured) {
+        const cached = getCachedAdminProfiles(adminScope);
+        if (cached) {
+          setProfiles(cached.items);
+          if (!cached.isFresh) {
+            void loadProfiles(false);
+          }
+        }
+        return;
       }
+      setProfiles(mockEngine.getProfiles());
     });
 
     return () => {

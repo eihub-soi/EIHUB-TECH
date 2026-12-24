@@ -207,33 +207,47 @@ function parseCsvRecords(rawText: string): string[][] {
   return rows;
 }
 
+function normalizeCsvHeader(rawHeader: string): string {
+  return String(rawHeader || "")
+    .replace(/^\uFEFF/, "")
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ");
+}
+
 const CSV_HEADER_MAP: Record<string, string> = {
-  component_id: "component_id",
+  "component id": "component_id",
   id: "component_id",
   "item code": "component_id",
   code: "component_id",
+  sku: "component_id",
   "component name": "name",
-  component_name: "name",
   name: "name",
   "item name": "name",
+  "product name": "name",
+  component: "name",
   title: "name",
   category: "category",
+  "component category": "category",
   type: "category",
   group: "category",
   quantity: "total_stock",
   qty: "total_stock",
   stock: "total_stock",
-  total_stock: "total_stock",
+  "total stock": "total_stock",
+  "available quantity": "total_stock",
   count: "total_stock",
-  "available quantity": "available_stock",
   available: "available_stock",
   "available stock": "available_stock",
-  available_stock: "available_stock",
   unit: "unit",
+  "measurement unit": "unit",
   "unit type": "unit",
   uom: "unit",
   cabinet: "location",
   location: "location",
+  "storage location": "location",
+  lab: "location",
   shelf: "location",
   rack: "location",
   manufacturer: "manufacturer",
@@ -243,13 +257,19 @@ const CSV_HEADER_MAP: Record<string, string> = {
   "unit price": "unit_cost",
   price: "unit_cost",
   cost: "unit_cost",
-  unit_cost: "unit_cost",
-  "reorder level": "reorder_level",
-  "minimum stock": "reorder_level",
-  reorder_level: "reorder_level",
+  "unit cost": "unit_cost",
+  "reorder level": "minimum_stock",
+  "minimum stock": "minimum_stock",
+  "min stock": "minimum_stock",
   description: "description",
+  details: "description",
+  specifications: "description",
+  specification: "description",
   desc: "description",
   notes: "description",
+  "image url": "image_url",
+  image: "image_url",
+  photo: "image_url",
 };
 
 /**
@@ -2776,14 +2796,19 @@ export async function handleWorkflowRoute(
     });
   }
 
-  if ((path === "/api/admin/components/import/preview" || path === "/api/imports/components/analyze" || path === "/api/imports/components/verify") && method === "POST") {
+  if ((path === "/api/admin/components/import/preview" || path === "/api/imports/components/analyze") && method === "POST") {
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
-    const existing = await appDb.all<{ id: string; name: string }>("SELECT id, name FROM components", []);
-    const existingNames = new Map(existing.map((c) => [c.name.trim().toLowerCase(), c.id]));
-    const existingIds = new Map(existing.map((c) => [c.id.trim(), c.id]));
+    const existing = await appDb.all<{ id: string; name: string; total_stock: number; available_stock: number }>(
+      "SELECT id, name, total_stock, available_stock FROM components",
+      [],
+    );
+    const existingByName = new Map(existing.map((c) => [c.name.trim().toLowerCase(), c]));
+    const existingById = new Map(existing.map((c) => [c.id.trim(), c]));
 
     const ct = (request.headers.get("content-type") || "").toLowerCase();
     let rawObjects: Array<Record<string, unknown>> = [];
+    let fileHeaders: string[] = [];
+    let mappedHeaders: string[] = [];
 
     if (ct.includes("multipart/form-data")) {
       const form = await request.formData();
@@ -2797,61 +2822,421 @@ export async function handleWorkflowRoute(
       const parsedRows = parseCsvRecords(text);
       if (parsedRows.length < 2) throw new HttpError(400, "CSV must contain a header row and at least one data row.");
       if (parsedRows.length - 1 > 5000) throw new HttpError(400, "The file contains too many rows. Maximum limit is 5000 rows.");
-      const rawHeaders = parsedRows[0].map((h) => CSV_HEADER_MAP[h.toLowerCase()] || "");
-      if (!rawHeaders.includes("name")) throw new HttpError(400, "CSV missing required 'name' column.");
+      fileHeaders = parsedRows[0].map((h) => String(h || "").replace(/^\uFEFF/, "").trim());
+      mappedHeaders = fileHeaders.map((h) => CSV_HEADER_MAP[normalizeCsvHeader(h)] || "");
+      if (!mappedHeaders.includes("name")) throw new HttpError(400, "CSV missing required 'name' column.");
       for (let i = 1; i < parsedRows.length; i++) {
         const vals = parsedRows[i];
         const obj: Record<string, unknown> = {};
-        rawHeaders.forEach((key, idx) => {
+        mappedHeaders.forEach((key, idx) => {
           if (key) obj[key] = vals[idx] ?? "";
         });
         rawObjects.push(obj);
       }
     } else {
-      const body = (await request.json().catch(() => ({}))) as { items?: Array<Record<string, unknown>> };
-      if (!Array.isArray(body.items) || body.items.length === 0) {
-        throw new HttpError(400, "items array or CSV file is required for import preview.");
+      const body = (await request.json().catch(() => ({}))) as {
+        items?: Array<Record<string, unknown>>;
+        headers?: string[];
+        rows?: unknown[][];
+        mapping?: Record<string, string>;
+      };
+      if (Array.isArray(body.headers) && Array.isArray(body.rows)) {
+        if (body.rows.length === 0) {
+          throw new HttpError(400, "Uploaded file contains no data rows.");
+        }
+        if (body.rows.length > 5000) {
+          throw new HttpError(400, "The file contains too many rows. Maximum limit is 5000 rows.");
+        }
+        fileHeaders = body.headers.map((h) => String(h || "").replace(/^\uFEFF/, "").trim());
+        mappedHeaders = fileHeaders.map((h, idx) => {
+          const explicit = body.mapping && typeof body.mapping[String(idx)] === "string"
+            ? body.mapping[String(idx)].trim()
+            : "";
+          if (explicit) return explicit === "sku" ? "component_id" : explicit;
+          return CSV_HEADER_MAP[normalizeCsvHeader(h)] || "";
+        });
+        if (!mappedHeaders.includes("name")) {
+          throw new HttpError(400, "CSV missing required 'name' column.");
+        }
+        for (const vals of body.rows) {
+          const obj: Record<string, unknown> = {};
+          mappedHeaders.forEach((key, idx) => {
+            if (key && Array.isArray(vals)) obj[key] = vals[idx] ?? "";
+          });
+          rawObjects.push(obj);
+        }
+      } else if (Array.isArray(body.items) && body.items.length > 0) {
+        rawObjects = body.items;
+      } else {
+        throw new HttpError(400, "items array, mapped rows, or CSV file is required for import preview.");
       }
-      rawObjects = body.items;
     }
 
-    const stats = { total_rows: 0, valid_rows: 0, invalid_rows: 0, duplicate_rows: 0, update_rows: 0 };
-    const rows: Array<Record<string, unknown>> = [];
+    if (path === "/api/admin/components/import/preview") {
+      const stats = { total_rows: 0, valid_rows: 0, invalid_rows: 0, duplicate_rows: 0, update_rows: 0 };
+      const rows: Array<Record<string, unknown>> = [];
+      for (let i = 0; i < rawObjects.length; i++) {
+        stats.total_rows++;
+        const r = rawObjects[i];
+        const name = sanitizeText(r.name, 120);
+        const category = sanitizeText(r.category || "General", 80);
+        const compId = sanitizeText(r.component_id || "", 64);
+        const totalStock = Number(r.total_stock === "" || r.total_stock === undefined ? 0 : r.total_stock);
+        const errors: string[] = [];
+        if (!name) errors.push("Name is required");
+        if (!Number.isFinite(totalStock) || totalStock < 0) errors.push("Stock must be >= 0");
+        let status = "valid";
+        let existingId: string | null = null;
+        if (compId && existingById.has(compId)) {
+          status = "duplicate";
+          existingId = existingById.get(compId)?.id ?? null;
+          errors.push(`Component ID '${compId}' already exists`);
+        } else if (name && existingByName.has(name.toLowerCase())) {
+          status = "duplicate";
+          existingId = existingByName.get(name.toLowerCase())?.id ?? null;
+          errors.push(`Name '${name}' already exists`);
+        }
+        if (errors.length > 0 && status !== "duplicate") status = "invalid";
+        if (status === "invalid") stats.invalid_rows++;
+        else if (status === "duplicate") stats.duplicate_rows++;
+        else stats.valid_rows++;
+        if (rows.length < 100) {
+          rows.push({
+            original_index: i + 1,
+            data: { component_id: compId, name, category, total_stock: Math.max(0, totalStock) },
+            status,
+            errors,
+            existing_id: existingId,
+          });
+        }
+      }
+      return json({ valid: stats.invalid_rows === 0, stats, rows }, 200);
+    }
+
+    // Smart Import (/api/imports/components/analyze)
+    const fieldDisplayNames: Array<{ key: string; label: string }> = [
+      { key: "name", label: "Component Name" },
+      { key: "category", label: "Category" },
+      { key: "total_stock", label: "Total Stock" },
+      { key: "description", label: "Description" },
+      { key: "location", label: "Storage Location" },
+      { key: "unit", label: "Unit" },
+      { key: "minimum_stock", label: "Minimum Stock" },
+      { key: "component_id", label: "SKU Code" },
+    ];
+    const mapping = fieldDisplayNames.map(({ key, label }) => {
+      const idx = mappedHeaders.indexOf(key);
+      return {
+        systemField: label,
+        excelColumn: idx >= 0 ? fileHeaders[idx] : "",
+        isFound: idx >= 0,
+      };
+    });
+    const missing_required = mappedHeaders.includes("name") ? [] : ["Component Name"];
+
+    const analyzedRows: Array<Record<string, unknown>> = [];
+    const seenValidByName = new Map<string, number>();
+    let validComponents = 0;
+    let invalidRows = 0;
+    let duplicatesMerged = 0;
+
     for (let i = 0; i < rawObjects.length; i++) {
-      stats.total_rows++;
       const r = rawObjects[i];
       const name = sanitizeText(r.name, 120);
-      const category = sanitizeText(r.category || "General", 80);
+      const category = sanitizeText(r.category || "General", 80) || "General";
       const compId = sanitizeText(r.component_id || "", 64);
-      const totalStock = Number(r.total_stock ?? 0);
+      const description = sanitizeText(r.description || "", 500);
+      const location = sanitizeText(r.location || "", 80);
+      const unit = sanitizeText(r.unit || "pcs", 30) || "pcs";
+      const rawStock = r.total_stock === undefined || r.total_stock === null || String(r.total_stock).trim() === "" ? 0 : Number(r.total_stock);
+      const rawMinStock = r.minimum_stock === undefined || r.minimum_stock === null || String(r.minimum_stock).trim() === "" ? 0 : Number(r.minimum_stock);
+      const rawCost = r.unit_cost === undefined || r.unit_cost === null || String(r.unit_cost).trim() === "" ? 0 : Number(r.unit_cost);
+      const imageUrl = sanitizeText(r.image_url || "", 500);
+
       const errors: string[] = [];
-      if (!name) errors.push("Name is required");
-      if (!Number.isFinite(totalStock) || totalStock < 0) errors.push("Stock must be >= 0");
-      let status = "valid";
-      let existingId: string | null = null;
-      if (compId && existingIds.has(compId)) {
-        status = "duplicate";
-        existingId = existingIds.get(compId) ?? null;
-        errors.push(`Component ID '${compId}' already exists`);
-      } else if (name && existingNames.has(name.toLowerCase())) {
-        status = "duplicate";
-        existingId = existingNames.get(name.toLowerCase()) ?? null;
-        errors.push(`Name '${name}' already exists`);
+      const warnings: string[] = [];
+      if (!name) errors.push("Component name is required");
+      if (!Number.isFinite(rawStock) || rawStock < 0) errors.push("Quantity must be a non-negative number");
+      if (!Number.isFinite(rawMinStock) || rawMinStock < 0) errors.push("Minimum stock must be a non-negative number");
+      if (!Number.isFinite(rawCost) || rawCost < 0) errors.push("Unit cost must be a non-negative number");
+
+      if (errors.length > 0) {
+        invalidRows++;
+        analyzedRows.push({
+          __row_index: i,
+          status: "error",
+          errors,
+          warnings,
+          selected: false,
+          is_new: true,
+          is_existing: false,
+          existing_id: null,
+          data: {
+            sku: compId,
+            name,
+            category,
+            description,
+            features: "",
+            total_stock: Number.isFinite(rawStock) ? Math.max(0, Math.floor(rawStock)) : 0,
+            unit_cost: Number.isFinite(rawCost) ? Math.max(0, rawCost) : 0,
+            location,
+            image_url: imageUrl,
+            unit,
+            minimum_stock: Number.isFinite(rawMinStock) ? Math.max(0, Math.floor(rawMinStock)) : 0,
+          },
+        });
+        continue;
       }
-      if (errors.length > 0 && status !== "duplicate") status = "invalid";
-      if (status === "invalid") stats.invalid_rows++;
-      else if (status === "duplicate") stats.duplicate_rows++;
-      else stats.valid_rows++;
-      if (rows.length < 100) {
-        rows.push({ original_index: i + 1, data: { component_id: compId, name, category, total_stock: Math.max(0, totalStock) }, status, errors, existing_id: existingId });
+
+      const normName = name.toLowerCase();
+      const stockInt = Math.floor(rawStock);
+      if (seenValidByName.has(normName)) {
+        const targetIdx = seenValidByName.get(normName)!;
+        const targetRow = analyzedRows[targetIdx];
+        const targetData = targetRow.data as Record<string, unknown>;
+        targetData.total_stock = Number(targetData.total_stock || 0) + stockInt;
+        if (!targetData.description && description) targetData.description = description;
+        if (!targetData.location && location) targetData.location = location;
+        (targetRow.warnings as string[]).push(`Combined duplicate row #${i + 1} (+${stockInt})`);
+        if (targetRow.status === "valid") targetRow.status = "warning";
+        duplicatesMerged++;
+        continue;
       }
+
+      const existingComp = (compId && existingById.get(compId)) || existingByName.get(normName) || null;
+      const isExisting = Boolean(existingComp);
+      const oldStock = existingComp ? Number(existingComp.total_stock ?? 0) : 0;
+      const oldAvail = existingComp ? Number(existingComp.available_stock ?? 0) : 0;
+
+      validComponents++;
+      seenValidByName.set(normName, analyzedRows.length);
+      analyzedRows.push({
+        __row_index: i,
+        status: "valid",
+        errors: [],
+        warnings: [],
+        selected: true,
+        is_new: !isExisting,
+        is_existing: isExisting,
+        existing_id: existingComp?.id ?? null,
+        old_stock: oldStock,
+        old_available: oldAvail,
+        new_stock_add: oldStock + stockInt,
+        data: {
+          sku: compId || existingComp?.id || "",
+          name,
+          category,
+          description,
+          features: "",
+          total_stock: stockInt,
+          unit_cost: Math.max(0, rawCost),
+          location,
+          image_url: imageUrl,
+          unit,
+          minimum_stock: Math.max(0, Math.floor(rawMinStock)),
+        },
+      });
     }
-    return json({ valid: stats.invalid_rows === 0, stats, rows }, 200);
+
+    return json(
+      {
+        success: true,
+        stats: {
+          total_rows: rawObjects.length,
+          valid_components: validComponents,
+          invalid_rows: invalidRows,
+          duplicates_merged: duplicatesMerged,
+          new_components: analyzedRows.filter((r) => r.status !== "error" && r.is_new).length,
+          updated_components: analyzedRows.filter((r) => r.status !== "error" && r.is_existing).length,
+        },
+        mapping,
+        missing_required,
+        rows: analyzedRows,
+      },
+      200,
+    );
+  }
+
+  if (path === "/api/imports/components/verify" && method === "POST") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const body = (await request.json().catch(() => ({}))) as { rows?: Array<Record<string, unknown>> };
+    const inputRows = Array.isArray(body.rows) ? body.rows : [];
+    if (inputRows.length === 0) {
+      throw new HttpError(400, "rows array is required for verification.");
+    }
+    const existing = await appDb.all<{ id: string; name: string; total_stock: number; available_stock: number }>(
+      "SELECT id, name, total_stock, available_stock FROM components",
+      [],
+    );
+    const existingByName = new Map(existing.map((c) => [c.name.trim().toLowerCase(), c]));
+    const existingById = new Map(existing.map((c) => [c.id.trim(), c]));
+
+    let newComponents = 0;
+    let existingComponents = 0;
+    let stockUnitsAdded = 0;
+    const verifiedRows = inputRows.map((r, idx) => {
+      const data = (r.data && typeof r.data === "object" ? r.data : r) as Record<string, unknown>;
+      const name = sanitizeText(data.name, 120);
+      const sku = sanitizeText(data.sku || data.component_id || "", 64);
+      const qty = Math.max(0, Math.floor(Number(data.total_stock ?? 0) || 0));
+      const matched = (sku && existingById.get(sku)) || (name && existingByName.get(name.toLowerCase())) || null;
+      const isNew = !matched;
+      const oldStock = matched ? Number(matched.total_stock ?? 0) : 0;
+      const oldAvail = matched ? Number(matched.available_stock ?? 0) : 0;
+      const selected = Boolean(r.selected) && r.status !== "error" && Boolean(name);
+      if (selected) {
+        if (isNew) newComponents++;
+        else existingComponents++;
+        stockUnitsAdded += qty;
+      }
+      return {
+        ...r,
+        __row_index: typeof r.__row_index === "number" ? r.__row_index : idx,
+        selected,
+        is_new: isNew,
+        is_existing: !isNew,
+        existing_id: matched?.id ?? null,
+        action: isNew ? "ADD" : "UPDATE",
+        old_stock: oldStock,
+        old_available: oldAvail,
+        new_stock_add: oldStock + qty,
+      };
+    });
+
+    return json(
+      {
+        rows: verifiedRows,
+        stats: {
+          total_rows: verifiedRows.length,
+          selected_rows: verifiedRows.filter((r) => r.selected).length,
+          new_components: newComponents,
+          existing_components: existingComponents,
+          stock_units_added: stockUnitsAdded,
+        },
+      },
+      200,
+    );
   }
 
   if ((path === "/api/admin/components/import/confirm" || path === "/api/imports/components/commit") && method === "POST") {
-    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
-    const body = (await request.json().catch(() => ({}))) as { filename?: string; items?: Array<{ name?: string; category?: string; total_stock?: number; location?: string }> };
+    if (!isAdmin) throw new HttpError(403, "Admin privileges required to commit imports.");
+    const body = (await request.json().catch(() => ({}))) as {
+      filename?: string;
+      import_hash?: string;
+      items?: Array<{ name?: string; category?: string; total_stock?: number; location?: string }>;
+      rows?: Array<Record<string, unknown>>;
+    };
+
+    if (Array.isArray(body.rows)) {
+      const importHash = sanitizeText(body.import_hash || "", 128);
+      if (importHash) {
+        const prevImport = await appDb.first<{ id: string }>(
+          "SELECT id FROM audit_logs WHERE action = 'component.import.commit' AND entity_id = ? LIMIT 1",
+          [importHash],
+        );
+        if (prevImport) {
+          throw new HttpError(409, "This exact file has already been imported. Upload a modified file to avoid duplicate stock additions.");
+        }
+      }
+
+      const selectedRows = body.rows.filter((r) => r && r.selected !== false && r.status !== "error");
+      if (selectedRows.length === 0) {
+        throw new HttpError(400, "No valid selected rows provided for import.");
+      }
+      if (selectedRows.length > 500) {
+        throw new HttpError(400, "Maximum 500 components allowed per import batch.");
+      }
+
+      const now = new Date().toISOString();
+      const existing = await appDb.all<{ id: string; name: string }>("SELECT id, name FROM components", []);
+      const existingByName = new Map(existing.map((c) => [c.name.trim().toLowerCase(), c.id]));
+      const existingById = new Map(existing.map((c) => [c.id.trim(), c.id]));
+      const stmts: Array<{ sql: string; params: unknown[] }> = [];
+      let imported = 0;
+      let updated = 0;
+      let stockUnitsAdded = 0;
+      let skipped = 0;
+
+      for (const r of selectedRows) {
+        const d = (r.data && typeof r.data === "object" ? r.data : r) as Record<string, unknown>;
+        const name = sanitizeText(d.name, 120);
+        const cat = sanitizeText(d.category || "General", 80) || "General";
+        const desc = sanitizeText(d.description || "", 500);
+        const loc = sanitizeText(d.location || "", 80);
+        const unit = sanitizeText(d.unit || "pcs", 30) || "pcs";
+        const imgUrl = sanitizeText(d.image_url || "", 500);
+        const sku = sanitizeText(d.sku || d.component_id || "", 64);
+        const stock = Number(d.total_stock ?? 0);
+        if (!name || !Number.isFinite(stock) || stock < 0) {
+          skipped++;
+          continue;
+        }
+        const stockInt = Math.floor(stock);
+        const matchedId =
+          (r.existing_id && existingById.get(String(r.existing_id))) ||
+          (sku && existingById.get(sku)) ||
+          existingByName.get(name.toLowerCase()) ||
+          null;
+
+        if (matchedId) {
+          stmts.push({
+            sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ?",
+            params: [stockInt, stockInt, now, matchedId],
+          });
+          updated++;
+          stockUnitsAdded += stockInt;
+        } else {
+          const compId = sku && !existingById.has(sku) ? sku : `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+          existingByName.set(name.toLowerCase(), compId);
+          existingById.set(compId, compId);
+          stmts.push({
+            sql: "INSERT INTO components (id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            params: [compId, name, cat, desc, stockInt, stockInt, loc, imgUrl, unit, now, now],
+          });
+          imported++;
+          stockUnitsAdded += stockInt;
+        }
+      }
+
+      stmts.push({
+        sql: "INSERT INTO audit_logs (id, actor_id, action, entity_type, entity_id, details_json, created_at) VALUES (?, ?, 'component.import.commit', 'import', ?, ?, ?)",
+        params: [
+          `log_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
+          user.id,
+          importHash || `batch_${Date.now()}`,
+          JSON.stringify({
+            filename: sanitizeText(body.filename || "import.csv", 120),
+            import_type: "components",
+            imported,
+            updated,
+            skipped,
+            stockUnitsAdded,
+          }),
+          now,
+        ],
+      });
+
+      if (stmts.length > 0) {
+        await appDb.batch(stmts);
+      }
+
+      return json(
+        {
+          status: "success",
+          imported,
+          updated,
+          skipped,
+          metrics: {
+            imported,
+            updated,
+            stock_units_added: stockUnitsAdded,
+            skipped,
+          },
+        },
+        200,
+      );
+    }
+
     const items = Array.isArray(body.items) ? body.items : [];
     if (items.length === 0) throw new HttpError(400, "No items provided for import.");
     if (items.length > 100) {
@@ -2895,21 +3280,95 @@ export async function handleWorkflowRoute(
     throw new HttpError(501, "Server-side Tesseract/Poppler OCR is not supported in Cloudflare Workers; use browser-side tesseract.js OCR.");
   }
 
-  if ((path === "/api/purchases/import/confirm" || path === "/api/imports/purchase/verify" || path === "/api/imports/purchase/confirm") && method === "POST") {
+  if (path === "/api/imports/history" && method === "GET") {
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const rows = await appDb.all<{
+      id: string;
+      actor_id: string | null;
+      action: string;
+      entity_type: string | null;
+      entity_id: string | null;
+      details_json: string | null;
+      created_at: string;
+    }>(
+      "SELECT id, actor_id, action, entity_type, entity_id, details_json, created_at FROM audit_logs WHERE action IN ('component.import.commit', 'purchase.import.confirm') ORDER BY created_at DESC LIMIT 50",
+      [],
+    );
+    const items = rows.map((r) => {
+      let details: Record<string, unknown> = {};
+      try {
+        details = r.details_json ? (JSON.parse(r.details_json) as Record<string, unknown>) : {};
+      } catch {}
+      return {
+        id: r.id,
+        actor_id: r.actor_id,
+        action: r.action,
+        import_type: r.action === "purchase.import.confirm" ? "purchase_ocr" : "components",
+        entity_id: r.entity_id,
+        created_at: r.created_at,
+        ...details,
+      };
+    });
+    return json({ items }, 200);
+  }
+
+  if ((path === "/api/purchases/import/confirm" || path === "/api/imports/purchase/verify" || path === "/api/imports/purchase/confirm") && method === "POST") {
+    if (path.endsWith("/verify")) {
+      if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    } else if (!isAdmin) {
+      throw new HttpError(403, "Admin privileges required to commit imports.");
+    }
     const body = (await request.json().catch(() => ({}))) as {
       supplier_name?: string;
       po_number?: string;
-      metadata?: { supplier_name?: string; po_number?: string; invoice_number?: string };
+      metadata?: {
+        supplier_name?: string;
+        supplier_gst?: string;
+        po_number?: string;
+        invoice_number?: string;
+        invoice_date?: string;
+        due_date?: string;
+        taxable_amount?: number;
+        cgst?: number;
+        sgst?: number;
+        igst?: number;
+        gst_tax?: number;
+        calculated_grand_total?: number;
+        printed_grand_total?: number;
+        has_discrepancy?: boolean;
+        acknowledge_mismatch?: boolean;
+        discrepancy_reason?: string;
+        allow_duplicate?: boolean;
+      };
       items?: Array<{ component_id?: string; name?: string; quantity?: number; unit_cost?: number }>;
-      line_items?: Array<{ component_id?: string; matched_component_id?: string; item_name?: string; name?: string; quantity?: number; unit_price?: number; unit_cost?: number }>;
+      line_items?: Array<{
+        component_id?: string;
+        matched_component_id?: string;
+        item_name?: string;
+        name?: string;
+        category?: string;
+        description?: string;
+        hsn_code?: string;
+        unit?: string;
+        quantity?: number;
+        unit_price?: number;
+        unit_cost?: number;
+        discount?: number;
+        tax_rate?: number;
+      }>;
     };
+    const isLineItemsMode = Array.isArray(body.line_items) && !Array.isArray(body.items);
     const rawItems = Array.isArray(body.items) ? body.items : Array.isArray(body.line_items) ? body.line_items : [];
     const items = rawItems.map((it) => ({
       component_id: it.component_id ?? (it as { matched_component_id?: string }).matched_component_id,
       name: it.name ?? (it as { item_name?: string }).item_name,
+      category: (it as { category?: string }).category || "General",
+      description: (it as { description?: string }).description || "",
+      unit: (it as { unit?: string }).unit || "pcs",
+      hsn_code: (it as { hsn_code?: string }).hsn_code || "",
       quantity: it.quantity,
       unit_cost: it.unit_cost ?? (it as { unit_price?: number }).unit_price ?? 0,
+      discount: Number((it as { discount?: number }).discount ?? 0),
     }));
     if (items.length === 0) throw new HttpError(400, "At least one purchase item is required.");
     if (!path.endsWith("/verify") && items.length > 100) {
@@ -2922,22 +3381,42 @@ export async function handleWorkflowRoute(
     for (const it of items) {
       const qty = Number(it.quantity ?? 0);
       const cost = Number(it.unit_cost ?? 0);
+      const disc = Number(it.discount ?? 0);
       if (!Number.isFinite(qty) || qty <= 0) throw new HttpError(400, "Each item quantity must be > 0.");
       if (!Number.isFinite(cost) || cost < 0) throw new HttpError(400, "Each item unit_cost must be >= 0.");
-      totalCost += qty * cost;
+      totalCost += qty * cost * (1 - Math.max(0, Math.min(100, disc)) / 100);
     }
 
     if (path.endsWith("/verify")) {
-      const existing = await appDb.all<{ id: string; name: string }>("SELECT id, name FROM components", []);
-      const byName = new Map(existing.map((c) => [c.name.trim().toLowerCase(), c.id]));
+      const existing = await appDb.all<{ id: string; name: string; total_stock: number; available_stock: number }>(
+        "SELECT id, name, total_stock, available_stock FROM components",
+        [],
+      );
+      const byName = new Map(existing.map((c) => [c.name.trim().toLowerCase(), c]));
       const verifiedLineItems = Array.isArray(body.line_items)
         ? body.line_items.map((li) => {
             const nm = String(li.item_name ?? li.name ?? "").trim().toLowerCase();
-            const matchedId = li.matched_component_id || li.component_id || (nm ? byName.get(nm) : undefined) || null;
-            return { ...li, matched_component_id: matchedId };
+            const matched = (nm ? byName.get(nm) : undefined) || null;
+            const matchedId = li.matched_component_id || li.component_id || matched?.id || null;
+            const qty = Math.max(0, Number(li.quantity ?? 0));
+            return {
+              ...li,
+              matched_component_id: matchedId,
+              is_existing: Boolean(matchedId),
+              is_new: !matchedId,
+              old_stock: matched ? Number(matched.total_stock ?? 0) : 0,
+              new_stock: (matched ? Number(matched.total_stock ?? 0) : 0) + Math.round(qty),
+            };
           })
         : items;
       return json({ status: "ok", verified: true, items_count: items.length, total_cost: totalCost, line_items: verifiedLineItems }, 200);
+    }
+
+    if (body.metadata?.has_discrepancy) {
+      const reason = sanitizeText(body.metadata.discrepancy_reason || "", 300);
+      if (!body.metadata.acknowledge_mismatch || !reason) {
+        throw new HttpError(400, "Financial discrepancy must be acknowledged with a reason before confirming.");
+      }
     }
 
     const dupPo = await appDb.first<{ id: string }>(
@@ -2945,46 +3424,94 @@ export async function handleWorkflowRoute(
       [poNum],
     );
     if (dupPo) {
-      throw new HttpError(409, `Duplicate purchase order number '${poNum}'.`);
+      throw new HttpError(409, `Duplicate purchase order / invoice number '${poNum}'.`);
     }
 
     const poId = `po_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
     const now = new Date().toISOString();
+    const existingAll = await appDb.all<{ id: string; name: string }>("SELECT id, name FROM components", []);
+    const existingById = new Map(existingAll.map((r) => [r.id, r]));
+    const existingByName = new Map(existingAll.map((r) => [r.name.trim().toLowerCase(), r]));
+
     const firstCompId = items[0]?.component_id ? sanitizeText(items[0].component_id, 64) : null;
     const totalQty = items.reduce((sum, it) => sum + Math.max(0, Number(it.quantity ?? 0)), 0);
-    const cappedItems = items;
-    const refIds = Array.from(new Set(cappedItems.map((it) => (it.component_id ? sanitizeText(it.component_id, 64) : "")).filter(Boolean)));
-    const existingCompMap = new Map<string, { id: string; name: string; category: string; total_stock: number; location: string; image_url: string }>();
-    if (refIds.length > 0) {
-      const ph = refIds.map(() => "?").join(", ");
-      const found = await appDb.all<{ id: string; name: string; category: string; total_stock: number; location: string; image_url: string }>(
-        `SELECT id, name, category, total_stock, location, image_url FROM components WHERE id IN (${ph})`,
-        [...refIds],
-      );
-      for (const r of found) existingCompMap.set(r.id, r);
-    }
+    const grandTotalForPo = Number(body.metadata?.calculated_grand_total ?? totalCost) || totalCost;
 
     const stmts: Array<{ sql: string; params: unknown[] }> = [
       {
         sql: "INSERT INTO purchase_orders (id, po_number, supplier_name, component_id, quantity, total_cost, purchased_by, purchased_by_name, status, purchased_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?)",
-        params: [poId, poNum, supplier, firstCompId, totalQty, totalCost, user.id, user.full_name, now, now],
+        params: [poId, poNum, supplier, firstCompId, totalQty, grandTotalForPo, user.id, user.full_name, now, now],
       },
     ];
 
-    for (const it of cappedItems) {
+    let newCompsCreated = 0;
+    let existingCompsUpdated = 0;
+
+    for (const it of items) {
+      const qty = Number(it.quantity ?? 0);
       if (it.component_id) {
         const cid = sanitizeText(it.component_id, 64);
-        const comp = existingCompMap.get(cid);
+        const comp = existingById.get(cid);
         if (!comp) {
           throw new HttpError(404, `Component '${cid}' not found.`);
         }
-        const qty = Number(it.quantity ?? 0);
         stmts.push({
           sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ?",
           params: [qty, qty, now, cid],
         });
+        existingCompsUpdated++;
+      } else if (isLineItemsMode && it.name) {
+        const cleanName = sanitizeText(it.name, 120);
+        const matchedByName = existingByName.get(cleanName.toLowerCase());
+        if (matchedByName) {
+          stmts.push({
+            sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ?",
+            params: [qty, qty, now, matchedByName.id],
+          });
+          existingCompsUpdated++;
+        } else {
+          const newCompId = `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+          const cat = sanitizeText(it.category || "General", 80) || "General";
+          const desc = sanitizeText(it.description || "", 500);
+          const unit = sanitizeText(it.unit || "pcs", 30) || "pcs";
+          existingByName.set(cleanName.toLowerCase(), { id: newCompId, name: cleanName });
+          existingById.set(newCompId, { id: newCompId, name: cleanName });
+          stmts.push({
+            sql: "INSERT INTO components (id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, '', '', ?, ?, ?)",
+            params: [newCompId, cleanName, cat, desc, qty, qty, unit, now, now],
+          });
+          newCompsCreated++;
+        }
       }
     }
+
+    stmts.push({
+      sql: "INSERT INTO audit_logs (id, actor_id, action, entity_type, entity_id, details_json, created_at) VALUES (?, ?, 'purchase.import.confirm', 'purchase_order', ?, ?, ?)",
+      params: [
+        `aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
+        user.id,
+        poId,
+        JSON.stringify({
+          po_number: poNum,
+          invoice_number: sanitizeText(body.metadata?.invoice_number || poNum, 64),
+          invoice_date: sanitizeText(body.metadata?.invoice_date || "", 32),
+          due_date: sanitizeText(body.metadata?.due_date || "", 32),
+          supplier_name: supplier,
+          supplier_gst: sanitizeText(body.metadata?.supplier_gst || "", 20),
+          taxable_amount: Number(body.metadata?.taxable_amount ?? totalCost),
+          cgst: Number(body.metadata?.cgst ?? 0),
+          sgst: Number(body.metadata?.sgst ?? 0),
+          igst: Number(body.metadata?.igst ?? 0),
+          grand_total: grandTotalForPo,
+          discrepancy_acknowledged: Boolean(body.metadata?.acknowledge_mismatch),
+          discrepancy_reason: sanitizeText(body.metadata?.discrepancy_reason || "", 300),
+          items_count: items.length,
+          new_components: newCompsCreated,
+          updated_components: existingCompsUpdated,
+        }),
+        now,
+      ],
+    });
 
     await appDb.batch(stmts);
     return json(
@@ -2993,8 +3520,16 @@ export async function handleWorkflowRoute(
         po_id: poId,
         po_number: poNum,
         items_count: items.length,
-        total_cost: totalCost,
-        metrics: { po_id: poId, po_number: poNum, supplier_name: supplier, items_processed: items.length, total_amount: totalCost },
+        total_cost: grandTotalForPo,
+        metrics: {
+          po_id: poId,
+          po_number: poNum,
+          supplier_name: supplier,
+          items_processed: items.length,
+          new_components: newCompsCreated,
+          updated_components: existingCompsUpdated,
+          total_amount: grandTotalForPo,
+        },
       },
       200,
     );

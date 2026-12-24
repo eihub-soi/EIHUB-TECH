@@ -38,10 +38,16 @@ export function invalidateAdminProfilesCache(scope?: Pick<AdminProfilesScope, "u
   globalVersion += 1;
   if (scope?.userId) {
     const key = makeCacheKey(scope);
-    cacheStore.delete(key);
+    const existing = cacheStore.get(key);
+    if (existing) {
+      // Preserve existing rows so UI never flashes empty during background refresh
+      cacheStore.set(key, { ...existing, fetchedAt: 0 });
+    }
     inFlightStore.delete(key);
   } else {
-    cacheStore.clear();
+    for (const [key, existing] of cacheStore.entries()) {
+      cacheStore.set(key, { ...existing, fetchedAt: 0 });
+    }
     inFlightStore.clear();
   }
 }
@@ -245,6 +251,12 @@ export async function fetchAdminProfiles(
         cacheStore.set(key, {
           items: sorted,
           fetchedAt: Date.now(),
+          version: startVersion,
+        });
+      } else if (!cacheStore.has(key) && sorted.length > 0) {
+        cacheStore.set(key, {
+          items: sorted,
+          fetchedAt: 0,
           version: startVersion,
         });
       }

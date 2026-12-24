@@ -14,11 +14,21 @@ import {
   Database,
   Trash2
 } from 'lucide-react';
-import { apiRequest, getAuthHeaders, buildApiUrl } from '../../utils/api';
+import { apiRequest } from '../../utils/api';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { mockEngine } from '../../services/mockEngine';
+import {
+  autoMapHeaders,
+  IMPORT_FIELD_DEFINITIONS,
+  ImportSystemField,
+} from '../../utils/importColumnMapper';
+import {
+  ParsedWorksheet,
+  parseImportFileUnified,
+} from '../../utils/importEngine';
 
 interface ComponentRow {
   __row_index: number;
@@ -64,6 +74,8 @@ interface AnalysisResult {
     valid_components: number;
     invalid_rows: number;
     duplicates_merged: number;
+    new_components?: number;
+    updated_components?: number;
   };
   mapping: ColumnMapping[];
   missing_required: string[];
@@ -92,6 +104,16 @@ export const ComponentImport: React.FC = () => {
   
   // Analyze API result
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null);
+
+  // Parsed spreadsheet state for intelligent column mapping
+  const [parsedHeaders, setParsedHeaders] = useState<string[]>([]);
+  const [parsedDataRows, setParsedDataRows] = useState<string[][]>([]);
+  const [availableSheets, setAvailableSheets] = useState<ParsedWorksheet[]>([]);
+  const [selectedSheetIdx, setSelectedSheetIdx] = useState<number>(0);
+  const [detectedFormat, setDetectedFormat] = useState<string>('');
+  const [columnMapping, setColumnMapping] = useState<Record<number, ImportSystemField | ''>>({});
+  const [showManualMapping, setShowManualMapping] = useState(false);
+  const [importHash, setImportHash] = useState<string>('');
   
   // Cleaned and filtered rows currently shown in step 4
   const [rows, setRows] = useState<ComponentRow[]>([]);
@@ -172,14 +194,16 @@ export const ComponentImport: React.FC = () => {
     return { status, errors, warnings };
   };
 
+  const ACCEPTED_EXTENSIONS = ['.csv', '.xlsx', '.xlsm', '.xls', '.pdf', '.jpg', '.jpeg', '.png', '.webp', '.tif', '.tiff'];
+
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
       const selectedFile = e.target.files[0];
-      const validExtensions = ['.csv', '.xlsx', '.xls'];
-      const fileExt = selectedFile.name.substring(selectedFile.name.lastIndexOf('.')).toLowerCase();
-      
-      if (!validExtensions.includes(fileExt)) {
-        toast.error("Invalid file format. Please upload a CSV or Excel file.");
+      const dotIdx = selectedFile.name.lastIndexOf('.');
+      const fileExt = dotIdx >= 0 ? selectedFile.name.substring(dotIdx).toLowerCase() : '';
+
+      if (!ACCEPTED_EXTENSIONS.includes(fileExt)) {
+        toast.error("Unsupported format. Upload CSV, Excel (.xlsx/.xlsm/.xls), PDF, or Image (.jpg/.png/.webp/.tif).");
         return;
       }
       if (selectedFile.size > 20 * 1024 * 1024) {
@@ -190,34 +214,39 @@ export const ComponentImport: React.FC = () => {
     }
   };
 
-  const startAnalysis = async () => {
-    if (!file) return;
+  const runBackendAnalysis = async (
+    headersToAnalyze: string[],
+    dataRowsToAnalyze: string[][],
+    mappingToUse: Record<number, ImportSystemField | ''>,
+    fileHash: string,
+  ) => {
+    const stringMapping: Record<string, string> = {};
+    Object.entries(mappingToUse).forEach(([idx, field]) => {
+      if (field) stringMapping[idx] = field;
+    });
+    if (!Object.values(stringMapping).includes('name')) {
+      toast.error("Please map at least one column to 'Component Name' before analyzing.");
+      return;
+    }
+
     setIsAnalyzing(true);
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-      
-      const headers = await getAuthHeaders();
-      delete headers['Content-Type'];
-      
-      const response = await fetch(buildApiUrl('/api/imports/components/analyze'), {
+      const result: AnalysisResult = await apiRequest('/api/imports/components/analyze', {
         method: 'POST',
-        headers,
-        body: formData
+        body: JSON.stringify({
+          headers: headersToAnalyze,
+          rows: dataRowsToAnalyze,
+          mapping: stringMapping,
+          filename: file?.name || 'import.csv',
+          import_hash: fileHash,
+        }),
       });
-      
-      if (!response.ok) {
-        const err = await response.text();
-        throw new Error(err || 'Analysis failed');
-      }
-      
-      const result: AnalysisResult = await response.json();
       setAnalysisResult(result);
-      
-      // Extract unique categories from uploaded rows to configure filtering
+      setShowManualMapping(false);
+
       const categories: Record<string, boolean> = {};
       const compCats = ["sensor", "microcontroller", "resistor", "capacitor", "ic", "module", "display", "connector", "development board", "embedded component", "electronic component", "add-on", "component", "diode"];
-      
+
       result.rows.forEach(r => {
         const cat = r.data.category || 'General';
         if (categories[cat] === undefined) {
@@ -226,12 +255,63 @@ export const ComponentImport: React.FC = () => {
           categories[cat] = matches;
         }
       });
-      
+
       setSelectedCategories(categories);
-      setStep(2); // Go to Analyze summary step
+      setStep(2);
     } catch (error: any) {
       toast.error(`Error analyzing file: ${error.message}`);
     } finally {
+      setIsAnalyzing(false);
+    }
+  };
+
+  const applyWorksheetSelection = (sheet: ParsedWorksheet, forceManual = false) => {
+    if (sheet.headers.length === 0 || sheet.rows.length === 0) {
+      throw new Error(`Worksheet '${sheet.name}' contains no data rows.`);
+    }
+    setParsedHeaders(sheet.headers);
+    setParsedDataRows(sheet.rows);
+    const autoResult = autoMapHeaders(sheet.headers);
+    setColumnMapping(autoResult.columnToField);
+    if (forceManual || autoResult.needsManualMapping) {
+      setShowManualMapping(true);
+      return null;
+    }
+    return autoResult.columnToField;
+  };
+
+  const startAnalysis = async () => {
+    if (!file) return;
+    setIsAnalyzing(true);
+    try {
+      const unified = await parseImportFileUnified(file, { allowOcr: true });
+      setImportHash(unified.fileHash);
+      setDetectedFormat(unified.format.toUpperCase());
+      setAvailableSheets(unified.sheets);
+      setSelectedSheetIdx(0);
+
+      const firstNonEmptyIdx = unified.sheets.findIndex((s) => s.rows.length > 0);
+      const targetIdx = firstNonEmptyIdx >= 0 ? firstNonEmptyIdx : 0;
+      setSelectedSheetIdx(targetIdx);
+      const sheet = unified.sheets[targetIdx];
+      if (!sheet || sheet.rows.length === 0) {
+        throw new Error(
+          unified.isOcr
+            ? 'OCR completed, but no component table rows could be extracted.'
+            : 'Uploaded file contains no data rows.',
+        );
+      }
+
+      const hasMultiSheets = unified.sheets.filter((s) => s.rows.length > 0).length > 1;
+      const autoMap = applyWorksheetSelection(sheet, hasMultiSheets);
+      if (!autoMap) {
+        setIsAnalyzing(false);
+        return;
+      }
+
+      await runBackendAnalysis(sheet.headers, sheet.rows, autoMap, unified.fileHash);
+    } catch (error: any) {
+      toast.error(`Error analyzing file: ${error.message}`);
       setIsAnalyzing(false);
     }
   };
@@ -337,11 +417,14 @@ export const ComponentImport: React.FC = () => {
         method: 'POST',
         body: JSON.stringify({ 
           rows: rows,
+          filename: file?.name || '',
+          import_hash: importHash,
           options: { mode: 'add' }
         })
       });
       setImportSummary(response.metrics);
       setStep(6); // Success step
+      void mockEngine.syncWithD1(true);
       toast.success("Bulk import committed successfully!");
     } catch (error: any) {
       toast.error(`Import failed: ${error.message}`);
@@ -359,6 +442,11 @@ export const ComponentImport: React.FC = () => {
     setImportSummary(null);
     setSearchTerm('');
     setPage(0);
+    setParsedHeaders([]);
+    setParsedDataRows([]);
+    setColumnMapping({});
+    setShowManualMapping(false);
+    setImportHash('');
     setShowCancelModal(false);
   };
 
@@ -493,9 +581,9 @@ export const ComponentImport: React.FC = () => {
               e.preventDefault();
               if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
                 const selectedFile = e.dataTransfer.files[0];
-                const validExtensions = ['.csv', '.xlsx', '.xls'];
-                const fileExt = selectedFile.name.substring(selectedFile.name.lastIndexOf('.')).toLowerCase();
-                if (validExtensions.includes(fileExt)) {
+                const dotIdx = selectedFile.name.lastIndexOf('.');
+                const fileExt = dotIdx >= 0 ? selectedFile.name.substring(dotIdx).toLowerCase() : '';
+                if (ACCEPTED_EXTENSIONS.includes(fileExt)) {
                   setFile(selectedFile);
                 } else {
                   toast.error("Invalid file format.");
@@ -508,7 +596,7 @@ export const ComponentImport: React.FC = () => {
               type="file" 
               ref={fileInputRef} 
               onChange={handleFileUpload} 
-              accept=".csv, .xlsx, .xls" 
+              accept=".csv,.xlsx,.xlsm,.xls,.pdf,.jpg,.jpeg,.png,.webp,.tif,.tiff" 
               className="hidden" 
             />
             <div className="w-20 h-20 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mb-5 transition-colors">
@@ -522,7 +610,7 @@ export const ComponentImport: React.FC = () => {
             ) : (
               <>
                 <h3 className="text-lg sm:text-xl font-semibold text-gray-900 mb-2">Drag and drop your file here</h3>
-                <p className="text-xs sm:text-sm text-gray-500 mb-6">Supports .csv, .xlsx, .xls formats (Max 20MB)</p>
+                <p className="text-xs sm:text-sm text-gray-500 mb-6">Supports .csv, .xlsx, .xlsm, .xls, .pdf, .jpg, .png, .webp, .tiff formats (Max 20MB)</p>
               </>
             )}
             <span className="px-6 py-3 border border-transparent text-sm font-bold rounded-2xl shadow-md text-white bg-blue-600 hover:bg-blue-700 hover:shadow-lg transition-colors scale-100">
@@ -533,7 +621,7 @@ export const ComponentImport: React.FC = () => {
           {/* Footer controls */}
           <div className="flex justify-between items-center bg-white p-4 rounded-2xl border border-gray-200">
             <button 
-              onClick={() => { if (file) { setFile(null); } }} 
+              onClick={() => { if (file) { setFile(null); setShowManualMapping(false); } }} 
               disabled={!file}
               className="px-5 py-2.5 text-gray-500 hover:text-[#111827] font-semibold text-sm disabled:opacity-30"
             >
@@ -548,6 +636,132 @@ export const ComponentImport: React.FC = () => {
               Analyze & Continue &rarr;
             </button>
           </div>
+
+          {showManualMapping && parsedHeaders.length > 0 && (
+            <div className="bg-white rounded-2xl border border-amber-200 shadow-sm overflow-hidden">
+              <div className="p-6 border-b border-amber-100 bg-amber-50/70">
+                <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+                  <AlertTriangle className="w-5 h-5 text-amber-600" />
+                  Column Mapping Required
+                </h3>
+                <p className="text-xs text-gray-600 mt-1">
+                  Some column headings could not be matched automatically. Map your uploaded columns below and review the first {Math.min(10, parsedDataRows.length)} rows before analyzing.
+                </p>
+              </div>
+              <div className="p-6 space-y-6">
+                {availableSheets.length > 1 && (
+                  <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <span className="text-xs font-bold text-blue-950 block">Select Excel Worksheet</span>
+                      <span className="text-[11px] text-blue-700">This workbook has {availableSheets.length} sheets ({detectedFormat}).</span>
+                    </div>
+                    <select
+                      value={selectedSheetIdx}
+                      onChange={(e) => {
+                        const idx = Number(e.target.value);
+                        setSelectedSheetIdx(idx);
+                        const nextSheet = availableSheets[idx];
+                        if (nextSheet && nextSheet.rows.length > 0) {
+                          setParsedHeaders(nextSheet.headers);
+                          setParsedDataRows(nextSheet.rows);
+                          setColumnMapping(autoMapHeaders(nextSheet.headers).columnToField);
+                        } else {
+                          toast.warning(`Worksheet '${nextSheet?.name || idx + 1}' has no data rows.`);
+                        }
+                      }}
+                      className="px-3 py-2 text-xs font-semibold border border-blue-300 rounded-xl bg-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+                    >
+                      {availableSheets.map((s, idx) => (
+                        <option key={`${s.name}-${idx}`} value={idx}>
+                          {s.name} ({s.totalRows} rows)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {parsedHeaders.map((header, idx) => (
+                    <div key={`${header}-${idx}`} className="p-3.5 rounded-xl border border-gray-200 bg-gray-50/60 space-y-1.5">
+                      <label className="block text-xs font-bold text-gray-700 truncate" title={header}>
+                        File Column: {header}
+                      </label>
+                      <select
+                        value={columnMapping[idx] || ''}
+                        onChange={(e) => {
+                          const nextVal = e.target.value as ImportSystemField | '';
+                          setColumnMapping((prev) => ({ ...prev, [idx]: nextVal }));
+                        }}
+                        className="w-full px-3 py-2 text-xs font-semibold border border-gray-300 rounded-xl bg-white focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      >
+                        <option value="">-- Ignore Column --</option>
+                        {IMPORT_FIELD_DEFINITIONS.map((def) => (
+                          <option key={def.field} value={def.field}>
+                            {def.label}{def.required ? ' (Required)' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+
+                <div>
+                  <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">
+                    First {Math.min(10, parsedDataRows.length)} Rows Preview
+                  </h4>
+                  <div className="overflow-x-auto border border-gray-200 rounded-xl max-h-72">
+                    <table className="min-w-full divide-y divide-gray-200 text-xs">
+                      <thead className="bg-gray-50 sticky top-0">
+                        <tr>
+                          <th className="px-3 py-2 text-left font-bold text-gray-500">#</th>
+                          {parsedHeaders.map((h, i) => (
+                            <th key={`${h}-prev-${i}`} className="px-3 py-2 text-left font-bold text-gray-700 whitespace-nowrap">
+                              <div>{h}</div>
+                              {columnMapping[i] && (
+                                <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 text-[10px]">
+                                  → {IMPORT_FIELD_DEFINITIONS.find((d) => d.field === columnMapping[i])?.label || columnMapping[i]}
+                                </span>
+                              )}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100 bg-white">
+                        {parsedDataRows.slice(0, 10).map((rowVals, rIdx) => (
+                          <tr key={rIdx}>
+                            <td className="px-3 py-1.5 text-gray-400 font-mono">{rIdx + 1}</td>
+                            {parsedHeaders.map((_, cIdx) => (
+                              <td key={cIdx} className="px-3 py-1.5 text-gray-700 max-w-[180px] truncate">
+                                {rowVals[cIdx] || ''}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowManualMapping(false)}
+                    className="px-4 py-2 border border-gray-200 rounded-xl text-xs font-bold text-gray-600 hover:bg-gray-50"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isAnalyzing}
+                    onClick={() => void runBackendAnalysis(parsedHeaders, parsedDataRows, columnMapping, importHash)}
+                    className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs rounded-xl shadow flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    {isAnalyzing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    Analyze with Mapping &rarr;
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -560,26 +774,30 @@ export const ComponentImport: React.FC = () => {
               <p className="text-xs text-gray-500 mt-1">Review the overall analysis parsed by the backend engine.</p>
             </div>
             
-            <div className="p-6 grid grid-cols-2 md:grid-cols-5 gap-4">
+            <div className="p-6 grid grid-cols-2 md:grid-cols-6 gap-4">
               <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100 text-center">
                 <span className="text-xs text-gray-500 font-bold uppercase block">Total Rows</span>
                 <p className="text-2xl font-semibold text-gray-900 mt-1">{analysisResult.stats.total_rows}</p>
               </div>
               <div className="bg-green-50 p-4 rounded-2xl border border-green-100 text-center">
-                <span className="text-xs text-green-700 font-bold uppercase block">Valid Rows</span>
+                <span className="text-xs text-green-700 font-bold uppercase block">Valid</span>
                 <p className="text-2xl font-semibold text-green-700 mt-1">{analysisResult.stats.valid_components}</p>
               </div>
-              <div className="bg-amber-50 p-4 rounded-2xl border border-amber-100 text-center">
-                <span className="text-xs text-amber-700 font-bold uppercase block">Warnings</span>
-                <p className="text-2xl font-semibold text-amber-700 mt-1">{analysisResult.stats.invalid_rows}</p>
-              </div>
               <div className="bg-red-50 p-4 rounded-2xl border border-red-100 text-center">
-                <span className="text-xs text-red-700 font-bold uppercase block">Invalid Rows</span>
+                <span className="text-xs text-red-700 font-bold uppercase block">Invalid</span>
                 <p className="text-2xl font-semibold text-red-700 mt-1">{analysisResult.stats.invalid_rows}</p>
               </div>
               <div className="bg-purple-50 p-4 rounded-2xl border border-purple-100 text-center">
                 <span className="text-xs text-purple-700 font-bold uppercase block">Duplicates</span>
                 <p className="text-2xl font-semibold text-purple-700 mt-1">{analysisResult.stats.duplicates_merged}</p>
+              </div>
+              <div className="bg-blue-50 p-4 rounded-2xl border border-blue-100 text-center">
+                <span className="text-xs text-blue-700 font-bold uppercase block">New</span>
+                <p className="text-2xl font-semibold text-blue-700 mt-1">{analysisResult.stats.new_components ?? analysisResult.rows.filter(r => r.status !== 'error' && r.is_new).length}</p>
+              </div>
+              <div className="bg-amber-50 p-4 rounded-2xl border border-amber-100 text-center">
+                <span className="text-xs text-amber-700 font-bold uppercase block">Will Update</span>
+                <p className="text-2xl font-semibold text-amber-700 mt-1">{analysisResult.stats.updated_components ?? analysisResult.rows.filter(r => r.status !== 'error' && r.is_existing).length}</p>
               </div>
             </div>
           </div>
@@ -603,12 +821,26 @@ export const ComponentImport: React.FC = () => {
       {step === 3 && analysisResult && (
         <div className="max-w-4xl mx-auto space-y-6">
           <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
-            <div className="p-6 border-b border-gray-100 bg-gray-50">
-              <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                <FileSpreadsheet className="w-5 h-5 text-blue-600" />
-                Detected Column Mapping
-              </h3>
-              <p className="text-xs text-gray-500 mt-1">Review how your spreadsheet columns map to EI HUB components fields.</p>
+            <div className="p-6 border-b border-gray-100 bg-gray-50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+                  <FileSpreadsheet className="w-5 h-5 text-blue-600" />
+                  Detected Column Mapping
+                </h3>
+                <p className="text-xs text-gray-500 mt-1">Review how your spreadsheet columns map to EI HUB components fields.</p>
+              </div>
+              {parsedHeaders.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowManualMapping(true);
+                    setStep(1);
+                  }}
+                  className="px-4 py-2 border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-xs rounded-xl transition self-start sm:self-auto"
+                >
+                  Adjust Column Mapping
+                </button>
+              )}
             </div>
             
             <div className="p-6 space-y-4">
@@ -626,7 +858,7 @@ export const ComponentImport: React.FC = () => {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {analysisResult.mapping.map((map) => {
-                  const isRequired = ['Category', 'Component Name', 'Total Stock'].includes(map.systemField);
+                  const isRequired = map.systemField === 'Component Name';
                   return (
                     <div key={map.systemField} className={`p-4 rounded-2xl border flex items-center justify-between shadow-sm transition-colors duration-300 ${
                       map.isFound ? 'border-green-200 bg-green-50/30' : isRequired ? 'border-red-200 bg-red-50/30' : 'border-gray-200 bg-gray-50/50'

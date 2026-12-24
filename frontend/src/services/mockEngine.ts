@@ -47,6 +47,7 @@ const STORAGE_KEYS = {
 class MockEngine {
   private listeners: Array<() => void> = [];
   private syncPromise: Promise<void> | null = null;
+  private syncGeneration: number = 0;
   private lastSyncTime: number = 0;
   private isSyncing: boolean = false;
   private hasSyncedOnce: boolean = false;
@@ -86,6 +87,7 @@ class MockEngine {
 
   public setCategories(categories: string[]): void {
     this.categoriesCache = Array.isArray(categories) ? [...categories] : [];
+    this.syncGeneration += 1;
     this.notify();
   }
 
@@ -105,7 +107,10 @@ class MockEngine {
     return this.stockEntriesPreviewCache;
   }
 
-  public startAutoSync(intervalMsOverride?: number): void {
+  public startAutoSync(
+    intervalMsOverride?: number,
+    options: { runImmediately?: boolean } = {},
+  ): void {
     if (typeof window === "undefined") return;
     this.stopAutoSync();
     const intervalMs = resolveSyncPollIntervalMs(intervalMsOverride);
@@ -134,7 +139,9 @@ class MockEngine {
     };
     window.addEventListener("focus", this.focusListener);
 
-    runIfVisibleAndAuthed(true);
+    if (options.runImmediately !== false) {
+      runIfVisibleAndAuthed(!this.hasSyncedOnce);
+    }
   }
 
   public stopAutoSync(): void {
@@ -199,6 +206,7 @@ class MockEngine {
     this.systemSettingsCache = null;
     this.stockEntriesPreviewCache = null;
     this.metadataLastFetchedAt = 0;
+    this.syncGeneration += 1;
     this.notify();
   }
 
@@ -222,6 +230,8 @@ class MockEngine {
       return this.syncPromise;
     }
 
+    const startGeneration = this.syncGeneration;
+    const wasAlreadySynced = this.hasSyncedOnce;
     this.syncPromise = (async () => {
       this.isSyncing = true;
       this.notify();
@@ -395,11 +405,14 @@ class MockEngine {
           }
         }
 
+        if (startGeneration !== this.syncGeneration || !this.hasAuthSession()) {
+          return;
+        }
         this.failedDatasets = [...coreErrors];
         this.lastSyncError = coreErrors.length > 0 ? coreErrors.join("; ") : null;
         if (coreErrors.length === 0) {
           this.hasSyncedOnce = true;
-          if (currentRole === "admin") {
+          if (currentRole === "admin" && wasAlreadySynced) {
             invalidateAdminProfilesCache();
           }
           if (typeof window !== "undefined") {
@@ -509,6 +522,7 @@ class MockEngine {
     });
 
     await this.syncWithD1(true);
+    this.syncGeneration += 1;
     this.notify();
   }
 
@@ -537,6 +551,7 @@ class MockEngine {
     });
 
     await this.syncWithD1(true);
+    this.syncGeneration += 1;
     this.notify();
   }
 
@@ -568,6 +583,7 @@ class MockEngine {
     });
 
     await this.syncWithD1(true);
+    this.syncGeneration += 1;
     this.notify();
   }
 
@@ -824,6 +840,7 @@ class MockEngine {
       }),
     });
     await this.syncWithD1(true);
+    this.syncGeneration += 1;
     this.notify();
   }
 
@@ -834,6 +851,7 @@ class MockEngine {
       body: JSON.stringify({ remarks }),
     });
     await this.syncWithD1(true);
+    this.syncGeneration += 1;
     this.notify();
   }
 
@@ -849,6 +867,7 @@ class MockEngine {
       body: JSON.stringify({ reviewed_by: facultyId, remarks }),
     });
     await this.syncWithD1(true);
+    this.syncGeneration += 1;
     this.notify();
   }
 
@@ -864,6 +883,7 @@ class MockEngine {
       body: JSON.stringify({ reviewed_by: facultyId, remarks }),
     });
     await this.syncWithD1(true);
+    this.syncGeneration += 1;
     this.notify();
   }
 
@@ -890,6 +910,7 @@ class MockEngine {
     });
 
     await this.syncWithD1(true);
+    this.syncGeneration += 1;
     this.notify();
   }
 
@@ -938,6 +959,7 @@ class MockEngine {
       body: JSON.stringify(formData),
     });
     await this.syncWithD1(true);
+    this.syncGeneration += 1;
     this.notify();
   }
 
@@ -948,6 +970,7 @@ class MockEngine {
       method: "DELETE",
     });
     await this.syncWithD1(true);
+    this.syncGeneration += 1;
     this.notify();
   }
 
@@ -990,6 +1013,7 @@ class MockEngine {
       body: JSON.stringify(poData),
     });
     await this.syncWithD1(true);
+    this.syncGeneration += 1;
     this.notify();
   }
 
@@ -1000,6 +1024,7 @@ class MockEngine {
       method: "DELETE",
     });
     await this.syncWithD1(true);
+    this.syncGeneration += 1;
     this.notify();
   }
 
@@ -1062,6 +1087,7 @@ class MockEngine {
       method: "PUT",
     });
     await this.syncWithD1(true);
+    this.syncGeneration += 1;
     this.notify();
   }
 
@@ -1071,6 +1097,7 @@ class MockEngine {
       method: "PUT",
     });
     await this.syncWithD1(true);
+    this.syncGeneration += 1;
     this.notify();
   }
 

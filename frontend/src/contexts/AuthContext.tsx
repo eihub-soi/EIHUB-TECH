@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from "react";
 import { Profile, UserRole } from "../types";
 import { mockEngine } from "../services/mockEngine";
 import { d1, fetchCurrentUserProfile, isD1Configured } from "../lib/d1_client";
-import { clearAdminProfilesCache, isAdminRole, prefetchAdminProfiles } from "../services/adminProfilesCache";
+import { clearAdminProfilesCache, getCachedAdminProfiles, isAdminRole, prefetchAdminProfiles } from "../services/adminProfilesCache";
 import {
   auth as firebaseAuth,
   isFirebaseConfigured,
@@ -318,6 +318,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
                   "ei_hub_active_user_profile",
                   JSON.stringify(fullProfile),
                 );
+              }
+
+              await preloadSessionData(fullProfile);
+
+              if (isMountedRef.current && !controller.signal.aborted) {
                 setIsLoading(false);
               }
 
@@ -607,12 +612,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               ...profile,
               email: profile.email || userCredential.user.email || email,
             } as Profile;
+            verifiedSessionUidRef.current = userCredential.user.uid;
+            lastActiveUserIdRef.current = fullProfile.id;
+            setAuthError(null);
             setUser(fullProfile);
             localStorage.setItem("ei_hub_active_user_id", profile.id);
             localStorage.setItem(
               "ei_hub_active_user_profile",
               JSON.stringify(fullProfile),
             );
+            await preloadSessionData(fullProfile);
             const t3 = performance.now();
             (window as any).__lastLoginMetrics = {
               t0,
@@ -656,12 +665,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             setUser(null);
             throw new Error("Invalid ID/password");
           }
+          lastActiveUserIdRef.current = profile.id;
+          setAuthError(null);
           setUser(profile as Profile);
           localStorage.setItem("ei_hub_active_user_id", profile.id);
           localStorage.setItem(
             "ei_hub_active_user_profile",
             JSON.stringify(profile),
           );
+          await preloadSessionData(profile as Profile);
           return;
         } else {
           throw new Error("Invalid ID/password");
@@ -822,12 +834,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           ...profile,
           email: profile.email || user.email || "",
         } as Profile;
+        verifiedSessionUidRef.current = user.uid;
+        lastActiveUserIdRef.current = fullProfile.id;
+        setAuthError(null);
         setUser(fullProfile);
         localStorage.setItem("ei_hub_active_user_id", profile.id);
         localStorage.setItem(
           "ei_hub_active_user_profile",
           JSON.stringify(fullProfile),
         );
+        await preloadSessionData(fullProfile);
         mockEngine.logActivity("LOGIN", "USER", profile.id, {
           email: fullProfile.email,
           role: fullProfile.role,
@@ -876,8 +892,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
   useEffect(() => {
     if (user?.id) {
-      mockEngine.startAutoSync();
-      if (isAdminRole(user.role)) {
+      mockEngine.startAutoSync(undefined, {
+        runImmediately: !mockEngine.getSyncState().hasSyncedOnce,
+      });
+      if (isAdminRole(user.role) && !getCachedAdminProfiles({ userId: user.id })?.isFresh) {
         void prefetchAdminProfiles({
           userId: user.id,
           role: user.role,
