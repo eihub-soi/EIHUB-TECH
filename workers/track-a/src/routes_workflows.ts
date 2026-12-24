@@ -1835,12 +1835,24 @@ export async function handleWorkflowRoute(
       }
       const byRi = new Map(riRows.map((x) => [x.id, x]));
       const byComp = new Map(riRows.map((x) => [x.component_id, x]));
+      const pendingQtyRows = await appDb
+        .all<{ request_item_id: string; pending_qty: number }>(
+          `SELECT rri.request_item_id, SUM(rri.return_qty) AS pending_qty
+           FROM return_request_items rri
+           JOIN return_requests rr ON rr.id = rri.return_request_id
+           WHERE rr.original_request_id = ? AND LOWER(COALESCE(rr.status, 'pending')) = 'pending'
+           GROUP BY rri.request_item_id`,
+          [reqId],
+        )
+        .catch(() => []);
+      const pendingByRi = new Map(pendingQtyRows.map((p) => [p.request_item_id, Number(p.pending_qty ?? 0)]));
       const validatedItems: Array<{ ri_id: string; component_id: string; qty: number }> = [];
       for (const it of body.items) {
         const ri = (it.request_item_id ? byRi.get(it.request_item_id) : undefined) || (it.component_id ? byComp.get(it.component_id) : undefined);
         if (!ri) throw new HttpError(400, "Component does not belong to this original request.");
         const q = Number(it.quantity ?? 0);
-        const maxOut = Math.max(0, Number(ri.approved_qty) - Number(ri.returned_qty));
+        const pendingReserved = pendingByRi.get(ri.id) ?? 0;
+        const maxOut = Math.max(0, Number(ri.approved_qty) - Number(ri.returned_qty) - pendingReserved);
         if (!Number.isInteger(q) || q <= 0 || q > maxOut) {
           throw new HttpError(400, "Invalid return quantity.");
         }

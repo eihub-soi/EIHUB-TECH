@@ -16,18 +16,19 @@ import {
   Info,
   Package,
   Loader2,
+  X,
 } from "lucide-react";
 
-const hasSubmittedReturnRequest = (req: BorrowRequest): boolean => {
+const hasPendingReturnRequest = (req: BorrowRequest): boolean => {
   const st = (req.status || "").toLowerCase();
   if (st === "return-pending" || st === "return-requested" || st === "return_requested") {
     return true;
   }
-  return Array.isArray(req.return_history) && req.return_history.some((ret) => (ret.status || "").toLowerCase() !== "rejected");
+  return Array.isArray(req.return_history) && req.return_history.some((ret) => (ret.status || "").toLowerCase() === "pending");
 };
 
 const getReturnableItems = (req: BorrowRequest) => {
-  if (hasSubmittedReturnRequest(req)) return [];
+  if (hasPendingReturnRequest(req)) return [];
   if (req.items && req.items.length > 0) {
     return req.items
       .map((item) => {
@@ -326,10 +327,12 @@ export const ReturnPortal: React.FC = () => {
                 >
                   <RotateCcw className="w-4 h-4" />
                   {returnable.length === 0
-                    ? req.status === "partially-returned"
-                      ? "Return Processed (Remaining Tracked Under Original Request)"
-                      : "Return Request Submitted (Pending Review)"
-                    : "Select Components to Return"}
+                    ? hasPendingReturnRequest(req)
+                      ? "Return Request Submitted (Pending Review)"
+                      : "All Components Returned"
+                    : req.status === "partially-returned" || (req.return_history && req.return_history.some((ret) => (ret.status || "").toLowerCase() === "approved"))
+                      ? "Return Remaining Components"
+                      : "Select Components to Return"}
                 </button>
               </div>
             );
@@ -353,13 +356,24 @@ export const ReturnPortal: React.FC = () => {
       {selectedReq && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
           <div className="w-full max-w-lg bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
-            <div>
-              <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
-                <RotateCcw className="w-4 h-4 text-blue-900" /> Return Components ({selectedReq.request_code})
-              </h3>
-              <p className="text-[11px] text-gray-600 mt-0.5">
-                Select individual components and enter the quantity you are returning now.
-              </p>
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
+                  <RotateCcw className="w-4 h-4 text-blue-900" /> Return Components ({selectedReq.request_code})
+                </h3>
+                <p className="text-[11px] text-gray-600 mt-0.5">
+                  Select individual components and enter the quantity you are returning now.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() => setSelectedReq(null)}
+                aria-label="Close return modal"
+                className="p-1.5 rounded-lg text-[#6B7280] hover:text-[#111827] hover:bg-[#F6F7F9] disabled:opacity-50"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
             </div>
 
             <form onSubmit={handleProcessReturn} className="space-y-4 text-xs">
