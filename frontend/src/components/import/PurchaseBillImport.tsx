@@ -523,6 +523,17 @@ export const PurchaseBillImport: React.FC = () => {
           raw_total: item.raw_total,
           calculated_total: item.calculated_total,
           field_confidences: item.field_confidences || {},
+          errors: Array.isArray(item.errors) ? item.errors : [],
+          warnings: Array.isArray(item.warnings) ? item.warnings : [],
+          status:
+            item.status ||
+            (item.is_existing
+              ? '✓ VERIFIED EXISTING'
+              : (item.confidence_score ?? 100) < 60
+                ? '⚠ LOW OCR CONFIDENCE'
+                : '✓ VERIFIED NEW'),
+          is_new: item.is_new ?? !item.is_existing,
+          is_existing: Boolean(item.is_existing),
           selected: true
         };
       });
@@ -541,7 +552,21 @@ export const PurchaseBillImport: React.FC = () => {
             body: JSON.stringify({ metadata: meta, line_items: parsedItems }),
           });
           if (Array.isArray(verifyRes?.line_items)) {
-            setLineItems(verifyRes.line_items);
+            setLineItems(
+              verifyRes.line_items.map((v: any, idx: number) => ({
+                ...parsedItems[idx],
+                ...v,
+                errors: Array.isArray(v?.errors) ? v.errors : (parsedItems[idx]?.errors || []),
+                warnings: Array.isArray(v?.warnings) ? v.warnings : (parsedItems[idx]?.warnings || []),
+                status:
+                  v?.status ||
+                  (v?.is_existing
+                    ? '✓ VERIFIED EXISTING'
+                    : (v?.confidence_score ?? parsedItems[idx]?.confidence_score ?? 100) < 60
+                      ? '⚠ LOW OCR CONFIDENCE'
+                      : '✓ VERIFIED NEW'),
+              })),
+            );
           }
         } catch {
           // Non-fatal: admin can still review and click Verify
@@ -750,7 +775,7 @@ export const PurchaseBillImport: React.FC = () => {
             acknowledge_mismatch: acknowledgeMismatch,
             discrepancy_reason: discrepancyReason.trim(),
             allow_duplicate: allowDuplicateCommit,
-            duplicates_merged: lineItems.filter(r => r.warnings.some(w => w.includes("Merged"))).length
+            duplicates_merged: lineItems.filter(r => (r.warnings || []).some(w => w.includes("Merged"))).length
           },
           line_items: selectedItems
         })
@@ -1852,13 +1877,13 @@ export const PurchaseBillImport: React.FC = () => {
 
                           {/* Master Matching Status */}
                           <td className="px-3 py-2 text-center whitespace-nowrap min-w-[160px]">
-                            {item.status.includes('✓ VERIFIED EXISTING') ? (
+                            {(item.status || '').includes('✓ VERIFIED EXISTING') ? (
                               <div className="flex flex-col items-center">
                                 <span className="bg-emerald-50 text-emerald-700 text-[10px] px-2 py-0.5 rounded-full font-bold border border-emerald-200 flex items-center gap-1">
                                   <Check className="w-2.5 h-2.5" /> Existing ({item.old_stock} &rarr; {item.new_stock})
                                 </span>
                               </div>
-                            ) : item.status.includes('POSSIBLE MATCH') && !item.accepted_as_new ? (
+                            ) : (item.status || '').includes('POSSIBLE MATCH') && !item.accepted_as_new ? (
                               <div className="flex flex-col items-center gap-1">
                                 <span className="bg-amber-50 text-amber-800 text-[10px] px-2 py-0.5 rounded-full font-bold border border-amber-200">
                                   Possible Match ({item.possible_match?.similarity}%)

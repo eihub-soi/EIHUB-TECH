@@ -3404,6 +3404,7 @@ export async function handleWorkflowRoute(
               matched_component_id: matchedId,
               is_existing: Boolean(matchedId),
               is_new: !matchedId,
+              status: matchedId ? "✓ VERIFIED EXISTING" : "✓ VERIFIED NEW",
               old_stock: matched ? Number(matched.total_stock ?? 0) : 0,
               new_stock: (matched ? Number(matched.total_stock ?? 0) : 0) + Math.round(qty),
             };
