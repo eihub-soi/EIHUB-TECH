@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { formatTimeOnly, parseUTCDate } from "../../utils/timestamp";
@@ -26,6 +26,8 @@ import {
   Sparkles,
   Search,
   Info,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { BorrowRequest } from "../../types";
 
@@ -135,12 +137,117 @@ export const StudentDashboard: React.FC = () => {
   ).length;
 
   const chartData = getStudentChartData(requests);
+  const totalDays = chartData.length;
+  const MIN_ZOOM_DAYS = Math.min(5, totalDays);
+
+  const [zoomRange, setZoomRange] = useState<[number, number]>([0, Math.max(0, totalDays - 1)]);
+  const dragRef = useRef<{ active: boolean; startX: number; origStart: number; origEnd: number } | null>(null);
+  const chartBoxRef = useRef<HTMLDivElement | null>(null);
+
+  // Keep zoomRange clamped if month day count changes
+  useEffect(() => {
+    setZoomRange((prev) => {
+      const maxIdx = Math.max(0, totalDays - 1);
+      const s = Math.max(0, Math.min(prev[0], maxIdx));
+      const e = Math.max(s, Math.min(prev[1], maxIdx));
+      return [s, e];
+    });
+  }, [totalDays]);
+
+  const [startIdx, endIdx] = zoomRange;
+  const visibleChartData = chartData.slice(startIdx, endIdx + 1);
+  const isZoomed = startIdx > 0 || endIdx < totalDays - 1;
+  const canZoomIn = endIdx - startIdx + 1 > MIN_ZOOM_DAYS;
+
+  const handleZoomIn = useCallback(() => {
+    setZoomRange(([s, e]) => {
+      const len = e - s + 1;
+      if (len <= MIN_ZOOM_DAYS) return [s, e];
+      const nextLen = Math.max(MIN_ZOOM_DAYS, Math.round(len * 0.65));
+      const mid = Math.floor((s + e) / 2);
+      let ns = Math.max(0, mid - Math.floor(nextLen / 2));
+      let ne = ns + nextLen - 1;
+      if (ne > totalDays - 1) {
+        ne = totalDays - 1;
+        ns = Math.max(0, ne - nextLen + 1);
+      }
+      return [ns, ne];
+    });
+  }, [MIN_ZOOM_DAYS, totalDays]);
+
+  const handleZoomOut = useCallback(() => {
+    setZoomRange(([s, e]) => {
+      const len = e - s + 1;
+      if (len >= totalDays) return [0, Math.max(0, totalDays - 1)];
+      const nextLen = Math.min(totalDays, Math.max(len + 2, Math.round(len * 1.5)));
+      const mid = Math.floor((s + e) / 2);
+      let ns = Math.max(0, mid - Math.floor(nextLen / 2));
+      let ne = ns + nextLen - 1;
+      if (ne > totalDays - 1) {
+        ne = totalDays - 1;
+        ns = Math.max(0, ne - nextLen + 1);
+      }
+      return [ns, ne];
+    });
+  }, [totalDays]);
+
+  const handleResetZoom = useCallback(() => {
+    setZoomRange([0, Math.max(0, totalDays - 1)]);
+  }, [totalDays]);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isZoomed) return;
+    dragRef.current = {
+      active: true,
+      startX: e.clientX,
+      origStart: startIdx,
+      origEnd: endIdx,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragRef.current?.active || !chartBoxRef.current) return;
+    const width = chartBoxRef.current.clientWidth || 300;
+    const span = dragRef.current.origEnd - dragRef.current.origStart + 1;
+    const pxPerDay = Math.max(8, width / span);
+    const deltaDays = Math.round((dragRef.current.startX - e.clientX) / pxPerDay);
+    let ns = dragRef.current.origStart + deltaDays;
+    let ne = dragRef.current.origEnd + deltaDays;
+    if (ns < 0) {
+      ns = 0;
+      ne = span - 1;
+    }
+    if (ne > totalDays - 1) {
+      ne = totalDays - 1;
+      ns = Math.max(0, ne - span + 1);
+    }
+    setZoomRange([ns, ne]);
+  };
+
+  const handlePointerUp = () => {
+    if (dragRef.current) dragRef.current.active = false;
+  };
+
+  const handleChartWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    if (Math.abs(e.deltaY) < 4) return;
+    if (e.deltaY < 0 && canZoomIn) {
+      e.preventDefault();
+      handleZoomIn();
+    } else if (e.deltaY > 0 && isZoomed) {
+      e.preventDefault();
+      handleZoomOut();
+    }
+  };
 
   const now = new Date();
   const standardMonthsFull = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
   const currentMonthLabel = standardMonthsFull[now.getMonth()];
   const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const dateRangeLabel = `${currentMonthLabel} 01 - ${currentMonthLabel} ${daysInMonth}`;
+  const fullRangeLabel = `${currentMonthLabel} 01 - ${currentMonthLabel} ${daysInMonth}`;
+  const visibleRangeLabel =
+    visibleChartData.length > 0 && isZoomed
+      ? `${visibleChartData[0].day} – ${visibleChartData[visibleChartData.length - 1].day}`
+      : fullRangeLabel;
 
   return (
     <div className="space-y-6">
@@ -228,24 +335,73 @@ export const StudentDashboard: React.FC = () => {
       {/* Main Grid: Borrowing Chart & Notifications */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Borrowing Overview Chart */}
-        <div className="lg:col-span-2 p-6 glass-card border border-[#E5E7EB] space-y-4">
-          <div className="flex items-center justify-between">
+        <div className="lg:col-span-2 p-6 glass-card border border-[#E5E7EB] space-y-4 overflow-hidden">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-bold text-[#111827]">
                 Borrowing Overview (This Month)
               </h3>
               <p className="text-[11px] text-gray-700">
-                Total component transactions activity
+                Total component transactions activity{isZoomed ? " • Drag horizontally to pan" : ""}
               </p>
             </div>
-            <span className="text-[11px] text-gray-700 font-medium">
-              {dateRangeLabel}
-            </span>
+            <div className="flex items-center flex-wrap gap-2">
+              <span
+                data-testid="chart-date-range"
+                className="text-[11px] text-[#374151] font-medium px-2.5 py-1 rounded-md bg-[#F6F7F9] border border-[#E5E7EB]"
+              >
+                {visibleRangeLabel}
+              </span>
+              <div className="inline-flex items-center rounded-lg border border-[#D1D5DB] bg-white overflow-hidden">
+                <button
+                  type="button"
+                  onClick={handleZoomIn}
+                  disabled={!canZoomIn}
+                  aria-label="Zoom in"
+                  title="Zoom In"
+                  className="p-1.5 text-[#111827] hover:bg-[#F3F4F6] disabled:opacity-40 disabled:cursor-not-allowed transition-colors border-r border-[#E5E7EB]"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleZoomOut}
+                  disabled={!isZoomed}
+                  aria-label="Zoom out"
+                  title="Zoom Out"
+                  className="p-1.5 text-[#111827] hover:bg-[#F3F4F6] disabled:opacity-40 disabled:cursor-not-allowed transition-colors border-r border-[#E5E7EB]"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetZoom}
+                  disabled={!isZoomed}
+                  aria-label="Reset zoom"
+                  title="Reset Zoom"
+                  className="px-2 py-1 text-[11px] font-semibold text-[#0B1F4A] hover:bg-[#EFF6FF] disabled:opacity-40 disabled:cursor-not-allowed transition-colors inline-flex items-center gap-1"
+                >
+                  <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                  <span>Reset</span>
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div className="h-64 w-full pt-4">
+          <div
+            ref={chartBoxRef}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            onPointerLeave={handlePointerUp}
+            onWheel={handleChartWheel}
+            className={`h-64 w-full pt-4 overflow-hidden touch-pan-y select-none ${
+              isZoomed ? "cursor-grab active:cursor-grabbing" : ""
+            }`}
+          >
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={chartData}>
+              <AreaChart data={visibleChartData}>
                 <defs>
                   <linearGradient id="colorBorrow" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#6366F1" stopOpacity={0.4} />
@@ -257,8 +413,9 @@ export const StudentDashboard: React.FC = () => {
                   stroke="#64748B"
                   fontSize={11}
                   tickLine={false}
+                  minTickGap={16}
                 />
-                <YAxis stroke="#64748B" fontSize={11} tickLine={false} />
+                <YAxis stroke="#64748B" fontSize={11} tickLine={false} allowDecimals={false} />
                 <Tooltip
                   contentStyle={{
                     backgroundColor: "#FFFFFF",
@@ -275,6 +432,7 @@ export const StudentDashboard: React.FC = () => {
                   strokeWidth={3}
                   fillOpacity={1}
                   fill="url(#colorBorrow)"
+                  isAnimationActive={false}
                 />
               </AreaChart>
             </ResponsiveContainer>
