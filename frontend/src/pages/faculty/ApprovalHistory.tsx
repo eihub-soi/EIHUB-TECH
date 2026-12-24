@@ -3,6 +3,7 @@ import { mockEngine } from "../../services/mockEngine";
 import { BorrowRequest } from "../../types";
 import { RequestDetailsModal } from "../../components/common/RequestDetailsModal";
 import { ApprovalInfoSection } from "../../components/common/ApprovalInfoSection";
+import { ReturnApprovalInfoSection } from "../../components/common/ReturnApprovalInfoSection";
 import { StudentPhoneLink } from "../../components/common/StudentPhoneLink";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { usePagination } from "../../hooks/usePagination";
@@ -593,6 +594,9 @@ export const ApprovalHistory: React.FC = () => {
 
               {/* Faculty Approval Information */}
               <ApprovalInfoSection request={selectedReq} />
+
+              {/* Return Approval Details */}
+              <ReturnApprovalInfoSection request={selectedReq} />
 
               {/* Resolution details timeline */}
               <div className="space-y-3 pt-2">

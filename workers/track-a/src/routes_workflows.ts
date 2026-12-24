@@ -1465,7 +1465,7 @@ export async function handleWorkflowRoute(
       const ph = chunk.map(() => "?").join(",");
       const rows = await appDb
         .all<Record<string, unknown>>(
-          `SELECT id, full_name, email, phone, register_number, roll_number, department, year_of_study, batch_name FROM profiles WHERE id IN (${ph})`,
+          `SELECT id, full_name, email, phone, role, faculty_id, register_number, roll_number, department, year_of_study, batch_name FROM profiles WHERE id IN (${ph})`,
           [...chunk],
         )
         .catch(() => []);
@@ -1570,7 +1570,13 @@ export async function handleWorkflowRoute(
         approved_by_name: origApp?.full_name ?? "",
         expected_return_at: dueDate,
         returned_at: retStatus === "completed" ? (rr.reviewed_at ?? orig?.returned_at ?? null) : (orig?.returned_at ?? null),
-        return_reviewed_by_name: retRev?.full_name ?? "",
+        reviewed_at: rr.reviewed_at ?? null,
+        return_reviewed_by: rr.reviewed_by ?? orig?.return_reviewed_by ?? null,
+        return_reviewed_by_name: retRev?.full_name ?? null,
+        return_reviewed_by_role: retRev?.role ?? null,
+        return_reviewed_by_faculty_id: retRev?.faculty_id ?? retRev?.id ?? (rr.reviewed_by ? String(rr.reviewed_by) : null),
+        return_reviewed_by_email: retRev?.email ?? null,
+        faculty_remarks: rr.faculty_remarks ?? "",
         purpose: origNotes,
         notes: origNotes,
         return_status: retStatus,
@@ -1705,6 +1711,11 @@ export async function handleWorkflowRoute(
       return_status: "completed",
       parent_status: nextParent,
       restocked: shouldRestock,
+      reviewed_by: user.id,
+      reviewed_by_name: user.full_name,
+      reviewed_by_role: user.role,
+      reviewed_at: nowIso,
+      faculty_remarks: rem,
     };
   };
 
@@ -1764,7 +1775,18 @@ export async function handleWorkflowRoute(
         dedupKey: `ret_reject:${retId}`,
       });
     }
-    return json({ id: retId, status: "rejected", return_record_status: "rejected", return_status: "rejected", parent_status: nextParent }, 200);
+    return json({
+      id: retId,
+      status: "rejected",
+      return_record_status: "rejected",
+      return_status: "rejected",
+      parent_status: nextParent,
+      reviewed_by: user.id,
+      reviewed_by_name: user.full_name,
+      reviewed_by_role: user.role,
+      reviewed_at: nowIso,
+      faculty_remarks: rem,
+    }, 200);
   }
 
   if (path.startsWith("/api/requests/") && path.endsWith("/return-request") && method === "POST") {

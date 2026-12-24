@@ -62,6 +62,9 @@ export interface ReturnRequestRecord {
   faculty_remarks?: string;
   reviewed_by?: string;
   reviewed_by_name?: string | null;
+  reviewed_by_role?: string | null;
+  reviewed_by_faculty_id?: string | null;
+  reviewed_by_email?: string | null;
   reviewed_at?: string;
   submitted_at: string;
   items?: ReturnRequestItem[];
@@ -155,6 +158,9 @@ export interface BorrowRequest {
   returned_at?: string;
   return_reviewed_by?: string;
   return_reviewed_by_name?: string;
+  return_reviewed_by_role?: string | null;
+  return_reviewed_by_faculty_id?: string | null;
+  return_reviewed_by_email?: string | null;
   return_status?: string;
   return_condition?: string;
   return_description?: string;

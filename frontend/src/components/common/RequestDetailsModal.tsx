@@ -18,6 +18,7 @@ import { useAuth } from "../../contexts/AuthContext";
 import { mockEngine } from "../../services/mockEngine";
 import { formatDateOnly, formatTimestamp } from "../../utils/timestamp";
 import { ApprovalInfoSection } from "./ApprovalInfoSection";
+import { ReturnApprovalInfoSection } from "./ReturnApprovalInfoSection";
 import { StudentPhoneLink } from "./StudentPhoneLink";
 import { extractDueDate } from "../../utils/purposeParser";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
@@ -264,6 +265,9 @@ export const RequestDetailsModal: React.FC<RequestDetailsModalProps> = ({
 
           {/* Faculty Approval Information */}
           <ApprovalInfoSection request={detail} />
+
+          {/* Return Approval Details */}
+          <ReturnApprovalInfoSection request={detail} />
 
           {/* Purpose & Previous Remarks */}
           <div className="p-4 rounded-xl bg-white border border-[#111827]/10 space-y-2">

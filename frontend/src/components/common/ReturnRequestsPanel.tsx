@@ -12,6 +12,7 @@ import { formatDateOnly, formatTimestamp, parseUTCDate } from "../../utils/times
 import { ConfirmDialog } from "./ConfirmDialog";
 import { PaginationBar } from "./PaginationBar";
 import { StudentPhoneLink } from "./StudentPhoneLink";
+import { ReturnApprovalInfoSection } from "./ReturnApprovalInfoSection";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { usePagination } from "../../hooks/usePagination";
 import { toast } from "sonner";
@@ -799,6 +800,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
             </div>
 
             <div className="space-y-2 text-xs">
+              <ReturnApprovalInfoSection request={detailReq} />
               {detailReq.return_items && detailReq.return_items.length > 0 && (
                 <div className="rounded-lg border border-[#111827]/10 overflow-hidden">
                   <div className="px-3 py-2 bg-[#F6F7F9] border-b border-[#111827]/8 font-semibold text-[#111827]">

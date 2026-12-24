@@ -8,6 +8,7 @@ import { buildApiUrl, getAuthHeaders } from "../utils/api";
 import { auth as firebaseAuth } from "../firebase/client";
 import { BorrowRequest, ComponentItem, RequestStatus } from "../types";
 import { StudentPhoneLink } from "../components/common/StudentPhoneLink";
+import { ReturnApprovalInfoSection } from "../components/common/ReturnApprovalInfoSection";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -756,6 +757,11 @@ export const VerifyReceipt: React.FC = () => {
                 ))}
               </div>
             </div>
+          )}
+
+          {/* Return Approval Details (shown for authorized viewer / staff or owner when return exists) */}
+          {(canUpdateStatus || viewerRole) && (
+            <ReturnApprovalInfoSection request={request} />
           )}
 
           {/* Metadata */}

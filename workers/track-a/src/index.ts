@@ -2100,8 +2100,10 @@ async function enrichRequestRowsWithItems(
           phone?: string;
           roll_number?: string;
           institution?: string;
+          role?: string;
+          faculty_id?: string | null;
         }>(
-          `SELECT id, full_name, register_number, email, department, year_of_study, batch_id, batch_name, phone, roll_number, institution FROM profiles WHERE id IN (${chunk.map(() => "?").join(",")})`,
+          `SELECT id, full_name, register_number, email, department, year_of_study, batch_id, batch_name, phone, roll_number, institution, role, faculty_id FROM profiles WHERE id IN (${chunk.map(() => "?").join(",")})`,
           chunk,
         ),
       ),
@@ -2148,6 +2150,9 @@ async function enrichRequestRowsWithItems(
     arr.push({
       ...rr,
       reviewed_by_name: rev?.full_name ?? null,
+      reviewed_by_role: rev?.role ?? null,
+      reviewed_by_faculty_id: (rev as { faculty_id?: string } | undefined)?.faculty_id ?? rev?.id ?? (rr.reviewed_by ? String(rr.reviewed_by) : null),
+      reviewed_by_email: rev?.email ?? null,
       items: rriByRet.get(String(rr.id)) ?? [],
     });
     rrByReq.set(origId, arr);
@@ -2223,6 +2228,9 @@ async function enrichRequestRowsWithItems(
       student_institution: stu?.institution ?? r.student_institution ?? null,
       approver_name: (r.approved_by_name as string | null | undefined) || app?.full_name || (r.approver_name as string | null | undefined) || null,
       return_reviewed_by_name: retApp?.full_name ?? r.return_reviewed_by_name ?? null,
+      return_reviewed_by_role: retApp?.role ?? null,
+      return_reviewed_by_faculty_id: (retApp as { faculty_id?: string } | undefined)?.faculty_id ?? retApp?.id ?? (r.return_reviewed_by ? String(r.return_reviewed_by) : null),
+      return_reviewed_by_email: retApp?.email ?? null,
       component_name: compDisplay,
       component_sku: comp?.sku ?? (items[0]?.component_sku as string | null) ?? (r.component_sku as string | null) ?? null,
       component_category: comp?.category ?? r.component_category ?? null,

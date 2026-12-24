@@ -193,3 +193,53 @@ for (const rel of [
   assert.ok(src.includes("StudentPhoneLink"), `${rel} must render StudentPhoneLink`);
 }
 console.log("PASS: 5. Student mobile number RBAC visibility & UI tel: wiring verified");
+
+// 6. Return Approval Details identity, role, ID, timestamp, remarks & rejection persistence
+sqlite.prepare(`UPDATE requests SET status = 'approved', reviewed_by = 'fac-1', reviewed_at = ? WHERE id = 'req-phone-1'`).run(now);
+sqlite.prepare(`INSERT OR IGNORE INTO request_items (id, request_id, component_id, requested_qty, approved_qty, returned_qty, status, created_at, updated_at) VALUES ('ri-ph-1', 'req-phone-1', 'c1', 1, 1, 0, 'approved', ?, ?)`).run(now, now);
+sqlite.prepare(`INSERT OR IGNORE INTO return_request_items (id, return_request_id, request_item_id, component_id, return_qty, approved_qty, created_at) VALUES ('rri-ph-1', 'ret-phone-1', 'ri-ph-1', 'c1', 1, 0, ?)`).run(now);
+
+const appRetRes = await worker.fetch(
+  new Request("http://localhost/api/return-requests/ret-phone-1/approve", {
+    method: "POST",
+    headers: { ...makeSignedHeaders("POST", "/api/return-requests/ret-phone-1/approve", facTok), "content-type": "application/json" },
+    body: JSON.stringify({ remarks: "Verified hardware intact", restock: true }),
+  }),
+  env,
+);
+assert.equal(appRetRes.status, 200);
+const appRetJson = await appRetRes.json();
+assert.equal(appRetJson.reviewed_by, "fac-1");
+assert.equal(appRetJson.reviewed_by_name, "Faculty");
+assert.equal(appRetJson.reviewed_by_role, "faculty");
+assert.ok(appRetJson.reviewed_at);
+assert.equal(appRetJson.faculty_remarks, "Verified hardware intact");
+
+// Verify persisted return approval details on GET /api/requests/:id and GET /api/return-requests
+const reqAfterApp = await (await worker.fetch(
+  new Request("http://localhost/api/requests/req-phone-1", {
+    method: "GET",
+    headers: makeSignedHeaders("GET", "/api/requests/req-phone-1", stuTok),
+  }),
+  env,
+)).json();
+assert.equal(reqAfterApp.return_reviewed_by_name, "Faculty");
+assert.equal(reqAfterApp.return_reviewed_by_role, "faculty");
+assert.equal(reqAfterApp.return_reviewed_by_faculty_id, "fac-1");
+assert.equal(reqAfterApp.return_history[0].reviewed_by_name, "Faculty");
+assert.equal(reqAfterApp.return_history[0].reviewed_by_role, "faculty");
+assert.equal(reqAfterApp.return_history[0].faculty_remarks, "Verified hardware intact");
+
+// Verify ReturnApprovalInfoSection wiring
+const retAppSecSrc = fs.readFileSync(path.resolve("../../frontend/src/components/common/ReturnApprovalInfoSection.tsx"), "utf8");
+assert.ok(retAppSecSrc.includes("Return Approval Details") && retAppSecSrc.includes("Awaiting Faculty Approval"));
+for (const rel of [
+  "../../frontend/src/components/common/RequestDetailsModal.tsx",
+  "../../frontend/src/pages/faculty/ApprovalHistory.tsx",
+  "../../frontend/src/components/common/ReturnRequestsPanel.tsx",
+  "../../frontend/src/pages/VerifyReceipt.tsx",
+]) {
+  const src = fs.readFileSync(path.resolve(rel), "utf8");
+  assert.ok(src.includes("ReturnApprovalInfoSection"), `${rel} must render ReturnApprovalInfoSection`);
+}
+console.log("PASS: 6. Return Approval Details API, persistence & UI wiring verified");
