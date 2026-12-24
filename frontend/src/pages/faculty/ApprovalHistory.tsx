@@ -3,6 +3,7 @@ import { mockEngine } from "../../services/mockEngine";
 import { BorrowRequest } from "../../types";
 import { RequestDetailsModal } from "../../components/common/RequestDetailsModal";
 import { ApprovalInfoSection } from "../../components/common/ApprovalInfoSection";
+import { StudentPhoneLink } from "../../components/common/StudentPhoneLink";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { usePagination } from "../../hooks/usePagination";
 import { PaginationBar } from "../../components/common/PaginationBar";
@@ -499,7 +500,17 @@ export const ApprovalHistory: React.FC = () => {
                     {selectedReq.student_name}
                   </p>
                   <p className="text-[10px] text-gray-700 font-mono">
-                    Reg: {selectedReq.student_register_no}
+                    Reg: {selectedReq.student_register_no || "N/A"}
+                  </p>
+                  <p className="text-[10px] text-gray-700">
+                    Dept: {selectedReq.student_department || "N/A"} · Year: {selectedReq.student_year || "Not Provided"}
+                  </p>
+                  {selectedReq.student_email && (
+                    <p className="text-[10px] text-gray-700 truncate">{selectedReq.student_email}</p>
+                  )}
+                  <p className="text-[10px] text-gray-700 flex items-center gap-1 flex-wrap mt-0.5">
+                    <span>Mobile:</span>
+                    <StudentPhoneLink phone={selectedReq.student_phone} />
                   </p>
                 </div>
                 <div>

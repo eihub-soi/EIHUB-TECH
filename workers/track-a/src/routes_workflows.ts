@@ -644,6 +644,7 @@ export async function handleWorkflowRoute(
   env: Record<string, string | undefined>,
   json: (data: unknown, status?: number) => Response,
   cors: Record<string, string> = {},
+  ctx?: ExecutionContext,
 ): Promise<Response | null> {
   const isFacultyOrAdmin = user.role === "faculty" || user.role === "admin";
   const isAdmin = user.role === "admin";
@@ -1464,7 +1465,7 @@ export async function handleWorkflowRoute(
       const ph = chunk.map(() => "?").join(",");
       const rows = await appDb
         .all<Record<string, unknown>>(
-          `SELECT id, full_name, email, register_number, roll_number, department, year_of_study, batch_name FROM profiles WHERE id IN (${ph})`,
+          `SELECT id, full_name, email, phone, register_number, roll_number, department, year_of_study, batch_name FROM profiles WHERE id IN (${ph})`,
           [...chunk],
         )
         .catch(() => []);
@@ -1551,6 +1552,7 @@ export async function handleWorkflowRoute(
         student_name: stu?.full_name ?? "Student",
         student_register_no: stu?.register_number ?? stu?.roll_number ?? "",
         student_email: stu?.email ?? "",
+        student_phone: isFacultyOrAdmin ? (stu?.phone ?? null) : undefined,
         student_department: stu?.department ?? "",
         student_year: stu?.year_of_study ?? "",
         student_batch_name: stu?.batch_name ?? "",
@@ -1775,17 +1777,17 @@ export async function handleWorkflowRoute(
     }
     const existingReturn = await appDb
       .first<{ id: string; return_code: string; status: string }>(
-        "SELECT id, return_code, status FROM return_requests WHERE original_request_id = ? AND LOWER(COALESCE(status, 'pending')) != 'rejected' LIMIT 1",
+        "SELECT id, return_code, status FROM return_requests WHERE original_request_id = ? AND LOWER(COALESCE(status, 'pending')) = 'pending' LIMIT 1",
         [reqId],
       )
       .catch(() => null);
     if (existingReturn) {
       throw new HttpError(
         409,
-        `A return request (${existingReturn.return_code}) has already been submitted for this original request.`,
+        `A return request (${existingReturn.return_code}) is already pending approval for this request.`,
       );
     }
-    const body = (await request.json().catch(() => ({}))) as {
+    const body = (await parseJsonBody(request)) as {
       condition?: string;
       description?: string;
       notes?: string;
@@ -1824,54 +1826,81 @@ export async function handleWorkflowRoute(
       }
       const retId = `ret_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
       const retCode = `RET-${Date.now().toString().slice(-4)}`;
-      await appDb.run(
-        "INSERT INTO return_requests (id, return_code, original_request_id, original_request_code, student_id, status, condition, student_remarks, faculty_remarks, submitted_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, '', ?, ?, ?)",
-        [retId, retCode, reqId, row.request_code || reqId, row.student_id, sanitizeText(body.condition || "Good Working Condition", 120), sanitizeText(body.description || body.notes || "", 500), nowIso, nowIso, nowIso],
-      );
-      for (const v of validatedItems) {
-        await appDb.run(
-          "INSERT INTO return_request_items (id, return_request_id, request_item_id, component_id, return_qty, approved_qty, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)",
-          [`rri_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, retId, v.ri_id, v.component_id, v.qty, nowIso],
-        );
+      const condText = sanitizeText(body.condition || "Good Working Condition", 120);
+      const remarksText = sanitizeText(body.description || body.notes || "", 500);
+      const batchStmts: Array<{ sql: string; params: unknown[] }> = [
+        {
+          sql: "INSERT INTO return_requests (id, return_code, original_request_id, original_request_code, student_id, status, condition, student_remarks, faculty_remarks, submitted_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, '', ?, ?, ?)",
+          params: [retId, retCode, reqId, row.request_code || reqId, row.student_id, condText, remarksText, nowIso, nowIso, nowIso],
+        },
+        ...validatedItems.map((v) => ({
+          sql: "INSERT INTO return_request_items (id, return_request_id, request_item_id, component_id, return_qty, approved_qty, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)",
+          params: [`rri_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, retId, v.ri_id, v.component_id, v.qty, nowIso],
+        })),
+        {
+          sql: "UPDATE requests SET status = 'return-pending', return_requested_at = COALESCE(return_requested_at, ?) WHERE id = ?",
+          params: [nowIso, reqId],
+        },
+      ];
+      try {
+        await appDb.batch(batchStmts);
+      } catch (dbErr) {
+        console.error("[ReturnRequestError]", reqId, dbErr instanceof Error ? dbErr.message : String(dbErr));
+        throw new HttpError(500, "Failed to save return request to database.");
       }
-      await appDb.run("UPDATE requests SET status = 'return-pending', return_requested_at = COALESCE(return_requested_at, ?) WHERE id = ?", [nowIso, reqId]);
-      const stuProf = await appDb
-        .getById<{ full_name?: string; department?: string }>("profiles", row.student_id)
-        .catch(() => null);
-      await notifyUsers({
-        appDb,
-        env,
-        recipients: [{ userId: row.student_id, link: `/student/returns?returnId=${encodeURIComponent(retId)}` }],
-        title: "Return Request Submitted",
-        message: `Your return request ${retCode} has been submitted and is awaiting inspection.`,
-        type: "info",
-        eventType: "return_submitted",
-        category: "return",
-        defaultLink: `/student/returns?returnId=${encodeURIComponent(retId)}`,
-        requestId: reqId,
-        returnId: retId,
-        dedupKey: `ret_submit:${retId}`,
-      });
-      const staffRecs = await getStaffRecipientsForDepartment(appDb, stuProf?.department);
-      if (staffRecs.length > 0) {
-        await notifyUsers({
-          appDb,
-          env,
-          recipients: staffRecs.map((s) => ({
-            userId: s.id,
-            link: s.role === "admin" ? "/admin/return-approvals" : "/faculty/return-approvals",
-          })),
-          title: "Return Awaiting Inspection",
-          message: `${stuProf?.full_name || "A student"} submitted return ${retCode} for ${row.request_code || reqId}.`,
-          type: "info",
-          eventType: "return_awaiting_inspection",
-          category: "return",
-          defaultLink: "/faculty/return-approvals",
-          requestId: reqId,
-          returnId: retId,
-          dedupKey: `ret_staff:${retId}`,
-        });
+
+      const dispatchNotifications = async () => {
+        try {
+          const stuProf = await appDb
+            .getById<{ full_name?: string; department?: string }>("profiles", row.student_id)
+            .catch(() => null);
+          const staffRecs = await getStaffRecipientsForDepartment(appDb, stuProf?.department);
+          await Promise.allSettled([
+            notifyUsers({
+              appDb,
+              env,
+              recipients: [{ userId: row.student_id, link: `/student/returns?returnId=${encodeURIComponent(retId)}` }],
+              title: "Return Request Submitted",
+              message: `Your return request ${retCode} has been submitted and is awaiting inspection.`,
+              type: "info",
+              eventType: "return_submitted",
+              category: "return",
+              defaultLink: `/student/returns?returnId=${encodeURIComponent(retId)}`,
+              requestId: reqId,
+              returnId: retId,
+              dedupKey: `ret_submit:${retId}`,
+            }),
+            staffRecs.length > 0
+              ? notifyUsers({
+                  appDb,
+                  env,
+                  recipients: staffRecs.map((s) => ({
+                    userId: s.id,
+                    link: s.role === "admin" ? "/admin/return-approvals" : "/faculty/return-approvals",
+                  })),
+                  title: "Return Awaiting Inspection",
+                  message: `${stuProf?.full_name || "A student"} submitted return ${retCode} for ${row.request_code || reqId}.`,
+                  type: "info",
+                  eventType: "return_awaiting_inspection",
+                  category: "return",
+                  defaultLink: "/faculty/return-approvals",
+                  requestId: reqId,
+                  returnId: retId,
+                  dedupKey: `ret_staff:${retId}`,
+                })
+              : Promise.resolve(),
+          ]);
+        } catch (notifyErr) {
+          console.error("[ReturnNotifyError]", retId, notifyErr instanceof Error ? notifyErr.message : String(notifyErr));
+        }
+      };
+
+      if (ctx?.waitUntil) {
+        ctx.waitUntil(dispatchNotifications());
+      } else {
+        await dispatchNotifications();
       }
+
       return json({ id: retId, return_code: retCode, original_request_id: reqId, original_request_code: row.request_code || reqId, status: "return-pending", return_status: "pending" }, 200);
     }
 

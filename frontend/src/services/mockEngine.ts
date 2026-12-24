@@ -769,20 +769,44 @@ class MockEngine {
   ): Promise<any> {
     this.requireAuthSession();
 
-    const res = await apiRequest(`/api/requests/${requestId}/return-request`, {
-      method: "POST",
-      body: JSON.stringify({
-        student_id: studentId,
-        condition,
-        description,
-        notes: description,
-        ...(Array.isArray(items) && items.length > 0 ? { items } : {}),
-      }),
-    });
+    try {
+      const res = await apiRequest(`/api/requests/${requestId}/return-request`, {
+        method: "POST",
+        body: JSON.stringify({
+          student_id: studentId,
+          condition,
+          description,
+          notes: description,
+          ...(Array.isArray(items) && items.length > 0 ? { items } : {}),
+        }),
+      });
 
-    await this.syncWithD1(true);
-    this.notify();
-    return res;
+      await this.syncWithD1(true);
+      this.notify();
+      return res;
+    } catch (err: any) {
+      const msg = String(err?.message || "").toLowerCase();
+      if (msg.includes("timed out") || msg.includes("timeout") || err?.name === "AbortError") {
+        // Verify whether the server actually committed the return request before timing out
+        await this.syncWithD1(true).catch(() => {});
+        const refreshed = this.getRequests().find((r) => r.id === requestId);
+        const pendingReturn = refreshed?.return_history?.find(
+          (ret) => String(ret.status || "").toLowerCase() === "pending",
+        );
+        if (pendingReturn || refreshed?.status === "return-pending" || refreshed?.status === "return-requested") {
+          this.notify();
+          return (
+            pendingReturn || {
+              id: requestId,
+              original_request_id: requestId,
+              status: refreshed?.status || "return-pending",
+              return_status: "pending",
+            }
+          );
+        }
+      }
+      throw err;
+    }
   }
 
   public async approvePartialReturn(

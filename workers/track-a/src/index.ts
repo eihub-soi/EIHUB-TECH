@@ -151,7 +151,7 @@ async function ensureComponentsActiveColumn(db: D1Database): Promise<void> {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const reqStart = Date.now();
     const cors = corsHeaders(request, env);
     if (request.method === "OPTIONS") {
@@ -292,7 +292,10 @@ export default {
             const isCallerOwner = Boolean(caller && caller.id === enriched.student_id);
             const canViewPii = isCallerStaff || isCallerOwner;
             const payload = canViewPii
-              ? enriched
+              ? {
+                  ...enriched,
+                  student_phone: isCallerStaff ? enriched.student_phone : undefined,
+                }
               : {
                   ...enriched,
                   student_id: "",
@@ -895,7 +898,7 @@ function sanitizeImageUrl(val: unknown): string {
 
       // Requests (IDOR protected)
       const enrichRequestRows = (rows: Record<string, unknown>[]) =>
-        enrichRequestRowsWithItems(env.DB, appDb, rows);
+        enrichRequestRowsWithItems(env.DB, appDb, rows, { includePhone: isFacultyOrAdmin });
 
       if (path === "/api/requests" && request.method === "GET") {
         const pageParam = Number(url.searchParams.get("page"));
@@ -1809,7 +1812,7 @@ function sanitizeImageUrl(val: unknown): string {
       }
 
       // Delegated workflow routes
-      const wfRes = await handleWorkflowRoute(path, request.method, request, user, appDb, env.DB, env as unknown as Record<string, string | undefined>, jsonWithCors, cors);
+      const wfRes = await handleWorkflowRoute(path, request.method, request, user, appDb, env.DB, env as unknown as Record<string, string | undefined>, jsonWithCors, cors, ctx);
       if (wfRes) return wfRes;
 
       throw new HttpError(404, "Route not found.");
@@ -1957,7 +1960,9 @@ async function enrichRequestRowsWithItems(
   db: D1Database,
   appDb: AppDB,
   rows: Record<string, unknown>[],
+  options: { includePhone?: boolean } = {},
 ): Promise<Record<string, unknown>[]> {
+  const includePhone = options.includePhone !== false;
   if (rows.length === 0) return [];
   const reqIds = Array.from(new Set(rows.map((r) => String(r.id || "")).filter(Boolean)));
   const reqChunks: string[][] = [];
@@ -2213,7 +2218,7 @@ async function enrichRequestRowsWithItems(
       student_year: stu?.year_of_study ?? r.student_year ?? null,
       student_batch_id: stu?.batch_id ?? r.student_batch_id ?? null,
       student_batch_name: stu?.batch_name ?? r.student_batch_name ?? null,
-      student_phone: stu?.phone ?? r.student_phone ?? null,
+      student_phone: includePhone ? (stu?.phone ?? r.student_phone ?? null) : undefined,
       student_roll_no: stu?.roll_number ?? r.student_roll_no ?? null,
       student_institution: stu?.institution ?? r.student_institution ?? null,
       approver_name: (r.approved_by_name as string | null | undefined) || app?.full_name || (r.approver_name as string | null | undefined) || null,

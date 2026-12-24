@@ -7,6 +7,7 @@ import { generateStudentReceiptPdf } from "../utils/pdfGenerator";
 import { buildApiUrl, getAuthHeaders } from "../utils/api";
 import { auth as firebaseAuth } from "../firebase/client";
 import { BorrowRequest, ComponentItem, RequestStatus } from "../types";
+import { StudentPhoneLink } from "../components/common/StudentPhoneLink";
 import {
   AlertTriangle,
   ArrowLeft,
@@ -136,7 +137,9 @@ export const VerifyReceipt: React.FC = () => {
                 student_name: rawData.student_name || "Protected (Sign in to view)",
                 student_register_no: rawData.student_register_no || "Protected",
                 student_email: rawData.student_email || "Protected",
+                student_phone: rawData.student_phone ?? null,
                 student_department: rawData.student_department,
+                student_year: rawData.student_year,
                 component_id: rawData.component_id || "",
                 component_sku: rawData.component_sku || undefined,
                 component_name: rawData.component_name,
@@ -673,6 +676,18 @@ export const VerifyReceipt: React.FC = () => {
                     {request.student_department || "N/A"}
                   </span>
                 </div>
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#4B5565]">Academic Year</span>
+                  <span className="font-semibold text-[#111827] text-right">
+                    {request.student_year || "Not Provided"}
+                  </span>
+                </div>
+                {canUpdateStatus && (
+                  <div className="flex justify-between items-center gap-2">
+                    <span className="text-[#4B5565]">Mobile Number</span>
+                    <StudentPhoneLink phone={request.student_phone} />
+                  </div>
+                )}
               </div>
             </div>
 

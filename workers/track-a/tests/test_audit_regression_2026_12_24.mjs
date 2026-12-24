@@ -133,3 +133,63 @@ assert.ok(viteCfg.includes("globIgnores"), "vite.config.ts must configure globIg
 assert.ok(viteCfg.includes("vendor-ocr"), "vite.config.ts must split tesseract into vendor-ocr");
 assert.ok(viteCfg.includes("vendor-pdfjs"), "vite.config.ts must split pdfjs-dist into vendor-pdfjs");
 console.log("PASS: 4. vite.config.ts PWA & bundle split verified");
+
+// 5. Student mobile number visibility (Admin/Faculty only, hidden from Students)
+sqlite.prepare(`UPDATE profiles SET phone = '+91 9876543210' WHERE id = 'stu-1'`).run();
+sqlite.prepare(`INSERT OR IGNORE INTO profiles (id, firebase_uid, email, full_name, role, department, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`).run("fac-1", "fac-1", "faculty@kgkite.ac.in", "Faculty", "faculty", "ECE", now, now);
+sqlite.prepare(`INSERT INTO requests (id, request_code, verification_token, student_id, component_id, quantity, status, notes, requested_at, created_at) VALUES ('req-phone-1', 'REQ-PH-01', 'tok-ph-1', 'stu-1', 'c1', 1, 'pending', 'Phone test', ?, ?)`).run(now, now);
+sqlite.prepare(`INSERT INTO return_requests (id, return_code, original_request_id, original_request_code, student_id, status, submitted_at, created_at, updated_at) VALUES ('ret-phone-1', 'RET-PH-01', 'req-phone-1', 'REQ-PH-01', 'stu-1', 'pending', ?, ?, ?)`).run(now, now, now);
+
+const facTok = makeJwt("fac-1", "faculty@kgkite.ac.in");
+
+for (const [roleLabel, tok, expectVisible] of [
+  ["Admin", admTok, true],
+  ["Faculty", facTok, true],
+  ["Student", stuTok, false],
+]) {
+  const reqRes = await worker.fetch(
+    new Request("http://localhost/api/requests/req-phone-1", {
+      method: "GET",
+      headers: makeSignedHeaders("GET", "/api/requests/req-phone-1", tok),
+    }),
+    env,
+  );
+  assert.equal(reqRes.status, 200);
+  const reqData = await reqRes.json();
+  if (expectVisible) {
+    assert.equal(reqData.student_phone, "+91 9876543210", `${roleLabel} must see student_phone on request detail`);
+  } else {
+    assert.equal(reqData.student_phone, undefined, `${roleLabel} must NOT see student_phone on request detail`);
+  }
+
+  const retRes = await worker.fetch(
+    new Request("http://localhost/api/return-requests", {
+      method: "GET",
+      headers: makeSignedHeaders("GET", "/api/return-requests", tok),
+    }),
+    env,
+  );
+  assert.equal(retRes.status, 200);
+  const retData = await retRes.json();
+  const retRow = (retData.items || []).find((r) => r.id === "ret-phone-1");
+  assert.ok(retRow, "Return request row must exist");
+  if (expectVisible) {
+    assert.equal(retRow.student_phone, "+91 9876543210", `${roleLabel} must see student_phone on return requests`);
+  } else {
+    assert.equal(retRow.student_phone, undefined, `${roleLabel} must NOT see student_phone on return requests`);
+  }
+}
+
+// Verify UI wiring for clickable tel: link and "Not Provided" fallback
+const phoneLinkSrc = fs.readFileSync(path.resolve("../../frontend/src/components/common/StudentPhoneLink.tsx"), "utf8");
+assert.ok(phoneLinkSrc.includes("tel:") && phoneLinkSrc.includes("Not Provided"), "StudentPhoneLink must render tel: and Not Provided");
+for (const rel of [
+  "../../frontend/src/components/common/RequestDetailsModal.tsx",
+  "../../frontend/src/pages/faculty/ApprovalHistory.tsx",
+  "../../frontend/src/components/common/ReturnRequestsPanel.tsx",
+  "../../frontend/src/pages/VerifyReceipt.tsx",
+]) {
+  const src = fs.readFileSync(path.resolve(rel), "utf8");
+  assert.ok(src.includes("StudentPhoneLink"), `${rel} must render StudentPhoneLink`);
+}
+console.log("PASS: 5. Student mobile number RBAC visibility & UI tel: wiring verified");

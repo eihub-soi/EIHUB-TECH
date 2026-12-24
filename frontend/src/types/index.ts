@@ -126,6 +126,7 @@ export interface BorrowRequest {
   student_name?: string;
   student_register_no?: string;
   student_email?: string;
+  student_phone?: string | null;
   student_department?: string;
   student_year?: string;
   student_batch_id?: string | null;

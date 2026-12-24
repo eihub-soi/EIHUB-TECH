@@ -15,6 +15,7 @@ import {
   Clock,
   Info,
   Package,
+  Loader2,
 } from "lucide-react";
 
 const hasSubmittedReturnRequest = (req: BorrowRequest): boolean => {
@@ -473,8 +474,9 @@ export const ReturnPortal: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="px-5 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold disabled:opacity-50"
+                  className="px-5 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold disabled:opacity-50 inline-flex items-center gap-2"
                 >
+                  {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
                   {isSubmitting ? "Submitting..." : "Submit Return Request"}
                 </button>
               </div>

@@ -14,9 +14,11 @@ import {
   Loader2,
 } from "lucide-react";
 import { BorrowRequest } from "../../types";
+import { useAuth } from "../../contexts/AuthContext";
 import { mockEngine } from "../../services/mockEngine";
 import { formatDateOnly, formatTimestamp } from "../../utils/timestamp";
 import { ApprovalInfoSection } from "./ApprovalInfoSection";
+import { StudentPhoneLink } from "./StudentPhoneLink";
 import { extractDueDate } from "../../utils/purposeParser";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { toast } from "sonner";
@@ -36,6 +38,8 @@ export const RequestDetailsModal: React.FC<RequestDetailsModalProps> = ({
   reviewerId = "",
   onActionCompleted,
 }) => {
+  const { user } = useAuth();
+  const isStaff = user?.role === "admin" || user?.role === "faculty";
   const [detail, setDetail] = useState<BorrowRequest | null>(request);
   const [isLoadingDetail, setIsLoadingDetail] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -222,8 +226,17 @@ export const RequestDetailsModal: React.FC<RequestDetailsModalProps> = ({
               <p className="text-[#4B5565]">
                 Department: <span className="font-medium text-[#111827]">{detail.student_department || "ECE / EIE"}</span>
               </p>
+              <p className="text-[#4B5565]">
+                Academic Year: <span className="font-medium text-[#111827]">{detail.student_year || "Not Provided"}</span>
+              </p>
               {detail.student_email && (
                 <p className="text-[#6B7280]">{detail.student_email}</p>
+              )}
+              {isStaff && (
+                <p className="text-[#4B5565] flex items-center gap-1.5 flex-wrap pt-0.5">
+                  <span>Mobile:</span>
+                  <StudentPhoneLink phone={detail.student_phone} />
+                </p>
               )}
             </div>
 

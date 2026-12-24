@@ -11,6 +11,7 @@ import {
 import { formatDateOnly, formatTimestamp, parseUTCDate } from "../../utils/timestamp";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { PaginationBar } from "./PaginationBar";
+import { StudentPhoneLink } from "./StudentPhoneLink";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { usePagination } from "../../hooks/usePagination";
 import { toast } from "sonner";
@@ -743,6 +744,17 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                     ]
                       .filter(Boolean)
                       .join(" · ")}
+                  </p>
+                )}
+                {(detailReq.student_email || detailOriginalReq?.student_email) && (
+                  <p className="text-[#6B7280] truncate">
+                    {detailReq.student_email || detailOriginalReq?.student_email}
+                  </p>
+                )}
+                {(mode === "admin" || mode === "faculty") && (
+                  <p className="text-[#4B5565] flex items-center gap-1.5 flex-wrap pt-0.5">
+                    <span>Mobile:</span>
+                    <StudentPhoneLink phone={detailReq.student_phone || detailOriginalReq?.student_phone} />
                   </p>
                 )}
               </div>

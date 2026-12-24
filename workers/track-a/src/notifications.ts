@@ -252,17 +252,25 @@ export async function sendWebPushNotification(
   const authHeader = await buildVapidAuthHeader(sub.endpoint, subject, pub, priv);
   const bodyBytes = await encryptWebPushPayload(JSON.stringify(payload), sub.keys.p256dh, sub.keys.auth);
 
-  const res = await fetch(sub.endpoint, {
-    method: "POST",
-    headers: {
-      Authorization: authHeader,
-      "Content-Type": "application/octet-stream",
-      "Content-Encoding": "aes128gcm",
-      TTL: "86400",
-      Urgency: "high",
-    },
-    body: toAb(bodyBytes),
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  let res: Response;
+  try {
+    res = await fetch(sub.endpoint, {
+      method: "POST",
+      headers: {
+        Authorization: authHeader,
+        "Content-Type": "application/octet-stream",
+        "Content-Encoding": "aes128gcm",
+        TTL: "86400",
+        Urgency: "high",
+      },
+      body: toAb(bodyBytes),
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
 
   return {
     ok: res.ok,
@@ -555,94 +563,101 @@ export async function notifyUsers(params: {
   } = params;
 
   const seenUsers = new Set<string>();
-  let inserted = 0;
-  let pushed = 0;
-  const nowIso = new Date().toISOString();
-
+  const uniqueRecipients: NotifyRecipient[] = [];
   for (const rec of recipients) {
     const uid = String(rec.userId || "").trim();
     if (!uid || seenUsers.has(uid)) continue;
     seenUsers.add(uid);
+    uniqueRecipients.push({ ...rec, userId: uid });
+  }
 
-    try {
-      if (dedupKey && env.FILES_KV) {
-        const dKey = dedupStorageKey(uid, dedupKey);
-        const already = await kvGetText(env.FILES_KV, dKey);
-        if (already) continue;
-        await env.FILES_KV.put(dKey, nowIso);
-      }
+  let inserted = 0;
+  let pushed = 0;
+  const nowIso = new Date().toISOString();
 
-      const prefs = await getUserNotificationPrefs(env, uid);
-      if (!isCategoryEnabled(prefs, category)) continue;
+  await Promise.allSettled(
+    uniqueRecipients.map(async (rec) => {
+      const uid = rec.userId;
+      try {
+        if (dedupKey && env.FILES_KV) {
+          const dKey = dedupStorageKey(uid, dedupKey);
+          const already = await kvGetText(env.FILES_KV, dKey);
+          if (already) return;
+          await env.FILES_KV.put(dKey, nowIso);
+        }
 
-      const notifId = `notif_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`;
-      const link = rec.link || defaultLink;
+        const prefs = await getUserNotificationPrefs(env, uid);
+        if (!isCategoryEnabled(prefs, category)) return;
 
-      await appDb.run(
-        "INSERT INTO notifications (id, user_id, title, message, is_read, created_at) VALUES (?, ?, ?, ?, 0, ?)",
-        [notifId, uid, title, message, nowIso],
-      );
-      inserted++;
+        const notifId = `notif_${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`;
+        const link = rec.link || defaultLink;
 
-      if (env.FILES_KV) {
-        const meta: NotificationMetadata = {
-          type,
-          event_type: eventType,
-          link,
-          ...(requestId ? { request_id: requestId } : {}),
-          ...(returnId ? { return_id: returnId } : {}),
-          ...(componentName ? { component_name: componentName } : {}),
-        };
-        await env.FILES_KV.put(metaKey(notifId), JSON.stringify(meta));
-      }
+        await appDb.run(
+          "INSERT INTO notifications (id, user_id, title, message, is_read, created_at) VALUES (?, ?, ?, ?, 0, ?)",
+          [notifId, uid, title, message, nowIso],
+        );
+        inserted++;
 
-      if (prefs.pushEnabled && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) {
-        const subs = await listUserPushSubscriptions(env, uid);
-        if (subs.length > 0) {
-          let pruned = false;
-          const activeSubs: PushSubscriptionRecord[] = [];
-          for (const sub of subs) {
-            try {
-              const res = await sendWebPushNotification(
-                sub,
-                {
-                  title,
-                  body: message,
-                  url: link,
-                  tag: dedupKey || eventType,
-                  data: {
-                    notificationId: notifId,
-                    eventType,
+        if (env.FILES_KV) {
+          const meta: NotificationMetadata = {
+            type,
+            event_type: eventType,
+            link,
+            ...(requestId ? { request_id: requestId } : {}),
+            ...(returnId ? { return_id: returnId } : {}),
+            ...(componentName ? { component_name: componentName } : {}),
+          };
+          await env.FILES_KV.put(metaKey(notifId), JSON.stringify(meta));
+        }
+
+        if (prefs.pushEnabled && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) {
+          const subs = await listUserPushSubscriptions(env, uid);
+          if (subs.length > 0) {
+            let pruned = false;
+            const activeSubs: PushSubscriptionRecord[] = [];
+            for (const sub of subs) {
+              try {
+                const res = await sendWebPushNotification(
+                  sub,
+                  {
+                    title,
+                    body: message,
                     url: link,
-                    requestId: requestId || null,
-                    returnId: returnId || null,
+                    tag: dedupKey || eventType,
+                    data: {
+                      notificationId: notifId,
+                      eventType,
+                      url: link,
+                      requestId: requestId || null,
+                      returnId: returnId || null,
+                    },
                   },
-                },
-                env,
-              );
-              if (res.expired) {
-                pruned = true;
-              } else {
+                  env,
+                );
+                if (res.expired) {
+                  pruned = true;
+                } else {
+                  activeSubs.push(sub);
+                  if (res.ok) pushed++;
+                }
+              } catch {
                 activeSubs.push(sub);
-                if (res.ok) pushed++;
               }
-            } catch {
-              activeSubs.push(sub);
             }
-          }
-          if (pruned && env.FILES_KV) {
-            if (activeSubs.length === 0) {
-              await env.FILES_KV.delete(subsKey(uid));
-            } else {
-              await env.FILES_KV.put(subsKey(uid), JSON.stringify(activeSubs));
+            if (pruned && env.FILES_KV) {
+              if (activeSubs.length === 0) {
+                await env.FILES_KV.delete(subsKey(uid));
+              } else {
+                await env.FILES_KV.put(subsKey(uid), JSON.stringify(activeSubs));
+              }
             }
           }
         }
+      } catch (err) {
+        console.warn("[Notifications] Failed to deliver notification:", err);
       }
-    } catch (err) {
-      console.warn("[Notifications] Failed to deliver notification:", err);
-    }
-  }
+    }),
+  );
 
   return { inserted, pushed };
 }
