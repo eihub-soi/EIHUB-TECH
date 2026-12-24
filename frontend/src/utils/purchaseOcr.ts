@@ -57,25 +57,47 @@ export function verifyImageMagicBytes(bytes: Uint8Array, mime: string): boolean 
 }
 
 export interface ParsedLineItem {
+  source_page: number;
+  source_row_index: number;
+  serial_number: number | null;
   item_name: string;
   original_item_name: string;
   description: string;
   category: string;
   quantity: number;
   unit_price: number;
+  gross_amount: number;
   discount: number;
+  discount_amount: number;
+  taxable_value: number;
   tax_rate: number;
+  gst_amount: number;
   line_total: number;
   unit: string;
   hsn_code: string;
   confidence_score: number;
+  needs_review?: boolean;
+  status?: string;
+  errors?: string[];
+  warnings?: string[];
   field_confidences: Record<string, number>;
+}
+
+export interface ExtractionCoverage {
+  total_pages: number;
+  pages_processed: number;
+  failed_pages: number[];
+  detected_table_rows: number;
+  parsed_rows: number;
+  unresolved_rows: number;
+  serial_gaps: number[];
 }
 
 export interface ParsedPurchaseOcrResult {
   raw_text: string;
   ocr_confidence: number;
   extraction_status: ExtractionStatus;
+  coverage: ExtractionCoverage;
   metadata: {
     supplier_name: string;
     supplier_gst: string;
@@ -93,6 +115,7 @@ export interface ParsedPurchaseOcrResult {
     printed_sgst: number | null;
     igst: number;
     printed_igst: number | null;
+    cess: number;
     gst_tax: number;
     printed_gst_tax: number | null;
     other_charges: number;
@@ -134,8 +157,11 @@ const KNOWN_UNITS = new Set([
   "roll", "rolls", "mtr", "m", "cm", "kg", "g", "gm", "l", "ltr", "ml",
 ]);
 
-const SUMMARY_OR_HEADER_RE =
-  /^(?:sl\.?\s*no|s\.?\s*no|sr\.?\s*no|item\s*(?:no|code|name|description)|particulars|description(?:\s+of\s+goods)?|hsn(?:\/sac)?|qty|quantity|rate|price|unit\s*price|amount|total|sub\s*total|subtotal|taxable\s*(?:value|amount)|cgst|sgst|igst|utgst|gst\s*(?:total|amount)?|grand\s*total|net\s*(?:payable|amount)|amount\s*payable|round\s*off|discount|freight|shipping|packing|delivery|bank\s*details|account\s*no|ifsc|terms|authorized\s*signatory|for\s+[a-z]|amount\s+in\s+words|rupees\s+in\s+words)/i;
+const TABLE_HEADER_RE =
+  /^(?:sl\.?\s*no|s\.?\s*no|sr\.?\s*no|#)\b.*\b(?:desc|item|particular|qty|quantity|rate|amount)|^(?:item\s*(?:name|description)|particulars|description(?:\s+of\s+goods)?)\b.*\b(?:qty|quantity|rate|price|amount)/i;
+
+const SUMMARY_OR_FOOTER_RE =
+  /^(?:sl\.?\s*no|s\.?\s*no|sr\.?\s*no|item\s*(?:no|code|name|description)|particulars|description(?:\s+of\s+goods)?|hsn(?:\/sac)?|qty|quantity|rate|price|unit\s*price|amount|total|sub\s*total|subtotal|taxable\s*(?:value|amount)|cgst|sgst|igst|utgst|cess|gst\s*(?:total|amount)?|grand\s*total|net\s*(?:payable|amount)|amount\s*payable|round\s*off|discount|freight|shipping|packing|delivery|bank\s*details|account\s*no|ifsc|terms|authorized\s*signatory|for\s+[a-z]|amount\s+in\s+words|rupees\s+in\s+words)/i;
 
 function inferCategoryFromName(name: string): string {
   const n = name.toLowerCase();
@@ -159,27 +185,39 @@ function cleanTableLine(raw: string): string {
     .trim();
 }
 
-function stripSerialPrefix(line: string): string {
-  return line.replace(/^(?:#?\d{1,3}[.)\s]+)(?=[A-Za-z])/, "").trim();
+function extractSerialPrefix(line: string): { serial: number | null; rest: string } {
+  const m = line.match(/^#?(\d{1,3})[.)\s]+(?=[A-Za-z])/);
+  if (m) {
+    return { serial: Number(m[1]), rest: line.slice(m[0].length).trim() };
+  }
+  return { serial: null, rest: line.trim() };
 }
 
 interface ParsedRowCandidate {
+  serial: number | null;
   itemName: string;
   hsnCode: string;
   unit: string;
   qty: number;
   unitPrice: number;
+  grossAmount: number;
   discount: number;
+  discountAmount: number;
+  taxableValue: number;
   taxRate: number;
+  gstAmount: number;
   lineTotal: number;
   confidence: number;
 }
 
 function tryParseItemLine(rawLine: string, defaultTaxRate: number): ParsedRowCandidate | null {
-  const cleaned = stripSerialPrefix(cleanTableLine(rawLine));
-  if (!cleaned || cleaned.length < 4) return null;
-  if (SUMMARY_OR_HEADER_RE.test(cleaned)) return null;
-  if (/^[-=_.*]{3,}$/.test(cleaned)) return null;
+  const cleanedRaw = cleanTableLine(rawLine);
+  if (!cleanedRaw || cleanedRaw.length < 4) return null;
+  if (SUMMARY_OR_FOOTER_RE.test(cleanedRaw)) return null;
+  if (/^[-=_.*]{3,}$/.test(cleanedRaw)) return null;
+
+  const { serial, rest: cleaned } = extractSerialPrefix(cleanedRaw);
+  if (!cleaned || SUMMARY_OR_FOOTER_RE.test(cleaned)) return null;
 
   const tokens = cleaned.split(/\s+/);
   if (tokens.length < 3) return null;
@@ -237,13 +275,13 @@ function tryParseItemLine(rawLine: string, defaultTaxRate: number): ParsedRowCan
 
   const itemName = tokens.slice(0, nameEndIdx).join(" ").trim();
   if (!itemName || itemName.length < 2 || !/[A-Za-z]/.test(itemName)) return null;
-  if (SUMMARY_OR_HEADER_RE.test(itemName)) return null;
+  if (SUMMARY_OR_FOOTER_RE.test(itemName)) return null;
 
   let qty = 0;
   let rate = 0;
   let discount = 0;
   let taxRate = defaultTaxRate;
-  let lineTotal = 0;
+  let printedLineTotal = 0;
   let confidence = 85;
 
   const nonPct = workingNums.filter((n) => !n.isPercent);
@@ -259,7 +297,7 @@ function tryParseItemLine(rawLine: string, defaultTaxRate: number): ParsedRowCan
     qty = nonPct[0].val;
     const second = nonPct[1].val;
     if (qty > 0 && second > 0) {
-      lineTotal = second;
+      printedLineTotal = second;
       rate = round2(second / qty);
       confidence = 75;
     } else {
@@ -268,27 +306,27 @@ function tryParseItemLine(rawLine: string, defaultTaxRate: number): ParsedRowCan
   } else if (nonPct.length >= 3) {
     qty = nonPct[0].val;
     rate = nonPct[1].val;
-    lineTotal = nonPct[nonPct.length - 1].val;
+    printedLineTotal = nonPct[nonPct.length - 1].val;
 
-    if (qty <= 0 || rate < 0 || lineTotal < 0) return null;
+    if (qty <= 0 || rate < 0 || printedLineTotal < 0) return null;
 
     const gross = round2(qty * rate);
     if (nonPct.length === 4) {
       const mid = nonPct[2].val;
-      if (gross > 0 && Math.abs(gross - mid - lineTotal) <= 1.0) {
+      if (gross > 0 && Math.abs(gross - mid - printedLineTotal) <= 1.0) {
         discount = round2((mid / gross) * 100);
-      } else if (gross > 0 && Math.abs(gross * (1 - mid / 100) - lineTotal) <= 1.0) {
+      } else if (gross > 0 && Math.abs(gross * (1 - mid / 100) - printedLineTotal) <= 1.0) {
         discount = mid;
-      } else if (gross > 0 && Math.abs(gross + mid - lineTotal) <= 1.5 && pcts.length === 0) {
+      } else if (gross > 0 && Math.abs(gross + mid - printedLineTotal) <= 1.5 && pcts.length === 0) {
         taxRate = round2((mid / gross) * 100);
-        lineTotal = gross;
+        printedLineTotal = gross;
       }
     }
 
     const expectedAfterDisc = round2(gross * (1 - discount / 100));
-    if (Math.abs(expectedAfterDisc - lineTotal) <= 1.5) {
+    if (Math.abs(expectedAfterDisc - printedLineTotal) <= 1.5) {
       confidence = 95;
-    } else if (expectedAfterDisc > 0 && Math.abs(expectedAfterDisc * (1 + taxRate / 100) - lineTotal) <= 2.0) {
+    } else if (expectedAfterDisc > 0 && Math.abs(expectedAfterDisc * (1 + taxRate / 100) - printedLineTotal) <= 2.0) {
       confidence = 90;
     } else {
       confidence = 70;
@@ -297,22 +335,39 @@ function tryParseItemLine(rawLine: string, defaultTaxRate: number): ParsedRowCan
     return null;
   }
 
+  const grossAmount = round2(qty * rate);
+  const discountAmount = round2(grossAmount * (discount / 100));
+  const taxableValue = round2(grossAmount - discountAmount);
+  const gstAmount = round2(taxableValue * (taxRate / 100));
+
   return {
+    serial,
     itemName,
     hsnCode,
     unit,
     qty,
     unitPrice: rate,
+    grossAmount,
     discount,
+    discountAmount,
+    taxableValue,
     taxRate,
-    lineTotal: round2(qty * rate * (1 - discount / 100)),
+    gstAmount,
+    lineTotal: taxableValue,
     confidence,
   };
 }
 
-export function parsePurchaseBillText(rawText: string, confidence: number): ParsedPurchaseOcrResult {
+export function parsePurchaseBillText(
+  rawText: string,
+  confidence: number,
+  pageInfo?: { totalPages?: number; failedPages?: number[]; pageTexts?: string[] },
+): ParsedPurchaseOcrResult {
   const text = rawText || "";
-  const gstMatch = text.match(/\b([0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z])\b/);
+  const gstMatches = Array.from(text.matchAll(/\b([0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z])\b/g)).map((m) => m[1]);
+  const supplierGst = gstMatches[0] || "";
+  const recipientGst = gstMatches[1] || "";
+
   const invMatch = text.match(/(?:tax\s*invoice|invoice|bill|inv)\s*(?:no\.?|number|#|:)?\s*[:.\-]?\s*([A-Z0-9\-\/]{3,32})/i);
   const dateMatch = text.match(/(?:invoice\s*date|bill\s*date|dated|date|dt)\s*[:.\-]?\s*(\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}|\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i);
   const dueMatch = text.match(/(?:due\s*date|payment\s*due)\s*[:.\-]?\s*(\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}|\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i);
@@ -322,60 +377,153 @@ export function parsePurchaseBillText(rawText: string, confidence: number): Pars
   const cgst = parseAmount(text, /cgst(?:\s*@?\s*\d+(?:\.\d+)?%?)?[^0-9\n]*([0-9,]+(?:\.\d{1,2})?)/i);
   const sgst = parseAmount(text, /(?:sgst|utgst)(?:\s*@?\s*\d+(?:\.\d+)?%?)?[^0-9\n]*([0-9,]+(?:\.\d{1,2})?)/i);
   const igst = parseAmount(text, /igst(?:\s*@?\s*\d+(?:\.\d+)?%?)?[^0-9\n]*([0-9,]+(?:\.\d{1,2})?)/i);
+  const cess = parseAmount(text, /cess(?:\s*@?\s*\d+(?:\.\d+)?%?)?[^0-9\n]*([0-9,]+(?:\.\d{1,2})?)/i);
   const gstTax = round2(cgst + sgst + igst) || parseAmount(text, /(?:total\s*tax|gst\s*(?:tax|amount))\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
   const otherCharges = parseAmount(text, /(?:freight|shipping|packing|handling|other\s*charges?)\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
   const printedDiscount = parseAmount(text, /(?:overall\s*discount|total\s*discount|less\s*discount)\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+  const roundOffMatch = text.match(/round\s*off\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*(-?[0-9,]+(?:\.\d{1,2})?)/i);
+  const roundOff = roundOffMatch && roundOffMatch[1] ? Number(roundOffMatch[1].replace(/,/g, "")) || 0 : 0;
   const printedGrandTotal = parseAmount(text, /(?:grand\s*total|total\s*(?:invoice\s*)?amount|amount\s*payable|net\s*payable|invoice\s*total)\s*[:.\-]?\s*(?:INR|USD|Rs\.?|₹|\$)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
 
   const defaultTaxRate = igst > 0 ? 18 : cgst > 0 || sgst > 0 ? 18 : 0;
 
-  const rawLines = text.split(/\r?\n/);
+  const pageSegments =
+    pageInfo?.pageTexts && pageInfo.pageTexts.length > 0 ? pageInfo.pageTexts : [text];
+
   const lineItems: ParsedLineItem[] = [];
   let lastItem: ParsedLineItem | null = null;
+  let detectedTableRows = 0;
+  let parsedRows = 0;
+  let unresolvedRows = 0;
 
-  for (let i = 0; i < rawLines.length; i++) {
-    const rawLine = rawLines[i];
-    const trimmed = cleanTableLine(rawLine);
-    if (!trimmed) continue;
+  for (let pIdx = 0; pIdx < pageSegments.length; pIdx++) {
+    const pageNum = pIdx + 1;
+    const rawLines = (pageSegments[pIdx] || "").split(/\r?\n/);
+    let inTable = false;
 
-    const candidate = tryParseItemLine(rawLine, defaultTaxRate);
-    if (candidate) {
-      const item: ParsedLineItem = {
-        item_name: candidate.itemName,
-        original_item_name: rawLine.trim(),
-        description: "",
-        category: inferCategoryFromName(candidate.itemName),
-        quantity: candidate.qty,
-        unit_price: candidate.unitPrice,
-        discount: candidate.discount,
-        tax_rate: candidate.taxRate,
-        line_total: candidate.lineTotal,
-        unit: candidate.unit,
-        hsn_code: candidate.hsnCode,
-        confidence_score: Math.min(100, Math.round((candidate.confidence + Math.max(confidence, 50)) / 2)),
-        field_confidences: {
-          item_name: Math.round(confidence || 80),
-          quantity: candidate.confidence,
-          unit_price: candidate.confidence,
-        },
-      };
-      lineItems.push(item);
-      lastItem = item;
-      continue;
+    for (let i = 0; i < rawLines.length; i++) {
+      const rawLine = rawLines[i];
+      const trimmed = cleanTableLine(rawLine);
+      if (!trimmed) continue;
+
+      if (TABLE_HEADER_RE.test(trimmed)) {
+        inTable = true;
+        lastItem = null;
+        continue;
+      }
+
+      if (SUMMARY_OR_FOOTER_RE.test(trimmed)) {
+        if (inTable && /^(?:sub[\s\-]?total|taxable|cgst|sgst|igst|grand\s*total|net\s*payable|amount\s*payable)/i.test(trimmed)) {
+          inTable = false;
+        }
+        lastItem = null;
+        continue;
+      }
+
+      const candidate = tryParseItemLine(rawLine, defaultTaxRate);
+      if (candidate) {
+        inTable = true;
+        detectedTableRows++;
+        parsedRows++;
+        const item: ParsedLineItem = {
+          source_page: pageNum,
+          source_row_index: i + 1,
+          serial_number: candidate.serial,
+          item_name: candidate.itemName,
+          original_item_name: rawLine.trim(),
+          description: "",
+          category: inferCategoryFromName(candidate.itemName),
+          quantity: candidate.qty,
+          unit_price: candidate.unitPrice,
+          gross_amount: candidate.grossAmount,
+          discount: candidate.discount,
+          discount_amount: candidate.discountAmount,
+          taxable_value: candidate.taxableValue,
+          tax_rate: candidate.taxRate,
+          gst_amount: candidate.gstAmount,
+          line_total: candidate.lineTotal,
+          unit: candidate.unit,
+          hsn_code: candidate.hsnCode,
+          confidence_score: Math.min(100, Math.round((candidate.confidence + Math.max(confidence, 50)) / 2)),
+          needs_review: candidate.confidence < 75 || confidence < 60,
+          status: confidence < 60 ? "⚠ LOW OCR CONFIDENCE" : "✓ VERIFIED NEW",
+          errors: [],
+          warnings: [],
+          field_confidences: {
+            item_name: Math.round(confidence || 80),
+            quantity: candidate.confidence,
+            unit_price: candidate.confidence,
+          },
+        };
+        lineItems.push(item);
+        lastItem = item;
+        continue;
+      }
+
+      // Wrapped description for the immediately preceding item (only when NOT starting with a new serial number)
+      if (
+        lastItem &&
+        !/^\d{1,3}[.)\s]+[A-Za-z]/.test(trimmed) &&
+        !/\d{4,}/.test(trimmed) &&
+        trimmed.length >= 3 &&
+        trimmed.length <= 80 &&
+        /[A-Za-z]{2,}/.test(trimmed) &&
+        !/^(?:page|gstin|pan|cin|email|phone|mob|tel|www\.|http)/i.test(trimmed)
+      ) {
+        lastItem.description = lastItem.description ? `${lastItem.description} ${trimmed}` : trimmed;
+        continue;
+      }
+
+      // Unresolved table row inside table region (e.g. serial-prefixed or tabular line with unreadable qty/price): never silently discard!
+      if (
+        inTable &&
+        (/^\d{1,3}[.)\s]+[A-Za-z]/.test(trimmed) || (/\d/.test(trimmed) && /[A-Za-z]{3,}/.test(trimmed)))
+      ) {
+        const { serial, rest } = extractSerialPrefix(trimmed);
+        detectedTableRows++;
+        unresolvedRows++;
+        const fallbackName = rest.replace(/[0-9.,%]+$/g, "").trim() || trimmed.slice(0, 60);
+        const unresolvedItem: ParsedLineItem = {
+          source_page: pageNum,
+          source_row_index: i + 1,
+          serial_number: serial,
+          item_name: fallbackName,
+          original_item_name: rawLine.trim(),
+          description: "Unresolved OCR row — verify against invoice preview",
+          category: inferCategoryFromName(fallbackName),
+          quantity: 1,
+          unit_price: 0,
+          gross_amount: 0,
+          discount: 0,
+          discount_amount: 0,
+          taxable_value: 0,
+          tax_rate: defaultTaxRate,
+          gst_amount: 0,
+          line_total: 0,
+          unit: "pcs",
+          hsn_code: "",
+          confidence_score: 25,
+          needs_review: true,
+          status: "⚠ NEEDS EDIT",
+          errors: ["Could not automatically parse quantity and rate — please verify manually"],
+          warnings: [`Original text: ${rawLine.trim()}`],
+          field_confidences: { item_name: 40, quantity: 0, unit_price: 0 },
+        };
+        lineItems.push(unresolvedItem);
+        lastItem = unresolvedItem;
+      }
     }
+  }
 
-    if (
-      lastItem &&
-      !SUMMARY_OR_HEADER_RE.test(trimmed) &&
-      !/\d{4,}/.test(trimmed) &&
-      trimmed.length >= 3 &&
-      trimmed.length <= 80 &&
-      /[A-Za-z]{2,}/.test(trimmed) &&
-      !/^(?:page|gstin|pan|cin|email|phone|mob|tel|www\.|http)/i.test(trimmed)
-    ) {
-      lastItem.description = lastItem.description ? `${lastItem.description} ${trimmed}` : trimmed;
-    } else if (SUMMARY_OR_HEADER_RE.test(trimmed)) {
-      lastItem = null;
+  // Detect serial-number gaps
+  const serials = lineItems
+    .map((it) => it.serial_number)
+    .filter((s): s is number => typeof s === "number" && s > 0)
+    .sort((a, b) => a - b);
+  const serialGaps: number[] = [];
+  for (let i = 1; i < serials.length; i++) {
+    for (let missing = serials[i - 1] + 1; missing < serials[i]; missing++) {
+      serialGaps.push(missing);
     }
   }
 
@@ -385,11 +533,11 @@ export function parsePurchaseBillText(rawText: string, confidence: number): Pars
     lines[0]?.slice(0, 100) ||
     "";
 
-  const itemsSubtotal = round2(lineItems.reduce((sum, it) => sum + it.line_total, 0));
+  const itemsSubtotal = round2(lineItems.reduce((sum, it) => sum + it.taxable_value, 0));
   const taxableAmount = lineItems.length > 0 ? itemsSubtotal : printedSubtotal;
   const calculatedGrandTotal =
     lineItems.length > 0
-      ? round2(itemsSubtotal + gstTax + otherCharges - printedDiscount)
+      ? round2(itemsSubtotal + gstTax + cess + otherCharges - printedDiscount + roundOff)
       : 0;
 
   const discrepancyAmount =
@@ -404,6 +552,16 @@ export function parsePurchaseBillText(rawText: string, confidence: number): Pars
     );
   }
 
+  // Check supplier GSTIN state vs printed CGST/SGST/IGST consistency when both GSTINs exist
+  if (supplierGst && recipientGst) {
+    const sameState = supplierGst.slice(0, 2) === recipientGst.slice(0, 2);
+    if (sameState && igst > 0 && cgst === 0 && sgst === 0) {
+      discrepancies.push("Supplier & recipient GSTIN share the same state code, but IGST was printed instead of CGST+SGST.");
+    } else if (!sameState && (cgst > 0 || sgst > 0) && igst === 0) {
+      discrepancies.push("Supplier & recipient GSTIN have different state codes, but CGST+SGST was printed instead of IGST.");
+    }
+  }
+
   const extractionStatus: ExtractionStatus =
     lineItems.length > 0 ? "completed" : "completed_no_items";
 
@@ -411,17 +569,35 @@ export function parsePurchaseBillText(rawText: string, confidence: number): Pars
   if (lineItems.length === 0) {
     warnings.push("OCR completed, but no tabular line items could be automatically extracted. You can add items manually.");
   }
+  if (unresolvedRows > 0) {
+    warnings.push(`${unresolvedRows} detected invoice row(s) could not be fully parsed and require manual review.`);
+  }
+  if (serialGaps.length > 0) {
+    warnings.push(`Serial number gap detected: missing item #${serialGaps.join(", #")}.`);
+  }
   if (confidence > 0 && confidence < 60) {
     warnings.push(`Low OCR confidence (${Math.round(confidence)}%). Please verify extracted numbers carefully.`);
   }
+
+  const totalPages = pageInfo?.totalPages ?? pageSegments.length;
+  const failedPages = pageInfo?.failedPages ?? [];
 
   return {
     raw_text: text,
     ocr_confidence: round2(confidence),
     extraction_status: extractionStatus,
+    coverage: {
+      total_pages: totalPages,
+      pages_processed: totalPages - failedPages.length,
+      failed_pages: failedPages,
+      detected_table_rows: detectedTableRows,
+      parsed_rows: parsedRows,
+      unresolved_rows: unresolvedRows,
+      serial_gaps: serialGaps,
+    },
     metadata: {
       supplier_name: supplierName,
-      supplier_gst: gstMatch?.[1] || "",
+      supplier_gst: supplierGst,
       invoice_number: invMatch?.[1] || "",
       invoice_date: dateMatch?.[1] || "",
       due_date: dueMatch?.[1] || "",
@@ -436,16 +612,17 @@ export function parsePurchaseBillText(rawText: string, confidence: number): Pars
       printed_sgst: sgst > 0 ? sgst : null,
       igst,
       printed_igst: igst > 0 ? igst : null,
+      cess,
       gst_tax: gstTax,
       printed_gst_tax: gstTax > 0 ? gstTax : null,
       other_charges: otherCharges,
       discount: printedDiscount,
-      round_off: 0,
+      round_off: roundOff,
       grand_total: printedGrandTotal,
       printed_grand_total: printedGrandTotal > 0 ? printedGrandTotal : null,
       calculated_total: calculatedGrandTotal,
       calculated_grand_total: calculatedGrandTotal,
-      has_discrepancy: hasDiscrepancy,
+      has_discrepancy: hasDiscrepancy || discrepancies.length > 0,
       discrepancy_amount: discrepancyAmount,
       discrepancies,
       fields: {},
@@ -595,41 +772,52 @@ export async function extractPurchaseBillLocally(
         throw new Error(`PDF must have between 1 and ${MAX_OCR_PDF_PAGES} pages.`);
       }
       const pageTexts: string[] = [];
+      const failedPages: number[] = [];
       let confSum = 0;
       for (let p = 1; p <= pdfDoc.numPages; p++) {
         if (signal?.aborted) throw new DOMException("OCR cancelled", "AbortError");
-        const page = await pdfDoc.getPage(p);
-        const nativeText = await extractNativePdfPageText(page);
-        if (nativeText.replace(/\s+/g, "").length >= 40) {
-          pageTexts.push(nativeText);
-          confSum += 98;
-          continue;
-        }
-        if (!ocrWorker) {
-          ocrWorker = await createWorker("eng", 1, {
-            workerPath: "/ocr/worker.min.js",
-            corePath: "/ocr",
-            langPath: "/ocr",
-          });
-        }
-        const viewport = page.getViewport({ scale: 2.2 });
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.ceil(viewport.width);
-        canvas.height = Math.ceil(viewport.height);
         try {
-          const ctx = canvas.getContext("2d");
-          if (!ctx) throw new Error("Canvas 2D context unavailable.");
-          await page.render({ canvasContext: ctx, viewport, canvas }).promise;
-          enhanceCanvasForOcr(canvas);
-          const res = await ocrWorker.recognize(canvas);
-          pageTexts.push(res.data.text || "");
-          confSum += Number(res.data.confidence || 0);
-        } finally {
-          canvas.width = 0;
-          canvas.height = 0;
+          const page = await pdfDoc.getPage(p);
+          const nativeText = await extractNativePdfPageText(page);
+          if (nativeText.replace(/\s+/g, "").length >= 40) {
+            pageTexts.push(nativeText);
+            confSum += 98;
+            continue;
+          }
+          if (!ocrWorker) {
+            ocrWorker = await createWorker("eng", 1, {
+              workerPath: "/ocr/worker.min.js",
+              corePath: "/ocr",
+              langPath: "/ocr",
+            });
+          }
+          const viewport = page.getViewport({ scale: 2.2 });
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          try {
+            const ctx = canvas.getContext("2d");
+            if (!ctx) throw new Error("Canvas 2D context unavailable.");
+            await page.render({ canvasContext: ctx, viewport, canvas }).promise;
+            enhanceCanvasForOcr(canvas);
+            const res = await ocrWorker.recognize(canvas);
+            pageTexts.push(res.data.text || "");
+            confSum += Number(res.data.confidence || 0);
+          } finally {
+            canvas.width = 0;
+            canvas.height = 0;
+          }
+        } catch (pageErr) {
+          if (pageErr instanceof DOMException && pageErr.name === "AbortError") throw pageErr;
+          failedPages.push(p);
+          pageTexts.push("");
         }
       }
-      return parsePurchaseBillText(pageTexts.join("\n"), confSum / pdfDoc.numPages);
+      return parsePurchaseBillText(pageTexts.join("\n"), confSum / pdfDoc.numPages, {
+        totalPages: pdfDoc.numPages,
+        failedPages,
+        pageTexts,
+      });
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") throw err;
       if (err instanceof Error && err.message.startsWith("PDF must have")) throw err;

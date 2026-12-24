@@ -1,5 +1,7 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { extractPurchaseBillLocally } from '../../utils/purchaseOcr';
+import { ExtractionCoverage, extractPurchaseBillLocally } from '../../utils/purchaseOcr';
+import { parseImportFileUnified } from '../../utils/importEngine';
+import { HEADER_ALIAS_MAP, normalizeImportHeader } from '../../utils/importColumnMapper';
 import {
   Upload,
   FileText,
@@ -68,6 +70,8 @@ interface InvoiceMetadata {
   sgst_rate?: number;
   igst_rate?: number;
   tax_mode?: 'intra' | 'inter' | 'mixed';
+  cess?: number;
+  other_charges?: number;
   discount: number;
   round_off: number;
   grand_total: number;
@@ -308,6 +312,7 @@ export const PurchaseBillImport: React.FC = () => {
 
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [extractionStatus, setExtractionStatus] = useState<'not_completed' | 'failed' | 'completed_no_items' | 'completed'>('not_completed');
+  const [extractionCoverage, setExtractionCoverage] = useState<ExtractionCoverage | null>(null);
   const [ocrError, setOcrError] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
   const [isConfirming, setIsConfirming] = useState<boolean>(false);
@@ -362,12 +367,15 @@ export const PurchaseBillImport: React.FC = () => {
 
   const handleSelectFile = async (selectedFile: File) => {
     const ext = selectedFile.name.split('.').pop()?.toLowerCase();
-    if (!ext || !['pdf', 'png', 'jpg', 'jpeg', 'webp', 'tif', 'tiff'].includes(ext)) {
-      toast.error('Unsupported file format. Please upload a PDF, PNG, JPG, JPEG, WEBP, or TIFF file.');
+    const isSpreadsheet = Boolean(ext && ['csv', 'xlsx', 'xlsm', 'xls'].includes(ext));
+    const isOcrDoc = Boolean(ext && ['pdf', 'png', 'jpg', 'jpeg', 'webp', 'tif', 'tiff'].includes(ext));
+    if (!isSpreadsheet && !isOcrDoc) {
+      toast.error('Unsupported file format. Please upload PDF, JPG, PNG, WEBP, TIFF, XLSX, XLS, or CSV.');
       return;
     }
-    if (selectedFile.size > 5 * 1024 * 1024) {
-      toast.error('File size exceeds the 5MB limit.');
+    const maxBytes = isSpreadsheet ? 20 * 1024 * 1024 : 5 * 1024 * 1024;
+    if (selectedFile.size > maxBytes) {
+      toast.error(`File size exceeds the ${isSpreadsheet ? '20MB' : '5MB'} limit.`);
       return;
     }
 
@@ -378,7 +386,7 @@ export const PurchaseBillImport: React.FC = () => {
     setFileSizeStr(formatFileSize(selectedFile.size));
     const isPdfDoc = ext === 'pdf';
     setFileType(isPdfDoc ? 'pdf' : 'image');
-    setPreviewUrl(URL.createObjectURL(selectedFile));
+    setPreviewUrl(isSpreadsheet ? null : URL.createObjectURL(selectedFile));
     setZoomLevel(100);
     setRotation(0);
     setStep(2);
@@ -414,7 +422,83 @@ export const PurchaseBillImport: React.FC = () => {
     }, 1400);
 
     try {
-      const result: any = await extractPurchaseBillLocally(selectedFile);
+      const ext = selectedFile.name.split('.').pop()?.toLowerCase() || '';
+      const isSpreadsheet = ['csv', 'xlsx', 'xlsm', 'xls'].includes(ext);
+      let result: any;
+
+      if (isSpreadsheet) {
+        const unified = await parseImportFileUnified(selectedFile, { allowOcr: false });
+        const sheet = unified.sheets.find((s) => s.rows.length > 0) || unified.sheets[0];
+        if (!sheet || sheet.rows.length === 0) {
+          throw new Error('Spreadsheet contains no data rows.');
+        }
+        const mappedItems = sheet.rows.map((cells, idx) => {
+          const obj: Record<string, string> = {};
+          sheet.headers.forEach((h, cIdx) => {
+            const norm = normalizeImportHeader(h);
+            const key = HEADER_ALIAS_MAP[norm] || norm;
+            obj[key] = cells[cIdx] ?? '';
+          });
+          const itemName = (obj.name || obj['item name'] || '').trim();
+          const qty = Number(obj.total_stock || obj.quantity || 0);
+          const rate = Number(obj.unit_cost || obj.rate || 0);
+          const disc = Number(obj.discount || 0);
+          const valid = Boolean(itemName) && Number.isFinite(qty) && qty > 0 && Number.isFinite(rate) && rate >= 0;
+          return {
+            item_name: itemName || `Row #${idx + 1}`,
+            original_item_name: cells.join(' | '),
+            description: obj.description || '',
+            category: obj.category || 'General',
+            quantity: Number.isFinite(qty) && qty > 0 ? qty : 1,
+            unit_price: Number.isFinite(rate) && rate >= 0 ? rate : 0,
+            discount: Number.isFinite(disc) ? disc : 0,
+            tax_rate: 18,
+            unit: obj.unit || 'pcs',
+            hsn_code: obj.hsn || obj['hsn code'] || '',
+            confidence_score: valid ? 100 : 40,
+            status: valid ? '✓ VERIFIED NEW' : '⚠ NEEDS EDIT',
+            errors: valid ? [] : ['Verify item name, quantity, and unit rate'],
+            warnings: [],
+          };
+        });
+        const subtotal = roundHalfUp(mappedItems.reduce((s, it) => s + it.quantity * it.unit_price * (1 - it.discount / 100), 0), 2);
+        result = {
+          ocr_confidence: 100,
+          extraction_status: mappedItems.length > 0 ? 'completed' : 'completed_no_items',
+          coverage: {
+            total_pages: unified.sheets.length,
+            pages_processed: unified.sheets.length,
+            failed_pages: [],
+            detected_table_rows: sheet.rows.length,
+            parsed_rows: mappedItems.filter((m) => m.status !== '⚠ NEEDS EDIT').length,
+            unresolved_rows: mappedItems.filter((m) => m.status === '⚠ NEEDS EDIT').length,
+            serial_gaps: [],
+          },
+          metadata: {
+            supplier_name: '',
+            supplier_gst: '',
+            invoice_number: '',
+            invoice_date: '',
+            due_date: '',
+            po_number: '',
+            subtotal,
+            taxable_amount: subtotal,
+            cgst: 0,
+            sgst: 0,
+            igst: 0,
+            cess: 0,
+            other_charges: 0,
+            gst_tax: 0,
+            grand_total: 0,
+            confidence: { overall: 100 },
+          },
+          line_items: mappedItems,
+          excluded_items: [],
+          warnings: unified.warnings,
+        };
+      } else {
+        result = await extractPurchaseBillLocally(selectedFile);
+      }
 
       clearTimeout(stageTimer1);
       clearTimeout(stageTimer2);
@@ -541,6 +625,7 @@ export const PurchaseBillImport: React.FC = () => {
       setLineItems(parsedItems);
       setExcludedItems(result.excluded_items || []);
       setWarnings(result.warnings || []);
+      setExtractionCoverage(result.coverage || null);
       setExtractionStatus(
         result.extraction_status || (parsedItems.length > 0 ? 'completed' : 'completed_no_items')
       );
@@ -841,6 +926,8 @@ export const PurchaseBillImport: React.FC = () => {
       sgst_rate: 9,
       igst_rate: 18,
       tax_mode: 'intra',
+      cess: 0,
+      other_charges: 0,
       discount: 0,
       round_off: 0,
       grand_total: 0,
@@ -848,6 +935,7 @@ export const PurchaseBillImport: React.FC = () => {
       uncertain_fields: [],
       is_duplicate: false
     });
+    setExtractionCoverage(null);
     setLineItems([]);
     setExcludedItems([]);
     setWarnings([]);
@@ -929,12 +1017,14 @@ export const PurchaseBillImport: React.FC = () => {
     : 0;
   const hasGstMismatch = printedTotalGst !== null && printedTotalGst > 0 && gstDifference > 0.50;
 
-  // Fix 3: Invoice Grand Total = Calculated Taxable Amount + Applicable GST - Additional Discount + Round-off
+  // Fix 3: Invoice Grand Total = Calculated Taxable Amount + Applicable GST + Cess + Other Charges - Additional Discount + Round-off
   const calculatedGrandTotal = useMemo(() => {
     const disc = metadata.discount || 0;
     const rOff = metadata.round_off || 0;
-    return roundHalfUp(calculatedTaxableAmount + calculatedTotalGst - disc + rOff, 2);
-  }, [calculatedTaxableAmount, calculatedTotalGst, metadata.discount, metadata.round_off]);
+    const cess = metadata.cess || 0;
+    const other = metadata.other_charges || 0;
+    return roundHalfUp(calculatedTaxableAmount + calculatedTotalGst + cess + other - disc + rOff, 2);
+  }, [calculatedTaxableAmount, calculatedTotalGst, metadata.cess, metadata.other_charges, metadata.discount, metadata.round_off]);
 
   // Supplier's printed invoice total (preserved separately, NEVER silently replaced)
   const printedGrandTotal = metadata.printed_grand_total ?? (metadata.grand_total > 0 ? metadata.grand_total : 0);
@@ -970,6 +1060,9 @@ export const PurchaseBillImport: React.FC = () => {
       }
       if (r.unit_price < 0) {
         errs.push(`Row #${rowNum} (${r.item_name || 'Item'}): Unit price cannot be negative.`);
+      }
+      if (r.status && r.status.includes('NEEDS EDIT')) {
+        errs.push(`Row #${rowNum} (${r.item_name || 'Item'}): Unresolved row requires manual verification.`);
       }
       if (r.status && r.status.includes('POSSIBLE MATCH') && !r.accepted_as_new) {
         errs.push(`Row #${rowNum} (${r.item_name || 'Item'}): Unresolved possible inventory match.`);
@@ -1163,7 +1256,7 @@ export const PurchaseBillImport: React.FC = () => {
               type="file"
               ref={fileInputRef}
               onChange={handleFileInputChange}
-              accept=".pdf, .png, .jpg, .jpeg, .webp, .tif, .tiff"
+              accept=".pdf, .png, .jpg, .jpeg, .webp, .tif, .tiff, .xlsx, .xlsm, .xls, .csv"
               className="hidden"
             />
             {/* Mobile Camera input with capture="environment" */}
@@ -1672,13 +1765,23 @@ export const PurchaseBillImport: React.FC = () => {
               )}
               {/* Table Toolbar */}
               <div className="p-4 bg-gray-50/80 border-b border-gray-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-sm font-semibold text-gray-900">
                     Extracted Line Items
                   </h3>
                   <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">
                     {lineItems.length} items
                   </span>
+                  {extractionCoverage && extractionCoverage.detected_table_rows > 0 && (
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      {extractionCoverage.parsed_rows + extractionCoverage.unresolved_rows} of {extractionCoverage.detected_table_rows} source rows accounted for ({extractionCoverage.pages_processed}/{extractionCoverage.total_pages} pages)
+                    </span>
+                  )}
+                  {extractionCoverage && extractionCoverage.unresolved_rows > 0 && (
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                      {extractionCoverage.unresolved_rows} need review
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2.5">

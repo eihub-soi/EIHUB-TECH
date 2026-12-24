@@ -108,4 +108,41 @@ assert.equal(r4.metadata.calculated_grand_total, 0);
 assert.ok(r4.metadata.uncertain_fields.includes("overall"));
 assert.ok(r4.warnings.length >= 2);
 
+// 5. Multi-page invoice, serial gap detection, unresolved row preservation, cess/other/round-off, and state GST conflict
+const page1 = `
+ABC Suppliers
+GSTIN: 29AABCR1234F1Z5
+Buyer GSTIN: 29XYZAB1234F1Z2
+Invoice No: MP-2026-88
+Sl.No Description Qty Rate Amount
+1 Arduino Nano 2 250.00 500.00
+3 Unreadable garbled line without numbers
+`;
+const page2 = `
+Sl.No Description Qty Rate Amount
+4 OLED Display 1 300.00 300.00
+Freight: 50.00
+Cess: 10.00
+Round Off: 0.50
+IGST: 144.00
+Grand Total: 1004.50
+`;
+const r5 = parsePurchaseBillText(`${page1}\n${page2}`, 84, {
+  totalPages: 2,
+  failedPages: [],
+  pageTexts: [page1, page2],
+});
+assert.equal(r5.coverage.total_pages, 2);
+assert.equal(r5.coverage.pages_processed, 2);
+assert.equal(r5.coverage.parsed_rows, 2);
+assert.equal(r5.coverage.unresolved_rows, 1, "Unreadable table row must be preserved as unresolved");
+assert.equal(r5.coverage.detected_table_rows, 3);
+assert.deepEqual(r5.coverage.serial_gaps, [2], "Serial number gap (1 -> 3) must be detected");
+assert.equal(r5.line_items.some((it) => it.status === "⚠ NEEDS EDIT"), true);
+assert.equal(r5.metadata.cess, 10);
+assert.equal(r5.metadata.other_charges, 50);
+assert.equal(r5.metadata.round_off, 0.5);
+assert.equal(r5.metadata.calculated_grand_total, 1004.5);
+assert.ok(r5.metadata.discrepancies.some((d) => d.includes("same state code")), "Same-state IGST conflict must be flagged");
+
 console.log("ALL PURCHASE OCR PARSER & RECONCILIATION TESTS PASSED");
