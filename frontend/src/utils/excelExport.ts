@@ -1,8 +1,54 @@
-import * as XLSX from "xlsx";
+import writeXlsxFile, { type CellObject, type FileContent, type Row, type Sheet } from "write-excel-file/universal-single-thread";
 import { BorrowRequest, ComponentItem } from "../types";
 import { computeReportAnalytics } from "./reportAnalytics";
 
-export function exportEnterpriseReportExcel(
+function sanitizeFormulaString(val: string): string {
+  return /^[=+\-@\t\r]/.test(val) ? `'${val}` : val;
+}
+
+function toCell(val: string | number | null | undefined, bold = false): CellObject {
+  if (val === null || val === undefined) {
+    return { value: "", type: String };
+  }
+  if (typeof val === "number") {
+    const safeNum = Number.isFinite(val) ? val : 0;
+    return bold ? { value: safeNum, type: Number, fontWeight: "bold" } : { value: safeNum, type: Number };
+  }
+  const safeStr = sanitizeFormulaString(String(val));
+  return bold ? { value: safeStr, type: String, fontWeight: "bold" } : { value: safeStr, type: String };
+}
+
+function aoaToSheetRows(rows: Array<Array<string | number | null | undefined>>, boldFirstRow = false): Row[] {
+  return rows.map((r, rIdx) => r.map((cell) => toCell(cell, boldFirstRow && rIdx === 0)));
+}
+
+function recordsToSheetRows(
+  headers: string[],
+  records: Array<Array<string | number | null | undefined>>,
+  emptyNotice: string,
+): Row[] {
+  if (records.length === 0) {
+    return [[toCell("Notice", true)], [toCell(emptyNotice)]];
+  }
+  return [
+    headers.map((h) => toCell(h, true)),
+    ...records.map((r) => r.map((cell) => toCell(cell))),
+  ];
+}
+
+function triggerBrowserDownload(blob: Blob, filename: string): void {
+  if (typeof document === "undefined" || typeof URL === "undefined") return;
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function exportEnterpriseReportExcel(
   reportType: string,
   components: ComponentItem[],
   requests: BorrowRequest[],
@@ -13,12 +59,10 @@ export function exportEnterpriseReportExcel(
     filename?: string;
     download?: boolean;
   },
-): { filename: string; blob: Blob | null } {
+): Promise<{ filename: string; blob: Blob | null }> {
   const analytics = computeReportAnalytics(components, requests);
-  const wb = XLSX.utils.book_new();
 
-  // 1. Summary Worksheet
-  const summaryRows = [
+  const summaryRows = aoaToSheetRows([
     ["EI HUB — Enterprise Inventory & Analytics Report"],
     ["Institution", "KGISL Institute of Technology — School of Innovation"],
     ["Report Type", reportType],
@@ -42,142 +86,125 @@ export function exportEnterpriseReportExcel(
     ["Total Borrow Transactions", analytics.kpis.totalBorrowTransactions],
     ["Total Return Transactions", analytics.kpis.totalReturnTransactions],
     ["Estimated Inventory Value (INR)", Number(analytics.kpis.estimatedInventoryValue.toFixed(2))],
-  ];
-  const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows);
-  wsSummary["!cols"] = [{ wch: 36 }, { wch: 42 }];
-  XLSX.utils.book_append_sheet(wb, wsSummary, "Summary");
+  ]);
 
-  // 2. Inventory Worksheet
-  const inventoryData = analytics.inventoryRows.map((c) => ({
-    SKU: c.sku,
-    "Component Name": c.name,
-    Category: c.category,
-    "Total Stock": c.total,
-    "Available Stock": c.available,
-    "Outstanding Stock": c.outstanding,
-    "Returned Units": c.returned,
-    "Damaged Units": c.damaged,
-    "Reserved Units": c.reserved,
-    "Unit Cost (INR)": Number(c.unitCost.toFixed(2)),
-    "Total Value (INR)": Number(c.totalValue.toFixed(2)),
-    Location: c.location,
-  }));
-  const wsInventory = XLSX.utils.json_to_sheet(
-    inventoryData.length > 0
-      ? inventoryData
-      : [{ Notice: "No components match the selected filters" }],
+  const inventoryRows = recordsToSheetRows(
+    [
+      "SKU", "Component Name", "Category", "Total Stock", "Available Stock",
+      "Outstanding Stock", "Returned Units", "Damaged Units", "Reserved Units",
+      "Unit Cost (INR)", "Total Value (INR)", "Location",
+    ],
+    analytics.inventoryRows.map((c) => [
+      c.sku, c.name, c.category, c.total, c.available,
+      c.outstanding, c.returned, c.damaged, c.reserved,
+      Number(c.unitCost.toFixed(2)), Number(c.totalValue.toFixed(2)), c.location,
+    ]),
+    "No components match the selected filters",
   );
-  wsInventory["!cols"] = [
-    { wch: 14 }, { wch: 28 }, { wch: 18 }, { wch: 12 }, { wch: 14 }, { wch: 14 },
-    { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 16 }, { wch: 22 },
-  ];
-  XLSX.utils.book_append_sheet(wb, wsInventory, "Inventory");
 
-  // 3. Borrow Transactions Worksheet
-  const borrowData = analytics.borrowTransactions.map((r) => ({
-    "Tx ID": r.txId,
-    "Request ID": r.reqId,
-    "Date & Time": r.dateTime,
-    "Student Name": r.studentName,
-    "Roll Number": r.rollNo,
-    Department: r.department,
-    "Component Name": r.componentName,
-    SKU: r.sku,
-    Quantity: r.quantity,
-    Purpose: r.purpose,
-    "Faculty / Admin": r.faculty,
-    Status: r.status,
-    Remarks: r.remarks,
-  }));
-  const wsBorrow = XLSX.utils.json_to_sheet(
-    borrowData.length > 0
-      ? borrowData
-      : [{ Notice: "No borrow transactions match the selected filters" }],
+  const borrowRows = recordsToSheetRows(
+    [
+      "Tx ID", "Request ID", "Date & Time", "Student Name", "Roll Number",
+      "Department", "Component Name", "SKU", "Quantity", "Purpose",
+      "Faculty / Admin", "Status", "Remarks",
+    ],
+    analytics.borrowTransactions.map((r) => [
+      r.txId, r.reqId, r.dateTime, r.studentName, r.rollNo,
+      r.department, r.componentName, r.sku, r.quantity, r.purpose,
+      r.faculty, r.status, r.remarks,
+    ]),
+    "No borrow transactions match the selected filters",
   );
-  wsBorrow["!cols"] = [
-    { wch: 12 }, { wch: 14 }, { wch: 22 }, { wch: 20 }, { wch: 16 }, { wch: 14 },
-    { wch: 24 }, { wch: 14 }, { wch: 10 }, { wch: 28 }, { wch: 18 }, { wch: 14 }, { wch: 26 },
-  ];
-  XLSX.utils.book_append_sheet(wb, wsBorrow, "Borrow Transactions");
 
-  // 4. Return Transactions Worksheet
-  const returnData = analytics.returnTransactions.map((r) => ({
-    "Tx ID": r.txId,
-    "Request ID": r.reqId,
-    "Returned Date": r.returnedDate,
-    "Borrowed Date": r.borrowedDate,
-    Student: r.studentName,
-    Component: r.componentName,
-    Quantity: r.quantity,
-    Condition: r.condition,
-    "Verified By": r.verifiedBy,
-    Remarks: r.remarks,
-  }));
-  const wsReturn = XLSX.utils.json_to_sheet(
-    returnData.length > 0
-      ? returnData
-      : [{ Notice: "No return transactions match the selected filters" }],
+  const returnRows = recordsToSheetRows(
+    [
+      "Tx ID", "Request ID", "Returned Date", "Borrowed Date", "Student",
+      "Component", "Quantity", "Condition", "Verified By", "Remarks",
+    ],
+    analytics.returnTransactions.map((r) => [
+      r.txId, r.reqId, r.returnedDate, r.borrowedDate, r.studentName,
+      r.componentName, r.quantity, r.condition, r.verifiedBy, r.remarks,
+    ]),
+    "No return transactions match the selected filters",
   );
-  wsReturn["!cols"] = [
-    { wch: 12 }, { wch: 14 }, { wch: 16 }, { wch: 16 }, { wch: 22 },
-    { wch: 24 }, { wch: 10 }, { wch: 24 }, { wch: 20 }, { wch: 26 },
-  ];
-  XLSX.utils.book_append_sheet(wb, wsReturn, "Return Transactions");
 
-  // 5. Request History Worksheet
-  const requestData = analytics.requestHistory.map((r) => ({
-    "Request ID": r.requestId,
-    Student: r.studentName,
-    "Roll Number": r.rollNo,
-    Component: r.componentName,
-    Quantity: r.quantity,
-    Purpose: r.purpose,
-    "Requested Date": r.requestedDate,
-    "Approved By": r.approvedBy,
-    Status: r.status,
-    Remarks: r.remarks,
-  }));
-  const wsRequests = XLSX.utils.json_to_sheet(
-    requestData.length > 0
-      ? requestData
-      : [{ Notice: "No component requests match the selected filters" }],
+  const requestRows = recordsToSheetRows(
+    [
+      "Request ID", "Student", "Roll Number", "Component", "Quantity",
+      "Purpose", "Requested Date", "Approved By", "Status", "Remarks",
+    ],
+    analytics.requestHistory.map((r) => [
+      r.requestId, r.studentName, r.rollNo, r.componentName, r.quantity,
+      r.purpose, r.requestedDate, r.approvedBy, r.status, r.remarks,
+    ]),
+    "No component requests match the selected filters",
   );
-  wsRequests["!cols"] = [
-    { wch: 14 }, { wch: 22 }, { wch: 16 }, { wch: 24 }, { wch: 10 },
-    { wch: 28 }, { wch: 16 }, { wch: 20 }, { wch: 14 }, { wch: 26 },
-  ];
-  XLSX.utils.book_append_sheet(wb, wsRequests, "Request History");
 
-  // 6. Analytics Worksheet
-  const analyticsRows: Array<Array<string | number>> = [
-    ["Metric Section", "Label", "Value"],
-    ...analytics.charts.componentDistribution.map((x) => ["Component Distribution (Stock)", x.label, x.value]),
-    ...analytics.charts.activeVsReturned.map((x) => ["Active Loans vs Completed Returns", x.label, x.value]),
-    ...analytics.charts.monthlyRequests.map((x) => ["Monthly Request Transactions", x.label, x.value]),
-    ...analytics.charts.categoryRequestsUsage.map((x) => ["Category Requests Usage", x.label, x.value]),
-    ...analytics.charts.mostBorrowed.map((x) => ["Most Borrowed Components (Units)", x.label, x.value]),
-    ...analytics.charts.topRequestingUsers.map((x) => ["Top Requesting Users", x.label, x.value]),
-    ...analytics.charts.leastBorrowed.map((x) => ["Least Borrowed Components", x.label, x.value]),
-    ...analytics.charts.lowStockWarnings.map((x) => ["Low Stock Warnings (Avail Units)", x.label, x.value]),
-    ...analytics.charts.inventoryGrowth.map((x) => ["Inventory Item Growth Curve", x.label, x.value]),
-    ...analytics.charts.dailyTransactions7d.map((x) => ["Daily Transactions (Last 7 Days)", x.label, x.value]),
+  const analyticsRows = aoaToSheetRows(
+    [
+      ["Metric Section", "Label", "Value"],
+      ...analytics.charts.componentDistribution.map((x) => ["Component Distribution (Stock)", x.label, x.value]),
+      ...analytics.charts.activeVsReturned.map((x) => ["Active Loans vs Completed Returns", x.label, x.value]),
+      ...analytics.charts.monthlyRequests.map((x) => ["Monthly Request Transactions", x.label, x.value]),
+      ...analytics.charts.categoryRequestsUsage.map((x) => ["Category Requests Usage", x.label, x.value]),
+      ...analytics.charts.mostBorrowed.map((x) => ["Most Borrowed Components (Units)", x.label, x.value]),
+      ...analytics.charts.topRequestingUsers.map((x) => ["Top Requesting Users", x.label, x.value]),
+      ...analytics.charts.leastBorrowed.map((x) => ["Least Borrowed Components", x.label, x.value]),
+      ...analytics.charts.lowStockWarnings.map((x) => ["Low Stock Warnings (Avail Units)", x.label, x.value]),
+      ...analytics.charts.inventoryGrowth.map((x) => ["Inventory Item Growth Curve", x.label, x.value]),
+      ...analytics.charts.dailyTransactions7d.map((x) => ["Daily Transactions (Last 7 Days)", x.label, x.value]),
+    ],
+    true,
+  );
+
+  const sheets: Sheet<FileContent>[] = [
+    { sheet: "Summary", data: summaryRows, columns: [{ width: 36 }, { width: 42 }] },
+    {
+      sheet: "Inventory",
+      data: inventoryRows,
+      columns: [
+        { width: 14 }, { width: 28 }, { width: 18 }, { width: 12 }, { width: 14 }, { width: 14 },
+        { width: 14 }, { width: 14 }, { width: 14 }, { width: 16 }, { width: 16 }, { width: 22 },
+      ],
+    },
+    {
+      sheet: "Borrow Transactions",
+      data: borrowRows,
+      columns: [
+        { width: 12 }, { width: 14 }, { width: 22 }, { width: 20 }, { width: 16 }, { width: 14 },
+        { width: 24 }, { width: 14 }, { width: 10 }, { width: 28 }, { width: 18 }, { width: 14 }, { width: 26 },
+      ],
+    },
+    {
+      sheet: "Return Transactions",
+      data: returnRows,
+      columns: [
+        { width: 12 }, { width: 14 }, { width: 16 }, { width: 16 }, { width: 22 },
+        { width: 24 }, { width: 10 }, { width: 24 }, { width: 20 }, { width: 26 },
+      ],
+    },
+    {
+      sheet: "Request History",
+      data: requestRows,
+      columns: [
+        { width: 14 }, { width: 22 }, { width: 16 }, { width: 24 }, { width: 10 },
+        { width: 28 }, { width: 16 }, { width: 20 }, { width: 14 }, { width: 26 },
+      ],
+    },
+    {
+      sheet: "Analytics",
+      data: analyticsRows,
+      columns: [{ width: 34 }, { width: 32 }, { width: 14 }],
+    },
   ];
-  const wsAnalytics = XLSX.utils.aoa_to_sheet(analyticsRows);
-  wsAnalytics["!cols"] = [{ wch: 34 }, { wch: 32 }, { wch: 14 }];
-  XLSX.utils.book_append_sheet(wb, wsAnalytics, "Analytics");
 
   const currDate = new Date().toISOString().split("T")[0];
   const filename = options?.filename || `EIHUB_Enterprise_Report_${currDate}.xlsx`;
+  const blob = await writeXlsxFile(sheets).toBlob();
   if (options?.download === false) {
-    const buffer = XLSX.write(wb, { bookType: "xlsx", type: "array" });
-    return {
-      filename,
-      blob: new Blob([buffer], {
-        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      }),
-    };
+    return { filename, blob };
   }
-  XLSX.writeFile(wb, filename);
+  triggerBrowserDownload(blob, filename);
   return { filename, blob: null };
 }
 
@@ -185,14 +212,13 @@ export function exportEnterpriseReportExcel(
  * Export ONLY the current Laboratory Component inventory snapshot as a single-sheet Excel workbook.
  * Excludes request/return history, student/faculty details, and report analytics.
  */
-export function exportLaboratoryComponentListExcel(
+export async function exportLaboratoryComponentListExcel(
   components: ComponentItem[],
   options?: {
     filename?: string;
     download?: boolean;
   },
-): { filename: string; blob: Blob | null; sheetNames: string[] } {
-  const wb = XLSX.utils.book_new();
+): Promise<{ filename: string; blob: Blob | null; sheetNames: string[] }> {
   const rows = components.map((c) => {
     const total = Number(c.total_stock ?? 0);
     const available =
@@ -210,43 +236,55 @@ export function exportLaboratoryComponentListExcel(
         ? locParts.join(" / ")
         : c.location_details?.trim() || "—";
 
-    return {
-      "Component ID / Code": c.sku || c.id || "",
-      "Component Name": c.name || "",
-      Category: c.category || "",
-      "Available Quantity": available,
-      "Minimum Stock Level": Number.isFinite(minLevel) ? minLevel : 0,
-      Unit: c.unit || "pcs",
-      Location: locationText,
-    };
+    return [
+      c.sku || c.id || "",
+      c.name || "",
+      c.category || "",
+      available,
+      Number.isFinite(minLevel) ? minLevel : 0,
+      c.unit || "pcs",
+      locationText,
+    ];
   });
 
-  const ws = XLSX.utils.json_to_sheet(
-    rows.length > 0 ? rows : [{ Notice: "No laboratory components found" }],
+  const sheetData = recordsToSheetRows(
+    [
+      "Component ID / Code",
+      "Component Name",
+      "Category",
+      "Available Quantity",
+      "Minimum Stock Level",
+      "Unit",
+      "Location",
+    ],
+    rows,
+    "No laboratory components found",
   );
-  ws["!cols"] = [
-    { wch: 22 },
-    { wch: 32 },
-    { wch: 22 },
-    { wch: 18 },
-    { wch: 20 },
-    { wch: 12 },
-    { wch: 28 },
-  ];
-  XLSX.utils.book_append_sheet(wb, ws, "Laboratory Component List");
 
+  const sheetName = "Laboratory Component List";
   const currDate = new Date().toISOString().split("T")[0];
   const filename = options?.filename || `EIHUB_Laboratory_Component_List_${currDate}.xlsx`;
+  const blob = await writeXlsxFile(
+    [
+      {
+        sheet: sheetName,
+        data: sheetData,
+        columns: [
+          { width: 22 },
+          { width: 32 },
+          { width: 22 },
+          { width: 18 },
+          { width: 20 },
+          { width: 12 },
+          { width: 28 },
+        ],
+      },
+    ],
+  ).toBlob();
+
   if (options?.download === false) {
-    const buffer = XLSX.write(wb, { bookType: "xlsx", type: "array" });
-    return {
-      filename,
-      blob: new Blob([buffer], {
-        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      }),
-      sheetNames: wb.SheetNames,
-    };
+    return { filename, blob, sheetNames: [sheetName] };
   }
-  XLSX.writeFile(wb, filename);
-  return { filename, blob: null, sheetNames: wb.SheetNames };
+  triggerBrowserDownload(blob, filename);
+  return { filename, blob: null, sheetNames: [sheetName] };
 }

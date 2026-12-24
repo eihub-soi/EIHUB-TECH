@@ -278,7 +278,7 @@ export const ReportsAnalytics: React.FC = () => {
     if (exportingFormat) return;
     setExportingFormat("xlsx");
     try {
-      exportEnterpriseReportExcel(reportType, filteredComponents, filteredRequests, {
+      await exportEnterpriseReportExcel(reportType, filteredComponents, filteredRequests, {
         generatedBy: user?.full_name
           ? `${user.full_name} (${user.role})`
           : "Authorized User",
@@ -326,7 +326,7 @@ export const ReportsAnalytics: React.FC = () => {
         downloaded.push("PDF");
       }
       if (compListXlsx) {
-        exportLaboratoryComponentListExcel(list);
+        await exportLaboratoryComponentListExcel(list);
         downloaded.push("Excel (.xlsx)");
       }
       toast.success(`Downloaded Component List ${downloaded.join(" & ")} (${list.length} components)!`);

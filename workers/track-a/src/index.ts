@@ -1,6 +1,6 @@
 import { authenticateRequest } from "./auth.ts";
 import { runScheduledD1Cleanup } from "./cleanup.ts";
-import { AppDB, HttpError, sanitizeText, verifyEdgeSignature } from "./db.ts";
+import { AppDB, HttpError, parseJsonBody, sanitizeText, verifyEdgeSignature } from "./db.ts";
 import { sendTrackAEmail } from "./email.ts";
 import {
   enrichNotificationsWithMetadata,
@@ -651,7 +651,7 @@ function sanitizeImageUrl(val: unknown): string {
       if (path === "/api/components" && request.method === "POST") {
         if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
         await ensureComponentsActiveColumn(env.DB);
-        const body = (await request.json()) as {
+        const body = (await parseJsonBody(request)) as {
           name?: string;
           category?: string;
           description?: string;
@@ -736,7 +736,7 @@ function sanitizeImageUrl(val: unknown): string {
         );
         if (!existingComp) throw new HttpError(404, "Component not found.");
 
-        const body = (await request.json()) as { is_active?: boolean | number };
+        const body = (await parseJsonBody(request)) as { is_active?: boolean | number };
         if (body.is_active === undefined || (typeof body.is_active !== "boolean" && body.is_active !== 0 && body.is_active !== 1)) {
           throw new HttpError(400, "is_active boolean is required.");
         }
@@ -767,7 +767,7 @@ function sanitizeImageUrl(val: unknown): string {
         );
         if (!existingComp) throw new HttpError(404, "Component not found.");
 
-        const body = (await request.json()) as {
+        const body = (await parseJsonBody(request)) as {
           name?: string;
           category?: string;
           description?: string;
@@ -983,7 +983,7 @@ function sanitizeImageUrl(val: unknown): string {
       }
 
       if (path === "/api/requests/submit" && request.method === "POST") {
-        const body = (await request.json()) as {
+        const body = (await parseJsonBody(request)) as {
           student_id?: string;
           component_id?: string;
           quantity?: number;
@@ -1465,7 +1465,7 @@ function sanitizeImageUrl(val: unknown): string {
 
       if (path === "/api/purchase-orders" && request.method === "POST") {
         if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
-        const body = (await request.json()) as {
+        const body = (await parseJsonBody(request)) as {
           po_number?: string;
           supplier_name?: string;
           component_id?: string;

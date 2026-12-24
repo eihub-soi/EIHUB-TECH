@@ -13,7 +13,7 @@ import { auth as firebaseAuth } from "../firebase/client";
 import { generateStudentReceiptPdf } from "../utils/pdfGenerator";
 import { invalidateAdminProfilesCache } from "./adminProfilesCache";
 
-const DEFAULT_SYNC_POLL_INTERVAL_MS = 12_000;
+const DEFAULT_SYNC_POLL_INTERVAL_MS = 30_000;
 
 function resolveSyncPollIntervalMs(overrideMs?: number): number {
   if (typeof overrideMs === "number" && Number.isFinite(overrideMs) && overrideMs > 0) {
@@ -57,6 +57,7 @@ class MockEngine {
   private systemOverviewCache: any | null = null;
   private systemSettingsCache: any | null = null;
   private stockEntriesPreviewCache: any | null = null;
+  private metadataLastFetchedAt: number = 0;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private visibilityListener: (() => void) | null = null;
   private focusListener: (() => void) | null = null;
@@ -197,7 +198,12 @@ class MockEngine {
     this.systemOverviewCache = null;
     this.systemSettingsCache = null;
     this.stockEntriesPreviewCache = null;
+    this.metadataLastFetchedAt = 0;
     this.notify();
+  }
+
+  public invalidateMetadataCache(): void {
+    this.metadataLastFetchedAt = 0;
   }
 
   /**
@@ -295,6 +301,8 @@ class MockEngine {
         // Wave 2: Shared metadata (categories, academic options) + role-specific datasets
         const isFacultyOrAdminRole = currentRole === "faculty" || currentRole === "admin";
         const isAdminRole = currentRole === "admin";
+        const shouldRefreshStaticMetadata =
+          this.metadataLastFetchedAt === 0 || Date.now() - this.metadataLastFetchedAt > 300_000;
         const [
           categoriesRes,
           academicRes,
@@ -304,14 +312,23 @@ class MockEngine {
           settingsRes,
           stockRes,
         ] = await Promise.allSettled([
-          apiRequest("/api/categories"),
-          apiRequest("/api/public/academic-options"),
+          shouldRefreshStaticMetadata || this.categoriesCache.length === 0
+            ? apiRequest("/api/categories")
+            : Promise.resolve(null),
+          shouldRefreshStaticMetadata || !this.academicOptionsCache
+            ? apiRequest("/api/public/academic-options")
+            : Promise.resolve(null),
           isFacultyOrAdminRole ? fetchAllPaginated("/api/purchase-orders") : Promise.resolve(null),
           isAdminRole ? fetchAllPaginated("/api/activity-logs") : Promise.resolve(null),
           isAdminRole ? apiRequest("/api/admin/system-overview") : Promise.resolve(null),
-          isFacultyOrAdminRole ? apiRequest("/api/system-settings") : Promise.resolve(null),
+          isFacultyOrAdminRole && (shouldRefreshStaticMetadata || !this.systemSettingsCache)
+            ? apiRequest("/api/system-settings")
+            : Promise.resolve(null),
           isFacultyOrAdminRole ? apiRequest("/api/stock-entries?page=1&limit=25") : Promise.resolve(null),
         ]);
+        if (shouldRefreshStaticMetadata) {
+          this.metadataLastFetchedAt = Date.now();
+        }
 
         if (categoriesRes.status === "fulfilled" && categoriesRes.value) {
           const cats = Array.isArray(categoriesRes.value?.categories)

@@ -78,6 +78,7 @@ export default defineConfig({
         clientsClaim: true,
         maximumFileSizeToCacheInBytes: 5000000,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2,ttf}'],
+        globIgnores: ['**/ocr/**', '**/*.wasm', '**/*.wasm.js', '**/*.traineddata*', '**/pdf.worker*.mjs'],
         navigateFallback: '/index.html',
         navigateFallbackAllowlist: [/^(?!\/api)/],
         importScripts: ['/sw-env.js', '/sw-push.js'],
@@ -139,11 +140,17 @@ export default defineConfig({
             if (id.includes('jspdf') || id.includes('html2canvas') || id.includes('purify')) {
               return 'vendor-pdf';
             }
-            if (id.includes('xlsx') || id.includes('papaparse')) {
+            if (id.includes('read-excel-file') || id.includes('write-excel-file') || id.includes('papaparse')) {
               return 'vendor-excel';
             }
             if (id.includes('recharts') || id.includes('d3')) {
               return 'vendor-charts';
+            }
+            if (id.includes('tesseract')) {
+              return 'vendor-ocr';
+            }
+            if (id.includes('pdfjs-dist')) {
+              return 'vendor-pdfjs';
             }
             if (id.includes('lucide-react')) {
               return 'vendor-lucide';

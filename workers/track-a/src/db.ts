@@ -11,6 +11,22 @@ export function sanitizeText(value: unknown, maxLen = 255): string {
   return String(value).replace(/\0/g, "").trim().slice(0, maxLen);
 }
 
+/**
+ * Parses a JSON request body and converts SyntaxError into a 400 Bad Request HttpError.
+ */
+export async function parseJsonBody<T = Record<string, unknown>>(request: Request): Promise<T> {
+  try {
+    const parsed = await request.json();
+    if (parsed === null || typeof parsed !== "object") {
+      throw new HttpError(400, "JSON request body must be an object or array.");
+    }
+    return parsed as T;
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
+    throw new HttpError(400, "Invalid JSON request body.");
+  }
+}
+
 export function timingSafeHexEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let diff = 0;

@@ -166,7 +166,7 @@ export const EmailSendingPage: React.FC = () => {
     setPreviewContent(null);
   }, !!previewContent);
 
-  const handlePreviewClick = (att: EmailAttachment) => {
+  const handlePreviewClick = async (att: EmailAttachment) => {
     const name = att.name.toLowerCase();
     const ext = name.split(".").pop() || "";
     
@@ -181,7 +181,7 @@ export const EmailSendingPage: React.FC = () => {
         setPreviewContent({ name: att.name, type: "pdf", attachment: att, url });
       } else if (ext === "xlsx" || ext === "xls") {
         try {
-          const parsed = parseExcelBase64(att.content);
+          const parsed = await parseExcelBase64(att.content);
           setPreviewContent({
             name: att.name,
             type: "xlsx",
@@ -336,7 +336,7 @@ export const EmailSendingPage: React.FC = () => {
       if (attachXlsx) {
         try {
           const filename = getReportFilename(reportType, "xlsx", fromDateParam, toDateParam);
-          const { blob } = exportEnterpriseReportExcel(
+          const { blob } = await exportEnterpriseReportExcel(
             reportType,
             filteredComponents,
             filteredRequests,

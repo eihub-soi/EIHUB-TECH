@@ -1,5 +1,5 @@
 import type { AuthenticatedUser } from "./auth.ts";
-import { AppDB, HttpError, sanitizeText, timingSafeHexEqual } from "./db.ts";
+import { AppDB, HttpError, parseJsonBody, sanitizeText, timingSafeHexEqual } from "./db.ts";
 import { sendTrackAEmail, type EmailAttachment } from "./email.ts";
 import {
   createFirebaseAuthUser,
@@ -54,6 +54,14 @@ function sqlLiteral(val: unknown): string {
   if (val === null || val === undefined) return "NULL";
   if (typeof val === "number") return Number.isFinite(val) ? String(val) : "NULL";
   return `'${String(val).replace(/'/g, "''")}'`;
+}
+
+function csvCell(val: unknown): string {
+  let s = val === null || val === undefined ? "" : String(val);
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
+  return `"${s.replace(/"/g, '""')}"`;
 }
 
 function sanitizeAttachmentName(raw: string): string {
@@ -809,7 +817,7 @@ export async function handleWorkflowRoute(
   }
 
   if (path === "/api/profiles/sync" && method === "POST") {
-    const body = (await request.json()) as {
+    const body = (await parseJsonBody(request)) as {
       id?: string;
       user_id?: string;
       firebase_uid?: string;
@@ -1043,7 +1051,7 @@ export async function handleWorkflowRoute(
   if (path.startsWith("/api/profiles/") && method === "PUT") {
     const pid = path.slice("/api/profiles/".length);
     if (!isAdmin && pid !== user.id) throw new HttpError(403, "Not authorized to update this profile.");
-    const body = (await request.json()) as {
+    const body = (await parseJsonBody(request)) as {
       full_name?: string;
       role?: string;
       is_active?: number | boolean;
@@ -1952,7 +1960,7 @@ export async function handleWorkflowRoute(
     );
     if (!po) throw new HttpError(404, "Purchase order not found.");
 
-    const body = (await request.json()) as { po_number?: string; purchased_at?: string; status?: string; supplier_name?: string; quantity?: number; unit_cost?: number };
+    const body = (await parseJsonBody(request)) as { po_number?: string; purchased_at?: string; status?: string; supplier_name?: string; quantity?: number; unit_cost?: number };
     const newQty = body.quantity !== undefined ? Number(body.quantity) : Number(po.quantity ?? 1);
     const newUnitCost = body.unit_cost !== undefined ? Number(body.unit_cost) : Number(po.unit_cost ?? 0);
     if (!Number.isInteger(newQty) || newQty <= 0) throw new HttpError(400, "Quantity must be a positive integer.");
@@ -2064,7 +2072,7 @@ export async function handleWorkflowRoute(
     await db
       .prepare("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at TEXT NOT NULL)")
       .run();
-    const body = (await request.json()) as {
+    const body = (await parseJsonBody(request)) as {
       max_borrow_days?: number;
       max_items_per_student?: number;
       auto_approve_consumables?: boolean;
@@ -2123,7 +2131,7 @@ export async function handleWorkflowRoute(
 
   if (path === "/api/departments" && method === "POST") {
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
-    const body = (await request.json()) as { name?: string };
+    const body = (await parseJsonBody(request)) as { name?: string };
     const name = String(body.name || "").trim();
     if (name.length < 2) throw new HttpError(400, "Department name must be at least 2 characters.");
     const norm = name.toLowerCase();
@@ -2149,7 +2157,7 @@ export async function handleWorkflowRoute(
       [deptId],
     );
     if (!cur) throw new HttpError(404, "Department not found.");
-    const body = (await request.json()) as { name?: string; is_active?: boolean };
+    const body = (await parseJsonBody(request)) as { name?: string; is_active?: boolean };
     const oldNorm = String(cur.normalized_name || "");
     const newName = String(body.name !== undefined ? body.name : cur.name).trim();
     if (newName.length < 2) throw new HttpError(400, "Department name must be at least 2 characters.");
@@ -2232,7 +2240,7 @@ export async function handleWorkflowRoute(
 
   if (path === "/api/academic-years" && method === "POST") {
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
-    const body = (await request.json()) as { name?: string; display_order?: number };
+    const body = (await parseJsonBody(request)) as { name?: string; display_order?: number };
     const name = String(body.name || "").trim();
     if (name.length < 2) throw new HttpError(400, "Academic year name must be at least 2 characters.");
     const norm = name.toLowerCase();
@@ -2263,7 +2271,7 @@ export async function handleWorkflowRoute(
       [yearId],
     );
     if (!cur) throw new HttpError(404, "Academic year not found.");
-    const body = (await request.json()) as { name?: string; display_order?: number; is_active?: boolean };
+    const body = (await parseJsonBody(request)) as { name?: string; display_order?: number; is_active?: boolean };
     const oldNorm = String(cur.normalized_name || "");
     const newName = String(body.name !== undefined ? body.name : cur.name).trim();
     if (newName.length < 2) throw new HttpError(400, "Academic year name must be at least 2 characters.");
@@ -2386,7 +2394,7 @@ export async function handleWorkflowRoute(
 
   if (path === "/api/batches" && method === "POST") {
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
-    const body = (await request.json()) as {
+    const body = (await parseJsonBody(request)) as {
       start_year?: number;
       end_year?: number;
       department_id?: string | null;
@@ -2451,7 +2459,7 @@ export async function handleWorkflowRoute(
       [batchId],
     );
     if (!cur) throw new HttpError(404, "Batch not found.");
-    const body = (await request.json()) as {
+    const body = (await parseJsonBody(request)) as {
       start_year?: number;
       end_year?: number;
       department_id?: string | null;
@@ -2534,7 +2542,7 @@ export async function handleWorkflowRoute(
   }
 
   if (path === "/api/activity-logs" && method === "POST") {
-    const body = (await request.json()) as { action?: string; entity_type?: string; entity_id?: string };
+    const body = (await parseJsonBody(request)) as { action?: string; entity_type?: string; entity_id?: string };
     const id = `aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
     const details = JSON.stringify({
       entity_type: sanitizeText(body.entity_type || "ui", 40),
@@ -2592,8 +2600,8 @@ export async function handleWorkflowRoute(
     const data = await fetchFilteredReportData(appDb, sanitizeText(url.searchParams.get("reportType") || "Inventory Report", 64), fromDate, toDate);
     const isTx = data.normalizedType === "Transaction Log";
     const lines = isTx
-      ? ["id,request_code,status,quantity,created_at", ...data.requests.map((r) => `${r.id},${r.request_code},${r.status},${r.quantity},${r.created_at}`)]
-      : ["id,name,category,total_stock,available_stock", ...data.components.map((c) => `${c.id},"${c.name.replace(/"/g, '""')}",${c.category},${c.total_stock},${c.available_stock}`)];
+      ? ["id,request_code,status,quantity,created_at", ...data.requests.map((r) => [r.id, r.request_code, r.status, r.quantity, r.created_at].map(csvCell).join(","))]
+      : ["id,name,category,total_stock,available_stock", ...data.components.map((c) => [c.id, c.name, c.category, c.total_stock, c.available_stock].map(csvCell).join(","))];
     return new Response(lines.join("\n"), {
       status: 200,
       headers: {
@@ -2966,7 +2974,7 @@ export async function handleWorkflowRoute(
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
     let body: { name?: string } = {};
     try {
-      body = (await request.json()) as { name?: string };
+      body = (await parseJsonBody(request)) as { name?: string };
     } catch {
       throw new HttpError(400, "Invalid JSON payload.");
     }

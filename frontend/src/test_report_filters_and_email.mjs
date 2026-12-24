@@ -123,39 +123,39 @@ const c1 = runCase("All Time", {});
 assert.equal(c1.fc.length, 5);
 assert.equal(c1.fr.length, 5);
 
-// Case 2: Today + Inventory Report
+// Case 2: Today + Inventory Report (inventory snapshot includes components created on/before toDate)
 const todayRange = resolveDatePresetRange("today", fixedNow);
 const c2 = runCase("Today", todayRange);
-assert.deepEqual(c2.fc.map((x) => x.id), ["c1"]);
+assert.deepEqual(c2.fc.map((x) => x.id), ["c1", "c2", "c3", "c4", "c5"]);
 assert.deepEqual(c2.fr.map((x) => x.id), ["r1"]);
 
 // Case 3: Last 7 Days + Transaction Report
 const last7Range = resolveDatePresetRange("last7", fixedNow);
 const c3 = runCase("Last 7 Days", last7Range);
-assert.deepEqual(c3.fc.map((x) => x.id), ["c1", "c2"]);
+assert.deepEqual(c3.fc.map((x) => x.id), ["c1", "c2", "c3", "c4", "c5"]);
 assert.deepEqual(c3.fr.map((x) => x.id), ["r1", "r2"]);
 
 // Case 4: Last 30 Days + Request Report
 const last30Range = resolveDatePresetRange("last30", fixedNow);
 const c4 = runCase("Last 30 Days", last30Range);
-assert.deepEqual(c4.fc.map((x) => x.id), ["c1", "c2", "c3"]);
+assert.deepEqual(c4.fc.map((x) => x.id), ["c1", "c2", "c3", "c4", "c5"]);
 assert.deepEqual(c4.fr.map((x) => x.id), ["r1", "r2", "r3"]);
 
 // Case 5: This Month + Inventory Report
 const thisMonthRange = resolveDatePresetRange("thisMonth", fixedNow);
 const c5 = runCase("This Month", thisMonthRange);
-assert.deepEqual(c5.fc.map((x) => x.id), ["c1", "c2", "c3"]);
+assert.deepEqual(c5.fc.map((x) => x.id), ["c1", "c2", "c3", "c4", "c5"]);
 assert.deepEqual(c5.fr.map((x) => x.id), ["r1", "r2", "r3"]);
 
 // Case 6: This Year + Transaction Report
 const thisYearRange = resolveDatePresetRange("thisYear", fixedNow);
 const c6 = runCase("This Year", thisYearRange);
-assert.deepEqual(c6.fc.map((x) => x.id), ["c1", "c2", "c3", "c4"]);
+assert.deepEqual(c6.fc.map((x) => x.id), ["c1", "c2", "c3", "c4", "c5"]);
 assert.deepEqual(c6.fr.map((x) => x.id), ["r1", "r2", "r3", "r4"]);
 
-// Case 7: Custom Range + Inventory Report
+// Case 7: Custom Range + Inventory Report (excludes c1 created on 2026-12-21 > 2026-12-18)
 const c7 = runCase("Custom Range", { fromDate: "2026-06-01", toDate: "2026-12-18" });
-assert.deepEqual(c7.fc.map((x) => x.id), ["c2", "c3", "c4"]);
+assert.deepEqual(c7.fc.map((x) => x.id), ["c2", "c3", "c4", "c5"]);
 assert.deepEqual(c7.fr.map((x) => x.id), ["r2", "r3", "r4"]);
 
 // Case 8: Department filter
@@ -211,7 +211,7 @@ const pdfDoc = generateEnterpriseReportPdf(
 const pdfArrayBuf = pdfDoc.output("arraybuffer");
 assert.ok(pdfArrayBuf.byteLength > 5000, "Generated Enterprise PDF must be a complete multi-section document");
 
-const xlsxRes = exportEnterpriseReportExcel(
+const xlsxRes = await exportEnterpriseReportExcel(
   "Transaction Report",
   c13.fc,
   c13.fr,
@@ -286,7 +286,7 @@ assert.ok(!lastPageText.includes("Confidential") && !lastPageText.includes("Gene
 assert.ok(!lastPageText.includes("OFFICIAL SEAL") && !lastPageText.includes("INSTITUTIONAL VERIFICATION"), "Final verification/signature page must be removed");
 assert.ok(reportsSrc.includes("exportLaboratoryComponentListExcel"), "Download Component List must use exportLaboratoryComponentListExcel");
 
-const compListRes = exportLaboratoryComponentListExcel(components, { download: false });
+const compListRes = await exportLaboratoryComponentListExcel(components, { download: false });
 assert.deepEqual(compListRes.sheetNames, ["Laboratory Component List"], "Component List Excel must contain ONLY the Laboratory Component List sheet");
 assert.ok(compListRes.blob && compListRes.blob.size > 2000, "Component List Excel blob must be non-empty");
 

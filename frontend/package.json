@@ -28,11 +28,12 @@
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-router-dom": "^6.22.3",
+    "read-excel-file": "^9.3.32",
     "recharts": "^2.12.3",
     "sonner": "^1.4.41",
     "tailwind-merge": "^2.2.2",
     "tesseract.js": "^7.0.0",
-    "xlsx": "^0.18.5"
+    "write-excel-file": "^4.1.23"
   },
   "devDependencies": {
     "@types/canvas-confetti": "^1.6.4",

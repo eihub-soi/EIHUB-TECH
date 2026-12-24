@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
-import * as XLSX from "xlsx";
+import writeXlsxFile from "write-excel-file/universal-single-thread";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
@@ -44,7 +44,7 @@ const sampleRequests = [
 
 // 1 & 2 & 3: Inventory & Transaction multi-sheet Excel reports
 for (const repType of ["Inventory Report", "Transaction Report"]) {
-  const { blob } = exportEnterpriseReportExcel(repType, sampleComponents, sampleRequests, {
+  const { blob } = await exportEnterpriseReportExcel(repType, sampleComponents, sampleRequests, {
     generatedBy: "Test Admin",
     dateRangeText: "All Time",
     filtersSummary: "None",
@@ -52,7 +52,7 @@ for (const repType of ["Inventory Report", "Transaction Report"]) {
     download: false,
   });
   const b64 = Buffer.from(await blob.arrayBuffer()).toString("base64");
-  const parsed = parseExcelBase64(b64);
+  const parsed = await parseExcelBase64(b64);
   assert.deepEqual(parsed.sheetNames, [
     "Summary",
     "Inventory",
@@ -69,24 +69,37 @@ for (const repType of ["Inventory Report", "Transaction Report"]) {
 }
 
 // 4: Large workbook (350 rows)
-const wbLarge = XLSX.utils.book_new();
-const largeData = Array.from({ length: 350 }, (_, i) => ({
-  ID: `COMP-${i + 1}`,
-  Name: `Component ${i + 1}`,
-  Qty: i + 10,
-}));
-XLSX.utils.book_append_sheet(wbLarge, XLSX.utils.json_to_sheet(largeData), "LargeSheet");
-const largeB64 = Buffer.from(XLSX.write(wbLarge, { bookType: "xlsx", type: "buffer" })).toString("base64");
-const parsedLarge = parseExcelBase64(largeB64);
+const largeRows = [
+  [{ value: "ID", type: String }, { value: "Name", type: String }, { value: "Qty", type: String }],
+  ...Array.from({ length: 350 }, (_, i) => [
+    { value: `COMP-${i + 1}`, type: String },
+    { value: `Component ${i + 1}`, type: String },
+    { value: i + 10, type: Number },
+  ]),
+];
+const largeBlob = await writeXlsxFile([{ sheet: "LargeSheet", data: largeRows }]).toBlob();
+const largeB64 = Buffer.from(await largeBlob.arrayBuffer()).toString("base64");
+const parsedLarge = await parseExcelBase64(largeB64);
 assert.equal(parsedLarge.sheets[0].totalRows, 350);
 assert.deepEqual(parsedLarge.sheets[0].headers, ["ID", "Name", "Qty"]);
 
-// 5: Corrupted / empty Excel files throw clear errors
-assert.throws(() => parseExcelBase64(""), /empty/i);
-assert.throws(() => parseExcelBase64(Buffer.from("not an excel file").toString("base64")), /Invalid or corrupted/i);
-assert.throws(() => parseExcelBase64(Buffer.from("PK\x03\x04corrupted_zip_bytes").toString("base64")), /corrupted|no worksheets/i);
+// 5: Corrupted / empty / oversized Excel files throw clear errors
+await assert.rejects(() => parseExcelBase64(""), /empty/i);
+await assert.rejects(() => parseExcelBase64(Buffer.from("not an excel file").toString("base64")), /Invalid or corrupted/i);
+await assert.rejects(() => parseExcelBase64(Buffer.from("PK\x03\x04corrupted_zip_bytes").toString("base64")), /corrupted|no worksheets/i);
+const oversizedB64 = "A".repeat(15 * 1024 * 1024);
+await assert.rejects(() => parseExcelBase64(oversizedB64), /10 MB/i);
 
-// 6: EmailSendingPage static assertions for Excel preview, tabs, pagination, Download, and preserved formats
+// 6: Malicious formula neutralization in exported Excel
+const maliciousComps = [
+  { id: "c_mal", sku: "SKU-MAL", name: "=cmd|'/C calc'!A0", category: "+SUM(1+1)", total_stock: 5, available_stock: 5, borrowed_stock: 0, unit_cost: 100, created_at: "2026-12-21T08:00:00Z" },
+];
+const { blob: malBlob } = await exportEnterpriseReportExcel("Inventory Report", maliciousComps, [], { download: false });
+const malParsed = await parseExcelBase64(Buffer.from(await malBlob.arrayBuffer()).toString("base64"));
+assert.ok(malParsed.sheets[1].rows[0].includes("'=cmd|'/C calc'!A0"), "Formula starting with '=' must be neutralized");
+assert.ok(malParsed.sheets[1].rows[0].includes("'+SUM(1+1)"), "Formula starting with '+' must be neutralized");
+
+// 7: EmailSendingPage static assertions for Excel preview, tabs, pagination, Download, and preserved formats
 const emailSrc = fs.readFileSync(path.join(__dirname, "pages", "admin", "EmailSendingPage.tsx"), "utf8");
 assert.ok(emailSrc.includes('ext === "xlsx" || ext === "xls"'), "EmailSendingPage must handle .xlsx and .xls");
 assert.ok(emailSrc.includes("parseExcelBase64"), "EmailSendingPage must use parseExcelBase64");
@@ -97,4 +110,4 @@ assert.ok(emailSrc.includes('previewContent.type === "image"'), "Image preview m
 assert.ok(emailSrc.includes('previewContent.type === "csv"'), "CSV preview must be preserved");
 assert.ok(emailSrc.includes('previewContent.type === "text"'), "Text preview must be preserved");
 
-console.log("ALL EXCEL PREVIEW TESTS PASSED");
+console.log("ALL EXCEL PREVIEW & SECURITY TESTS PASSED");

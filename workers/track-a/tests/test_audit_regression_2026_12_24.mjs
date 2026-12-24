@@ -1,0 +1,135 @@
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import worker from "../src/index.ts";
+
+const sqlite = new DatabaseSync(":memory:");
+for (const mig of [
+  "../migrations/0001_track_a_local_schema.sql",
+  "../migrations/0003_local_account_deletion_columns.sql",
+  "../migrations/0004_multi_item_requests_partial_returns.sql",
+  "../migrations/0006_departments_and_academic_years.sql",
+  "../migrations/0007_schema_parity_and_indexes.sql",
+  "../migrations/0009_batch_management.sql",
+  "../migrations/0011_components_is_active.sql",
+  "../migrations/0012_stock_entries_history.sql",
+  "../migrations/0013_stock_entries_grouping.sql",
+  "../migrations/0014_single_institution_cleanup.sql",
+  "../migrations/0016_request_approval_audit_fields.sql",
+]) {
+  sqlite.exec(fs.readFileSync(new URL(mig, import.meta.url), "utf8"));
+}
+
+const now = new Date().toISOString();
+sqlite.prepare(`INSERT INTO profiles (id, firebase_uid, email, full_name, role, department, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`).run("stu-1", "stu-1", "stu@kgkite.ac.in", "Student", "student", "ECE", now, now);
+sqlite.prepare(`INSERT INTO profiles (id, firebase_uid, email, full_name, role, department, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`).run("adm-1", "adm-1", "admin@kgkite.ac.in", "Admin", "admin", "ECE", now, now);
+sqlite.prepare(`INSERT INTO components (id, name, category, total_stock, available_stock, is_active, created_at, updated_at) VALUES (?, ?, ?, 5, 5, 1, ?, ?)`).run("c1", "=cmd|'/C calc'!A0", "Sensors", now, now);
+
+class D1Mock {
+  constructor(db) { this.db = db; }
+  prepare(sql) {
+    const db = this.db;
+    return {
+      _p: [],
+      bind(...args) { this._p = args; return this; },
+      async first() { return db.prepare(sql).get(...this._p) ?? null; },
+      async all() { return { results: db.prepare(sql).all(...this._p) }; },
+      async run() {
+        const info = db.prepare(sql).run(...this._p);
+        return { meta: { changes: Number(info?.changes ?? 0) } };
+      },
+    };
+  }
+  async batch(stmts) {
+    const out = [];
+    for (const s of stmts) out.push(await s.run());
+    return out;
+  }
+}
+
+const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const jwk = publicKey.export({ format: "jwk" });
+jwk.kid = "test-kid";
+const privPem = privateKey.export({ type: "pkcs8", format: "pem" });
+const SIGNING_KEY = "test-edge-signing-key-00000000000000000000000000000000";
+
+function b64u(obj) { return Buffer.from(JSON.stringify(obj)).toString("base64url"); }
+function makeJwt(uid, email) {
+  const n = Math.floor(Date.now() / 1000);
+  const h = b64u({ alg: "RS256", typ: "JWT", kid: "test-kid" });
+  const p = b64u({ iss: "https://securetoken.google.com/test-proj", aud: "test-proj", sub: uid, user_id: uid, email, email_verified: true, iat: n, exp: n + 3600 });
+  const s = crypto.createSign("RSA-SHA256").update(`${h}.${p}`).sign(privPem).toString("base64url");
+  return `${h}.${p}.${s}`;
+}
+
+function makeSignedHeaders(method, reqPath, token) {
+  const ts = String(Math.floor(Date.now() / 1000));
+  const nonce = `n-${crypto.randomUUID()}`;
+  const host = "localhost";
+  const sig = crypto.createHmac("sha256", SIGNING_KEY).update(`${method.toUpperCase()}|${reqPath}|${host}|${ts}|${nonce}`).digest("hex");
+  return {
+    "x-edge-host": host,
+    "x-edge-timestamp": ts,
+    "x-edge-nonce": nonce,
+    "x-edge-signature": sig,
+    ...(token ? { authorization: `Bearer ${token}` } : {}),
+  };
+}
+
+const env = {
+  DB: new D1Mock(sqlite),
+  ENVIRONMENT: "test",
+  FIREBASE_PROJECT_ID: "test-proj",
+  EDGE_REQUIRE_SIGNATURE: "true",
+  EDGE_SIGNING_KEY: SIGNING_KEY,
+  DEV_JWKS_JSON: JSON.stringify({ keys: [jwk] }),
+};
+
+const stuTok = makeJwt("stu-1", "stu@kgkite.ac.in");
+const admTok = makeJwt("adm-1", "admin@kgkite.ac.in");
+
+for (const [ep, tok] of [
+  ["/api/requests/submit", stuTok],
+  ["/api/components", admTok],
+  ["/api/profiles/sync", stuTok],
+]) {
+  const res = await worker.fetch(
+    new Request(`http://localhost${ep}`, {
+      method: "POST",
+      headers: { ...makeSignedHeaders("POST", ep, tok), "content-type": "application/json" },
+      body: "{malformed",
+    }),
+    env,
+  );
+  const bodyTxt = await res.text();
+  assert.equal(res.status, 400, `${ep} malformed JSON should return 400, got ${res.status}: ${bodyTxt}`);
+}
+console.log("PASS: 1. Malformed JSON returns 400 instead of 500");
+
+const csvRes = await worker.fetch(
+  new Request("http://localhost/api/admin/reports/download-csv?reportType=Inventory%20Report", {
+    method: "GET",
+    headers: makeSignedHeaders("GET", "/api/admin/reports/download-csv", admTok),
+  }),
+  env,
+);
+assert.equal(csvRes.status, 200);
+const csvText = await csvRes.text();
+assert.ok(csvText.includes(`"'=cmd|'/C calc'!A0"`), "CSV export must neutralize leading '=' formula injection");
+console.log("PASS: 2. CSV export neutralizes formula injection");
+
+const vercelCfg = JSON.parse(fs.readFileSync(path.resolve("../../vercel.json"), "utf8"));
+assert.ok(Array.isArray(vercelCfg.headers) && vercelCfg.headers.length > 0, "vercel.json must configure security headers");
+const headerKeys = new Set(vercelCfg.headers[0].headers.map((h) => h.key.toLowerCase()));
+assert.ok(headerKeys.has("x-content-type-options"));
+assert.ok(headerKeys.has("x-frame-options"));
+assert.ok(headerKeys.has("referrer-policy"));
+console.log("PASS: 3. vercel.json security headers verified");
+
+const viteCfg = fs.readFileSync(path.resolve("../../frontend/vite.config.ts"), "utf8");
+assert.ok(viteCfg.includes("globIgnores"), "vite.config.ts must configure globIgnores for heavy OCR/PDF binaries");
+assert.ok(viteCfg.includes("vendor-ocr"), "vite.config.ts must split tesseract into vendor-ocr");
+assert.ok(viteCfg.includes("vendor-pdfjs"), "vite.config.ts must split pdfjs-dist into vendor-pdfjs");
+console.log("PASS: 4. vite.config.ts PWA & bundle split verified");
