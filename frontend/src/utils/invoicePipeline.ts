@@ -242,11 +242,13 @@ function cleanTableLine(raw: string): string {
   return raw
     .replace(/[|¦│┃]/g, "  ")
     .replace(/[₹$£€¥]/g, " ")
-    // Tesseract often misreads leading '₹' before a number as '%' (e.g. '%5.00')
-    .replace(/(^|\s)%(\d)/g, "$1$2")
+    // Tesseract often misreads leading '₹' before a number as '%' (e.g. '%5.00' or '% 15.00')
+    .replace(/(^|\s)%\s*(?=\d)/g, "$1")
     .replace(/\b(?:INR|Rs\.?)\s*/gi, " ")
     // Strip trailing 'X'/'x'/'×' attached directly to a numeric value (e.g. '199.00X')
     .replace(/(\d)[Xx×]+(?=\s|$)/g, "$1")
+    // Strip trailing 'Total' merged from footer/column label after a numeric value (e.g. '15.00 Total')
+    .replace(/(\d(?:\.\d{1,2})?)\s+Total$/i, "$1")
     .replace(/\s+/g, " ")
     .trim()
     // Strip trailing isolated OCR currency/border artifacts ('%', 'X', '×') AFTER trimming
@@ -460,6 +462,10 @@ function tryParseItemCandidate(
 
   for (let i = tokens.length - 1; i >= 1; i--) {
     const t = tokens[i];
+    if (numericCols.length >= 1 && /^[%Xx×]$/.test(t)) {
+      firstNumericIdx = i;
+      continue;
+    }
     const lower = t.toLowerCase().replace(/[.,]/g, "");
     if (!unitSeen && KNOWN_UNITS.has(lower) && numericCols.length >= 1 && numericCols.length <= 4) {
       unit = UNIT_NORMALIZE[lower] || lower;
@@ -597,6 +603,42 @@ function tryParseItemCandidate(
     printedLineTotal = nonPct[nonPct.length - 1].val;
 
     if (qty <= 0 || rate < 0 || printedLineTotal < 0) return null;
+
+    // If spatial Rate & Amount column anchors are available, verify column positions do not contradict Rate/Amount
+    if (
+      anchors?.rateX !== undefined &&
+      anchors?.amountX !== undefined &&
+      Math.abs(anchors.rateX - anchors.amountX) > 20
+    ) {
+      const rateTokenX = findTokenCenterX(lineWords, nonPct[1].raw);
+      const amountTokenX = findTokenCenterX(lineWords, nonPct[nonPct.length - 1].raw);
+      if (
+        rateTokenX !== null &&
+        amountTokenX !== null &&
+        Math.abs(rateTokenX - anchors.amountX) < Math.abs(rateTokenX - anchors.rateX) &&
+        Math.abs(amountTokenX - anchors.rateX) < Math.abs(amountTokenX - anchors.amountX)
+      ) {
+        return {
+          serial,
+          itemName,
+          hsnCode,
+          unit,
+          qty,
+          unitPrice: null,
+          ambiguousPrice: printedLineTotal,
+          explicitZeroRate: false,
+          grossAmount: 0,
+          discount,
+          discountAmount: 0,
+          taxableValue: 0,
+          taxRate,
+          gstAmount: 0,
+          lineTotal: 0,
+          confidence: 45,
+        };
+      }
+    }
+
     explicitZeroRate = rate === 0 && nonPct[1].raw.includes("0");
 
     const gross = round2(qty * rate);
@@ -680,6 +722,7 @@ function extractColumnAnchors(headerLine: SpatialLine): TableColumnAnchors {
 function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
   for (const page of pages) {
     let anchors: TableColumnAnchors = {};
+    const maxLineGap = Math.max(24, Math.round((page.height || 1100) * 0.035));
     for (let i = 0; i < page.lines.length; i++) {
       const cur = page.lines[i];
       if (cur.region === "TABLE_HEADER") {
@@ -706,7 +749,8 @@ function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
         cur.words[0].x0 >= (anchors.qtyX - 25);
 
       const shouldMerge =
-        dy <= 24 &&
+        dy <= maxLineGap &&
+        !curHasSerial &&
         !prevIsCandidate &&
         (
           ((curIsNumericTail || alignedInNumericCols) && prevHasNoNumbers) ||

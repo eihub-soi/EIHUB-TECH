@@ -316,4 +316,201 @@ assert.equal(r11.line_items[1].unit_price, null);
 assert.equal(r11.line_items[1].classification, "UNRESOLVED_ITEM");
 assert.equal(r11.reconciliation_status, "not_reconciled_unresolved_items");
 
+// 12. Exact failing invoice rows (Rows 2, 4, 7, 9) + frontend mapping & /verify payload
+const exactFailingInvoice = `
+Supplier Electronics
+Invoice No: EF-2026-01
+Sl.No Description Qty Unit Rate Amount
+2 NRF 24101 MODULE WITH ANTENNA 2 Pcs 199.00 X   
+4 ESP32 WROOM - WIFI MODULE (30 f   
+7 PIN TACTILE PUSH BUTTON   
+9 RGB LED (4 TERMINAL) 3 Pcs 5.00 % 15.00 Total   
+`;
+const r12 = parsePurchaseBillText(exactFailingInvoice, 79);
+assert.equal(r12.line_items.length, 4, "All 4 rows must be extracted");
+
+// Row 2: qty=2, unit='pcs', unit_price=null (ambiguous Rate vs Amount)
+assert.equal(r12.line_items[0].item_name, "NRF 24101 MODULE WITH ANTENNA");
+assert.equal(r12.line_items[0].quantity, 2);
+assert.equal(r12.line_items[0].unit, "pcs");
+assert.equal(r12.line_items[0].unit_price, null);
+assert.equal(r12.line_items[0].classification, "UNRESOLVED_ITEM");
+
+// Row 4: unreadable qty/price -> null, UNRESOLVED_ITEM
+assert.match(r12.line_items[1].item_name, /ESP32 WROOM - WIFI MODULE \(30 f/i);
+assert.equal(r12.line_items[1].quantity, null);
+assert.equal(r12.line_items[1].unit_price, null);
+assert.equal(r12.line_items[1].classification, "UNRESOLVED_ITEM");
+
+// Row 7: missing qty/price -> null, UNRESOLVED_ITEM
+assert.equal(r12.line_items[2].item_name, "PIN TACTILE PUSH BUTTON");
+assert.equal(r12.line_items[2].quantity, null);
+assert.equal(r12.line_items[2].unit_price, null);
+assert.equal(r12.line_items[2].classification, "UNRESOLVED_ITEM");
+
+// Row 9: qty=3, unit='pcs', unit_price=5, line_total=15 (3 * 5 = 15)
+assert.equal(r12.line_items[3].item_name, "RGB LED (4 TERMINAL)");
+assert.equal(r12.line_items[3].quantity, 3);
+assert.equal(r12.line_items[3].unit, "pcs");
+assert.equal(r12.line_items[3].unit_price, 5);
+assert.equal(r12.line_items[3].line_total, 15);
+assert.equal(r12.line_items[3].classification, "VALID_ITEM");
+
+// Spatial contradiction check: if Rate & Amount columns contradict 5.00=Rate, 15.00=Amount, mark unresolved
+const contradictedRow9Page = {
+  pageNumber: 1,
+  width: 800,
+  height: 1100,
+  confidence: 90,
+  lines: [
+    {
+      page: 1,
+      rowIndex: 1,
+      text: "Description Qty Unit Rate Amount",
+      bbox: { x0: 20, y0: 100, x1: 750, y1: 115, pageWidth: 800, pageHeight: 1100 },
+      words: [
+        { text: "Description", x0: 20, y0: 100, x1: 150, y1: 115, confidence: 90 },
+        { text: "Qty", x0: 300, y0: 100, x1: 340, y1: 115, confidence: 90 },
+        { text: "Unit", x0: 370, y0: 100, x1: 410, y1: 115, confidence: 90 },
+        { text: "Rate", x0: 620, y0: 100, x1: 690, y1: 115, confidence: 90 },
+        { text: "Amount", x0: 460, y0: 100, x1: 520, y1: 115, confidence: 90 },
+      ],
+    },
+    {
+      page: 1,
+      rowIndex: 2,
+      text: "9 RGB LED (4 TERMINAL) 3 Pcs 5.00 % 15.00 Total",
+      bbox: { x0: 20, y0: 130, x1: 700, y1: 145, pageWidth: 800, pageHeight: 1100 },
+      words: [
+        { text: "9", x0: 20, y0: 130, x1: 30, y1: 145, confidence: 90 },
+        { text: "RGB", x0: 35, y0: 130, x1: 70, y1: 145, confidence: 90 },
+        { text: "LED", x0: 75, y0: 130, x1: 110, y1: 145, confidence: 90 },
+        { text: "(4", x0: 115, y0: 130, x1: 135, y1: 145, confidence: 90 },
+        { text: "TERMINAL)", x0: 140, y0: 130, x1: 220, y1: 145, confidence: 90 },
+        { text: "3", x0: 310, y0: 130, x1: 325, y1: 145, confidence: 90 },
+        { text: "Pcs", x0: 375, y0: 130, x1: 405, y1: 145, confidence: 90 },
+        { text: "5.00", x0: 465, y0: 130, x1: 505, y1: 145, confidence: 90 },
+        { text: "%", x0: 510, y0: 130, x1: 520, y1: 145, confidence: 90 },
+        { text: "15.00", x0: 630, y0: 130, x1: 680, y1: 145, confidence: 90 },
+        { text: "Total", x0: 685, y0: 130, x1: 720, y1: 145, confidence: 90 },
+      ],
+    },
+  ],
+};
+const r12Contradicted = runInvoicePipeline([contradictedRow9Page]);
+assert.equal(r12Contradicted.line_items[0].quantity, 3);
+assert.equal(r12Contradicted.line_items[0].unit_price, null, "Contradictory Rate/Amount columns must mark unit_price unresolved");
+
+// Simulate PurchaseBillImport.tsx mapping & /verify payload
+const mappedVerifyPayload = r12.line_items.map((item) => {
+  const q = item.quantity === null || item.quantity === undefined ? null : Number(item.quantity);
+  const rate = item.unit_price === null || item.unit_price === undefined ? null : Number(item.unit_price);
+  const total = q !== null && rate !== null ? Math.round((q * rate + Number.EPSILON) * 100) / 100 : 0;
+  return {
+    id: item.id,
+    item_name: item.item_name,
+    original_item_name: item.original_item_name,
+    quantity: q,
+    unit: item.unit || "pcs",
+    unit_price: rate,
+    total,
+    status: item.status,
+  };
+});
+assert.equal(mappedVerifyPayload[0].quantity, 2);
+assert.equal(mappedVerifyPayload[0].unit_price, null);
+assert.equal(mappedVerifyPayload[1].quantity, null);
+assert.equal(mappedVerifyPayload[2].quantity, null);
+assert.equal(mappedVerifyPayload[3].quantity, 3);
+assert.equal(mappedVerifyPayload[3].unit_price, 5);
+assert.equal(mappedVerifyPayload[3].total, 15);
+console.log("ROW_TRACE_2_4_7_9:", JSON.stringify(mappedVerifyPayload));
+
+// 13. Row 5 (ESP32 WROOM (30 f)) & Row 9 (PIN TACTILE PUSH BUTTON) + 2x-scale wrapped row recovery
+const espAndPushButtonInvoice = `
+Supplier Electronics
+Invoice No: EP-2026-01
+Sl.No Description Qty Unit Rate Amount
+5 ESP32 WROOM - WIFI MODULE (30 f)
+9 PIN TACTILE PUSH BUTTON
+10 RGB LED (4 TERMINAL) 3 Pcs 5.00 15.00
+`;
+const r13 = parsePurchaseBillText(espAndPushButtonInvoice, 75);
+assert.equal(r13.line_items.length, 3, "Must keep Row 5, Row 9, and Row 10 separate");
+assert.equal(r13.line_items[0].quantity, null);
+assert.equal(r13.line_items[0].unit_price, null);
+assert.equal(r13.line_items[0].classification, "UNRESOLVED_ITEM");
+assert.equal(r13.line_items[1].item_name, "PIN TACTILE PUSH BUTTON");
+assert.equal(r13.line_items[1].quantity, null, "Row 9 must NEVER borrow Row 10's quantity");
+assert.equal(r13.line_items[1].unit_price, null, "Row 9 must NEVER borrow Row 10's price");
+assert.equal(r13.line_items[1].classification, "UNRESOLVED_ITEM");
+assert.equal(r13.line_items[2].quantity, 3);
+assert.equal(r13.line_items[2].unit_price, 5);
+assert.equal(r13.line_items[2].line_total, 15);
+console.log("ROW_TRACE_5_9:", JSON.stringify(r13.line_items.slice(0, 2).map((it) => ({
+  id: it.id,
+  item_name: it.item_name,
+  original_item_name: it.original_item_name,
+  quantity: it.quantity,
+  unit_price: it.unit_price,
+  status: it.status,
+}))));
+
+// 2x-scale (2200px height, dy = 35px) wrapped ESP32 row recovery
+const wrappedEspPage = {
+  pageNumber: 1,
+  width: 1600,
+  height: 2200,
+  confidence: 88,
+  lines: [
+    {
+      page: 1,
+      rowIndex: 1,
+      text: "Description Qty Unit Rate Amount",
+      bbox: { x0: 40, y0: 200, x1: 1500, y1: 230, pageWidth: 1600, pageHeight: 2200 },
+      words: [
+        { text: "Description", x0: 40, y0: 200, x1: 300, y1: 230, confidence: 88 },
+        { text: "Qty", x0: 600, y0: 200, x1: 680, y1: 230, confidence: 88 },
+        { text: "Unit", x0: 740, y0: 200, x1: 820, y1: 230, confidence: 88 },
+        { text: "Rate", x0: 920, y0: 200, x1: 1020, y1: 230, confidence: 88 },
+        { text: "Amount", x0: 1240, y0: 200, x1: 1400, y1: 230, confidence: 88 },
+      ],
+    },
+    {
+      page: 1,
+      rowIndex: 2,
+      text: "5 ESP32 WROOM - WIFI MODULE (30",
+      bbox: { x0: 40, y0: 260, x1: 560, y1: 290, pageWidth: 1600, pageHeight: 2200 },
+      words: [
+        { text: "5", x0: 40, y0: 260, x1: 60, y1: 290, confidence: 88 },
+        { text: "ESP32", x0: 70, y0: 260, x1: 160, y1: 290, confidence: 88 },
+        { text: "WROOM", x0: 170, y0: 260, x1: 280, y1: 290, confidence: 88 },
+        { text: "-", x0: 290, y0: 260, x1: 305, y1: 290, confidence: 88 },
+        { text: "WIFI", x0: 315, y0: 260, x1: 380, y1: 290, confidence: 88 },
+        { text: "MODULE", x0: 390, y0: 260, x1: 500, y1: 290, confidence: 88 },
+        { text: "(30", x0: 510, y0: 260, x1: 560, y1: 290, confidence: 88 },
+      ],
+    },
+    {
+      page: 1,
+      rowIndex: 3,
+      text: "PINS) 1 Pcs 375.00 375.00",
+      bbox: { x0: 70, y0: 325, x1: 1380, y1: 355, pageWidth: 1600, pageHeight: 2200 },
+      words: [
+        { text: "PINS)", x0: 70, y0: 325, x1: 140, y1: 355, confidence: 88 },
+        { text: "1", x0: 620, y0: 325, x1: 640, y1: 355, confidence: 88 },
+        { text: "Pcs", x0: 750, y0: 325, x1: 810, y1: 355, confidence: 88 },
+        { text: "375.00", x0: 930, y0: 325, x1: 1015, y1: 355, confidence: 88 },
+        { text: "375.00", x0: 1250, y0: 325, x1: 1380, y1: 355, confidence: 88 },
+      ],
+    },
+  ],
+};
+const r13Wrapped = runInvoicePipeline([wrappedEspPage]);
+assert.equal(r13Wrapped.line_items.length, 1);
+assert.match(r13Wrapped.line_items[0].item_name, /ESP32 WROOM - WIFI MODULE \(30 PINS\)/i);
+assert.equal(r13Wrapped.line_items[0].quantity, 1);
+assert.equal(r13Wrapped.line_items[0].unit_price, 375);
+assert.equal(r13Wrapped.line_items[0].line_total, 375);
+
 console.log("ALL PURCHASE OCR PARSER & RECONCILIATION TESTS PASSED");

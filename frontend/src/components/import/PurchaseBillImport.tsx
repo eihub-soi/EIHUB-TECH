@@ -115,6 +115,7 @@ interface ComponentRow {
   unit: string;
   unit_price: number;
   raw_unit_price?: number | null;
+  matched_component_id?: string | null;
   discount: number;
   tax_rate: number;
   cgst_amount?: number;
@@ -331,14 +332,28 @@ export const PurchaseBillImport: React.FC = () => {
 
   const [importSummary, setImportSummary] = useState<any>(null);
   const [availableCategories, setAvailableCategories] = useState<string[]>(STANDARD_CATEGORIES);
+  const [availableComponents, setAvailableComponents] = useState<Array<{ id: string; name: string; available_stock: number; total_stock: number }>>([]);
 
   useEffect(() => {
     let isMounted = true;
     const fetchDbCategories = async () => {
       try {
         const data = await apiRequest('/api/components');
+        const list = Array.isArray(data) ? data : Array.isArray((data as any)?.items) ? (data as any).items : [];
         const merged = mergeComponentCategories(data, STANDARD_CATEGORIES);
         if (isMounted) {
+          if (list.length > 0) {
+            setAvailableComponents(
+              list
+                .filter((c: any) => c?.id && c?.name)
+                .map((c: any) => ({
+                  id: String(c.id),
+                  name: String(c.name),
+                  available_stock: Number(c.available_stock ?? 0),
+                  total_stock: Number(c.total_stock ?? 0),
+                })),
+            );
+          }
           if (merged !== null) {
             setAvailableCategories(merged);
           } else {
@@ -501,6 +516,18 @@ export const PurchaseBillImport: React.FC = () => {
         result = await extractPurchaseBillLocally(selectedFile);
       }
 
+      if (import.meta.env?.DEV) {
+        console.debug('[PurchaseOCR:dev] Pipeline line_items:', (result.line_items || []).map((it: any) => ({
+          id: it.id,
+          item_name: it.item_name,
+          quantity: it.quantity,
+          unit: it.unit,
+          unit_price: it.unit_price,
+          line_total: it.line_total,
+          status: it.status,
+        })));
+      }
+
       clearTimeout(stageTimer1);
       clearTimeout(stageTimer2);
       clearTimeout(stageTimer3);
@@ -624,6 +651,17 @@ export const PurchaseBillImport: React.FC = () => {
       });
 
       setLineItems(parsedItems);
+      if (import.meta.env?.DEV) {
+        console.debug('[PurchaseOCR:dev] Mapped parsedItems:', parsedItems.map((it: any) => ({
+          id: it.id,
+          item_name: it.item_name,
+          quantity: it.quantity,
+          unit: it.unit,
+          unit_price: it.unit_price,
+          total: it.total,
+          status: it.status,
+        })));
+      }
       setExcludedItems(result.excluded_items || []);
       setWarnings(result.warnings || []);
       setExtractionCoverage(result.coverage || null);
@@ -646,6 +684,14 @@ export const PurchaseBillImport: React.FC = () => {
             method: 'POST',
             body: JSON.stringify({ metadata: meta, line_items: parsedItems }),
           });
+          if (verifyRes?.is_duplicate || verifyRes?.supplier_match) {
+            setMetadata(prev => ({
+              ...prev,
+              is_duplicate: Boolean(verifyRes.is_duplicate),
+              duplicate_info: verifyRes.duplicate_info || prev.duplicate_info,
+              supplier_match: verifyRes.supplier_match || prev.supplier_match,
+            }));
+          }
           if (Array.isArray(verifyRes?.line_items)) {
             setLineItems(
               verifyRes.line_items.map((v: any, idx: number) => ({
@@ -851,6 +897,17 @@ export const PurchaseBillImport: React.FC = () => {
   const handleVerify = async () => {
     setIsVerifying(true);
     try {
+      if (import.meta.env?.DEV) {
+        console.debug('[PurchaseOCR:dev] /verify payload line_items:', lineItems.map((it) => ({
+          id: it.id,
+          item_name: it.item_name,
+          quantity: it.quantity,
+          unit: it.unit,
+          unit_price: it.unit_price,
+          total: it.total,
+          status: it.status,
+        })));
+      }
       const response = await apiRequest(`/api/imports/purchase/verify`, {
         method: 'POST',
         body: JSON.stringify({
@@ -858,6 +915,14 @@ export const PurchaseBillImport: React.FC = () => {
           line_items: lineItems
         })
       });
+      if (response?.is_duplicate !== undefined || response?.supplier_match !== undefined) {
+        setMetadata(prev => ({
+          ...prev,
+          is_duplicate: Boolean(response.is_duplicate),
+          duplicate_info: response.duplicate_info || null,
+          supplier_match: response.supplier_match || prev.supplier_match,
+        }));
+      }
       setLineItems(response.line_items || lineItems);
       toast.success("Verification complete: Inventory master and stock levels re-checked!");
     } catch (error: any) {
@@ -1197,6 +1262,17 @@ export const PurchaseBillImport: React.FC = () => {
 
         {step === 3 && (
           <div className="flex items-center gap-2 self-start md:self-auto">
+            {file && (
+              <button
+                onClick={() => processOCR(file)}
+                disabled={isProcessing}
+                className="px-3 py-2 border border-gray-200 hover:bg-gray-50 disabled:opacity-50 text-gray-700 font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center gap-1.5"
+                title="Re-run OCR extraction on the uploaded document"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isProcessing ? 'animate-spin' : ''}`} />
+                Re-run OCR
+              </button>
+            )}
             <button
               onClick={resetWizard}
               className="px-4 py-2 border border-gray-200 hover:bg-gray-50 text-gray-700 font-bold text-xs rounded-xl shadow-xs transition-colors"
@@ -2141,9 +2217,9 @@ export const PurchaseBillImport: React.FC = () => {
                           </td>
 
                           {/* Master Matching Status */}
-                          <td className="px-3 py-2 text-center whitespace-nowrap min-w-[160px]">
+                          <td className="px-3 py-2 text-center whitespace-nowrap min-w-[175px]">
                             {(item.status || '').includes('✓ VERIFIED EXISTING') ? (
-                              <div className="flex flex-col items-center">
+                              <div className="flex flex-col items-center gap-1">
                                 <span className="bg-emerald-50 text-emerald-700 text-[10px] px-2 py-0.5 rounded-full font-bold border border-emerald-200 flex items-center gap-1">
                                   <Check className="w-2.5 h-2.5" /> Existing ({item.old_stock} &rarr; {item.new_stock})
                                 </span>
@@ -2162,6 +2238,7 @@ export const PurchaseBillImport: React.FC = () => {
                                       const updated = [...lineItems];
                                       updated[actualIdx] = {
                                         ...updated[actualIdx],
+                                        matched_component_id: item.possible_match?.id || null,
                                         item_name: item.possible_match!.name,
                                         status: '✓ VERIFIED EXISTING',
                                         is_existing: true,
@@ -2197,6 +2274,51 @@ export const PurchaseBillImport: React.FC = () => {
                               <span className="bg-sky-50 text-sky-700 text-[10px] px-2 py-0.5 rounded-full font-bold border border-sky-200">
                                 + New Item
                               </span>
+                            )}
+                            {availableComponents.length > 0 && (
+                              <select
+                                aria-label="Match existing component"
+                                value={item.matched_component_id || ''}
+                                onChange={e => {
+                                  const selectedId = e.target.value;
+                                  const updated = [...lineItems];
+                                  if (!selectedId) {
+                                    updated[actualIdx] = {
+                                      ...updated[actualIdx],
+                                      matched_component_id: null,
+                                      is_existing: false,
+                                      is_new: true,
+                                      old_stock: 0,
+                                      new_stock: Math.round(updated[actualIdx].quantity || 0),
+                                      status: (updated[actualIdx].quantity && updated[actualIdx].unit_price !== null) ? '✓ VERIFIED NEW' : updated[actualIdx].status,
+                                    };
+                                  } else {
+                                    const comp = availableComponents.find(c => c.id === selectedId);
+                                    if (comp) {
+                                      updated[actualIdx] = {
+                                        ...updated[actualIdx],
+                                        matched_component_id: comp.id,
+                                        item_name: comp.name,
+                                        is_existing: true,
+                                        is_new: false,
+                                        possible_match: null,
+                                        old_stock: comp.total_stock,
+                                        new_stock: comp.total_stock + Math.round(updated[actualIdx].quantity || 0),
+                                        status: '✓ VERIFIED EXISTING',
+                                      };
+                                    }
+                                  }
+                                  setLineItems(updated);
+                                }}
+                                className="mt-1 w-full max-w-[165px] px-1.5 py-0.5 rounded border border-gray-200 bg-white text-[10px] text-gray-700"
+                              >
+                                <option value="">+ Create as New Component</option>
+                                {availableComponents.map(c => (
+                                  <option key={c.id} value={c.id}>
+                                    {c.name} (Stock: {c.available_stock})
+                                  </option>
+                                ))}
+                              </select>
                             )}
                           </td>
 

@@ -3393,24 +3393,113 @@ export async function handleWorkflowRoute(
         [],
       );
       const byName = new Map(existing.map((c) => [c.name.trim().toLowerCase(), c]));
+      const byId = new Map(existing.map((c) => [c.id, c]));
+
+      const invOrPo = sanitizeText(body.metadata?.invoice_number || body.metadata?.po_number || body.po_number || "", 64);
+      const dupPo = invOrPo
+        ? await appDb.first<{ id: string; po_number: string; supplier_name: string; created_at: string }>(
+            "SELECT id, po_number, supplier_name, created_at FROM purchase_orders WHERE po_number = ? LIMIT 1",
+            [invOrPo],
+          )
+        : null;
+
+      const supName = sanitizeText(body.metadata?.supplier_name || body.supplier_name || "", 120);
+      const supMatch = supName
+        ? await appDb.first<{ supplier_name: string }>(
+            "SELECT supplier_name FROM purchase_orders WHERE LOWER(supplier_name) = ? LIMIT 1",
+            [supName.toLowerCase()],
+          )
+        : null;
+
+      const poRef = sanitizeText(body.metadata?.po_number || body.po_number || "", 64);
+      const poMatch = poRef
+        ? await appDb.first<{ id: string; po_number: string; quantity: number; status: string }>(
+            "SELECT id, po_number, quantity, status FROM purchase_orders WHERE po_number = ? LIMIT 1",
+            [poRef],
+          )
+        : null;
+
+      const tokenize = (s: string) =>
+        s
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, " ")
+          .trim()
+          .split(/\s+/)
+          .filter((t) => t.length >= 2);
+
       const verifiedLineItems = Array.isArray(body.line_items)
         ? body.line_items.map((li) => {
+            const explicitId = li.matched_component_id || li.component_id || null;
             const nm = String(li.item_name ?? li.name ?? "").trim().toLowerCase();
-            const matched = (nm ? byName.get(nm) : undefined) || null;
-            const matchedId = li.matched_component_id || li.component_id || matched?.id || null;
+            const matched = (explicitId ? byId.get(explicitId) : undefined) || (nm ? byName.get(nm) : undefined) || null;
+            const matchedId = matched?.id || explicitId || null;
             const qty = Math.max(0, Number(li.quantity ?? 0));
+
+            let possibleMatch: { id: string; name: string; similarity: number } | null = null;
+            if (!matchedId && nm) {
+              const liTokens = new Set(tokenize(nm));
+              if (liTokens.size > 0) {
+                let bestScore = 0;
+                let bestComp: { id: string; name: string } | null = null;
+                for (const c of existing) {
+                  const cTokens = new Set(tokenize(c.name));
+                  if (cTokens.size === 0) continue;
+                  let overlap = 0;
+                  for (const t of liTokens) {
+                    if (cTokens.has(t)) overlap++;
+                  }
+                  const unionSize = new Set([...liTokens, ...cTokens]).size;
+                  const score = Math.round((overlap / Math.max(1, unionSize)) * 100);
+                  if (score > bestScore) {
+                    bestScore = score;
+                    bestComp = c;
+                  }
+                }
+                if (bestComp && bestScore >= 60) {
+                  possibleMatch = { id: bestComp.id, name: bestComp.name, similarity: bestScore };
+                }
+              }
+            }
+
             return {
               ...li,
               matched_component_id: matchedId,
               is_existing: Boolean(matchedId),
               is_new: !matchedId,
-              status: matchedId ? "✓ VERIFIED EXISTING" : "✓ VERIFIED NEW",
+              possible_match: possibleMatch,
+              status: matchedId
+                ? "✓ VERIFIED EXISTING"
+                : possibleMatch
+                  ? "⚠ POSSIBLE MATCH"
+                  : "✓ VERIFIED NEW",
               old_stock: matched ? Number(matched.total_stock ?? 0) : 0,
               new_stock: (matched ? Number(matched.total_stock ?? 0) : 0) + Math.round(qty),
             };
           })
         : items;
-      return json({ status: "ok", verified: true, items_count: items.length, total_cost: totalCost, line_items: verifiedLineItems }, 200);
+      return json(
+        {
+          status: "ok",
+          verified: true,
+          items_count: items.length,
+          total_cost: totalCost,
+          is_duplicate: Boolean(dupPo),
+          duplicate_info: dupPo
+            ? {
+                invoice_number: dupPo.po_number,
+                supplier_name: dupPo.supplier_name,
+                existing_id: dupPo.id,
+                created_at: dupPo.created_at,
+              }
+            : null,
+          supplier_match: supMatch
+            ? { id: supMatch.supplier_name, name: supMatch.supplier_name, gstin: "", is_existing: true }
+            : null,
+          po_match: poMatch || null,
+          line_items: verifiedLineItems,
+        },
+        200,
+      );
     }
 
     if (body.metadata?.has_discrepancy) {
