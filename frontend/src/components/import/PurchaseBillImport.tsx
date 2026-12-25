@@ -723,22 +723,42 @@ export const PurchaseBillImport: React.FC = () => {
         row.original_item_name = rawVal;
       }
     } else if (field === 'quantity') {
-      const q = parseFloat(value) || 0;
-      row.quantity = q;
-      const rate = row.unit_price || 0;
-      const disc = row.discount || 0;
-      const lineAmt = roundHalfUp(q * rate, 2);
-      const discAmt = roundHalfUp(lineAmt * (disc / 100), 2);
-      row.total = roundHalfUp(lineAmt - discAmt, 2);
-      row.new_stock = (row.old_stock || 0) + Math.round(q);
+      if (String(value ?? '').trim() === '') {
+        row.quantity = null as any;
+        row.total = 0;
+        row.new_stock = row.old_stock || 0;
+      } else {
+        const q = parseFloat(value);
+        row.quantity = Number.isFinite(q) ? q : 0;
+        const rate = row.unit_price;
+        const disc = row.discount || 0;
+        if (rate !== null && rate !== undefined) {
+          const lineAmt = roundHalfUp((row.quantity || 0) * rate, 2);
+          const discAmt = roundHalfUp(lineAmt * (disc / 100), 2);
+          row.total = roundHalfUp(lineAmt - discAmt, 2);
+        }
+        row.new_stock = (row.old_stock || 0) + Math.round(row.quantity || 0);
+      }
     } else if (field === 'unit_price') {
-      const rate = parseFloat(value) || 0;
-      row.unit_price = rate;
-      const q = row.quantity || 0;
-      const disc = row.discount || 0;
-      const lineAmt = roundHalfUp(q * rate, 2);
-      const discAmt = roundHalfUp(lineAmt * (disc / 100), 2);
-      row.total = roundHalfUp(lineAmt - discAmt, 2);
+      if (String(value ?? '').trim() === '') {
+        row.unit_price = null as any;
+        row.total = 0;
+      } else {
+        const rate = parseFloat(value);
+        row.unit_price = Number.isFinite(rate) ? rate : 0;
+        const q = row.quantity;
+        const disc = row.discount || 0;
+        if (q !== null && q !== undefined) {
+          const lineAmt = roundHalfUp(q * (row.unit_price || 0), 2);
+          const discAmt = roundHalfUp(lineAmt * (disc / 100), 2);
+          row.total = roundHalfUp(lineAmt - discAmt, 2);
+        }
+      }
+    } else if (field === 'total') {
+      const amt = parseFloat(value);
+      row.total = Number.isFinite(amt) ? Math.max(0, roundHalfUp(amt, 2)) : 0;
+    } else if (field === 'description') {
+      row.description = String(value ?? '');
     } else if (field === 'discount') {
       const disc = parseFloat(value) || 0;
       row.discount = Math.max(0, Math.min(100, disc));
@@ -1955,7 +1975,20 @@ export const PurchaseBillImport: React.FC = () => {
                               value={item.item_name}
                               onChange={e => handleCellEdit(actualIdx, 'item_name', e.target.value)}
                               placeholder="Component Name"
-                              className="w-full px-2 py-1 rounded-lg border border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white text-xs font-semibold text-gray-900"
+                              className={`w-full px-2 py-1 rounded-lg border text-xs font-semibold text-gray-900 ${
+                                !item.item_name?.trim()
+                                  ? 'border-red-300 bg-red-50/50 focus:border-red-500'
+                                  : (item.field_confidences?.item_name ?? 100) < 60
+                                    ? 'border-amber-300 bg-amber-50/50 focus:border-amber-500'
+                                    : 'border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white'
+                              }`}
+                            />
+                            <input
+                              type="text"
+                              value={item.description || ''}
+                              onChange={e => handleCellEdit(actualIdx, 'description', e.target.value)}
+                              placeholder="Description / Specs"
+                              className="w-full px-2 py-0.5 mt-0.5 rounded border border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white text-[11px] text-gray-600"
                             />
                             {item.original_item_name && (
                               <p className="text-[10px] text-gray-400 font-mono px-2 mt-0.5 whitespace-normal break-words leading-tight" title={item.original_item_name}>
@@ -1971,6 +2004,11 @@ export const PurchaseBillImport: React.FC = () => {
                               <span className="inline-block ml-2 mt-0.5 px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[9px] font-bold">
                                 ✎ Manually Corrected
                               </span>
+                            )}
+                            {item.errors && item.errors.length > 0 && (
+                              <p className="text-[10px] text-red-600 font-semibold px-2 mt-0.5 whitespace-normal break-words">
+                                {item.errors.join("; ")}
+                              </p>
                             )}
                             {item.warnings && item.warnings.length > 0 && (
                               <p className="text-[10px] text-amber-600 font-medium px-2 mt-0.5 whitespace-normal break-words">
@@ -2030,7 +2068,9 @@ export const PurchaseBillImport: React.FC = () => {
                               className={`w-full px-1.5 py-1 rounded-lg border text-xs text-right font-bold font-mono ${
                                 item.quantity === null || item.quantity === undefined || item.quantity <= 0
                                   ? 'border-red-300 bg-red-50/50 focus:border-red-500'
-                                  : 'border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white'
+                                  : (item.field_confidences?.quantity ?? 100) < 60
+                                    ? 'border-amber-300 bg-amber-50/50 focus:border-amber-500'
+                                    : 'border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white'
                               }`}
                             />
                           </td>
@@ -2061,9 +2101,11 @@ export const PurchaseBillImport: React.FC = () => {
                               value={item.unit_price === null || item.unit_price === undefined ? '' : item.unit_price}
                               onChange={e => handleCellEdit(actualIdx, 'unit_price', e.target.value)}
                               className={`w-full px-1.5 py-1 rounded-lg border text-xs text-right font-mono ${
-                                item.unit_price === null || item.unit_price === undefined
+                                item.unit_price === null || item.unit_price === undefined || item.unit_price < 0
                                   ? 'border-red-300 bg-red-50/50 focus:border-red-500'
-                                  : 'border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white'
+                                  : (item.field_confidences?.unit_price ?? 100) < 60
+                                    ? 'border-amber-300 bg-amber-50/50 focus:border-amber-500'
+                                    : 'border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white'
                               }`}
                             />
                           </td>
@@ -2083,11 +2125,19 @@ export const PurchaseBillImport: React.FC = () => {
 
                           {/* Amount */}
                           <td className="px-2 py-2 text-right font-mono font-bold text-gray-900 w-28 whitespace-nowrap">
-                            {item.quantity === null || item.unit_price === null ? (
-                              <span className="text-red-600 text-[11px]">Unresolved</span>
-                            ) : (
-                              `₹${(item.total || 0).toFixed(2)}`
-                            )}
+                            <input
+                              type="number"
+                              step="0.01"
+                              min="0"
+                              placeholder="Amt?"
+                              value={item.quantity === null || item.unit_price === null ? (item.total > 0 ? item.total : '') : (item.total ?? 0)}
+                              onChange={e => handleCellEdit(actualIdx, 'total', e.target.value)}
+                              className={`w-full px-1.5 py-1 rounded-lg border text-xs text-right font-mono font-bold ${
+                                item.quantity === null || item.unit_price === null
+                                  ? 'border-red-300 bg-red-50/50 focus:border-red-500 text-red-700'
+                                  : 'border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white text-gray-900'
+                              }`}
+                            />
                           </td>
 
                           {/* Master Matching Status */}

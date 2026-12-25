@@ -189,11 +189,11 @@ const realOcrNoise = `
 Supplier Electronics
 Invoice No: RO-2026-01
 Sl.No Description Qty Unit Rate Amount
-2 NRF 24101 MODULE WITH ANTENNA 2 Pcs $199.00 X
-4 ESP32 WROOM - WIFI MODULE 1 Pes £375.00 £
-5 PIR MOTION SENSOR 1 Pcs 79.00 $
-6 SENSOR MODULE 1 Pes $150.00 %
-10 RGB LED (4 TERMINAL) 3 Pcs %5.00 %
+2 NRF 24101 MODULE WITH ANTENNA 2 Pcs $199.00 X   
+4 ESP32 WROOM - WIFI MODULE 1 Pes £375.00 £   
+5 PIR MOTION SENSOR 1 Pcs 79.00 $   
+6 SENSOR MODULE 1 Pes $150.00 %   
+10 RGB LED (4 TERMINAL) 3 Pcs %5.00 %   
 One Thousand Six Hundred Seventy Six Rupees only Total
 `;
 const r8 = parsePurchaseBillText(realOcrNoise, 78);
@@ -266,5 +266,54 @@ assert.equal(r9.line_items[0].quantity, 2);
 assert.equal(r9.line_items[0].unit_price, 199, "Token aligned under Rate column must be interpreted as unit_price=199");
 assert.equal(r9.line_items[0].line_total, 398);
 assert.equal(r9.reconciliation_status, "reconciled");
+
+// 10. Unit variations (PCS, Pce, Pieces, Pes) and no-space trailing % / X punctuation noise
+const unitAndNoiseInvoice = `
+Supplier Electronics
+Invoice No: UN-2026-01
+Sl.No Description Qty Unit Rate Amount
+1 NRF 24101 MODULE WITH ANTENNA 2 Pcs 199.00X   
+2 SENSOR MODULE 1 Pes 150.00%   
+3 RGB LED (4 TERMINAL) 3 PCS 5.00%   
+4 BREADBOARD 830 POINT 2 Pce 65.00 130.00
+5 JUMPER WIRE SET 4 Pieces 25.00 100.00
+`;
+const r10 = parsePurchaseBillText(unitAndNoiseInvoice, 82);
+assert.equal(r10.line_items.length, 5);
+assert.equal(r10.line_items[0].quantity, 2);
+assert.equal(r10.line_items[0].unit, "pcs");
+assert.equal(r10.line_items[0].unit_price, null);
+assert.equal(r10.line_items[1].quantity, 1);
+assert.equal(r10.line_items[1].unit, "pcs");
+assert.equal(r10.line_items[1].unit_price, 150);
+assert.equal(r10.line_items[2].quantity, 3);
+assert.equal(r10.line_items[2].unit, "pcs");
+assert.equal(r10.line_items[2].unit_price, null);
+assert.equal(r10.line_items[3].quantity, 2);
+assert.equal(r10.line_items[3].unit, "pcs");
+assert.equal(r10.line_items[3].unit_price, 65);
+assert.equal(r10.line_items[4].quantity, 4);
+assert.equal(r10.line_items[4].unit, "pcs");
+assert.equal(r10.line_items[4].unit_price, 25);
+
+// 11. Descriptions split across multiple OCR lines + rows with missing qty/price
+const wrappedAndMissingInvoice = `
+Supplier Electronics
+Invoice No: WM-2026-01
+Sl.No Description Qty Unit Rate Amount
+4 ESP32 WROOM - WIFI
+MODULE (30 PINS) 1 Pce 375.00
+8 PIN TACTILE PUSH BUTTON
+`;
+const r11 = parsePurchaseBillText(wrappedAndMissingInvoice, 80);
+assert.equal(r11.line_items.length, 2, "Wrapped numbered item should reconstruct into 1 row; missing row stays unresolved");
+assert.match(r11.line_items[0].item_name, /ESP32 WROOM - WIFI MODULE \(30 PINS\)/i);
+assert.equal(r11.line_items[0].quantity, 1);
+assert.equal(r11.line_items[0].unit_price, 375);
+assert.match(r11.line_items[1].item_name, /PIN TACTILE PUSH BUTTON/i);
+assert.equal(r11.line_items[1].quantity, null);
+assert.equal(r11.line_items[1].unit_price, null);
+assert.equal(r11.line_items[1].classification, "UNRESOLVED_ITEM");
+assert.equal(r11.reconciliation_status, "not_reconciled_unresolved_items");
 
 console.log("ALL PURCHASE OCR PARSER & RECONCILIATION TESTS PASSED");

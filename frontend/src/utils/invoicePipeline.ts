@@ -173,10 +173,33 @@ function parseAmount(text: string, regex: RegExp): number {
 }
 
 const KNOWN_UNITS = new Set([
-  "pcs", "pc", "pes", "pos", "nos", "no", "unit", "units", "ea", "each", "set", "sets",
-  "pair", "pairs", "box", "boxes", "pack", "packs", "kit", "kits",
+  "pcs", "pc", "pce", "pces", "piece", "pieces", "pes", "pos", "nos", "no", "unit", "units",
+  "ea", "each", "set", "sets", "pair", "pairs", "box", "boxes", "pack", "packs", "pkt", "pkts", "kit", "kits",
   "roll", "rolls", "mtr", "m", "cm", "kg", "g", "gm", "l", "ltr", "ml",
 ]);
+
+const UNIT_NORMALIZE: Record<string, string> = {
+  pc: "pcs",
+  pcs: "pcs",
+  pce: "pcs",
+  pces: "pcs",
+  piece: "pcs",
+  pieces: "pcs",
+  pes: "pcs",
+  pos: "pcs",
+  no: "nos",
+  nos: "nos",
+  unit: "nos",
+  units: "nos",
+  ea: "nos",
+  each: "nos",
+  pkt: "pkts",
+  pkts: "pkts",
+  pack: "pkts",
+  packs: "pkts",
+  sets: "set",
+  boxes: "box",
+};
 
 const TABLE_HEADER_KEYWORDS = [
   /\b(?:sl\.?\s*no|s\.?\s*no|sr\.?\s*no)\b/i,
@@ -221,10 +244,13 @@ function cleanTableLine(raw: string): string {
     .replace(/[₹$£€¥]/g, " ")
     // Tesseract often misreads leading '₹' before a number as '%' (e.g. '%5.00')
     .replace(/(^|\s)%(\d)/g, "$1$2")
-    // Strip trailing isolated OCR currency/border artifacts ('$', '£', '%', 'X')
-    .replace(/\s+[%Xx]+$/g, "")
     .replace(/\b(?:INR|Rs\.?)\s*/gi, " ")
+    // Strip trailing 'X'/'x'/'×' attached directly to a numeric value (e.g. '199.00X')
+    .replace(/(\d)[Xx×]+(?=\s|$)/g, "$1")
     .replace(/\s+/g, " ")
+    .trim()
+    // Strip trailing isolated OCR currency/border artifacts ('%', 'X', '×') AFTER trimming
+    .replace(/(?:\s+[%Xx×])+$/g, "")
     .trim();
 }
 
@@ -429,13 +455,15 @@ function tryParseItemCandidate(
 
   const numericCols: Array<{ val: number; isPercent: boolean; raw: string; idx: number }> = [];
   let unit = "pcs";
+  let unitSeen = false;
   let firstNumericIdx = tokens.length;
 
   for (let i = tokens.length - 1; i >= 1; i--) {
     const t = tokens[i];
     const lower = t.toLowerCase().replace(/[.,]/g, "");
-    if (KNOWN_UNITS.has(lower) && numericCols.length <= 4) {
-      unit = lower;
+    if (!unitSeen && KNOWN_UNITS.has(lower) && numericCols.length >= 1 && numericCols.length <= 4) {
+      unit = UNIT_NORMALIZE[lower] || lower;
+      unitSeen = true;
       firstNumericIdx = i;
       continue;
     }
@@ -489,8 +517,22 @@ function tryParseItemCandidate(
   let printedLineTotal = 0;
   let confidence = 85;
 
-  const nonPct = workingNums.filter((n) => !n.isPercent);
-  const pcts = workingNums.filter((n) => n.isPercent);
+  // If a trailing monetary value had '%' attached without a space (e.g. '150.00%', '5.00%'),
+  // treat it as a price rather than a tax percentage when it is the final token with 2 decimals or >= 100.
+  const normalizedCols = workingNums.map((col, idx) => {
+    if (
+      col.isPercent &&
+      idx === workingNums.length - 1 &&
+      workingNums.filter((c) => !c.isPercent).length === 1 &&
+      (/\.\d{2}%$/.test(col.raw) || col.val >= 100)
+    ) {
+      return { ...col, isPercent: false, raw: col.raw.replace(/%$/, "") };
+    }
+    return col;
+  });
+
+  const nonPct = normalizedCols.filter((n) => !n.isPercent);
+  const pcts = normalizedCols.filter((n) => n.isPercent);
 
   if (pcts.length > 0) {
     const sortedPct = [...pcts].map((p) => p.val).sort((a, b) => b - a);
@@ -616,15 +658,15 @@ interface TableColumnAnchors {
 function extractColumnAnchors(headerLine: SpatialLine): TableColumnAnchors {
   const anchors: TableColumnAnchors = {};
   for (const w of headerLine.words) {
-    const t = w.text.toLowerCase();
+    const t = w.text.toLowerCase().replace(/[^a-z0-9]/g, "");
     const cx = (w.x0 + w.x1) / 2;
     if (/^(?:desc|description|item|particulars|product|goods)/.test(t) && anchors.descriptionX === undefined) {
       anchors.descriptionX = cx;
     } else if (/^(?:qty|quantity|qnty)$/.test(t) && anchors.qtyX === undefined) {
       anchors.qtyX = cx;
-    } else if (/^(?:rate|price|unit\s*price)$/.test(t) && anchors.rateX === undefined) {
+    } else if (/^(?:rate|price|unitprice|priceunit)$/.test(t) && anchors.rateX === undefined) {
       anchors.rateX = cx;
-    } else if (/^(?:amount|total|net)$/.test(t)) {
+    } else if (/^(?:amount|total|net|netamount)$/.test(t)) {
       anchors.amountX = cx;
     }
   }
@@ -650,8 +692,12 @@ function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
 
       const curCleaned = cleanTableLine(cur.text);
       const prevCleaned = cleanTableLine(prev.text);
-      const curIsNumericTail = /^\d+(?:\.\d+)?\s*(?:pcs|pc|pes|pos|nos|no|units?|ea|set|box|pack|kit)?\s+\d+(?:,\d{3})*(?:\.\d{1,2})?/i.test(curCleaned);
+      const curIsNumericTail = /^\d+(?:\.\d+)?\s*(?:pcs|pc|pce|pces|pieces?|pes|pos|nos|no|units?|ea|set|sets|box|pack|pkts?|kit)?\s+\d+(?:,\d{3})*(?:\.\d{1,2})?/i.test(curCleaned);
       const prevHasNoNumbers = !/\d+(?:\.\d+)?\s*$/.test(prevCleaned) && /[A-Za-z]{3,}/.test(prevCleaned);
+      const prevHasSerial = extractSerialPrefix(prevCleaned).serial !== null;
+      const curHasSerial = extractSerialPrefix(curCleaned).serial !== null;
+      const prevIsCandidate = tryParseItemCandidate(prev.text, 0) !== null;
+      const curIsCandidate = !curHasSerial && tryParseItemCandidate(cur.text, 0) !== null;
       const dy = Math.abs(cur.bbox.y0 - prev.bbox.y1);
 
       const alignedInNumericCols =
@@ -659,7 +705,15 @@ function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
         cur.words.length > 0 &&
         cur.words[0].x0 >= (anchors.qtyX - 25);
 
-      if ((curIsNumericTail || alignedInNumericCols) && prevHasNoNumbers && dy <= 24) {
+      const shouldMerge =
+        dy <= 24 &&
+        !prevIsCandidate &&
+        (
+          ((curIsNumericTail || alignedInNumericCols) && prevHasNoNumbers) ||
+          (prevHasSerial && curIsCandidate)
+        );
+
+      if (shouldMerge) {
         prev.text = `${prev.text} ${cur.text}`.trim();
         prev.words = [...prev.words, ...cur.words].sort((a, b) => a.x0 - b.x0);
         prev.bbox = {
