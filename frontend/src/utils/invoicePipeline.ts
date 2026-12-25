@@ -256,10 +256,34 @@ function cleanTableLine(raw: string): string {
     .trim();
 }
 
+const SPEC_PREFIX_UNITS = new Set([
+  "channel", "channels", "ch", "pin", "pins", "way", "ways", "port", "ports",
+  "core", "cores", "wire", "wires", "cell", "cells", "bit", "bits",
+  "phase", "gang", "inch", "inches", "mm", "cm", "m", "v", "volt", "volts",
+  "w", "watt", "watts", "a", "amp", "amps", "ma", "mah", "ohm", "ohms", "k", "mhz", "ghz",
+]);
+
 function extractSerialPrefix(line: string): { serial: number | null; rest: string } {
-  const m = line.match(/^#?(\d{1,3})[.)\s]+(?=[A-Za-z])/);
-  if (m) {
-    return { serial: Number(m[1]), rest: line.slice(m[0].length).trim() };
+  const mDelim = line.match(/^#?(\d{1,3})[.)]+\s*(?=[A-Za-z0-9])/);
+  if (mDelim) {
+    return { serial: Number(mDelim[1]), rest: line.slice(mDelim[0].length).trim() };
+  }
+  const mSpace = line.match(/^(\d{1,3})\s+([A-Za-z0-9].*)$/);
+  if (mSpace) {
+    const rest = mSpace[2].trim();
+    const tokens = rest.split(/\s+/);
+    const firstWord = (tokens[0] || "").toLowerCase().replace(/[^a-z]/g, "");
+    if (KNOWN_UNITS.has(firstWord) || SPEC_PREFIX_UNITS.has(firstWord)) {
+      return { serial: null, rest: line.trim() };
+    }
+    if (/^[A-Za-z]/.test(rest)) {
+      return { serial: Number(mSpace[1]), rest };
+    }
+    // Support serial followed by a digit-prefixed component name (e.g. "9 4 PIN TACTILE PUSH BUTTON")
+    const secondWord = (tokens[1] || "").toLowerCase().replace(/[^a-z]/g, "");
+    if (/^\d{1,3}$/.test(tokens[0] || "") && SPEC_PREFIX_UNITS.has(secondWord)) {
+      return { serial: Number(mSpace[1]), rest };
+    }
   }
   return { serial: null, rest: line.trim() };
 }
@@ -723,50 +747,69 @@ function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
   for (const page of pages) {
     let anchors: TableColumnAnchors = {};
     const maxLineGap = Math.max(24, Math.round((page.height || 1100) * 0.035));
+    let activeRow: SpatialLine | null = null;
+
     for (let i = 0; i < page.lines.length; i++) {
       const cur = page.lines[i];
       if (cur.region === "TABLE_HEADER") {
         anchors = extractColumnAnchors(cur);
+        activeRow = null;
         continue;
       }
-      if (cur.region !== "TABLE_ROW" || i === 0) continue;
-      const prev = page.lines[i - 1];
-      if (prev.region !== "TABLE_ROW") continue;
+      if (cur.region !== "TABLE_ROW") {
+        activeRow = null;
+        continue;
+      }
+
+      if (!activeRow) {
+        activeRow = cur;
+        continue;
+      }
 
       const curCleaned = cleanTableLine(cur.text);
-      const prevCleaned = cleanTableLine(prev.text);
+      const prevCleaned = cleanTableLine(activeRow.text);
       const curIsNumericTail = /^\d+(?:\.\d+)?\s*(?:pcs|pc|pce|pces|pieces?|pes|pos|nos|no|units?|ea|set|sets|box|pack|pkts?|kit)?\s+\d+(?:,\d{3})*(?:\.\d{1,2})?/i.test(curCleaned);
-      const prevHasNoNumbers = !/\d+(?:\.\d+)?\s*$/.test(prevCleaned) && /[A-Za-z]{3,}/.test(prevCleaned);
+      const prevHasNoPrice = !/\d+(?:,\d{3})*\.\d{2}\s*$/.test(prevCleaned) && /[A-Za-z]{3,}/.test(prevCleaned);
       const prevHasSerial = extractSerialPrefix(prevCleaned).serial !== null;
       const curHasSerial = extractSerialPrefix(curCleaned).serial !== null;
-      const prevIsCandidate = tryParseItemCandidate(prev.text, 0) !== null;
+      const prevIsCandidate = tryParseItemCandidate(activeRow.text, 0) !== null;
       const curIsCandidate = !curHasSerial && tryParseItemCandidate(cur.text, 0) !== null;
-      const dy = Math.abs(cur.bbox.y0 - prev.bbox.y1);
+      const dy = Math.abs(cur.bbox.y0 - activeRow.bbox.y1);
 
       const alignedInNumericCols =
         anchors.qtyX !== undefined &&
         cur.words.length > 0 &&
         cur.words[0].x0 >= (anchors.qtyX - 25);
 
+      const isWrappedDescContinuation =
+        !curHasSerial &&
+        !curIsCandidate &&
+        /^[A-Za-z(]/.test(curCleaned) &&
+        /[A-Za-z]{2,}/.test(curCleaned) &&
+        curCleaned.length <= 60;
+
       const shouldMerge =
         dy <= maxLineGap &&
         !curHasSerial &&
         !prevIsCandidate &&
         (
-          ((curIsNumericTail || alignedInNumericCols) && prevHasNoNumbers) ||
-          (prevHasSerial && curIsCandidate)
+          ((curIsNumericTail || alignedInNumericCols) && prevHasNoPrice) ||
+          (prevHasSerial && curIsCandidate) ||
+          (isWrappedDescContinuation && prevHasNoPrice)
         );
 
       if (shouldMerge) {
-        prev.text = `${prev.text} ${cur.text}`.trim();
-        prev.words = [...prev.words, ...cur.words].sort((a, b) => a.x0 - b.x0);
-        prev.bbox = {
-          ...prev.bbox,
-          x1: Math.max(prev.bbox.x1, cur.bbox.x1),
-          y1: Math.max(prev.bbox.y1, cur.bbox.y1),
+        activeRow.text = `${activeRow.text} ${cur.text}`.trim();
+        activeRow.words = [...activeRow.words, ...cur.words].sort((a, b) => a.x0 - b.x0);
+        activeRow.bbox = {
+          ...activeRow.bbox,
+          x1: Math.max(activeRow.bbox.x1, cur.bbox.x1),
+          y1: Math.max(activeRow.bbox.y1, cur.bbox.y1),
         };
         cur.region = "TERMS_AND_FOOTER"; // mark consumed so it isn't double-counted
         cur.text = "";
+      } else {
+        activeRow = cur;
       }
     }
   }

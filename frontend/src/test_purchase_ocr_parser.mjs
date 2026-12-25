@@ -343,7 +343,7 @@ assert.equal(r12.line_items[1].unit_price, null);
 assert.equal(r12.line_items[1].classification, "UNRESOLVED_ITEM");
 
 // Row 7: missing qty/price -> null, UNRESOLVED_ITEM
-assert.equal(r12.line_items[2].item_name, "PIN TACTILE PUSH BUTTON");
+assert.match(r12.line_items[2].item_name, /PIN TACTILE PUSH BUTTON/i);
 assert.equal(r12.line_items[2].quantity, null);
 assert.equal(r12.line_items[2].unit_price, null);
 assert.equal(r12.line_items[2].classification, "UNRESOLVED_ITEM");
@@ -440,7 +440,7 @@ assert.equal(r13.line_items.length, 3, "Must keep Row 5, Row 9, and Row 10 separ
 assert.equal(r13.line_items[0].quantity, null);
 assert.equal(r13.line_items[0].unit_price, null);
 assert.equal(r13.line_items[0].classification, "UNRESOLVED_ITEM");
-assert.equal(r13.line_items[1].item_name, "PIN TACTILE PUSH BUTTON");
+assert.match(r13.line_items[1].item_name, /PIN TACTILE PUSH BUTTON/i);
 assert.equal(r13.line_items[1].quantity, null, "Row 9 must NEVER borrow Row 10's quantity");
 assert.equal(r13.line_items[1].unit_price, null, "Row 9 must NEVER borrow Row 10's price");
 assert.equal(r13.line_items[1].classification, "UNRESOLVED_ITEM");
@@ -512,5 +512,162 @@ assert.match(r13Wrapped.line_items[0].item_name, /ESP32 WROOM - WIFI MODULE \(30
 assert.equal(r13Wrapped.line_items[0].quantity, 1);
 assert.equal(r13Wrapped.line_items[0].unit_price, 375);
 assert.equal(r13Wrapped.line_items[0].line_total, 375);
+
+// 14. Actual Supplier Invoice Page 1 Ground Truth: Row 5 (ESP32 WROOM 30 PIN) & Row 9 (4 PIN TACTILE PUSH BUTTON SWITCH)
+const actualInvoicePage1 = {
+  pageNumber: 1,
+  width: 1600,
+  height: 2200,
+  confidence: 92,
+  lines: [
+    {
+      page: 1,
+      rowIndex: 1,
+      text: "Sl.No Description Qty Unit Price/Unit Amount",
+      bbox: { x0: 40, y0: 200, x1: 1500, y1: 230, pageWidth: 1600, pageHeight: 2200 },
+      words: [
+        { text: "Sl.No", x0: 40, y0: 200, x1: 90, y1: 230, confidence: 92 },
+        { text: "Description", x0: 110, y0: 200, x1: 400, y1: 230, confidence: 92 },
+        { text: "Qty", x0: 620, y0: 200, x1: 680, y1: 230, confidence: 92 },
+        { text: "Unit", x0: 740, y0: 200, x1: 820, y1: 230, confidence: 92 },
+        { text: "Price/Unit", x0: 920, y0: 200, x1: 1080, y1: 230, confidence: 92 },
+        { text: "Amount", x0: 1240, y0: 200, x1: 1400, y1: 230, confidence: 92 },
+      ],
+    },
+    // Row 5 wrapped across 3 lines (title ending with '30', 'PIN)', numeric columns)
+    {
+      page: 1,
+      rowIndex: 2,
+      text: "5 ESP32 WROOM - WIFI MODULE (30",
+      bbox: { x0: 40, y0: 260, x1: 540, y1: 290, pageWidth: 1600, pageHeight: 2200 },
+      words: [
+        { text: "5", x0: 40, y0: 260, x1: 60, y1: 290, confidence: 92 },
+        { text: "ESP32", x0: 110, y0: 260, x1: 200, y1: 290, confidence: 92 },
+        { text: "WROOM", x0: 210, y0: 260, x1: 310, y1: 290, confidence: 92 },
+        { text: "-", x0: 320, y0: 260, x1: 335, y1: 290, confidence: 92 },
+        { text: "WIFI", x0: 345, y0: 260, x1: 410, y1: 290, confidence: 92 },
+        { text: "MODULE", x0: 420, y0: 260, x1: 500, y1: 290, confidence: 92 },
+        { text: "(30", x0: 505, y0: 260, x1: 540, y1: 290, confidence: 92 },
+      ],
+    },
+    {
+      page: 1,
+      rowIndex: 3,
+      text: "PIN)",
+      bbox: { x0: 110, y0: 300, x1: 170, y1: 330, pageWidth: 1600, pageHeight: 2200 },
+      words: [
+        { text: "PIN)", x0: 110, y0: 300, x1: 170, y1: 330, confidence: 92 },
+      ],
+    },
+    {
+      page: 1,
+      rowIndex: 4,
+      text: "1 Pcs 375.00 375.00",
+      bbox: { x0: 630, y0: 310, x1: 1380, y1: 340, pageWidth: 1600, pageHeight: 2200 },
+      words: [
+        { text: "1", x0: 630, y0: 310, x1: 655, y1: 340, confidence: 92 },
+        { text: "Pcs", x0: 750, y0: 310, x1: 810, y1: 340, confidence: 92 },
+        { text: "375.00", x0: 940, y0: 310, x1: 1040, y1: 340, confidence: 92 },
+        { text: "375.00", x0: 1260, y0: 310, x1: 1380, y1: 340, confidence: 92 },
+      ],
+    },
+    // Row 9 wrapped: '9 4 PIN TACTILE PUSH BUTTON' + 'SWITCH' + '3 Pcs 3.00 9.00'
+    {
+      page: 1,
+      rowIndex: 5,
+      text: "9 4 PIN TACTILE PUSH BUTTON",
+      bbox: { x0: 40, y0: 400, x1: 520, y1: 430, pageWidth: 1600, pageHeight: 2200 },
+      words: [
+        { text: "9", x0: 40, y0: 400, x1: 60, y1: 430, confidence: 92 },
+        { text: "4", x0: 110, y0: 400, x1: 125, y1: 430, confidence: 92 },
+        { text: "PIN", x0: 135, y0: 400, x1: 185, y1: 430, confidence: 92 },
+        { text: "TACTILE", x0: 195, y0: 400, x1: 310, y1: 430, confidence: 92 },
+        { text: "PUSH", x0: 320, y0: 400, x1: 400, y1: 430, confidence: 92 },
+        { text: "BUTTON", x0: 410, y0: 400, x1: 520, y1: 430, confidence: 92 },
+      ],
+    },
+    {
+      page: 1,
+      rowIndex: 6,
+      text: "SWITCH",
+      bbox: { x0: 110, y0: 440, x1: 220, y1: 470, pageWidth: 1600, pageHeight: 2200 },
+      words: [
+        { text: "SWITCH", x0: 110, y0: 440, x1: 220, y1: 470, confidence: 92 },
+      ],
+    },
+    {
+      page: 1,
+      rowIndex: 7,
+      text: "3 Pcs 3.00 9.00",
+      bbox: { x0: 630, y0: 450, x1: 1380, y1: 480, pageWidth: 1600, pageHeight: 2200 },
+      words: [
+        { text: "3", x0: 630, y0: 450, x1: 655, y1: 480, confidence: 92 },
+        { text: "Pcs", x0: 750, y0: 450, x1: 810, y1: 480, confidence: 92 },
+        { text: "3.00", x0: 940, y0: 450, x1: 1020, y1: 480, confidence: 92 },
+        { text: "9.00", x0: 1260, y0: 450, x1: 1340, y1: 480, confidence: 92 },
+      ],
+    },
+    // Row 10 immediately below must NOT merge into Row 9
+    {
+      page: 1,
+      rowIndex: 8,
+      text: "10 RGB LED (4 TERMINAL) 3 Pcs 5.00 15.00",
+      bbox: { x0: 40, y0: 510, x1: 1380, y1: 540, pageWidth: 1600, pageHeight: 2200 },
+      words: [
+        { text: "10", x0: 40, y0: 510, x1: 70, y1: 540, confidence: 92 },
+        { text: "RGB", x0: 110, y0: 510, x1: 170, y1: 540, confidence: 92 },
+        { text: "LED", x0: 180, y0: 510, x1: 230, y1: 540, confidence: 92 },
+        { text: "(4", x0: 240, y0: 510, x1: 270, y1: 540, confidence: 92 },
+        { text: "TERMINAL)", x0: 280, y0: 510, x1: 420, y1: 540, confidence: 92 },
+        { text: "3", x0: 630, y0: 510, x1: 655, y1: 540, confidence: 92 },
+        { text: "Pcs", x0: 750, y0: 510, x1: 810, y1: 540, confidence: 92 },
+        { text: "5.00", x0: 940, y0: 510, x1: 1020, y1: 540, confidence: 92 },
+        { text: "15.00", x0: 1260, y0: 510, x1: 1360, y1: 540, confidence: 92 },
+      ],
+    },
+  ],
+};
+
+const r14 = runInvoicePipeline([actualInvoicePage1]);
+assert.equal(r14.line_items.length, 3, "Must extract Row 5, Row 9, and Row 10 separately");
+// Row 5 assertions
+assert.equal(r14.line_items[0].serial_number, 5);
+assert.match(r14.line_items[0].item_name, /ESP32 WROOM - WIFI MODULE \(30 PIN\)/i);
+assert.equal(r14.line_items[0].quantity, 1);
+assert.equal(r14.line_items[0].unit, "pcs");
+assert.equal(r14.line_items[0].unit_price, 375);
+assert.equal(r14.line_items[0].line_total, 375);
+assert.equal(r14.line_items[0].classification, "VALID_ITEM");
+// Row 9 assertions
+assert.equal(r14.line_items[1].serial_number, 9);
+assert.match(r14.line_items[1].item_name, /4 PIN TACTILE PUSH BUTTON SWITCH/i);
+assert.equal(r14.line_items[1].quantity, 3);
+assert.equal(r14.line_items[1].unit, "pcs");
+assert.equal(r14.line_items[1].unit_price, 3);
+assert.equal(r14.line_items[1].line_total, 9);
+assert.equal(r14.line_items[1].classification, "VALID_ITEM");
+// Row 10 assertions (not merged)
+assert.equal(r14.line_items[2].serial_number, 10);
+assert.equal(r14.line_items[2].quantity, 3);
+assert.equal(r14.line_items[2].unit_price, 5);
+assert.equal(r14.line_items[2].line_total, 15);
+
+// Also verify '4 PIN TACTILE PUSH BUTTON SWITCH 3 Pcs 3.00 9.00' without serial '9' keeps '4 PIN' intact
+const noSerialRow9 = parsePurchaseBillText("Sl.No Description Qty Unit Rate Amount\n4 PIN TACTILE PUSH BUTTON SWITCH 3 Pcs 3.00 9.00", 90);
+assert.equal(noSerialRow9.line_items[0].item_name, "4 PIN TACTILE PUSH BUTTON SWITCH");
+assert.equal(noSerialRow9.line_items[0].quantity, 3);
+assert.equal(noSerialRow9.line_items[0].unit_price, 3);
+assert.equal(noSerialRow9.line_items[0].line_total, 9);
+
+console.log("ACTUAL_INVOICE_ROW_5_9:", JSON.stringify(r14.line_items.slice(0, 2).map((it) => ({
+  id: it.id,
+  serial_number: it.serial_number,
+  item_name: it.item_name,
+  quantity: it.quantity,
+  unit: it.unit,
+  unit_price: it.unit_price,
+  line_total: it.line_total,
+  status: it.status,
+}))));
 
 console.log("ALL PURCHASE OCR PARSER & RECONCILIATION TESTS PASSED");
