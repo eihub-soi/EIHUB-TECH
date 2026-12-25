@@ -1,5 +1,6 @@
 import Papa from "papaparse";
 import readXlsxFile from "read-excel-file/universal-single-thread";
+import { parseBiff8Xls } from "./biff8Reader";
 import { HEADER_ALIAS_MAP, normalizeImportHeader } from "./importColumnMapper";
 import {
   extractPurchaseBillLocally,
@@ -278,9 +279,18 @@ export async function parseImportFileUnified(
       bytes[2] === 0x11 &&
       bytes[3] === 0xe0;
     if (isBiff8) {
-      throw new Error(
-        "Legacy binary .xls (BIFF8) files cannot be parsed safely in-browser. Please save as .xlsx or .csv and upload again.",
+      const biffSheets = parseBiff8Xls(bytes);
+      const sheets: ParsedWorksheet[] = biffSheets.map((s) =>
+        matrixToWorksheet(s.name, s.rows),
       );
+      return {
+        filename: file.name,
+        format,
+        fileHash,
+        isOcr: false,
+        warnings: [],
+        sheets,
+      };
     }
     const text = new TextDecoder("utf-8").decode(bytes).replace(/^\uFEFF/, "");
     const isXmlOrHtml = /<(?:table|workbook|\?xml)/i.test(text.slice(0, 1024));

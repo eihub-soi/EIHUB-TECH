@@ -137,12 +137,48 @@ assert.equal(r5.coverage.pages_processed, 2);
 assert.equal(r5.coverage.parsed_rows, 2);
 assert.equal(r5.coverage.unresolved_rows, 1, "Unreadable table row must be preserved as unresolved");
 assert.equal(r5.coverage.detected_table_rows, 3);
+assert.equal(r5.coverage.missing_or_unaccounted_rows, 0);
 assert.deepEqual(r5.coverage.serial_gaps, [2], "Serial number gap (1 -> 3) must be detected");
-assert.equal(r5.line_items.some((it) => it.status === "⚠ NEEDS EDIT"), true);
+assert.equal(r5.reconciliation_status, "not_reconciled_unresolved_items");
+const unresolvedRow = r5.line_items.find((it) => it.status === "⚠ UNRESOLVED");
+assert.ok(unresolvedRow, "Unresolved row must have ⚠ UNRESOLVED status");
+assert.equal(unresolvedRow.quantity, null, "Must NOT fabricate quantity = 1");
+assert.equal(unresolvedRow.unit_price, null, "Must NOT fabricate unit_price = 0");
 assert.equal(r5.metadata.cess, 10);
 assert.equal(r5.metadata.other_charges, 50);
 assert.equal(r5.metadata.round_off, 0.5);
 assert.equal(r5.metadata.calculated_grand_total, 1004.5);
 assert.ok(r5.metadata.discrepancies.some((d) => d.includes("same state code")), "Same-state IGST conflict must be flagged");
+
+// 6. Footer / bank / terms text resembling item lines must NEVER become inventory items
+const footerTrapInvoice = `
+KITE Electronics
+Invoice No: FT-2026-01
+Sl.No Description Qty Rate Amount
+1 STM32 BluePill 3 pcs 220.00 660.00
+Sub Total: 660.00
+Grand Total: 660.00
+Previous Balance: 500.00
+Received: 660.00
+Balance: 500.00
+Bank Details: HDFC Bank A/c 123456 500
+Terms & Conditions: Warranty 12 months 100
+Thanks for doing business with us 100
+Authorised Signatory
+`;
+const r6 = parsePurchaseBillText(footerTrapInvoice, 94);
+assert.equal(r6.line_items.length, 1, "Footer/bank/terms lines must never be extracted as inventory items");
+assert.equal(r6.line_items[0].item_name, "STM32 BluePill");
+assert.equal(r6.reconciliation_status, "reconciled");
+
+// 7. Missing printed grand total must NEVER mark invoice as reconciled
+const noTotalInvoice = `
+KITE Electronics
+Invoice No: NT-2026-02
+Sl.No Description Qty Rate Amount
+1 Relay Module 5 pcs 60.00 300.00
+`;
+const r7 = parsePurchaseBillText(noTotalInvoice, 91);
+assert.equal(r7.reconciliation_status, "not_reconciled_missing_total");
 
 console.log("ALL PURCHASE OCR PARSER & RECONCILIATION TESTS PASSED");

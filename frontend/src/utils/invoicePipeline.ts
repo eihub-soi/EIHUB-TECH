@@ -1,0 +1,855 @@
+export type RegionType =
+  | "SUPPLIER_HEADER"
+  | "INVOICE_METADATA"
+  | "CUSTOMER_INFO"
+  | "TABLE_HEADER"
+  | "TABLE_ROW"
+  | "TAX_SUMMARY"
+  | "INVOICE_TOTALS"
+  | "PAYMENT_INFO"
+  | "TERMS_AND_FOOTER";
+
+export interface SpatialBBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  pageWidth: number;
+  pageHeight: number;
+}
+
+export interface SpatialWord {
+  text: string;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  confidence: number;
+}
+
+export interface SpatialLine {
+  page: number;
+  rowIndex: number;
+  text: string;
+  words: SpatialWord[];
+  bbox: SpatialBBox;
+  region?: RegionType;
+}
+
+export interface SpatialPage {
+  pageNumber: number;
+  width: number;
+  height: number;
+  confidence: number;
+  failed?: boolean;
+  lines: SpatialLine[];
+}
+
+export type RowClassification =
+  | "VALID_ITEM"
+  | "UNRESOLVED_ITEM"
+  | "EXCLUDED_NON_ITEM";
+
+export type ReconciliationStatus =
+  | "reconciled"
+  | "not_reconciled_unresolved_items"
+  | "not_reconciled_missing_total"
+  | "not_reconciled_mismatch";
+
+export interface PipelineLineItem {
+  id: string;
+  classification: RowClassification;
+  source_page: number;
+  source_row_index: number;
+  source_bbox: SpatialBBox | null;
+  serial_number: number | null;
+  item_name: string;
+  original_item_name: string;
+  description: string;
+  category: string;
+  quantity: number | null;
+  unit_price: number | null;
+  gross_amount: number;
+  discount: number;
+  discount_amount: number;
+  taxable_value: number;
+  tax_rate: number;
+  gst_amount: number;
+  line_total: number;
+  unit: string;
+  hsn_code: string;
+  explicit_zero_rate: boolean;
+  confidence_score: number;
+  needs_review: boolean;
+  status: string;
+  errors: string[];
+  warnings: string[];
+  field_confidences: Record<string, number>;
+}
+
+export interface ExcludedRowRecord {
+  source_page: number;
+  source_row_index: number;
+  original_text: string;
+  region: RegionType;
+  exclusion_reason: string;
+}
+
+export interface PipelineCoverage {
+  total_pages: number;
+  pages_processed: number;
+  failed_pages: number[];
+  detected_table_rows: number;
+  valid_items: number;
+  parsed_rows: number;
+  unresolved_rows: number;
+  excluded_non_item_rows: number;
+  missing_or_unaccounted_rows: number;
+  serial_gaps: number[];
+}
+
+export interface PipelineResult {
+  raw_text: string;
+  ocr_confidence: number;
+  extraction_status: "not_completed" | "failed" | "completed_no_items" | "completed";
+  reconciliation_status: ReconciliationStatus;
+  coverage: PipelineCoverage;
+  metadata: {
+    supplier_name: string;
+    supplier_gst: string;
+    recipient_gst: string;
+    invoice_number: string;
+    invoice_date: string;
+    due_date: string;
+    po_number: string;
+    tax_mode: "intra" | "inter" | "mixed";
+    subtotal: number;
+    printed_subtotal: number | null;
+    taxable_amount: number;
+    printed_taxable_amount: number | null;
+    cgst: number;
+    printed_cgst: number | null;
+    sgst: number;
+    printed_sgst: number | null;
+    igst: number;
+    printed_igst: number | null;
+    cess: number;
+    gst_tax: number;
+    printed_gst_tax: number | null;
+    other_charges: number;
+    discount: number;
+    round_off: number;
+    grand_total: number;
+    printed_grand_total: number | null;
+    calculated_total: number;
+    calculated_grand_total: number;
+    has_discrepancy: boolean;
+    discrepancy_amount: number;
+    discrepancies: string[];
+    reconciliation_status: ReconciliationStatus;
+    fields: Record<string, unknown>;
+    confidence: Record<string, number>;
+    uncertain_fields: string[];
+    is_duplicate: boolean;
+    duplicate_info: null;
+    supplier_match: null;
+  };
+  line_items: PipelineLineItem[];
+  excluded_items: ExcludedRowRecord[];
+  warnings: string[];
+}
+
+function round2(val: number): number {
+  return Math.round((val + Number.EPSILON) * 100) / 100;
+}
+
+function parseAmount(text: string, regex: RegExp): number {
+  const m = text.match(regex);
+  if (!m || !m[1]) return 0;
+  const num = Number(m[1].replace(/,/g, "").trim());
+  return Number.isFinite(num) ? num : 0;
+}
+
+const KNOWN_UNITS = new Set([
+  "pcs", "pc", "nos", "no", "unit", "units", "ea", "each", "set", "sets",
+  "pair", "pairs", "box", "boxes", "pack", "packs", "kit", "kits",
+  "roll", "rolls", "mtr", "m", "cm", "kg", "g", "gm", "l", "ltr", "ml",
+]);
+
+const TABLE_HEADER_KEYWORDS = [
+  /\b(?:sl\.?\s*no|s\.?\s*no|sr\.?\s*no)\b/i,
+  /\b(?:description|particulars|item\s*(?:name|desc|details)?|product|goods)\b/i,
+  /\b(?:hsn|sac|hsn\/sac)\b/i,
+  /\b(?:qty|quantity|qnty)\b/i,
+  /\b(?:rate|unit\s*price|price)\b/i,
+  /\b(?:disc|discount)\b/i,
+  /\b(?:tax|gst|cgst|sgst|igst)\b/i,
+  /\b(?:amount|total|value|taxable)\b/i,
+];
+
+const FOOTER_OR_TERMS_RE =
+  /^(?:terms\s*(?:&|and)?\s*conditions|declaration|certified\s+that|subject\s+to\s+.*\s+jurisdiction|e\.?\s*&\s*o\.?\s*e\.?|authori[sz]ed\s+signatory|for\s+[a-z0-9\s.&]{3,}|thank(?:s|\s+you)\b|amount\s+(?:chargeable\s+)?in\s+words|rupees\s+in\s+words|inr\s+in\s+words|total\s+amount\s+in\s+words|company'?s\s+pan|registered\s+office|warranty|note:|notes:|page\s+\d+\s+of\s+\d+|computer\s+generated\s+invoice)/i;
+
+const PAYMENT_INFO_RE =
+  /^(?:bank\s*(?:details|name)|a\/c\s*no|account\s*(?:no|number|name)|ifsc(?:\s*code)?|branch|upi(?:\s*id)?|payment\s*terms|pay\s*by|cheque|neft|rtgs|imps)/i;
+
+const TAX_SUMMARY_RE =
+  /^(?:tax\s*summary|hsn\s*summary|cgst(?:\s*@|\s*:|\s+\d)|sgst(?:\s*@|\s*:|\s+\d)|utgst(?:\s*@|\s*:|\s+\d)|igst(?:\s*@|\s*:|\s+\d)|cess(?:\s*@|\s*:|\s+\d)|total\s*tax|gst\s*(?:total|amount)|taxable\s*(?:value|amount))/i;
+
+const INVOICE_TOTALS_RE =
+  /^(?:sub[\s\-]?total|subtotal|gross\s*total|total\s*before\s*tax|total\s*discount|less\s*discount|overall\s*discount|freight|shipping|packing|handling|other\s*charges?|round\s*off|rounding|grand\s*total|total\s*(?:invoice\s*)?amount|net\s*(?:payable|amount)|amount\s*payable|invoice\s*total|(?:previous\s+|current\s+)?balance(?:\s*due)?|received\b|amount\s*paid)/i;
+
+const CUSTOMER_INFO_RE =
+  /^(?:bill\s*to|billed\s*to|ship\s*to|shipped\s*to|buyer|consignee|customer|recipient|sold\s*to)\b/i;
+
+const INVOICE_META_RE =
+  /^(?:tax\s*invoice|invoice\s*(?:no|number|date|#)|bill\s*(?:no|date)|dated|due\s*date|p\.?o\.?\s*(?:no|number)|purchase\s*order|gstin|pan\s*:|state\s*(?:name|code)|place\s+of\s+supply)/i;
+
+function isTableHeaderLine(text: string): boolean {
+  let hits = 0;
+  for (const re of TABLE_HEADER_KEYWORDS) {
+    if (re.test(text)) hits++;
+  }
+  return hits >= 2;
+}
+
+function cleanTableLine(raw: string): string {
+  return raw
+    .replace(/[|¦│┃]/g, "  ")
+    .replace(/[₹]/g, " ")
+    .replace(/\b(?:INR|Rs\.?)\s*/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function extractSerialPrefix(line: string): { serial: number | null; rest: string } {
+  const m = line.match(/^#?(\d{1,3})[.)\s]+(?=[A-Za-z])/);
+  if (m) {
+    return { serial: Number(m[1]), rest: line.slice(m[0].length).trim() };
+  }
+  return { serial: null, rest: line.trim() };
+}
+
+function inferCategoryFromName(name: string): string {
+  const n = name.toLowerCase();
+  if (/(arduino|esp32|esp8266|stm32|raspberry|pico|atmega|mcu|microcontroller|nucleo)/.test(n)) return "Microcontrollers";
+  if (/(sensor|dht|ultrasonic|hc-sr|pir|ldr|ir |thermistor|accelerometer|gyro|mpu|bmp|bme|mq-|load cell)/.test(n)) return "Sensors";
+  if (/(servo|motor|stepper|relay|solenoid|pump|actuator|driver|l298)/.test(n)) return "Actuators";
+  if (/(resistor|capacitor|inductor|diode|transistor|mosfet|led|potentiometer|crystal)/.test(n)) return "Passives";
+  if (/(oled|lcd|tft|display|7-segment|matrix)/.test(n)) return "Displays";
+  if (/(jumper|wire|cable|header|connector|breadboard|pcb|terminal)/.test(n)) return "Connectors";
+  if (/(battery|lipo|adapter|power|buck|boost|regulator|lm78|charger|solar)/.test(n)) return "Power";
+  if (/(wifi|bluetooth|rfid|lora|gsm|gps|module|ic |ne555|opamp)/.test(n)) return "Modules";
+  return "General";
+}
+
+export function synthesizeSpatialPagesFromText(
+  rawText: string,
+  confidence: number,
+  pageTexts?: string[],
+): SpatialPage[] {
+  const segments = pageTexts && pageTexts.length > 0 ? pageTexts : [rawText];
+  return segments.map((seg, pIdx) => {
+    const rawLines = (seg || "").split(/\r?\n/);
+    const lines: SpatialLine[] = [];
+    let y = 20;
+    rawLines.forEach((raw, idx) => {
+      const text = raw.trim();
+      if (!text) {
+        y += 14;
+        return;
+      }
+      const words: SpatialWord[] = [];
+      let x = 20;
+      for (const token of text.split(/\s+/)) {
+        const w = Math.max(10, token.length * 7);
+        words.push({ text: token, x0: x, y0: y, x1: x + w, y1: y + 12, confidence });
+        x += w + 8;
+      }
+      lines.push({
+        page: pIdx + 1,
+        rowIndex: idx + 1,
+        text,
+        words,
+        bbox: { x0: 20, y0: y, x1: Math.max(100, x), y1: y + 12, pageWidth: 800, pageHeight: 1100 },
+      });
+      y += 16;
+    });
+    return {
+      pageNumber: pIdx + 1,
+      width: 800,
+      height: 1100,
+      confidence,
+      lines,
+    };
+  });
+}
+
+function classifyPagesIntoRegions(pages: SpatialPage[]): void {
+  for (const page of pages) {
+    let inTable = false;
+    let tableClosed = false;
+
+    for (const line of page.lines) {
+      const cleaned = cleanTableLine(line.text);
+      if (!cleaned) continue;
+
+      if (isTableHeaderLine(cleaned)) {
+        line.region = "TABLE_HEADER";
+        inTable = true;
+        tableClosed = false;
+        continue;
+      }
+
+      if (FOOTER_OR_TERMS_RE.test(cleaned)) {
+        line.region = "TERMS_AND_FOOTER";
+        inTable = false;
+        tableClosed = true;
+        continue;
+      }
+
+      if (PAYMENT_INFO_RE.test(cleaned)) {
+        line.region = "PAYMENT_INFO";
+        inTable = false;
+        tableClosed = true;
+        continue;
+      }
+
+      if (INVOICE_TOTALS_RE.test(cleaned)) {
+        line.region = "INVOICE_TOTALS";
+        inTable = false;
+        tableClosed = true;
+        continue;
+      }
+
+      if (TAX_SUMMARY_RE.test(cleaned)) {
+        line.region = "TAX_SUMMARY";
+        inTable = false;
+        tableClosed = true;
+        continue;
+      }
+
+      if (!inTable && !tableClosed) {
+        if (CUSTOMER_INFO_RE.test(cleaned)) {
+          line.region = "CUSTOMER_INFO";
+          continue;
+        }
+        if (INVOICE_META_RE.test(cleaned)) {
+          line.region = "INVOICE_METADATA";
+          continue;
+        }
+        // Check if an item row starts directly even without a detected header
+        if (tryParseItemCandidate(line.text, 0)) {
+          inTable = true;
+          line.region = "TABLE_ROW";
+          continue;
+        }
+        line.region = "SUPPLIER_HEADER";
+        continue;
+      }
+
+      if (inTable && !tableClosed) {
+        // Stop table if a clear non-item footer/signature/address/contact line appears
+        if (/^(?:email|e-mail|phone|mob|mobile|tel|website|www\.|http|gstin\s*:|pan\s*:)/i.test(cleaned)) {
+          line.region = "TERMS_AND_FOOTER";
+          inTable = false;
+          tableClosed = true;
+          continue;
+        }
+        line.region = "TABLE_ROW";
+        continue;
+      }
+
+      // After tableClosed, never re-enter TABLE_ROW unless a new TABLE_HEADER appears
+      line.region = "TERMS_AND_FOOTER";
+    }
+  }
+}
+
+interface ParsedItemCandidate {
+  serial: number | null;
+  itemName: string;
+  hsnCode: string;
+  unit: string;
+  qty: number;
+  unitPrice: number;
+  explicitZeroRate: boolean;
+  grossAmount: number;
+  discount: number;
+  discountAmount: number;
+  taxableValue: number;
+  taxRate: number;
+  gstAmount: number;
+  lineTotal: number;
+  confidence: number;
+}
+
+function tryParseItemCandidate(rawLine: string, defaultTaxRate: number): ParsedItemCandidate | null {
+  const cleanedRaw = cleanTableLine(rawLine);
+  if (!cleanedRaw || cleanedRaw.length < 4) return null;
+  if (/^[-=_.*]{3,}$/.test(cleanedRaw)) return null;
+  if (
+    FOOTER_OR_TERMS_RE.test(cleanedRaw) ||
+    PAYMENT_INFO_RE.test(cleanedRaw) ||
+    TAX_SUMMARY_RE.test(cleanedRaw) ||
+    INVOICE_TOTALS_RE.test(cleanedRaw) ||
+    isTableHeaderLine(cleanedRaw)
+  ) {
+    return null;
+  }
+
+  const { serial, rest: cleaned } = extractSerialPrefix(cleanedRaw);
+  const tokens = cleaned.split(/\s+/);
+  if (tokens.length < 3) return null;
+
+  const numericCols: Array<{ val: number; isPercent: boolean; raw: string; idx: number }> = [];
+  let unit = "pcs";
+  let firstNumericIdx = tokens.length;
+
+  for (let i = tokens.length - 1; i >= 1; i--) {
+    const t = tokens[i];
+    const lower = t.toLowerCase().replace(/[.,]/g, "");
+    if (KNOWN_UNITS.has(lower) && numericCols.length <= 4) {
+      unit = lower;
+      firstNumericIdx = i;
+      continue;
+    }
+    const numMatch = t.match(/^(-?\d+(?:,\d{3})*(?:\.\d{1,4})?)(%?)$/);
+    if (numMatch) {
+      const val = Number(numMatch[1].replace(/,/g, ""));
+      if (Number.isFinite(val)) {
+        numericCols.unshift({ val, isPercent: numMatch[2] === "%", raw: t, idx: i });
+        firstNumericIdx = i;
+        continue;
+      }
+    }
+    break;
+  }
+
+  if (numericCols.length < 2) return null;
+
+  let hsnCode = "";
+  const workingNums = [...numericCols];
+  if (
+    workingNums.length >= 3 &&
+    !workingNums[0].isPercent &&
+    Number.isInteger(workingNums[0].val) &&
+    workingNums[0].raw.replace(/,/g, "").length >= 4 &&
+    workingNums[0].raw.replace(/,/g, "").length <= 8 &&
+    workingNums[0].val >= 1000
+  ) {
+    hsnCode = workingNums[0].raw.replace(/,/g, "");
+    workingNums.shift();
+  }
+
+  if (workingNums.length < 2) return null;
+
+  let nameEndIdx = firstNumericIdx;
+  if (!hsnCode && nameEndIdx > 1) {
+    const maybeHsn = tokens[nameEndIdx - 1].replace(/[^0-9]/g, "");
+    if (maybeHsn.length >= 4 && maybeHsn.length <= 8 && /^\d+$/.test(tokens[nameEndIdx - 1])) {
+      hsnCode = tokens[nameEndIdx - 1];
+      nameEndIdx -= 1;
+    }
+  }
+
+  const itemName = tokens.slice(0, nameEndIdx).join(" ").trim();
+  if (!itemName || itemName.length < 2 || !/[A-Za-z]/.test(itemName)) return null;
+
+  let qty = 0;
+  let rate = 0;
+  let explicitZeroRate = false;
+  let discount = 0;
+  let taxRate = defaultTaxRate;
+  let printedLineTotal = 0;
+  let confidence = 85;
+
+  const nonPct = workingNums.filter((n) => !n.isPercent);
+  const pcts = workingNums.filter((n) => n.isPercent);
+
+  if (pcts.length > 0) {
+    const sortedPct = [...pcts].map((p) => p.val).sort((a, b) => b - a);
+    if (sortedPct[0] <= 28) taxRate = sortedPct[0];
+    if (sortedPct.length > 1 && sortedPct[1] < 100) discount = sortedPct[1];
+  }
+
+  if (nonPct.length === 2) {
+    qty = nonPct[0].val;
+    const second = nonPct[1].val;
+    if (qty > 0 && second >= 0) {
+      printedLineTotal = second;
+      rate = round2(second / qty);
+      explicitZeroRate = second === 0 && nonPct[1].raw.includes("0");
+      confidence = 75;
+    } else {
+      return null;
+    }
+  } else if (nonPct.length >= 3) {
+    qty = nonPct[0].val;
+    rate = nonPct[1].val;
+    printedLineTotal = nonPct[nonPct.length - 1].val;
+
+    if (qty <= 0 || rate < 0 || printedLineTotal < 0) return null;
+    explicitZeroRate = rate === 0 && nonPct[1].raw.includes("0");
+
+    const gross = round2(qty * rate);
+    if (nonPct.length === 4) {
+      const mid = nonPct[2].val;
+      if (gross > 0 && Math.abs(gross - mid - printedLineTotal) <= 1.0) {
+        discount = round2((mid / gross) * 100);
+      } else if (gross > 0 && Math.abs(gross * (1 - mid / 100) - printedLineTotal) <= 1.0) {
+        discount = mid;
+      } else if (gross > 0 && Math.abs(gross + mid - printedLineTotal) <= 1.5 && pcts.length === 0) {
+        taxRate = round2((mid / gross) * 100);
+        printedLineTotal = gross;
+      }
+    }
+
+    const expectedAfterDisc = round2(gross * (1 - discount / 100));
+    if (Math.abs(expectedAfterDisc - printedLineTotal) <= 1.5) {
+      confidence = 95;
+    } else if (expectedAfterDisc > 0 && Math.abs(expectedAfterDisc * (1 + taxRate / 100) - printedLineTotal) <= 2.0) {
+      confidence = 90;
+    } else {
+      confidence = 70;
+    }
+  } else {
+    return null;
+  }
+
+  const grossAmount = round2(qty * rate);
+  const discountAmount = round2(grossAmount * (discount / 100));
+  const taxableValue = round2(grossAmount - discountAmount);
+  const gstAmount = round2(taxableValue * (taxRate / 100));
+
+  return {
+    serial,
+    itemName,
+    hsnCode,
+    unit,
+    qty,
+    unitPrice: rate,
+    explicitZeroRate,
+    grossAmount,
+    discount,
+    discountAmount,
+    taxableValue,
+    taxRate,
+    gstAmount,
+    lineTotal: taxableValue,
+    confidence,
+  };
+}
+
+export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
+  const fullText = pages.map((p) => p.lines.map((l) => l.text).join("\n")).join("\n");
+  const avgConfidence =
+    pages.length > 0
+      ? round2(pages.reduce((s, p) => s + (p.failed ? 0 : p.confidence), 0) / pages.length)
+      : 0;
+  const failedPages = pages.filter((p) => p.failed).map((p) => p.pageNumber);
+
+  classifyPagesIntoRegions(pages);
+
+  const gstMatches = Array.from(fullText.matchAll(/\b([0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z])\b/g)).map((m) => m[1]);
+  const supplierGst = gstMatches[0] || "";
+  const recipientGst = gstMatches[1] || "";
+
+  const invMatch = fullText.match(/(?:tax\s*invoice|invoice|bill|inv)\s*(?:no\.?|number|#|:)?\s*[:.\-]?\s*([A-Z0-9\-\/]{3,32})/i);
+  const dateMatch = fullText.match(/(?:invoice\s*date|bill\s*date|dated|date|dt)\s*[:.\-]?\s*(\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}|\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i);
+  const dueMatch = fullText.match(/(?:due\s*date|payment\s*due)\s*[:.\-]?\s*(\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}|\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i);
+  const poMatch = fullText.match(/(?:p\.?o\.?|purchase\s*order)\s*(?:no\.?|number|#|:)?\s*[:.\-]?\s*([A-Z0-9\-\/]{3,32})/i);
+
+  const printedSubtotal = parseAmount(fullText, /(?:sub[\s\-]?total|taxable\s*(?:amount|value))\s*[:.\-]?\s*(?:INR|USD|Rs\.?|₹|\$)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+  const cgst = parseAmount(fullText, /cgst(?:\s*@?\s*\d+(?:\.\d+)?%?)?[^0-9\n]*([0-9,]+(?:\.\d{1,2})?)/i);
+  const sgst = parseAmount(fullText, /(?:sgst|utgst)(?:\s*@?\s*\d+(?:\.\d+)?%?)?[^0-9\n]*([0-9,]+(?:\.\d{1,2})?)/i);
+  const igst = parseAmount(fullText, /igst(?:\s*@?\s*\d+(?:\.\d+)?%?)?[^0-9\n]*([0-9,]+(?:\.\d{1,2})?)/i);
+  const cess = parseAmount(fullText, /cess(?:\s*@?\s*\d+(?:\.\d+)?%?)?[^0-9\n]*([0-9,]+(?:\.\d{1,2})?)/i);
+  const gstTax = round2(cgst + sgst + igst) || parseAmount(fullText, /(?:total\s*tax|gst\s*(?:tax|amount))\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+  const otherCharges = parseAmount(fullText, /(?:freight|shipping|packing|handling|other\s*charges?)\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+  const printedDiscount = parseAmount(fullText, /(?:overall\s*discount|total\s*discount|less\s*discount)\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+  const roundOffMatch = fullText.match(/round\s*off[^0-9\-\n]*(-?[0-9,]+(?:\.\d{1,2})?)/i);
+  const roundOff = roundOffMatch && roundOffMatch[1] ? Number(roundOffMatch[1].replace(/,/g, "")) || 0 : 0;
+  const printedGrandTotal = parseAmount(fullText, /(?:grand\s*total|total\s*(?:invoice\s*)?amount|amount\s*payable|net\s*payable|invoice\s*total)\s*[:.\-]?\s*(?:INR|USD|Rs\.?|₹|\$)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+
+  let taxMode: "intra" | "inter" | "mixed" = "intra";
+  if (igst > 0 && cgst === 0 && sgst === 0) taxMode = "inter";
+  else if (igst > 0 && (cgst > 0 || sgst > 0)) taxMode = "mixed";
+
+  const defaultTaxRate = igst > 0 || cgst > 0 || sgst > 0 ? 18 : 0;
+
+  const lineItems: PipelineLineItem[] = [];
+  const excludedItems: ExcludedRowRecord[] = [];
+  let lastItem: PipelineLineItem | null = null;
+  let detectedTableRows = 0;
+  let validItemsCount = 0;
+  let unresolvedRowsCount = 0;
+
+  for (const page of pages) {
+    for (const line of page.lines) {
+      if (line.region !== "TABLE_ROW") {
+        lastItem = null;
+        continue;
+      }
+
+      const cleaned = cleanTableLine(line.text);
+      if (!cleaned || /^[-=_.*]{3,}$/.test(cleaned)) {
+        detectedTableRows++;
+        excludedItems.push({
+          source_page: page.pageNumber,
+          source_row_index: line.rowIndex,
+          original_text: line.text,
+          region: "TABLE_ROW",
+          exclusion_reason: "Table divider or blank line",
+        });
+        continue;
+      }
+
+      const candidate = tryParseItemCandidate(line.text, defaultTaxRate);
+      if (candidate) {
+        detectedTableRows++;
+        validItemsCount++;
+        const item: PipelineLineItem = {
+          id: `p${page.pageNumber}-r${line.rowIndex}`,
+          classification: "VALID_ITEM",
+          source_page: page.pageNumber,
+          source_row_index: line.rowIndex,
+          source_bbox: line.bbox,
+          serial_number: candidate.serial,
+          item_name: candidate.itemName,
+          original_item_name: line.text,
+          description: "",
+          category: inferCategoryFromName(candidate.itemName),
+          quantity: candidate.qty,
+          unit_price: candidate.unitPrice,
+          gross_amount: candidate.grossAmount,
+          discount: candidate.discount,
+          discount_amount: candidate.discountAmount,
+          taxable_value: candidate.taxableValue,
+          tax_rate: candidate.taxRate,
+          gst_amount: candidate.gstAmount,
+          line_total: candidate.lineTotal,
+          unit: candidate.unit,
+          hsn_code: candidate.hsnCode,
+          explicit_zero_rate: candidate.explicitZeroRate,
+          confidence_score: Math.min(100, Math.round((candidate.confidence + Math.max(avgConfidence, 50)) / 2)),
+          needs_review: candidate.confidence < 75 || avgConfidence < 60,
+          status: avgConfidence < 60 ? "⚠ LOW OCR CONFIDENCE" : "✓ VERIFIED NEW",
+          errors: [],
+          warnings: [],
+          field_confidences: {
+            item_name: Math.round(avgConfidence || 80),
+            quantity: candidate.confidence,
+            unit_price: candidate.confidence,
+          },
+        };
+        lineItems.push(item);
+        lastItem = item;
+        continue;
+      }
+
+      // Wrapped description for the immediately preceding item (NOT starting with a serial number)
+      if (
+        lastItem &&
+        !/^\d{1,3}[.)\s]+[A-Za-z]/.test(cleaned) &&
+        !/\d{4,}/.test(cleaned) &&
+        cleaned.length >= 3 &&
+        cleaned.length <= 80 &&
+        /[A-Za-z]{2,}/.test(cleaned)
+      ) {
+        lastItem.description = lastItem.description ? `${lastItem.description} ${cleaned}` : cleaned;
+        continue;
+      }
+
+      // Unresolved table row inside TABLE_ROW region — DO NOT fabricate qty=1, rate=0!
+      if (/^\d{1,3}[.)\s]+[A-Za-z]/.test(cleaned) || (/\d/.test(cleaned) && /[A-Za-z]{3,}/.test(cleaned))) {
+        const { serial, rest } = extractSerialPrefix(cleaned);
+        detectedTableRows++;
+        unresolvedRowsCount++;
+        const fallbackName = rest.replace(/[0-9.,%]+$/g, "").trim() || cleaned.slice(0, 60);
+        const unresolved: PipelineLineItem = {
+          id: `p${page.pageNumber}-r${line.rowIndex}`,
+          classification: "UNRESOLVED_ITEM",
+          source_page: page.pageNumber,
+          source_row_index: line.rowIndex,
+          source_bbox: line.bbox,
+          serial_number: serial,
+          item_name: fallbackName,
+          original_item_name: line.text,
+          description: "Unresolved table row — verify quantity and rate against invoice",
+          category: inferCategoryFromName(fallbackName),
+          quantity: null,
+          unit_price: null,
+          gross_amount: 0,
+          discount: 0,
+          discount_amount: 0,
+          taxable_value: 0,
+          tax_rate: defaultTaxRate,
+          gst_amount: 0,
+          line_total: 0,
+          unit: "pcs",
+          hsn_code: "",
+          explicit_zero_rate: false,
+          confidence_score: 25,
+          needs_review: true,
+          status: "⚠ UNRESOLVED",
+          errors: ["Missing or unreadable quantity/unit rate — manual entry required"],
+          warnings: [`Source p.${page.pageNumber} row ${line.rowIndex}: ${line.text}`],
+          field_confidences: { item_name: 40, quantity: 0, unit_price: 0 },
+        };
+        lineItems.push(unresolved);
+        lastItem = unresolved;
+      } else {
+        detectedTableRows++;
+        excludedItems.push({
+          source_page: page.pageNumber,
+          source_row_index: line.rowIndex,
+          original_text: line.text,
+          region: "TABLE_ROW",
+          exclusion_reason: "Non-item annotation inside table",
+        });
+      }
+    }
+  }
+
+  // Serial-number gap detection
+  const serials = lineItems
+    .map((it) => it.serial_number)
+    .filter((s): s is number => typeof s === "number" && s > 0)
+    .sort((a, b) => a - b);
+  const serialGaps: number[] = [];
+  for (let i = 1; i < serials.length; i++) {
+    for (let missing = serials[i - 1] + 1; missing < serials[i]; missing++) {
+      serialGaps.push(missing);
+    }
+  }
+
+  const supplierHeaderLine = pages[0]?.lines.find((l) => l.region === "SUPPLIER_HEADER");
+  const supplierName = supplierHeaderLine?.text.slice(0, 100) || "";
+
+  const itemsSubtotal = round2(lineItems.reduce((sum, it) => sum + it.taxable_value, 0));
+  const taxableAmount = validItemsCount > 0 ? itemsSubtotal : printedSubtotal;
+  const calculatedGrandTotal =
+    validItemsCount > 0
+      ? round2(itemsSubtotal + gstTax + cess + otherCharges - printedDiscount + roundOff)
+      : 0;
+
+  const discrepancyAmount =
+    validItemsCount > 0 && printedGrandTotal > 0
+      ? round2(Math.abs(calculatedGrandTotal - printedGrandTotal))
+      : 0;
+  const hasTotalMismatch = validItemsCount > 0 && printedGrandTotal > 0 && discrepancyAmount > 0.5;
+  const discrepancies: string[] = [];
+  if (hasTotalMismatch) {
+    discrepancies.push(
+      `Calculated total (${calculatedGrandTotal.toFixed(2)}) differs from printed invoice total (${printedGrandTotal.toFixed(2)}) by ${discrepancyAmount.toFixed(2)}`,
+    );
+  }
+
+  if (supplierGst && recipientGst) {
+    const sameState = supplierGst.slice(0, 2) === recipientGst.slice(0, 2);
+    if (sameState && igst > 0 && cgst === 0 && sgst === 0) {
+      discrepancies.push("Supplier & recipient GSTIN share the same state code, but IGST was printed instead of CGST+SGST.");
+    } else if (!sameState && (cgst > 0 || sgst > 0) && igst === 0) {
+      discrepancies.push("Supplier & recipient GSTIN have different state codes, but CGST+SGST was printed instead of IGST.");
+    }
+  }
+
+  const hasUnexplainedZero = lineItems.some(
+    (it) => it.classification === "VALID_ITEM" && (it.unit_price === 0 || it.unit_price === null) && !it.explicit_zero_rate,
+  );
+
+  let reconciliationStatus: ReconciliationStatus = "reconciled";
+  if (validItemsCount === 0 || unresolvedRowsCount > 0 || failedPages.length > 0 || hasUnexplainedZero || serialGaps.length > 0) {
+    reconciliationStatus = "not_reconciled_unresolved_items";
+  } else if (printedGrandTotal <= 0) {
+    reconciliationStatus = "not_reconciled_missing_total";
+  } else if (hasTotalMismatch || discrepancies.length > 0) {
+    reconciliationStatus = "not_reconciled_mismatch";
+  }
+
+  const accounted = validItemsCount + unresolvedRowsCount + excludedItems.length;
+  const missingOrUnaccounted = Math.max(0, detectedTableRows - accounted);
+
+  const warnings: string[] = [];
+  if (lineItems.length === 0) {
+    warnings.push("Document processed, but no item-table rows were extracted. You can add items manually.");
+  }
+  if (unresolvedRowsCount > 0) {
+    warnings.push(`${unresolvedRowsCount} candidate item row(s) require manual quantity/rate verification.`);
+  }
+  if (serialGaps.length > 0) {
+    warnings.push(`Serial number gap detected: missing #${serialGaps.join(", #")}.`);
+  }
+  if (failedPages.length > 0) {
+    warnings.push(`Page(s) ${failedPages.join(", ")} failed OCR.`);
+  }
+  if (avgConfidence > 0 && avgConfidence < 60) {
+    warnings.push(`Low OCR confidence (${Math.round(avgConfidence)}%). Verify all numbers carefully.`);
+  }
+
+  return {
+    raw_text: fullText,
+    ocr_confidence: avgConfidence,
+    extraction_status: lineItems.length > 0 ? "completed" : "completed_no_items",
+    reconciliation_status: reconciliationStatus,
+    coverage: {
+      total_pages: pages.length,
+      pages_processed: pages.length - failedPages.length,
+      failed_pages: failedPages,
+      detected_table_rows: detectedTableRows,
+      valid_items: validItemsCount,
+      parsed_rows: validItemsCount,
+      unresolved_rows: unresolvedRowsCount,
+      excluded_non_item_rows: excludedItems.length,
+      missing_or_unaccounted_rows: missingOrUnaccounted,
+      serial_gaps: serialGaps,
+    },
+    metadata: {
+      supplier_name: supplierName,
+      supplier_gst: supplierGst,
+      recipient_gst: recipientGst,
+      invoice_number: invMatch?.[1] || "",
+      invoice_date: dateMatch?.[1] || "",
+      due_date: dueMatch?.[1] || "",
+      po_number: poMatch?.[1] || "",
+      tax_mode: taxMode,
+      subtotal: itemsSubtotal,
+      printed_subtotal: printedSubtotal > 0 ? printedSubtotal : null,
+      taxable_amount: taxableAmount,
+      printed_taxable_amount: printedSubtotal > 0 ? printedSubtotal : null,
+      cgst,
+      printed_cgst: cgst > 0 ? cgst : null,
+      sgst,
+      printed_sgst: sgst > 0 ? sgst : null,
+      igst,
+      printed_igst: igst > 0 ? igst : null,
+      cess,
+      gst_tax: gstTax,
+      printed_gst_tax: gstTax > 0 ? gstTax : null,
+      other_charges: otherCharges,
+      discount: printedDiscount,
+      round_off: roundOff,
+      grand_total: printedGrandTotal,
+      printed_grand_total: printedGrandTotal > 0 ? printedGrandTotal : null,
+      calculated_total: calculatedGrandTotal,
+      calculated_grand_total: calculatedGrandTotal,
+      has_discrepancy: reconciliationStatus !== "reconciled",
+      discrepancy_amount: discrepancyAmount,
+      discrepancies,
+      reconciliation_status: reconciliationStatus,
+      fields: {},
+      confidence: {
+        overall: avgConfidence,
+        invoice_number: invMatch ? Math.max(75, Math.round(avgConfidence)) : 0,
+      },
+      uncertain_fields: avgConfidence < 60 ? ["overall"] : [],
+      is_duplicate: false,
+      duplicate_info: null,
+      supplier_match: null,
+    },
+    line_items: lineItems,
+    excluded_items: excludedItems,
+    warnings,
+  };
+}

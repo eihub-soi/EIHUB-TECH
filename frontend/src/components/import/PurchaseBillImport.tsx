@@ -313,6 +313,7 @@ export const PurchaseBillImport: React.FC = () => {
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [extractionStatus, setExtractionStatus] = useState<'not_completed' | 'failed' | 'completed_no_items' | 'completed'>('not_completed');
   const [extractionCoverage, setExtractionCoverage] = useState<ExtractionCoverage | null>(null);
+  const [selectedSourceRowId, setSelectedSourceRowId] = useState<string | null>(null);
   const [ocrError, setOcrError] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
   const [isConfirming, setIsConfirming] = useState<boolean>(false);
@@ -584,10 +585,10 @@ export const PurchaseBillImport: React.FC = () => {
       const parsedItems = rawLineItems.map((item: any, idx: number) => {
         const rawName = item.original_item_name || item.item_name || '';
         const cleanedName = cleanItemSerialNumber(item.item_name || rawName, idx);
-        const q = item.quantity || 0;
-        const rate = item.unit_price || 0;
+        const q = item.quantity === null || item.quantity === undefined ? null : Number(item.quantity);
+        const rate = item.unit_price === null || item.unit_price === undefined ? null : Number(item.unit_price);
         const disc = item.discount || 0;
-        const lineAmt = roundHalfUp(q * rate, 2);
+        const lineAmt = q !== null && rate !== null ? roundHalfUp(q * rate, 2) : 0;
         const discAmt = roundHalfUp(lineAmt * (disc / 100), 2);
         const calcTotal = roundHalfUp(lineAmt - discAmt, 2);
         return {
@@ -597,8 +598,8 @@ export const PurchaseBillImport: React.FC = () => {
           item_name: cleanedName,
           unit: item.unit || 'pcs',
           hsn_code: item.hsn_code || '',
-          quantity: q,
-          unit_price: rate,
+          quantity: q as any,
+          unit_price: rate as any,
           discount: disc,
           tax_rate: item.tax_rate || 18,
           total: calcTotal,
@@ -1029,10 +1030,32 @@ export const PurchaseBillImport: React.FC = () => {
   // Supplier's printed invoice total (preserved separately, NEVER silently replaced)
   const printedGrandTotal = metadata.printed_grand_total ?? (metadata.grand_total > 0 ? metadata.grand_total : 0);
 
+  const hasUnresolvedItems = useMemo(() => {
+    return (
+      lineItems.length === 0 ||
+      lineItems.some(
+        (r) =>
+          (r.status || '').includes('UNRESOLVED') ||
+          (r.status || '').includes('NEEDS EDIT') ||
+          r.quantity === null ||
+          r.quantity === undefined ||
+          r.quantity <= 0 ||
+          r.unit_price === null ||
+          r.unit_price === undefined,
+      )
+    );
+  }, [lineItems]);
+
   // Reconciliation difference and mismatch flag (> 0.50 tolerance)
   const reconciliationDifference = roundHalfUp(Math.abs(calculatedGrandTotal - printedGrandTotal), 2);
   const hasTotalMismatch = printedGrandTotal > 0 && reconciliationDifference > 0.50;
   const totalMismatch = hasTotalMismatch;
+  const isReconciled =
+    !hasUnresolvedItems &&
+    printedGrandTotal > 0 &&
+    !hasTotalMismatch &&
+    !hasGstMismatch &&
+    !(extractionCoverage && (extractionCoverage.failed_pages.length > 0 || extractionCoverage.serial_gaps.length > 0));
 
   // Validation checks
   const getCriticalErrorsList = (): string[] => {
@@ -1055,13 +1078,13 @@ export const PurchaseBillImport: React.FC = () => {
       if (!r.category || !r.category.trim() || r.category === 'Select Category') {
         errs.push(`Row #${rowNum} (${r.item_name || 'Item'}): Category selection is required.`);
       }
-      if (r.quantity <= 0) {
+      if (r.quantity === null || r.quantity === undefined || r.quantity <= 0) {
         errs.push(`Row #${rowNum} (${r.item_name || 'Item'}): Quantity must be > 0.`);
       }
-      if (r.unit_price < 0) {
-        errs.push(`Row #${rowNum} (${r.item_name || 'Item'}): Unit price cannot be negative.`);
+      if (r.unit_price === null || r.unit_price === undefined || r.unit_price < 0) {
+        errs.push(`Row #${rowNum} (${r.item_name || 'Item'}): Unit price is required and cannot be negative.`);
       }
-      if (r.status && r.status.includes('NEEDS EDIT')) {
+      if (r.status && (r.status.includes('NEEDS EDIT') || r.status.includes('UNRESOLVED'))) {
         errs.push(`Row #${rowNum} (${r.item_name || 'Item'}): Unresolved row requires manual verification.`);
       }
       if (r.status && r.status.includes('POSSIBLE MATCH') && !r.accepted_as_new) {
@@ -1452,7 +1475,7 @@ export const PurchaseBillImport: React.FC = () => {
                 </div>
               ) : previewUrl ? (
                 <div
-                  className="transition-transform duration-200 origin-center flex items-center justify-center p-2"
+                  className="transition-transform duration-200 origin-center flex items-center justify-center p-2 relative inline-block"
                   style={{
                     transform: `scale(${zoomLevel / 100}) rotate(${rotation}deg)`
                   }}
@@ -1462,6 +1485,27 @@ export const PurchaseBillImport: React.FC = () => {
                     alt="Uploaded Invoice Preview"
                     className="max-w-full max-h-[600px] object-contain rounded-xl shadow-md bg-white"
                   />
+                  {(() => {
+                    const activeItem: any = lineItems.find((r) => r.id === selectedSourceRowId);
+                    const bbox = activeItem?.source_bbox;
+                    if (!bbox || !bbox.pageWidth || !bbox.pageHeight) return null;
+                    const leftPct = Math.max(0, Math.min(98, (bbox.x0 / bbox.pageWidth) * 100));
+                    const topPct = Math.max(0, Math.min(98, (bbox.y0 / bbox.pageHeight) * 100));
+                    const widthPct = Math.max(4, Math.min(100 - leftPct, ((bbox.x1 - bbox.x0) / bbox.pageWidth) * 100));
+                    const heightPct = Math.max(2, Math.min(100 - topPct, ((bbox.y1 - bbox.y0) / bbox.pageHeight) * 100));
+                    return (
+                      <div
+                        className="absolute border-2 border-amber-500 bg-amber-400/20 rounded pointer-events-none"
+                        style={{
+                          left: `${leftPct}%`,
+                          top: `${topPct}%`,
+                          width: `${widthPct}%`,
+                          height: `${heightPct}%`,
+                        }}
+                        title={`p.${activeItem.source_page || 1} row ${activeItem.source_row_index || '-'}`}
+                      />
+                    );
+                  })()}
                 </div>
               ) : (
                 <div className="text-center text-gray-400 py-16">
@@ -1471,9 +1515,18 @@ export const PurchaseBillImport: React.FC = () => {
               )}
             </div>
 
-            <div className="p-2.5 bg-gray-50 border-t border-gray-200 flex items-center justify-between text-[11px] text-gray-500">
-              <span>File size: {fileSizeStr}</span>
-              <span>Use zoom and rotate to verify small details</span>
+            <div className="p-2.5 bg-gray-50 border-t border-gray-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500">
+              <span>File size: {fileSizeStr} • Page {currentPage}{extractionCoverage ? `/${extractionCoverage.total_pages}` : ''}</span>
+              {(() => {
+                const activeItem: any = lineItems.find((r) => r.id === selectedSourceRowId);
+                return activeItem ? (
+                  <span className="text-sky-700 font-semibold truncate max-w-[260px]" title={activeItem.original_item_name || ''}>
+                    Selected: p.{activeItem.source_page || 1} row {activeItem.source_row_index || '-'}
+                  </span>
+                ) : (
+                  <span>Click any row to locate source</span>
+                );
+              })()}
             </div>
           </div>
 
@@ -1840,7 +1893,18 @@ export const PurchaseBillImport: React.FC = () => {
                     {filteredLineItems.map((item) => {
                       const actualIdx = lineItems.findIndex(r => r.id === item.id);
                       return (
-                        <tr key={item.id} className={`hover:bg-sky-50/30 transition-colors ${!item.selected ? 'opacity-40 bg-gray-50' : ''}`}>
+                        <tr
+                          key={item.id}
+                          onClick={() => {
+                            setSelectedSourceRowId(item.id);
+                            if ((item as any).source_page) {
+                              setCurrentPage((item as any).source_page);
+                            }
+                          }}
+                          className={`cursor-pointer hover:bg-sky-50/30 transition-colors ${
+                            selectedSourceRowId === item.id ? 'bg-sky-50/60 ring-1 ring-inset ring-sky-300' : !item.selected ? 'opacity-40 bg-gray-50' : ''
+                          }`}
+                        >
                           <td className="px-3 py-2 text-center whitespace-nowrap w-10">
                             <input
                               type="checkbox"
@@ -1872,6 +1936,11 @@ export const PurchaseBillImport: React.FC = () => {
                             {item.original_item_name && (
                               <p className="text-[10px] text-gray-400 font-mono px-2 mt-0.5 whitespace-normal break-words leading-tight" title={item.original_item_name}>
                                 <span className="text-gray-400 font-sans font-medium">Source:</span> {item.original_item_name}
+                              </p>
+                            )}
+                            {(item as any).source_page && (
+                              <p className="text-[10px] text-gray-400 px-2 mt-0.5 truncate max-w-[260px]" title={item.original_item_name || ''}>
+                                p.{(item as any).source_page} row {(item as any).source_row_index ?? '-'}: {item.original_item_name}
                               </p>
                             )}
                             {item.warnings && item.warnings.length > 0 && (
@@ -1926,9 +1995,14 @@ export const PurchaseBillImport: React.FC = () => {
                             <input
                               type="number"
                               min="1"
-                              value={item.quantity}
+                              placeholder="Qty?"
+                              value={item.quantity === null || item.quantity === undefined ? '' : item.quantity}
                               onChange={e => handleCellEdit(actualIdx, 'quantity', e.target.value)}
-                              className="w-full px-1.5 py-1 rounded-lg border border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white text-xs text-right font-bold font-mono"
+                              className={`w-full px-1.5 py-1 rounded-lg border text-xs text-right font-bold font-mono ${
+                                item.quantity === null || item.quantity === undefined || item.quantity <= 0
+                                  ? 'border-red-300 bg-red-50/50 focus:border-red-500'
+                                  : 'border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white'
+                              }`}
                             />
                           </td>
 
@@ -1954,9 +2028,14 @@ export const PurchaseBillImport: React.FC = () => {
                             <input
                               type="number"
                               step="0.01"
-                              value={item.unit_price}
+                              placeholder="Rate?"
+                              value={item.unit_price === null || item.unit_price === undefined ? '' : item.unit_price}
                               onChange={e => handleCellEdit(actualIdx, 'unit_price', e.target.value)}
-                              className="w-full px-1.5 py-1 rounded-lg border border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white text-xs text-right font-mono"
+                              className={`w-full px-1.5 py-1 rounded-lg border text-xs text-right font-mono ${
+                                item.unit_price === null || item.unit_price === undefined
+                                  ? 'border-red-300 bg-red-50/50 focus:border-red-500'
+                                  : 'border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white'
+                              }`}
                             />
                           </td>
 
@@ -1975,7 +2054,11 @@ export const PurchaseBillImport: React.FC = () => {
 
                           {/* Amount */}
                           <td className="px-2 py-2 text-right font-mono font-bold text-gray-900 w-28 whitespace-nowrap">
-                            ₹{item.total.toFixed(2)}
+                            {item.quantity === null || item.unit_price === null ? (
+                              <span className="text-red-600 text-[11px]">Unresolved</span>
+                            ) : (
+                              `₹${(item.total || 0).toFixed(2)}`
+                            )}
                           </td>
 
                           {/* Master Matching Status */}
@@ -2086,6 +2169,18 @@ export const PurchaseBillImport: React.FC = () => {
 
               {/* Integrated Compact Tax Breakdown & Financial Totals Summary */}
               <div className="border-t border-gray-200 bg-gray-50/50 p-4 sm:p-5 space-y-3.5">
+                {extractionCoverage && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 p-3 bg-white rounded-xl border border-gray-200 text-[11px]">
+                    <div><span className="text-gray-400 block text-[10px] uppercase font-bold">Pages</span><span className="font-mono font-bold text-gray-800">{extractionCoverage.pages_processed}/{extractionCoverage.total_pages}</span></div>
+                    <div><span className="text-gray-400 block text-[10px] uppercase font-bold">Table Rows</span><span className="font-mono font-bold text-gray-800">{extractionCoverage.detected_table_rows}</span></div>
+                    <div><span className="text-gray-400 block text-[10px] uppercase font-bold">Valid Items</span><span className="font-mono font-bold text-emerald-700">{extractionCoverage.valid_items}</span></div>
+                    <div><span className="text-gray-400 block text-[10px] uppercase font-bold">Unresolved</span><span className="font-mono font-bold text-amber-700">{extractionCoverage.unresolved_rows}</span></div>
+                    <div><span className="text-gray-400 block text-[10px] uppercase font-bold">Excluded</span><span className="font-mono font-bold text-gray-600">{extractionCoverage.excluded_non_item_rows}</span></div>
+                    <div><span className="text-gray-400 block text-[10px] uppercase font-bold">Missing</span><span className="font-mono font-bold text-red-700">{extractionCoverage.missing_or_unaccounted_rows}</span></div>
+                    <div><span className="text-gray-400 block text-[10px] uppercase font-bold">Serial Gaps</span><span className="font-mono font-bold text-amber-700">{extractionCoverage.serial_gaps.length}</span></div>
+                    <div><span className="text-gray-400 block text-[10px] uppercase font-bold">Status</span><span className={`font-bold ${isReconciled ? 'text-emerald-700' : 'text-amber-700'}`}>{isReconciled ? 'Reconciled' : 'Review'}</span></div>
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200/60 pb-2.5">
                   <div className="flex items-center gap-2">
                     <DollarSign className="w-4 h-4 text-emerald-600" />
@@ -2093,23 +2188,55 @@ export const PurchaseBillImport: React.FC = () => {
                       Tax Breakdown &amp; Financial Totals Summary
                     </h4>
                   </div>
-                  <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border flex items-center gap-1 ${
-                    hasTotalMismatch
-                      ? 'bg-amber-50 text-amber-800 border-amber-300'
-                      : 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                  }`}>
-                    {hasTotalMismatch ? (
-                      <>
-                        <AlertCircle className="w-3 h-3 text-amber-600" />
-                        <span>Difference: ₹{reconciliationDifference.toFixed(2)}</span>
-                      </>
-                    ) : (
-                      <>
-                        <Check className="w-3 h-3 text-emerald-600" />
-                        <span>Reconciled</span>
-                      </>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {extractionStatus === 'completed' && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200">
+                        Extraction Complete
+                      </span>
                     )}
-                  </span>
+                    {(hasUnresolvedItems || extractionStatus === 'completed_no_items' || extractionStatus === 'failed') && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300">
+                        Needs Review
+                      </span>
+                    )}
+                    {(hasTotalMismatch || hasGstMismatch || hasTaxableMismatch) && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-50 text-orange-800 border border-orange-300">
+                        Financial Mismatch
+                      </span>
+                    )}
+                    {hasCriticalErrors && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-300">
+                        Import Blocked
+                      </span>
+                    )}
+                    <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border flex items-center gap-1 ${
+                      isReconciled
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                        : 'bg-amber-50 text-amber-800 border-amber-300'
+                    }`}>
+                      {isReconciled ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-600" />
+                          <span>Reconciled</span>
+                        </>
+                      ) : hasUnresolvedItems ? (
+                        <>
+                          <AlertCircle className="w-3 h-3 text-amber-600" />
+                          <span>Unresolved Items — Review Required</span>
+                        </>
+                      ) : printedGrandTotal <= 0 ? (
+                        <>
+                          <AlertCircle className="w-3 h-3 text-amber-600" />
+                          <span>Printed Total Not Extracted</span>
+                        </>
+                      ) : (
+                        <>
+                          <AlertCircle className="w-3 h-3 text-amber-600" />
+                          <span>Difference: ₹{reconciliationDifference.toFixed(2)}</span>
+                        </>
+                      )}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
@@ -2313,8 +2440,14 @@ export const PurchaseBillImport: React.FC = () => {
                     <div className="hidden sm:block h-8 w-px bg-gray-200" />
                     <div>
                       <span className="text-[10px] font-bold text-gray-500 uppercase block">Reconciliation</span>
-                      <span className={`font-mono font-bold text-xs ${hasTotalMismatch ? 'text-amber-700' : 'text-emerald-700'}`}>
-                        {hasTotalMismatch ? `Difference: ₹${reconciliationDifference.toFixed(2)}` : 'Exact Match (₹0.00)'}
+                      <span className={`font-mono font-bold text-xs ${isReconciled ? 'text-emerald-700' : 'text-amber-700'}`}>
+                        {isReconciled
+                          ? 'Exact Match (₹0.00)'
+                          : hasUnresolvedItems
+                            ? 'Unresolved Rows'
+                            : printedGrandTotal <= 0
+                              ? 'Printed Total Missing'
+                              : `Difference: ₹${reconciliationDifference.toFixed(2)}`}
                       </span>
                     </div>
                   </div>
@@ -2330,18 +2463,25 @@ export const PurchaseBillImport: React.FC = () => {
                   <span className="text-[11px] text-gray-500">{excludedItems.length} lines</span>
                 </div>
                 <div className="space-y-1.5">
-                  {excludedItems.map((item, idx) => (
-                    <div key={item.id} className="flex items-center justify-between p-2.5 bg-white rounded-xl border border-gray-100 text-xs">
-                      <div>
-                        <span className="font-bold text-gray-800">{item.item_name}</span>
-                        <span className="ml-2 font-mono text-gray-500">₹{item.total.toFixed(2)}</span>
+                  {excludedItems.map((item: any, idx) => (
+                    <div key={item.id || `excl-${idx}`} className="flex items-center justify-between p-2.5 bg-white rounded-xl border border-gray-100 text-xs">
+                      <div className="min-w-0 pr-2">
+                        <span className="font-bold text-gray-800">{item.item_name || item.original_text || 'Excluded Row'}</span>
+                        {item.exclusion_reason && (
+                          <span className="ml-2 text-[11px] text-gray-500">({item.exclusion_reason})</span>
+                        )}
+                        {typeof item.total === 'number' && (
+                          <span className="ml-2 font-mono text-gray-500">₹{item.total.toFixed(2)}</span>
+                        )}
                       </div>
-                      <button
-                        onClick={() => restoreExcludedItem(idx)}
-                        className="px-2.5 py-1 bg-sky-50 hover:bg-sky-100 text-sky-700 text-[10px] font-bold rounded-lg transition"
-                      >
-                        Restore as Line Item
-                      </button>
+                      {typeof item.total === 'number' && (
+                        <button
+                          onClick={() => restoreExcludedItem(idx)}
+                          className="px-2.5 py-1 bg-sky-50 hover:bg-sky-100 text-sky-700 text-[10px] font-bold rounded-lg transition shrink-0"
+                        >
+                          Restore as Line Item
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -2413,7 +2553,7 @@ export const PurchaseBillImport: React.FC = () => {
 
               <button
                 onClick={() => setStep(4)}
-                disabled={hasCriticalErrors || lineItems.filter(r => r.selected).length === 0 || (totalMismatch && !acknowledgeMismatch)}
+                disabled={hasCriticalErrors || lineItems.filter(r => r.selected).length === 0 || (totalMismatch && (!acknowledgeMismatch || !discrepancyReason.trim()))}
                 className="px-6 py-2.5 bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-md transition-colors flex items-center gap-2"
               >
                 Proceed to Confirmation
@@ -2561,6 +2701,7 @@ export const PurchaseBillImport: React.FC = () => {
                 onClick={handleConfirmPurchase}
                 disabled={
                   isConfirming ||
+                  hasCriticalErrors ||
                   !(checklist.details && checklist.components && checklist.stock && checklist.total) ||
                   (totalMismatch && (!acknowledgeMismatch || !discrepancyReason.trim())) ||
                   (metadata.is_duplicate && !allowDuplicateCommit) ||

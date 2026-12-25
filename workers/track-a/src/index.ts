@@ -164,9 +164,14 @@ export default {
       const rl = checkPreAuthRateLimit(request, env);
       if (!rl.allowed) {
         return jsonResponse(
-          { detail: "Too many requests. Please try again later." },
+          { detail: `Too many requests. Please try again in ${rl.retryAfter} seconds.`, retry_after: rl.retryAfter },
           429,
-          { ...cors, "retry-after": String(rl.retryAfter) },
+          {
+            ...cors,
+            "retry-after": String(rl.retryAfter),
+            ...(rl.limit ? { "x-ratelimit-limit": String(rl.limit) } : {}),
+            "x-ratelimit-remaining": "0",
+          },
         );
       }
 
@@ -414,9 +419,14 @@ export default {
       const authRl = await checkAuthenticatedRateLimit(request, "ei-hub", user.id, env);
       if (!authRl.allowed) {
         return jsonResponse(
-          { detail: "Too many requests. Please try again later." },
+          { detail: `Too many requests. Please try again in ${authRl.retryAfter} seconds.`, retry_after: authRl.retryAfter },
           429,
-          { ...cors, "retry-after": String(authRl.retryAfter) },
+          {
+            ...cors,
+            "retry-after": String(authRl.retryAfter),
+            ...(authRl.limit ? { "x-ratelimit-limit": String(authRl.limit) } : {}),
+            "x-ratelimit-remaining": "0",
+          },
         );
       }
       const isFacultyOrAdmin = user.role === "faculty" || user.role === "admin";

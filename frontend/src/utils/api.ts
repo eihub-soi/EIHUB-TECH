@@ -147,6 +147,7 @@ export const apiRequest = async (
         
         const detail = parsedError.detail || `HTTP Error ${response.status}`;
         
+        const retryAfterHeader = response.headers.get("retry-after");
         let friendlyMessage = detail;
         switch (response.status) {
           case 401: friendlyMessage = `Unauthorized: ${detail}`; break;
@@ -154,11 +155,20 @@ export const apiRequest = async (
           case 404: friendlyMessage = `Not Found: ${detail}`; break;
           case 409: friendlyMessage = `Conflict: ${detail}`; break;
           case 422: friendlyMessage = `Validation Error: ${detail}`; break;
-          case 429: friendlyMessage = `Too Many Requests: ${detail}`; break;
+          case 429:
+            friendlyMessage = retryAfterHeader
+              ? `Too Many Requests: Please wait ${retryAfterHeader}s before trying again.`
+              : `Too Many Requests: ${detail}`;
+            break;
           case 500: friendlyMessage = `Server Error: ${detail}`; break;
         }
 
-        throw new Error(friendlyMessage);
+        const apiErr = new Error(friendlyMessage) as Error & { status?: number; retryAfter?: number };
+        apiErr.status = response.status;
+        if (retryAfterHeader && Number.isFinite(Number(retryAfterHeader))) {
+          apiErr.retryAfter = Number(retryAfterHeader);
+        }
+        throw apiErr;
       }
 
       // Attempt to parse JSON, if it fails return text or null

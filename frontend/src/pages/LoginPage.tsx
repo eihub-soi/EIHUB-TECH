@@ -60,6 +60,23 @@ export const LoginPage: React.FC = () => {
   const isLoginEmailInvalid = !validateEmail(email).isValid;
   const [isLoading, setIsLoading] = useState(false);
   const [loginError, setLoginError] = useState('');
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [lockoutUntil, setLockoutUntil] = useState<number>(0);
+  const [lockoutRemainingSec, setLockoutRemainingSec] = useState<number>(0);
+
+  useEffect(() => {
+    if (!lockoutUntil || Date.now() >= lockoutUntil) {
+      setLockoutRemainingSec(0);
+      return;
+    }
+    const tick = () => {
+      const rem = Math.max(0, Math.ceil((lockoutUntil - Date.now()) / 1000));
+      setLockoutRemainingSec(rem);
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [lockoutUntil]);
 
   // Student Registration Form State
   const [regFullName, setRegFullName] = useState('');
@@ -196,6 +213,11 @@ export const LoginPage: React.FC = () => {
       setLoginError("Password cannot be empty.");
       return;
     }
+    if (lockoutUntil && Date.now() < lockoutUntil) {
+      const rem = Math.max(1, Math.ceil((lockoutUntil - Date.now()) / 1000));
+      setLoginError(`Too many failed attempts. Please wait ${rem}s before trying again.`);
+      return;
+    }
     if (isLoading) {
       return;
     }
@@ -204,6 +226,8 @@ export const LoginPage: React.FC = () => {
     setLoginError("");
     try {
       await loginWithEmail(email, password, activeTab);
+      setFailedAttempts(0);
+      setLockoutUntil(0);
       toast.success(`Successfully logged in as ${activeTab.toUpperCase()}!`);
 
       // Redirect to respective dashboard
@@ -211,7 +235,15 @@ export const LoginPage: React.FC = () => {
       else if (activeTab === "faculty") navigate("/faculty/dashboard");
       else navigate("/admin/dashboard");
     } catch (err: any) {
-      if (
+      const nextAttempts = failedAttempts + 1;
+      setFailedAttempts(nextAttempts);
+      if (nextAttempts >= 5) {
+        setLockoutUntil(Date.now() + 60_000);
+        setLoginError("Too many failed attempts. Please wait 60s before trying again.");
+      } else if (nextAttempts >= 3) {
+        setLockoutUntil(Date.now() + 15_000);
+        setLoginError("Too many failed attempts. Please wait 15s before trying again.");
+      } else if (
         err.message === "ID/email cannot be empty." ||
         err.message === "Password cannot be empty." ||
         err.message?.includes("lowercase")
@@ -676,10 +708,16 @@ export const LoginPage: React.FC = () => {
 
                     <button
                       type="submit"
-                      disabled={isLoading || isLoginEmailInvalid || !password}
+                      disabled={isLoading || isLoginEmailInvalid || !password || lockoutRemainingSec > 0}
                       className="w-full py-2.5 px-4 text-sm rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shadow-md shadow-[#475569]/10"
                     >
-                      <span>{isLoading ? 'Signing In...' : `Sign In to ${activeTab.toUpperCase()} Portal  →`}</span>
+                      <span>
+                        {lockoutRemainingSec > 0
+                          ? `Try again in ${lockoutRemainingSec}s`
+                          : isLoading
+                            ? 'Signing In...'
+                            : `Sign In to ${activeTab.toUpperCase()} Portal  →`}
+                      </span>
                     </button>
                   </form>
 

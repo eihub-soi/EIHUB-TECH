@@ -151,7 +151,7 @@ const audit = sqlite.prepare("SELECT action, details_json FROM audit_logs WHERE 
 assert.ok(audit);
 assert.ok(audit.details_json.includes("Includes 100 INR shipping fee"));
 
-// 4. Duplicate invoice submission must fail with 409
+// 4. Duplicate invoice submission (sequential & concurrent) must fail with 409 and never double-increment stock
 const dupRes = await postJson("/api/imports/purchase/confirm", {
   metadata: {
     supplier_name: "Robocraze",
@@ -161,6 +161,21 @@ const dupRes = await postJson("/api/imports/purchase/confirm", {
   line_items: verifyJson.line_items,
 });
 assert.equal(dupRes.status, 409);
+
+const [concA, concB] = await Promise.all([
+  postJson("/api/imports/purchase/confirm", {
+    metadata: { supplier_name: "Robocraze", invoice_number: "INV-CONC-99", calculated_grand_total: 100 },
+    line_items: [{ matched_component_id: "comp_uno", item_name: "Arduino Uno R3", category: "Microcontrollers", quantity: 2, unit_price: 50 }],
+  }),
+  postJson("/api/imports/purchase/confirm", {
+    metadata: { supplier_name: "Robocraze", invoice_number: "INV-CONC-99", calculated_grand_total: 100 },
+    line_items: [{ matched_component_id: "comp_uno", item_name: "Arduino Uno R3", category: "Microcontrollers", quantity: 2, unit_price: 50 }],
+  }),
+]);
+assert.equal([concA.status, concB.status].filter((s) => s === 200).length, 1, "Concurrent duplicate invoice commit must succeed exactly once");
+assert.equal([concA.status, concB.status].filter((s) => s === 409).length, 1, "Second concurrent duplicate invoice commit must return 409");
+const unoFinal = sqlite.prepare("SELECT total_stock FROM components WHERE id = 'comp_uno'").get();
+assert.equal(unoFinal.total_stock, 11, "Stock must increment only once (9 + 2 = 11)");
 
 // 5. Non-admin (Faculty) commit must be rejected with 403
 const facCommitRes = await worker.fetch(

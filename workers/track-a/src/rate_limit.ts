@@ -1,6 +1,8 @@
 export interface RateLimitResult {
   allowed: boolean;
   retryAfter: number;
+  limit?: number;
+  remaining?: number;
   scope: "pre_auth_ip" | "pre_auth_sensitive" | "auth_failure" | "authenticated_user";
 }
 
@@ -42,18 +44,18 @@ function consumeBucket(
   limit: number,
   windowSec: number,
   now: number,
-): { allowed: boolean; retryAfter: number } {
+): { allowed: boolean; retryAfter: number; remaining: number } {
   pruneExpired(store, now);
   const cur = store.get(key);
   if (!cur || now >= cur.expiresAt) {
     store.set(key, { count: 1, expiresAt: now + windowSec });
-    return { allowed: true, retryAfter: 0 };
+    return { allowed: true, retryAfter: 0, remaining: Math.max(0, limit - 1) };
   }
   cur.count += 1;
   if (cur.count > limit) {
-    return { allowed: false, retryAfter: Math.max(1, cur.expiresAt - now) };
+    return { allowed: false, retryAfter: Math.max(1, cur.expiresAt - now), remaining: 0 };
   }
-  return { allowed: true, retryAfter: 0 };
+  return { allowed: true, retryAfter: 0, remaining: Math.max(0, limit - cur.count) };
 }
 
 export function extractClientIp(request: Request): string {
@@ -150,43 +152,76 @@ export function checkPreAuthRateLimit(
   return { allowed: true, retryAfter: 0, scope: "pre_auth_ip" };
 }
 
+function resolveAuthenticatedTierLimits(pathname: string, defaultMax: number): {
+  tier: string;
+  maxPerMin: number;
+  burstPer5s: number;
+} {
+  if (
+    pathname.startsWith("/api/storage/upload") ||
+    pathname.startsWith("/api/imports/") ||
+    pathname.startsWith("/api/admin/components/import") ||
+    pathname.startsWith("/api/purchases/import")
+  ) {
+    const maxPerMin = Math.min(defaultMax, 30);
+    return { tier: "upload", maxPerMin, burstPer5s: Math.max(5, Math.min(10, Math.ceil(maxPerMin / 3))) };
+  }
+  if (
+    pathname.startsWith("/api/admin/profiles") ||
+    pathname.startsWith("/api/audit-logs") ||
+    pathname.startsWith("/api/reports")
+  ) {
+    const maxPerMin = Math.min(defaultMax, 60);
+    return { tier: "search", maxPerMin, burstPer5s: Math.max(10, Math.min(20, Math.ceil(maxPerMin / 3))) };
+  }
+  return {
+    tier: "standard",
+    maxPerMin: defaultMax,
+    burstPer5s: Math.max(10, Math.min(50, Math.ceil(defaultMax / 3))),
+  };
+}
+
 /**
  * Layer 2 (Post-Auth):
- * Keyed strictly by scopeKey + hashed verified userId + routeGroup.
+ * Keyed strictly by scopeKey + hashed verified userId + routeGroup + endpoint tier.
  * Prevents one user on a shared campus NAT IP from exhausting another user's allowance.
  */
 export async function checkAuthenticatedRateLimit(
   request: Request,
   scopeKey: string,
   verifiedUserId: string,
-  env: { RATE_LIMIT_MAX?: string },
+  env: { RATE_LIMIT_MAX?: string; FILES_KV?: { get: (k: string) => Promise<string | null>; put: (k: string, v: string, o?: { expirationTtl?: number }) => Promise<void> } },
 ): Promise<RateLimitResult> {
   const now = Math.floor(Date.now() / 1000);
   const pathname = new URL(request.url).pathname;
   const routeGroup = getRouteGroup(pathname);
   const userHash = await hashIdentityForKey(`${scopeKey}:${verifiedUserId}`);
-  const maxReq = Math.max(10, Number(env.RATE_LIMIT_MAX || "100"));
-  const burstMax = Math.max(10, Math.min(50, Math.ceil(maxReq / 3)));
+  const baseMax = Math.max(10, Number(env.RATE_LIMIT_MAX || "100"));
+  const { tier, maxPerMin, burstPer5s } = resolveAuthenticatedTierLimits(pathname, baseMax);
 
   const b = consumeBucket(
     burstBuckets,
-    `u_burst:${scopeKey}:${userHash}:${routeGroup}`,
-    burstMax,
+    `u_burst:${scopeKey}:${userHash}:${routeGroup}:${tier}`,
+    burstPer5s,
     BURST_WINDOW_SEC,
     now,
   );
-  if (!b.allowed) return { allowed: false, retryAfter: b.retryAfter, scope: "authenticated_user" };
+  if (!b.allowed) {
+    return { allowed: false, retryAfter: b.retryAfter, limit: burstPer5s, remaining: 0, scope: "authenticated_user" };
+  }
 
   const m = consumeBucket(
     minuteBuckets,
-    `u_min:${scopeKey}:${userHash}:${routeGroup}`,
-    maxReq,
+    `u_min:${scopeKey}:${userHash}:${routeGroup}:${tier}`,
+    maxPerMin,
     MINUTE_WINDOW_SEC,
     now,
   );
-  if (!m.allowed) return { allowed: false, retryAfter: m.retryAfter, scope: "authenticated_user" };
+  if (!m.allowed) {
+    return { allowed: false, retryAfter: m.retryAfter, limit: maxPerMin, remaining: 0, scope: "authenticated_user" };
+  }
 
-  return { allowed: true, retryAfter: 0, scope: "authenticated_user" };
+  return { allowed: true, retryAfter: 0, limit: maxPerMin, remaining: m.remaining, scope: "authenticated_user" };
 }
 
 export function recordAuthFailure(request: Request, env?: { AUTH_FAIL_LIMIT?: string }): void {
