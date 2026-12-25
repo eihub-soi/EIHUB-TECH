@@ -29,9 +29,12 @@ const bundled = await esbuild.build({
   write: false,
 });
 
-const { parsePurchaseBillText } = await import(
-  "data:text/javascript;base64," + Buffer.from(bundled.outputFiles[0].text, "utf8").toString("base64")
-);
+const { parsePurchaseBillText, runInvoicePipeline } = await (async () => {
+  const mod = await import(
+    "data:text/javascript;base64," + Buffer.from(bundled.outputFiles[0].text, "utf8").toString("base64")
+  );
+  return mod;
+})();
 
 // 1. Multi-item invoice with borders, serial numbers, HSN codes, currency symbols, CGST + SGST
 const multiInvoice = `
@@ -180,5 +183,88 @@ Sl.No Description Qty Rate Amount
 `;
 const r7 = parsePurchaseBillText(noTotalInvoice, 91);
 assert.equal(r7.reconciliation_status, "not_reconciled_missing_total");
+
+// 8. Real-world OCR noise from Indian invoice (misread ₹ as $/£/%/X, Pcs as Pes, amount in words)
+const realOcrNoise = `
+Supplier Electronics
+Invoice No: RO-2026-01
+Sl.No Description Qty Unit Rate Amount
+2 NRF 24101 MODULE WITH ANTENNA 2 Pcs $199.00 X
+4 ESP32 WROOM - WIFI MODULE 1 Pes £375.00 £
+5 PIR MOTION SENSOR 1 Pcs 79.00 $
+6 SENSOR MODULE 1 Pes $150.00 %
+10 RGB LED (4 TERMINAL) 3 Pcs %5.00 %
+One Thousand Six Hundred Seventy Six Rupees only Total
+`;
+const r8 = parsePurchaseBillText(realOcrNoise, 78);
+assert.equal(r8.line_items.length, 5, "All 5 noisy OCR rows must parse without 'Rupees only Total' leaking in");
+assert.equal(r8.line_items.some((it) => /rupees only/i.test(it.item_name)), false);
+// Qty > 1 with ambiguous single price must NOT divide blindly; must be marked UNRESOLVED
+assert.equal(r8.line_items[0].quantity, 2);
+assert.equal(r8.line_items[0].unit_price, null, "Must NOT derive 99.50 by dividing 199/2 without Rate/Amount column disambiguation");
+assert.equal(r8.line_items[0].status, "⚠ UNRESOLVED");
+// Qty == 1 is unambiguous
+assert.equal(r8.line_items[1].unit_price, 375);
+assert.equal(r8.line_items[2].unit_price, 79);
+assert.equal(r8.line_items[3].unit_price, 150);
+// Qty == 3 with ambiguous single price must be marked UNRESOLVED
+assert.equal(r8.line_items[4].quantity, 3);
+assert.equal(r8.line_items[4].unit_price, null, "Must NOT derive 1.67 by dividing 5/3");
+assert.equal(r8.line_items[4].status, "⚠ UNRESOLVED");
+assert.equal(r8.reconciliation_status, "not_reconciled_unresolved_items");
+
+// 9. Spatial column disambiguation: single price aligned under Rate vs Amount header anchor
+const spatialRatePage = {
+  pageNumber: 1,
+  width: 800,
+  height: 1100,
+  confidence: 95,
+  lines: [
+    {
+      page: 1,
+      rowIndex: 1,
+      text: "Description Qty Unit Rate Amount",
+      bbox: { x0: 20, y0: 100, x1: 750, y1: 115, pageWidth: 800, pageHeight: 1100 },
+      words: [
+        { text: "Description", x0: 20, y0: 100, x1: 150, y1: 115, confidence: 95 },
+        { text: "Qty", x0: 300, y0: 100, x1: 340, y1: 115, confidence: 95 },
+        { text: "Unit", x0: 370, y0: 100, x1: 410, y1: 115, confidence: 95 },
+        { text: "Rate", x0: 460, y0: 100, x1: 510, y1: 115, confidence: 95 },
+        { text: "Amount", x0: 620, y0: 100, x1: 700, y1: 115, confidence: 95 },
+      ],
+    },
+    {
+      page: 1,
+      rowIndex: 2,
+      text: "NRF 24101 MODULE 2 Pcs 199.00",
+      bbox: { x0: 20, y0: 130, x1: 510, y1: 145, pageWidth: 800, pageHeight: 1100 },
+      words: [
+        { text: "NRF", x0: 20, y0: 130, x1: 60, y1: 145, confidence: 95 },
+        { text: "24101", x0: 65, y0: 130, x1: 110, y1: 145, confidence: 95 },
+        { text: "MODULE", x0: 115, y0: 130, x1: 180, y1: 145, confidence: 95 },
+        { text: "2", x0: 310, y0: 130, x1: 325, y1: 145, confidence: 95 },
+        { text: "Pcs", x0: 375, y0: 130, x1: 405, y1: 145, confidence: 95 },
+        { text: "199.00", x0: 462, y0: 130, x1: 508, y1: 145, confidence: 95 },
+      ],
+    },
+    {
+      page: 1,
+      rowIndex: 3,
+      text: "Grand Total: 398.00",
+      bbox: { x0: 20, y0: 200, x1: 700, y1: 215, pageWidth: 800, pageHeight: 1100 },
+      words: [
+        { text: "Grand", x0: 20, y0: 200, x1: 70, y1: 215, confidence: 95 },
+        { text: "Total:", x0: 75, y0: 200, x1: 130, y1: 215, confidence: 95 },
+        { text: "398.00", x0: 625, y0: 200, x1: 690, y1: 215, confidence: 95 },
+      ],
+    },
+  ],
+};
+const r9 = runInvoicePipeline([spatialRatePage]);
+assert.equal(r9.line_items.length, 1);
+assert.equal(r9.line_items[0].quantity, 2);
+assert.equal(r9.line_items[0].unit_price, 199, "Token aligned under Rate column must be interpreted as unit_price=199");
+assert.equal(r9.line_items[0].line_total, 398);
+assert.equal(r9.reconciliation_status, "reconciled");
 
 console.log("ALL PURCHASE OCR PARSER & RECONCILIATION TESTS PASSED");

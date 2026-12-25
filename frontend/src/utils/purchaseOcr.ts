@@ -30,6 +30,7 @@ export type ExtractionStatus =
   | "completed_no_items"
   | "completed";
 
+export { runInvoicePipeline };
 export type ExtractionCoverage = PipelineCoverage;
 export type ParsedLineItem = PipelineLineItem;
 export type ParsedPurchaseOcrResult = PipelineResult;

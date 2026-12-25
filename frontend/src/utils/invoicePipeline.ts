@@ -42,6 +42,7 @@ export interface SpatialPage {
   height: number;
   confidence: number;
   failed?: boolean;
+  isSynthetic?: boolean;
   lines: SpatialLine[];
 }
 
@@ -79,6 +80,7 @@ export interface PipelineLineItem {
   unit: string;
   hsn_code: string;
   explicit_zero_rate: boolean;
+  manually_corrected?: boolean;
   confidence_score: number;
   needs_review: boolean;
   status: string;
@@ -171,7 +173,7 @@ function parseAmount(text: string, regex: RegExp): number {
 }
 
 const KNOWN_UNITS = new Set([
-  "pcs", "pc", "nos", "no", "unit", "units", "ea", "each", "set", "sets",
+  "pcs", "pc", "pes", "pos", "nos", "no", "unit", "units", "ea", "each", "set", "sets",
   "pair", "pairs", "box", "boxes", "pack", "packs", "kit", "kits",
   "roll", "rolls", "mtr", "m", "cm", "kg", "g", "gm", "l", "ltr", "ml",
 ]);
@@ -188,7 +190,7 @@ const TABLE_HEADER_KEYWORDS = [
 ];
 
 const FOOTER_OR_TERMS_RE =
-  /^(?:terms\s*(?:&|and)?\s*conditions|declaration|certified\s+that|subject\s+to\s+.*\s+jurisdiction|e\.?\s*&\s*o\.?\s*e\.?|authori[sz]ed\s+signatory|for\s+[a-z0-9\s.&]{3,}|thank(?:s|\s+you)\b|amount\s+(?:chargeable\s+)?in\s+words|rupees\s+in\s+words|inr\s+in\s+words|total\s+amount\s+in\s+words|company'?s\s+pan|registered\s+office|warranty|note:|notes:|page\s+\d+\s+of\s+\d+|computer\s+generated\s+invoice)/i;
+  /^(?:terms\s*(?:&|and)?\s*conditions|declaration|certified\s+that|subject\s+to\s+.*\s+jurisdiction|e\.?\s*&\s*o\.?\s*e\.?|authori[sz]ed\s+signatory|for\s+[a-z0-9\s.&]{3,}|thank(?:s|\s+you)\b|amount\s+(?:chargeable\s+)?in\s+words|rupees\s+in\s+words|inr\s+in\s+words|total\s+amount\s+in\s+words|company'?s\s+pan|registered\s+office|warranty|note:|notes:|page\s+\d+\s+of\s+\d+|computer\s+generated\s+invoice)|(?:\brupees\s+only\b|\bonly\s+total\b)/i;
 
 const PAYMENT_INFO_RE =
   /^(?:bank\s*(?:details|name)|a\/c\s*no|account\s*(?:no|number|name)|ifsc(?:\s*code)?|branch|upi(?:\s*id)?|payment\s*terms|pay\s*by|cheque|neft|rtgs|imps)/i;
@@ -216,7 +218,11 @@ function isTableHeaderLine(text: string): boolean {
 function cleanTableLine(raw: string): string {
   return raw
     .replace(/[|¦│┃]/g, "  ")
-    .replace(/[₹]/g, " ")
+    .replace(/[₹$£€¥]/g, " ")
+    // Tesseract often misreads leading '₹' before a number as '%' (e.g. '%5.00')
+    .replace(/(^|\s)%(\d)/g, "$1$2")
+    // Strip trailing isolated OCR currency/border artifacts ('$', '£', '%', 'X')
+    .replace(/\s+[%Xx]+$/g, "")
     .replace(/\b(?:INR|Rs\.?)\s*/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -280,6 +286,7 @@ export function synthesizeSpatialPagesFromText(
       width: 800,
       height: 1100,
       confidence,
+      isSynthetic: true,
       lines,
     };
   });
@@ -372,7 +379,8 @@ interface ParsedItemCandidate {
   hsnCode: string;
   unit: string;
   qty: number;
-  unitPrice: number;
+  unitPrice: number | null;
+  ambiguousPrice?: number | null;
   explicitZeroRate: boolean;
   grossAmount: number;
   discount: number;
@@ -384,7 +392,24 @@ interface ParsedItemCandidate {
   confidence: number;
 }
 
-function tryParseItemCandidate(rawLine: string, defaultTaxRate: number): ParsedItemCandidate | null {
+function findTokenCenterX(words: SpatialWord[] | undefined, rawToken: string): number | null {
+  if (!words || words.length === 0) return null;
+  const cleanTarget = rawToken.replace(/[^0-9.,]/g, "");
+  for (let i = words.length - 1; i >= 0; i--) {
+    const wClean = words[i].text.replace(/[^0-9.,]/g, "");
+    if (wClean && (wClean === cleanTarget || words[i].text === rawToken)) {
+      return (words[i].x0 + words[i].x1) / 2;
+    }
+  }
+  return null;
+}
+
+function tryParseItemCandidate(
+  rawLine: string,
+  defaultTaxRate: number,
+  anchors?: TableColumnAnchors,
+  lineWords?: SpatialWord[],
+): ParsedItemCandidate | null {
   const cleanedRaw = cleanTableLine(rawLine);
   if (!cleanedRaw || cleanedRaw.length < 4) return null;
   if (/^[-=_.*]{3,}$/.test(cleanedRaw)) return null;
@@ -476,13 +501,53 @@ function tryParseItemCandidate(rawLine: string, defaultTaxRate: number): ParsedI
   if (nonPct.length === 2) {
     qty = nonPct[0].val;
     const second = nonPct[1].val;
-    if (qty > 0 && second >= 0) {
+    if (qty <= 0 || second < 0) return null;
+
+    if (qty === 1) {
+      rate = second;
       printedLineTotal = second;
-      rate = round2(second / qty);
       explicitZeroRate = second === 0 && nonPct[1].raw.includes("0");
-      confidence = 75;
+      confidence = 85;
     } else {
-      return null;
+      // For qty > 1 with a single price token, NEVER guess by dividing unless spatial column anchors identify Rate vs Amount
+      const tokenX = findTokenCenterX(lineWords, nonPct[1].raw);
+      if (
+        tokenX !== null &&
+        anchors?.rateX !== undefined &&
+        anchors?.amountX !== undefined &&
+        Math.abs(anchors.rateX - anchors.amountX) > 20
+      ) {
+        const distRate = Math.abs(tokenX - anchors.rateX);
+        const distAmount = Math.abs(tokenX - anchors.amountX);
+        if (distRate < distAmount) {
+          rate = second;
+          printedLineTotal = round2(qty * second);
+          confidence = 85;
+        } else {
+          printedLineTotal = second;
+          rate = round2(second / qty);
+          confidence = 85;
+        }
+      } else {
+        return {
+          serial,
+          itemName,
+          hsnCode,
+          unit,
+          qty,
+          unitPrice: null,
+          ambiguousPrice: second,
+          explicitZeroRate: false,
+          grossAmount: 0,
+          discount,
+          discountAmount: 0,
+          taxableValue: 0,
+          taxRate,
+          gstAmount: 0,
+          lineTotal: 0,
+          confidence: 45,
+        };
+      }
     }
   } else if (nonPct.length >= 3) {
     qty = nonPct[0].val;
@@ -541,6 +606,74 @@ function tryParseItemCandidate(rawLine: string, defaultTaxRate: number): ParsedI
   };
 }
 
+interface TableColumnAnchors {
+  descriptionX?: number;
+  qtyX?: number;
+  rateX?: number;
+  amountX?: number;
+}
+
+function extractColumnAnchors(headerLine: SpatialLine): TableColumnAnchors {
+  const anchors: TableColumnAnchors = {};
+  for (const w of headerLine.words) {
+    const t = w.text.toLowerCase();
+    const cx = (w.x0 + w.x1) / 2;
+    if (/^(?:desc|description|item|particulars|product|goods)/.test(t) && anchors.descriptionX === undefined) {
+      anchors.descriptionX = cx;
+    } else if (/^(?:qty|quantity|qnty)$/.test(t) && anchors.qtyX === undefined) {
+      anchors.qtyX = cx;
+    } else if (/^(?:rate|price|unit\s*price)$/.test(t) && anchors.rateX === undefined) {
+      anchors.rateX = cx;
+    } else if (/^(?:amount|total|net)$/.test(t)) {
+      anchors.amountX = cx;
+    }
+  }
+  return anchors;
+}
+
+/**
+ * Merges vertically adjacent numeric-only column lines (e.g. from vertically centered table cells)
+ * onto an immediately preceding description-only TABLE_ROW within <= 24px.
+ */
+function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
+  for (const page of pages) {
+    let anchors: TableColumnAnchors = {};
+    for (let i = 0; i < page.lines.length; i++) {
+      const cur = page.lines[i];
+      if (cur.region === "TABLE_HEADER") {
+        anchors = extractColumnAnchors(cur);
+        continue;
+      }
+      if (cur.region !== "TABLE_ROW" || i === 0) continue;
+      const prev = page.lines[i - 1];
+      if (prev.region !== "TABLE_ROW") continue;
+
+      const curCleaned = cleanTableLine(cur.text);
+      const prevCleaned = cleanTableLine(prev.text);
+      const curIsNumericTail = /^\d+(?:\.\d+)?\s*(?:pcs|pc|pes|pos|nos|no|units?|ea|set|box|pack|kit)?\s+\d+(?:,\d{3})*(?:\.\d{1,2})?/i.test(curCleaned);
+      const prevHasNoNumbers = !/\d+(?:\.\d+)?\s*$/.test(prevCleaned) && /[A-Za-z]{3,}/.test(prevCleaned);
+      const dy = Math.abs(cur.bbox.y0 - prev.bbox.y1);
+
+      const alignedInNumericCols =
+        anchors.qtyX !== undefined &&
+        cur.words.length > 0 &&
+        cur.words[0].x0 >= (anchors.qtyX - 25);
+
+      if ((curIsNumericTail || alignedInNumericCols) && prevHasNoNumbers && dy <= 24) {
+        prev.text = `${prev.text} ${cur.text}`.trim();
+        prev.words = [...prev.words, ...cur.words].sort((a, b) => a.x0 - b.x0);
+        prev.bbox = {
+          ...prev.bbox,
+          x1: Math.max(prev.bbox.x1, cur.bbox.x1),
+          y1: Math.max(prev.bbox.y1, cur.bbox.y1),
+        };
+        cur.region = "TERMS_AND_FOOTER"; // mark consumed so it isn't double-counted
+        cur.text = "";
+      }
+    }
+  }
+}
+
 export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
   const fullText = pages.map((p) => p.lines.map((l) => l.text).join("\n")).join("\n");
   const avgConfidence =
@@ -550,6 +683,7 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
   const failedPages = pages.filter((p) => p.failed).map((p) => p.pageNumber);
 
   classifyPagesIntoRegions(pages);
+  mergeVerticallyAlignedTableRows(pages);
 
   const gstMatches = Array.from(fullText.matchAll(/\b([0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z])\b/g)).map((m) => m[1]);
   const supplierGst = gstMatches[0] || "";
@@ -586,7 +720,13 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
   let unresolvedRowsCount = 0;
 
   for (const page of pages) {
+    let pageAnchors: TableColumnAnchors = {};
     for (const line of page.lines) {
+      if (line.region === "TABLE_HEADER") {
+        pageAnchors = extractColumnAnchors(line);
+        lastItem = null;
+        continue;
+      }
       if (line.region !== "TABLE_ROW") {
         lastItem = null;
         continue;
@@ -605,8 +745,50 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
         continue;
       }
 
-      const candidate = tryParseItemCandidate(line.text, defaultTaxRate);
-      if (candidate) {
+      const candidate = tryParseItemCandidate(
+        line.text,
+        defaultTaxRate,
+        page.isSynthetic ? undefined : pageAnchors,
+        page.isSynthetic ? undefined : line.words,
+      );
+      if (candidate && candidate.unitPrice === null) {
+        detectedTableRows++;
+        unresolvedRowsCount++;
+        const unresolvedAmbiguous: PipelineLineItem = {
+          id: `p${page.pageNumber}-r${line.rowIndex}`,
+          classification: "UNRESOLVED_ITEM",
+          source_page: page.pageNumber,
+          source_row_index: line.rowIndex,
+          source_bbox: line.bbox,
+          serial_number: candidate.serial,
+          item_name: candidate.itemName,
+          original_item_name: line.text,
+          description: `Ambiguous price (${candidate.ambiguousPrice?.toFixed(2) ?? "?"}) for qty ${candidate.qty} — verify Unit Rate`,
+          category: inferCategoryFromName(candidate.itemName),
+          quantity: candidate.qty,
+          unit_price: null,
+          gross_amount: 0,
+          discount: candidate.discount,
+          discount_amount: 0,
+          taxable_value: 0,
+          tax_rate: candidate.taxRate,
+          gst_amount: 0,
+          line_total: 0,
+          unit: candidate.unit,
+          hsn_code: candidate.hsnCode,
+          explicit_zero_rate: false,
+          confidence_score: candidate.confidence,
+          needs_review: true,
+          status: "⚠ UNRESOLVED",
+          errors: [`Cannot distinguish Rate vs Amount for value ${candidate.ambiguousPrice?.toFixed(2) ?? ""} — enter Unit Rate`],
+          warnings: [`Source p.${page.pageNumber} row ${line.rowIndex}: ${line.text}`],
+          field_confidences: { item_name: 80, quantity: 85, unit_price: 0 },
+        };
+        lineItems.push(unresolvedAmbiguous);
+        lastItem = unresolvedAmbiguous;
+        continue;
+      }
+      if (candidate && candidate.unitPrice !== null) {
         detectedTableRows++;
         validItemsCount++;
         const item: PipelineLineItem = {
@@ -662,10 +844,13 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
       }
 
       // Unresolved table row inside TABLE_ROW region — DO NOT fabricate qty=1, rate=0!
-      if (/^\d{1,3}[.)\s]+[A-Za-z]/.test(cleaned) || (/\d/.test(cleaned) && /[A-Za-z]{3,}/.test(cleaned))) {
+      if (/^\d{1,3}[.)\s]+[A-Za-z]/.test(cleaned) || (/\d/.test(cleaned) && /[A-Za-z]{3,}/.test(cleaned)) || (/^[A-Za-z][A-Za-z0-9\s\-()]{4,}$/.test(cleaned) && cleaned.length >= 6)) {
         const { serial, rest } = extractSerialPrefix(cleaned);
         detectedTableRows++;
         unresolvedRowsCount++;
+        // Preserve any trailing decimal price if present (without fabricating quantity)
+        const trailingPriceMatch = rest.match(/\b(\d+(?:,\d{3})*\.\d{2})\s*$/);
+        const extractedRate = trailingPriceMatch ? Number(trailingPriceMatch[1].replace(/,/g, "")) : null;
         const fallbackName = rest.replace(/[0-9.,%]+$/g, "").trim() || cleaned.slice(0, 60);
         const unresolved: PipelineLineItem = {
           id: `p${page.pageNumber}-r${line.rowIndex}`,
@@ -679,7 +864,7 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
           description: "Unresolved table row — verify quantity and rate against invoice",
           category: inferCategoryFromName(fallbackName),
           quantity: null,
-          unit_price: null,
+          unit_price: extractedRate,
           gross_amount: 0,
           discount: 0,
           discount_amount: 0,
@@ -695,7 +880,7 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
           status: "⚠ UNRESOLVED",
           errors: ["Missing or unreadable quantity/unit rate — manual entry required"],
           warnings: [`Source p.${page.pageNumber} row ${line.rowIndex}: ${line.text}`],
-          field_confidences: { item_name: 40, quantity: 0, unit_price: 0 },
+          field_confidences: { item_name: 40, quantity: 0, unit_price: extractedRate !== null ? 60 : 0 },
         };
         lineItems.push(unresolved);
         lastItem = unresolved;

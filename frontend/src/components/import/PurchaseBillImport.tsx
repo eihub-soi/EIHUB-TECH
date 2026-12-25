@@ -631,7 +631,16 @@ export const PurchaseBillImport: React.FC = () => {
         result.extraction_status || (parsedItems.length > 0 ? 'completed' : 'completed_no_items')
       );
 
-      if (parsedItems.length > 0) {
+      const allItemsValidForVerify = parsedItems.every(
+        (it: any) =>
+          it.quantity !== null &&
+          it.quantity !== undefined &&
+          it.quantity > 0 &&
+          it.unit_price !== null &&
+          it.unit_price !== undefined &&
+          it.unit_price >= 0,
+      );
+      if (parsedItems.length > 0 && allItemsValidForVerify) {
         try {
           const verifyRes = await apiRequest(`/api/imports/purchase/verify`, {
             method: 'POST',
@@ -759,6 +768,21 @@ export const PurchaseBillImport: React.FC = () => {
       (row as any)[field] = value;
     }
 
+    (row as any).manually_corrected = true;
+    if (
+      row.item_name?.trim() &&
+      row.quantity !== null &&
+      row.quantity !== undefined &&
+      row.quantity > 0 &&
+      row.unit_price !== null &&
+      row.unit_price !== undefined &&
+      row.unit_price >= 0
+    ) {
+      row.errors = (row.errors || []).filter((e) => !e.toLowerCase().includes('unresolved') && !e.toLowerCase().includes('quantity') && !e.toLowerCase().includes('rate'));
+      if ((row.status || '').includes('UNRESOLVED') || (row.status || '').includes('NEEDS EDIT')) {
+        row.status = row.is_existing ? '✓ VERIFIED EXISTING' : '✓ VERIFIED NEW';
+      }
+    }
     updated[index] = row;
     setLineItems(updated);
   };
@@ -1942,6 +1966,11 @@ export const PurchaseBillImport: React.FC = () => {
                               <p className="text-[10px] text-gray-400 px-2 mt-0.5 truncate max-w-[260px]" title={item.original_item_name || ''}>
                                 p.{(item as any).source_page} row {(item as any).source_row_index ?? '-'}: {item.original_item_name}
                               </p>
+                            )}
+                            {(item as any).manually_corrected && (
+                              <span className="inline-block ml-2 mt-0.5 px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[9px] font-bold">
+                                ✎ Manually Corrected
+                              </span>
                             )}
                             {item.warnings && item.warnings.length > 0 && (
                               <p className="text-[10px] text-amber-600 font-medium px-2 mt-0.5 whitespace-normal break-words">

@@ -111,6 +111,13 @@ assert.equal(verifyJson.line_items[0].is_existing, true);
 assert.equal(verifyJson.line_items[1].matched_component_id, null);
 assert.equal(verifyJson.line_items[1].is_new, true);
 
+// 1b. Verify must reject unresolved rows (quantity <= 0 or null) with 400
+const badVerifyRes = await postJson("/api/imports/purchase/verify", {
+  metadata: { supplier_name: "Robocraze", invoice_number: "INV-BAD-QTY" },
+  line_items: [{ item_name: "Unresolved Part", category: "General", quantity: null, unit_price: 100 }],
+});
+assert.equal(badVerifyRes.status, 400);
+
 // 2. Unacknowledged discrepancy must be rejected with 400
 const unackRes = await postJson("/api/imports/purchase/confirm", {
   metadata: {
