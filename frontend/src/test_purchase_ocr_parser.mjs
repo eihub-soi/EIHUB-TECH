@@ -904,6 +904,81 @@ assert.deepEqual(r19FailedPage.coverage.failed_pages, [2]);
 assert.equal(r19FailedPage.reconciliation_status, "not_reconciled_unresolved_items");
 assert.ok(r19FailedPage.warnings.some((w) => /Page\(s\) 2 failed OCR/i.test(w)));
 
+// Test 20: Spatial MajestrionicZ-style wrapped description + vertically centered numeric columns + Total 54 exclusion
+const mkWord = (text, x0, y0, w = 60, h = 16) => ({
+  text,
+  x0,
+  y0,
+  x1: x0 + w,
+  y1: y0 + h,
+  confidence: 95,
+});
+const mkLine = (rowIndex, words, y0) => ({
+  page: 1,
+  rowIndex,
+  text: words.map((w) => w.text).join(" "),
+  words,
+  bbox: {
+    x0: Math.min(...words.map((w) => w.x0)),
+    y0,
+    x1: Math.max(...words.map((w) => w.x1)),
+    y1: y0 + 16,
+    pageWidth: 1240,
+    pageHeight: 1754,
+  },
+});
+const r20Majestronicz = runInvoicePipeline([
+  {
+    pageNumber: 1,
+    width: 1240,
+    height: 1754,
+    confidence: 92,
+    lines: [
+      mkLine(1, [mkWord("MAJESTRONICZ", 45, 100), mkWord("COIMBATORE", 200, 100)], 100),
+      mkLine(2, [mkWord("Invoice", 850, 140), mkWord("No:", 920, 140), mkWord("MZCBE26-27/3598", 960, 140)], 140),
+      mkLine(3, [
+        mkWord("#", 55, 200, 15),
+        mkWord("Item", 100, 200, 45),
+        mkWord("name", 150, 200, 50),
+        mkWord("Quantity", 700, 200, 70),
+        mkWord("Unit", 795, 200, 40),
+        mkWord("Price/", 900, 200, 55),
+        mkWord("Amount", 1060, 200, 70),
+      ], 200),
+      // Row 1: 12V - 2AMP - ADAPTER
+      mkLine(4, [mkWord("1", 55, 250, 15), mkWord("12V", 100, 250, 40), mkWord("-", 145, 250, 10), mkWord("2AMP", 160, 250, 55), mkWord("-", 220, 250, 10), mkWord("ADAPTER", 235, 250, 85), mkWord("1", 705, 250, 15), mkWord("Pcs", 795, 250, 35), mkWord("149.00", 910, 250, 60), mkWord("149.00", 1065, 250, 60)], 250),
+      // Row 5: Line 1 has numeric columns, Line 2 has wrapped "PIN)" in description column
+      mkLine(5, [mkWord("5", 55, 300, 15), mkWord("ESP32", 100, 300, 65), mkWord("WROOM", 170, 300, 75), mkWord("-", 250, 300, 10), mkWord("WIFI", 265, 300, 45), mkWord("MODULE", 315, 300, 75), mkWord("(30", 395, 300, 30), mkWord("1", 705, 310, 15), mkWord("Pcs", 795, 310, 35), mkWord("375.00", 910, 310, 60), mkWord("375.00", 1065, 310, 60)], 300),
+      mkLine(6, [mkWord("PIN)", 100, 328, 40)], 328),
+      // Row 8: 18650 - 1 CELL HOLDER BIG
+      mkLine(7, [mkWord("8", 55, 380, 15), mkWord("18650", 100, 380, 55), mkWord("-", 160, 380, 10), mkWord("1", 175, 380, 15), mkWord("CELL", 195, 380, 50), mkWord("HOLDER", 250, 380, 75), mkWord("BIG", 330, 380, 35), mkWord("1", 705, 380, 15), mkWord("Pcs", 795, 380, 35), mkWord("16.00", 910, 380, 55), mkWord("16.00", 1065, 380, 55)], 380),
+      // Row 9: Line 1 description, Line 2 vertically centered numeric columns, Line 3 wrapped "SWITCH"
+      mkLine(8, [mkWord("9", 55, 430, 15), mkWord("4", 100, 430, 15), mkWord("PIN", 120, 430, 35), mkWord("TACTILE", 160, 430, 75), mkWord("PUSH", 240, 430, 55), mkWord("BUTTON", 300, 430, 75)], 430),
+      mkLine(9, [mkWord("3", 705, 444, 15), mkWord("Pcs", 795, 444, 35), mkWord("3.00", 910, 444, 45), mkWord("9.00", 1065, 444, 45)], 444),
+      mkLine(10, [mkWord("SWITCH", 100, 458, 70)], 458),
+      // Summary Total row must NOT become an unresolved item
+      mkLine(11, [mkWord("Total", 100, 500, 50), mkWord("54", 705, 500, 25), mkWord("549.00", 1065, 500, 60)], 500),
+      mkLine(12, [mkWord("Grand", 900, 550, 55), mkWord("Total:", 960, 550, 55), mkWord("549.00", 1065, 550, 60)], 550),
+    ],
+  },
+]);
+assert.equal(r20Majestronicz.line_items.length, 4, "Total 54 row must be excluded; 4 items expected");
+assert.equal(r20Majestronicz.line_items[0].serial_number, 1);
+assert.equal(r20Majestronicz.line_items[0].item_name, "12V - 2AMP - ADAPTER");
+assert.equal(r20Majestronicz.line_items[1].serial_number, 5);
+assert.equal(r20Majestronicz.line_items[1].item_name, "ESP32 WROOM - WIFI MODULE (30 PIN)");
+assert.equal(r20Majestronicz.line_items[1].quantity, 1);
+assert.equal(r20Majestronicz.line_items[1].unit_price, 375);
+assert.equal(r20Majestronicz.line_items[2].serial_number, 8);
+assert.equal(r20Majestronicz.line_items[2].item_name, "18650 - 1 CELL HOLDER BIG");
+assert.equal(r20Majestronicz.line_items[3].serial_number, 9);
+assert.equal(r20Majestronicz.line_items[3].item_name, "4 PIN TACTILE PUSH BUTTON SWITCH");
+assert.equal(r20Majestronicz.line_items[3].quantity, 3);
+assert.equal(r20Majestronicz.line_items[3].unit_price, 3);
+assert.equal(r20Majestronicz.coverage.valid_items, 4);
+assert.equal(r20Majestronicz.coverage.unresolved_rows, 0);
+assert.equal(r20Majestronicz.metadata.calculated_grand_total, 549);
+
 console.log("READABLE_105_AND_10PAGE_TRACE:", JSON.stringify({
   items105: { detected: r18.coverage.detected_table_rows, valid: r18.coverage.valid_items, unresolved: r18.coverage.unresolved_rows, row36: r18.line_items[35].item_name, row36Rate: r18.line_items[35].unit_price, total: r18.metadata.calculated_grand_total, status: r18.reconciliation_status },
   pages10: { pages: r18Ten.coverage.total_pages, items: r18Ten.line_items.length, status: r18Ten.reconciliation_status },

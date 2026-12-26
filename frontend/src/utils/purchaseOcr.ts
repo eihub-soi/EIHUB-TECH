@@ -264,48 +264,88 @@ function tesseractResultToSpatialPage(
   height: number,
 ): SpatialPage {
   const confidence = Number(resData?.confidence || 0);
-  const rawLines: any[] = [];
+  const allWords: SpatialWord[] = [];
   if (Array.isArray(resData?.blocks)) {
     for (const blk of resData.blocks) {
       for (const para of blk?.paragraphs || []) {
         for (const ln of para?.lines || []) {
-          rawLines.push(ln);
-        }
-      }
-    }
-  }
-
-  if (rawLines.length > 0) {
-    const lines: SpatialLine[] = rawLines
-      .map((ln, idx) => {
-        const text = String(ln?.text || "").trim();
-        if (!text) return null;
-        const words: SpatialWord[] = Array.isArray(ln?.words)
-          ? ln.words.map((w: any) => ({
-              text: String(w?.text || "").trim(),
+          for (const w of ln?.words || []) {
+            const text = String(w?.text || "").trim();
+            if (!text) continue;
+            allWords.push({
+              text,
               x0: Number(w?.bbox?.x0 || 0),
               y0: Number(w?.bbox?.y0 || 0),
               x1: Number(w?.bbox?.x1 || 0),
               y1: Number(w?.bbox?.y1 || 0),
               confidence: Number(w?.confidence ?? confidence),
-            }))
-          : [];
-        return {
-          page: pageNumber,
-          rowIndex: idx + 1,
-          text,
-          words,
-          bbox: {
-            x0: Number(ln?.bbox?.x0 || 0),
-            y0: Number(ln?.bbox?.y0 || 0),
-            x1: Number(ln?.bbox?.x1 || width),
-            y1: Number(ln?.bbox?.y1 || 20),
-            pageWidth: width,
-            pageHeight: height,
-          },
-        };
-      })
-      .filter((l): l is SpatialLine => l !== null);
+            });
+          }
+        }
+      }
+    }
+  }
+
+  if (allWords.length > 0) {
+    const heights = allWords
+      .map((w) => Math.max(1, w.y1 - w.y0))
+      .sort((a, b) => a - b);
+    const medianH = heights[Math.floor(heights.length / 2)] || 16;
+    const yTol = Math.max(8, medianH * 0.55);
+
+    const sortedByY = [...allWords].sort((a, b) => {
+      const ya = (a.y0 + a.y1) / 2;
+      const yb = (b.y0 + b.y1) / 2;
+      return ya - yb || a.x0 - b.x0;
+    });
+
+    const rowBuckets: Array<{ yCenter: number; words: SpatialWord[] }> = [];
+    for (const w of sortedByY) {
+      const cy = (w.y0 + w.y1) / 2;
+      let target: { yCenter: number; words: SpatialWord[] } | null = null;
+      let bestDist = Infinity;
+      for (let i = Math.max(0, rowBuckets.length - 6); i < rowBuckets.length; i++) {
+        const dist = Math.abs(rowBuckets[i].yCenter - cy);
+        if (dist <= yTol && dist < bestDist) {
+          bestDist = dist;
+          target = rowBuckets[i];
+        }
+      }
+      if (!target) {
+        rowBuckets.push({ yCenter: cy, words: [w] });
+      } else {
+        target.words.push(w);
+        target.yCenter =
+          target.words.reduce((acc, item) => acc + (item.y0 + item.y1) / 2, 0) /
+          target.words.length;
+      }
+    }
+
+    const lines: SpatialLine[] = rowBuckets.map((bucket, idx) => {
+      const words = bucket.words.sort((a, b) => a.x0 - b.x0);
+      let lineText = "";
+      for (let i = 0; i < words.length; i++) {
+        if (i > 0) {
+          const gap = words[i].x0 - words[i - 1].x1;
+          lineText += gap > 10 ? "  " : " ";
+        }
+        lineText += words[i].text;
+      }
+      return {
+        page: pageNumber,
+        rowIndex: idx + 1,
+        text: lineText.trim(),
+        words,
+        bbox: {
+          x0: Math.min(...words.map((w) => w.x0)),
+          y0: Math.min(...words.map((w) => w.y0)),
+          x1: Math.max(...words.map((w) => w.x1)),
+          y1: Math.max(...words.map((w) => w.y1)),
+          pageWidth: width,
+          pageHeight: height,
+        },
+      };
+    });
 
     return { pageNumber, width, height, confidence, lines };
   }

@@ -222,7 +222,7 @@ const TAX_SUMMARY_RE =
   /^(?:tax\s*summary|hsn\s*summary|cgst(?:\s*@|\s*:|\s+\d)|sgst(?:\s*@|\s*:|\s+\d)|utgst(?:\s*@|\s*:|\s+\d)|igst(?:\s*@|\s*:|\s+\d)|cess(?:\s*@|\s*:|\s+\d)|total\s*tax|gst\s*(?:total|amount)|taxable\s*(?:value|amount))/i;
 
 const INVOICE_TOTALS_RE =
-  /^(?:sub[\s\-]?total|subtotal|gross\s*total|total\s*before\s*tax|total\s*discount|less\s*discount|overall\s*discount|freight|shipping|packing|handling|other\s*charges?|round\s*off|rounding|grand\s*total|total\s*(?:invoice\s*)?amount|net\s*(?:payable|amount)|amount\s*payable|invoice\s*total|(?:previous\s+|current\s+)?balance(?:\s*due)?|received\b|amount\s*paid)/i;
+  /^(?:sub[\s\-]?total|subtotal|gross\s*total|total\s*before\s*tax|total\s*discount|less\s*discount|overall\s*discount|freight|shipping|packing|handling|other\s*charges?|round\s*off|rounding|grand\s*total|total\s*(?:invoice\s*)?amount|net\s*(?:payable|amount)|amount\s*payable|invoice\s*total|(?:previous\s+|current\s+)?balance(?:\s*due)?|received\b|amount\s*paid|total\s+(?:\d+(?:\s+(?:pcs|nos|units?|qty))?\s+)?(?:[₹$£€¥]|rs\.?|inr)?\s*\d+(?:,\d{3})*(?:\.\d{1,2})?)/i;
 
 const CUSTOMER_INFO_RE =
   /^(?:bill\s*to|billed\s*to|ship\s*to|shipped\s*to|buyer|consignee|customer|recipient|sold\s*to)\b/i;
@@ -252,6 +252,8 @@ function cleanTableLine(raw: string): string {
     .replace(/(\d)[Xx×]+(?=\s|$)/g, "$1")
     // Strip trailing 'Total' merged from footer/column label after a numeric value (e.g. '15.00 Total')
     .replace(/(\d(?:\.\d{1,2})?)\s+Total$/i, "$1")
+    // Rejoin faint-dot OCR split decimals ending in '00' (e.g. '375 00' -> '375.00')
+    .replace(/\b(\d{2,5})\s+(00)(?=\s|$)/g, "$1.$2")
     .replace(/\s+/g, " ")
     .trim()
     // Strip trailing isolated OCR currency/border artifacts ('%', 'X', '×') AFTER trimming
@@ -275,16 +277,25 @@ function extractSerialPrefix(line: string): { serial: number | null; rest: strin
   if (mSpace) {
     const rest = mSpace[2].trim();
     const tokens = rest.split(/\s+/);
-    const firstWord = (tokens[0] || "").toLowerCase().replace(/[^a-z]/g, "");
-    if (KNOWN_UNITS.has(firstWord) || SPEC_PREFIX_UNITS.has(firstWord)) {
+    const firstWordAlpha = /^[a-z.,]+$/i.test(tokens[0] || "")
+      ? (tokens[0] || "").toLowerCase().replace(/[^a-z]/g, "")
+      : "";
+    if (firstWordAlpha && (KNOWN_UNITS.has(firstWordAlpha) || SPEC_PREFIX_UNITS.has(firstWordAlpha))) {
       return { serial: null, rest: line.trim() };
     }
     if (/^[A-Za-z]/.test(rest)) {
       return { serial: Number(mSpace[1]), rest };
     }
-    // Support serial followed by a digit-prefixed component name (e.g. "9 4 PIN TACTILE PUSH BUTTON")
+    // Support serial followed by a digit-prefixed component name (e.g. "9 4 PIN TACTILE PUSH BUTTON", "1 12V - 2AMP", "8 18650 - 1 CELL")
     const secondWord = (tokens[1] || "").toLowerCase().replace(/[^a-z]/g, "");
     if (/^\d{1,3}$/.test(tokens[0] || "") && SPEC_PREFIX_UNITS.has(secondWord)) {
+      return { serial: Number(mSpace[1]), rest };
+    }
+    if (
+      /^\d+(?:[a-z]{1,4})?$/i.test(tokens[0] || "") &&
+      !String(tokens[0]).includes(".") &&
+      tokens.slice(1).some((t) => /[A-Za-z]{2,}/.test(t))
+    ) {
       return { serial: Number(mSpace[1]), rest };
     }
   }
@@ -736,6 +747,7 @@ function tryParseItemCandidate(
 interface TableColumnAnchors {
   descriptionX?: number;
   qtyX?: number;
+  qtyLeftX?: number;
   rateX?: number;
   amountX?: number;
 }
@@ -749,6 +761,7 @@ function extractColumnAnchors(headerLine: SpatialLine): TableColumnAnchors {
       anchors.descriptionX = cx;
     } else if (/^(?:qty|quantity|qnty)$/.test(t) && anchors.qtyX === undefined) {
       anchors.qtyX = cx;
+      anchors.qtyLeftX = w.x0;
     } else if (/^(?:rate|price|unitprice|priceunit)$/.test(t) && anchors.rateX === undefined) {
       anchors.rateX = cx;
     } else if (/^(?:amount|total|net|netamount)$/.test(t)) {
@@ -762,10 +775,98 @@ function extractColumnAnchors(headerLine: SpatialLine): TableColumnAnchors {
  * Merges vertically adjacent numeric-only column lines (e.g. from vertically centered table cells)
  * onto an immediately preceding description-only TABLE_ROW within <= 24px.
  */
+function getQtyBoundary(anchors: TableColumnAnchors): number | undefined {
+  if (anchors.qtyLeftX !== undefined) return anchors.qtyLeftX - 15;
+  if (anchors.qtyX !== undefined) return anchors.qtyX - 40;
+  return undefined;
+}
+
+function findNumericTailStartX(words: SpatialWord[]): number | undefined {
+  if (words.length < 2) return undefined;
+  const sorted = [...words].sort((a, b) => a.x0 - b.x0);
+  let numCount = 0;
+  let unitSeen = false;
+  let tailStartX: number | undefined;
+  for (let i = sorted.length - 1; i >= 1; i--) {
+    const t = sorted[i].text.replace(/[₹$£€¥|]/g, "").trim();
+    if (!t) continue;
+    if (numCount >= 1 && /^[%Xx×]$/.test(t)) {
+      tailStartX = sorted[i].x0;
+      continue;
+    }
+    const lower = t.toLowerCase().replace(/[.,]/g, "");
+    if (!unitSeen && KNOWN_UNITS.has(lower) && numCount >= 1 && numCount <= 4) {
+      unitSeen = true;
+      tailStartX = sorted[i].x0;
+      continue;
+    }
+    if (/^-?\d+(?:,\d{3})*(?:\.\d{1,4})?%?$/.test(t)) {
+      numCount++;
+      tailStartX = sorted[i].x0;
+      if (unitSeen) break;
+      continue;
+    }
+    break;
+  }
+  return numCount >= 2 ? tailStartX : undefined;
+}
+
+function reconstructMergedRowText(
+  activeWords: SpatialWord[],
+  curWords: SpatialWord[],
+  anchors: TableColumnAnchors,
+  fallbackText: string,
+): { text: string; words: SpatialWord[] } {
+  if (activeWords.length === 0 || curWords.length === 0) {
+    return { text: fallbackText, words: [...activeWords, ...curWords] };
+  }
+  const tailActiveX = findNumericTailStartX(activeWords);
+  const tailCurX = findNumericTailStartX(curWords);
+
+  let activeLeft: SpatialWord[];
+  let curLeft: SpatialWord[];
+  let rightWords: SpatialWord[];
+
+  if (tailActiveX === undefined && tailCurX !== undefined) {
+    // Line 1 is pure description/serial; Line 2 has optional description prefix + numeric columns
+    activeLeft = activeWords;
+    curLeft = curWords.filter((w) => w.x0 < tailCurX - 5).sort((a, b) => a.x0 - b.x0);
+    rightWords = curWords.filter((w) => w.x0 >= tailCurX - 5).sort((a, b) => a.x0 - b.x0);
+  } else if (tailActiveX !== undefined) {
+    // Line 1 already has numeric columns; Line 2 is wrapped description (or extra numeric cols)
+    const boundary = tailActiveX - 5;
+    activeLeft = activeWords.filter((w) => w.x0 < boundary);
+    curLeft = curWords.filter((w) => w.x0 < boundary).sort((a, b) => a.x0 - b.x0);
+    rightWords = [...activeWords, ...curWords]
+      .filter((w) => w.x0 >= boundary)
+      .sort((a, b) => a.x0 - b.x0);
+  } else {
+    const qtyBoundary = getQtyBoundary(anchors);
+    if (qtyBoundary === undefined) {
+      return { text: fallbackText, words: [...activeWords, ...curWords] };
+    }
+    activeLeft = activeWords.filter((w) => w.x0 < qtyBoundary);
+    curLeft = curWords.filter((w) => w.x0 < qtyBoundary).sort((a, b) => a.x0 - b.x0);
+    rightWords = [...activeWords, ...curWords]
+      .filter((w) => w.x0 >= qtyBoundary)
+      .sort((a, b) => a.x0 - b.x0);
+  }
+
+  const mergedWords = [...activeLeft, ...curLeft, ...rightWords];
+  return {
+    text: mergedWords
+      .map((w) => w.text)
+      .join(" ")
+      .replace(/\s+/g, " ")
+      .trim(),
+    words: mergedWords,
+  };
+}
+
 function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
   for (const page of pages) {
     let anchors: TableColumnAnchors = {};
-    const maxLineGap = Math.max(24, Math.round((page.height || 1100) * 0.035));
+    const maxLineGap = Math.max(28, Math.round((page.height || 1100) * 0.045));
     let activeRow: SpatialLine | null = null;
 
     for (let i = 0; i < page.lines.length; i++) {
@@ -795,31 +896,42 @@ function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
       const curIsCandidate = !curHasSerial && tryParseItemCandidate(cur.text, 0) !== null;
       const dy = Math.abs(cur.bbox.y0 - activeRow.bbox.y1);
 
+      const qtyBoundary = getQtyBoundary(anchors);
       const alignedInNumericCols =
-        anchors.qtyX !== undefined &&
+        qtyBoundary !== undefined &&
         cur.words.length > 0 &&
-        cur.words[0].x0 >= (anchors.qtyX - 25);
+        cur.words[0].x0 >= qtyBoundary;
 
       const isWrappedDescContinuation =
         !curHasSerial &&
         !curIsCandidate &&
         /^[A-Za-z(]/.test(curCleaned) &&
         /[A-Za-z]{2,}/.test(curCleaned) &&
-        curCleaned.length <= 60;
+        curCleaned.length <= 60 &&
+        (anchors.qtyX === undefined || cur.bbox.x1 < anchors.qtyX + 20);
 
       const shouldMerge =
         dy <= maxLineGap &&
         !curHasSerial &&
-        !prevIsCandidate &&
         (
-          ((curIsNumericTail || alignedInNumericCols) && prevHasNoPrice) ||
-          (prevHasSerial && curIsCandidate) ||
-          (isWrappedDescContinuation && prevHasNoPrice)
+          (!prevIsCandidate && (
+            ((curIsNumericTail || alignedInNumericCols) && prevHasNoPrice) ||
+            (prevHasSerial && curIsCandidate) ||
+            (isWrappedDescContinuation && prevHasNoPrice)
+          )) ||
+          (anchors.qtyX !== undefined && isWrappedDescContinuation)
         );
 
       if (shouldMerge) {
-        activeRow.text = `${activeRow.text} ${cur.text}`.trim();
-        activeRow.words = [...activeRow.words, ...cur.words].sort((a, b) => a.x0 - b.x0);
+        const fallback = `${activeRow.text} ${cur.text}`.trim();
+        if (page.isSynthetic) {
+          activeRow.text = fallback;
+          activeRow.words = [...activeRow.words, ...cur.words];
+        } else {
+          const merged = reconstructMergedRowText(activeRow.words, cur.words, anchors, fallback);
+          activeRow.text = merged.text;
+          activeRow.words = merged.words;
+        }
         activeRow.bbox = {
           ...activeRow.bbox,
           x1: Math.max(activeRow.bbox.x1, cur.bbox.x1),
