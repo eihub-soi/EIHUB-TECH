@@ -273,6 +273,8 @@ function cleanTableLine(raw: string): string {
     .replace(/(\d(?:\.\d{1,2})?)\s+Total$/i, "$1")
     // Rejoin faint-dot OCR split decimals ending in '00' (e.g. '375 00' -> '375.00')
     .replace(/\b(\d{2,5})\s+(00)(?=\s|$)/g, "$1.$2")
+    // Strip isolated single-letter OCR '₹' artifacts ('Z', 'T') sitting immediately before a decimal price
+    .replace(/(?<=\s)[ZT]\s+(?=\d+(?:,\d{3})*\.\d{2}\b)/g, "")
     .replace(/\s+/g, " ")
     .trim()
     // Strip trailing isolated OCR currency/border artifacts ('%', 'X', '×') AFTER trimming
@@ -543,7 +545,7 @@ function tryParseItemCandidate(
 
   for (let i = tokens.length - 1; i >= 1; i--) {
     const t = tokens[i];
-    if (numericCols.length >= 1 && /^[%Xx×]$/.test(t)) {
+    if (numericCols.length >= 1 && /^[%Xx×ZT]$/.test(t)) {
       firstNumericIdx = i;
       continue;
     }
@@ -751,8 +753,8 @@ function tryParseItemCandidate(
     if (qty > 0 && printedLineTotal > 0 && Math.abs(expectedAfterDisc - printedLineTotal) > 1.5) {
       const rateRaw = nonPct[1].raw.replace(/,/g, "");
       const amtRaw = nonPct[nonPct.length - 1].raw.replace(/,/g, "");
-      const rateTwoMatch = rateRaw.match(/^2(\d+(?:\.\d{1,2})?)$/);
-      const amtTwoMatch = amtRaw.match(/^2(\d+(?:\.\d{1,2})?)$/);
+      const rateTwoMatch = rateRaw.match(/^[23](\d+(?:\.\d{1,2})?)$/);
+      const amtTwoMatch = amtRaw.match(/^[23](\d+(?:\.\d{1,2})?)$/);
       if (rateTwoMatch) {
         const candRate = Number(rateTwoMatch[1]);
         const candGross = round2(qty * candRate);
@@ -1067,24 +1069,27 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
   const supplierGst = gstMatches[0] || "";
   const recipientGst = gstMatches[1] || "";
 
-  const invMatch = fullText.match(/(?:tax\s*invoice|invoice|bill|inv)\s*(?:no\.?|number|#|:)?\s*[:.\-]?\s*([A-Z0-9\-\/]{3,32})/i);
-  const dateMatch = fullText.match(/(?:invoice\s*date|bill\s*date|dated|date|dt)\s*[:.\-]?\s*(\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}|\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i);
-  const dueMatch = fullText.match(/(?:due\s*date|payment\s*due)\s*[:.\-]?\s*(\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}|\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i);
-  const poMatch = fullText.match(/(?:p\.?o\.?|purchase\s*order)\s*(?:no\.?|number|#|:)?\s*[:.\-]?\s*([A-Z0-9\-\/]{3,32})/i);
+  const invMatch = fullText.match(/(?:tax\s*invoice|invoice|bill|inv)[ \t]*(?:no\.?|number|#|:)?[ \t]*[:.\-]?[ \t]*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{3,32})/i);
+  const dateMatch = fullText.match(/(?:invoice\s*date|bill\s*date|dated|date|dt)[ \t]*[:.\-]?[ \t]*(\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}|\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i);
+  const dueMatch = fullText.match(/(?:due\s*date|payment\s*due)[ \t]*[:.\-]?[ \t]*(\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}|\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i);
+  const poMatch = fullText.match(/(?:p\.?o\.?|purchase\s*order)[ \t]*(?:no\.?|number|#|:)?[ \t]*[:.\-]?[ \t]*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{3,32})/i);
 
-  const printedSubtotal = parseAmount(fullText, /(?:sub[\s\-]?total|taxable\s*(?:amount|value))\s*[:.\-]?\s*(?:INR|USD|Rs\.?|₹|\$)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+  const printedSubtotal = parseAmount(fullText, /(?:sub[\s\-]?total|taxable\s*(?:amount|value))\s*[:.\-]?\s*(?:INR|USD|Rs\.?|[₹$£€¥]|[TFZ](?=\s+\d))?\s*([0-9,]+(?:\.\d{1,2})?)/i);
   const cgst = parseAmount(fullText, /cgst(?:\s*@?\s*\d+(?:\.\d+)?%?)?[^0-9\n]*([0-9,]+(?:\.\d{1,2})?)/i);
   const sgst = parseAmount(fullText, /(?:sgst|utgst)(?:\s*@?\s*\d+(?:\.\d+)?%?)?[^0-9\n]*([0-9,]+(?:\.\d{1,2})?)/i);
   const igst = parseAmount(fullText, /igst(?:\s*@?\s*\d+(?:\.\d+)?%?)?[^0-9\n]*([0-9,]+(?:\.\d{1,2})?)/i);
   const cess = parseAmount(fullText, /cess(?:\s*@?\s*\d+(?:\.\d+)?%?)?[^0-9\n]*([0-9,]+(?:\.\d{1,2})?)/i);
-  const gstTax = fromPaise(toPaise(cgst) + toPaise(sgst) + toPaise(igst)) || parseAmount(fullText, /(?:total\s*tax|gst\s*(?:tax|amount))\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
-  const freightCharges = parseAmount(fullText, /(?:freight|shipping)(?:\s*charges?)?\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
-  const packingCharges = parseAmount(fullText, /(?:packing|handling)(?:\s*charges?)?\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
-  const otherCharges = parseAmount(fullText, /other\s*charges?\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
-  const printedDiscount = parseAmount(fullText, /(?:overall\s*discount|total\s*discount|less\s*discount)\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+  const gstTax = fromPaise(toPaise(cgst) + toPaise(sgst) + toPaise(igst)) || parseAmount(fullText, /(?:total\s*tax|gst\s*(?:tax|amount))\s*[:.\-]?\s*(?:INR|Rs\.?|[₹$£€¥])?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+  const freightCharges = parseAmount(fullText, /(?:freight|shipping)(?:\s*charges?)?\s*[:.\-]?\s*(?:INR|Rs\.?|[₹$£€¥])?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+  const packingCharges = parseAmount(fullText, /(?:packing|handling)(?:\s*charges?)?\s*[:.\-]?\s*(?:INR|Rs\.?|[₹$£€¥])?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+  const otherCharges = parseAmount(fullText, /other\s*charges?\s*[:.\-]?\s*(?:INR|Rs\.?|[₹$£€¥])?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+  const printedDiscount = parseAmount(fullText, /(?:overall\s*discount|total\s*discount|less\s*discount)\s*[:.\-]?\s*(?:INR|Rs\.?|[₹$£€¥])?\s*([0-9,]+(?:\.\d{1,2})?)/i);
   const roundOffMatch = fullText.match(/round\s*off[^0-9\-\n]*(-?[0-9,]+(?:\.\d{1,2})?)/i);
   const roundOff = roundOffMatch && roundOffMatch[1] ? Number(roundOffMatch[1].replace(/,/g, "")) || 0 : 0;
-  const printedGrandTotal = parseAmount(fullText, /(?:grand\s*total|total\s*(?:invoice\s*)?amount|net\s*(?:amount|payable)|total\s*payable|amount\s*payable|bill\s*amount|total\s*value|invoice\s*total)\s*[:.\-]?\s*(?:INR|USD|Rs\.?|₹|\$)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+  const printedGrandTotal =
+    parseAmount(fullText, /(?:grand\s*total|total\s*(?:invoice\s*)?amount|net\s*(?:amount|payable)|total\s*payable|amount\s*payable|bill\s*amount|total\s*value|invoice\s*total)\s*[:.\-]?\s*(?:INR|USD|Rs\.?|[₹$£€¥]|[TFZ](?=\s+\d))?\s*([0-9,]+(?:\.\d{1,2})?)/i) ||
+    parseAmount(fullText, /^total\s*[:.\-]\s*(?:INR|USD|Rs\.?|[₹$£€¥]|[TFZ](?=\s+\d))?\s*([0-9,]+(?:\.\d{1,2})?)/im) ||
+    parseAmount(fullText, /^total\s+(?:\d+\s+)?(?:INR|USD|Rs\.?|[₹$£€¥]|[TFZ](?=\s+\d))?\s*([0-9,]+\.\d{2})\b/im);
 
   const explicitInclusive = /(?:inclusive\s+of\s+(?:all\s+)?tax(?:es)?|incl\.?\s*(?:of\s+)?(?:gst|tax)|prices?\s+are\s+tax\s*inclusive|rate\s*\(\s*incl\.?\s*tax\s*\))/i.test(fullText);
 

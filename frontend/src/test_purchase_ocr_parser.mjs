@@ -1077,6 +1077,59 @@ assert.equal(r22Cancelling.line_items[0].needs_review, true);
 assert.equal(r22Cancelling.line_items[1].needs_review, true);
 assert.ok(r22Cancelling.metadata.discrepancies.some((d) => /Item-level calculation mismatch/i.test(d)));
 
+// Test 23: Sanitized 10-item, 54-qty, ₹1,676.00 invoice layout (MZCBE26-27/3598) with wrapped rows 4, 5, 7, 9 and no HSN/GST
+const sanitized10ItemPage = {
+  pageNumber: 1,
+  width: 1240,
+  height: 1754,
+  confidence: 94,
+  lines: [
+    mkLine(1, [mkWord("SANITATION", 45, 100), mkWord("ELECTRONICS", 180, 100)], 100),
+    mkLine(2, [mkWord("Tax", 530, 150), mkWord("Invoice", 575, 150)], 150),
+    mkLine(3, [mkWord("Invoice", 850, 190), mkWord("No.", 920, 190), mkWord(":", 955, 190), mkWord("MZCBE26-27/3598", 970, 190)], 190),
+    mkLine(4, [mkWord("Date", 850, 220), mkWord(":", 900, 220), mkWord("03-08-2026", 920, 220)], 220),
+    mkLine(5, [
+      mkWord("#", 55, 270, 15), mkWord("Item", 100, 270, 45), mkWord("name", 150, 270, 50),
+      mkWord("Quantity", 700, 270, 70), mkWord("Unit", 795, 270, 40), mkWord("Price/", 900, 270, 55), mkWord("Amount", 1060, 270, 70),
+    ], 270),
+    mkLine(6, [mkWord("1", 55, 320, 15), mkWord("12V", 100, 320, 40), mkWord("-", 145, 320, 10), mkWord("2AMP", 160, 320, 55), mkWord("-", 220, 320, 10), mkWord("ADAPTER", 235, 320, 85), mkWord("1", 705, 320, 15), mkWord("Pcs", 795, 320, 35), mkWord("149.00", 910, 320, 60), mkWord("149.00", 1065, 320, 60)], 320),
+    mkLine(7, [mkWord("2", 55, 365, 15), mkWord("M-F", 100, 365, 40), mkWord("JUMPER", 145, 365, 80), mkWord("40", 705, 365, 25), mkWord("Pcs", 795, 365, 35), mkWord("1.50", 910, 365, 45), mkWord("60.00", 1065, 365, 55)], 365),
+    mkLine(8, [mkWord("3", 55, 410, 15), mkWord("NRF", 100, 410, 45), mkWord("24L01", 150, 410, 60), mkWord("MODULE", 215, 410, 80), mkWord("WITH", 300, 410, 50), mkWord("ANTENNA", 355, 410, 90), mkWord("2", 705, 410, 15), mkWord("Pcs", 795, 410, 35), mkWord("199.00", 910, 410, 60), mkWord("398.00", 1065, 410, 60)], 410),
+    mkLine(9, [mkWord("4", 55, 455, 15), mkWord("ESP32", 100, 455, 65), mkWord("WROOM", 170, 455, 75), mkWord("-", 250, 455, 10), mkWord("WIFI", 265, 455, 45), mkWord("MODULE", 315, 455, 75), mkWord("(38", 395, 455, 30), mkWord("1", 705, 469, 15), mkWord("Pcs", 795, 469, 35), mkWord("425.00", 910, 469, 60), mkWord("425.00", 1065, 469, 60)], 455),
+    mkLine(10, [mkWord("PIN)", 100, 483, 40), mkWord("TYPE", 145, 483, 50), mkWord("C", 200, 483, 15)], 483),
+    mkLine(11, [mkWord("5", 55, 525, 15), mkWord("ESP32", 100, 525, 65), mkWord("WROOM", 170, 525, 75), mkWord("-", 250, 525, 10), mkWord("WIFI", 265, 525, 45), mkWord("MODULE", 315, 525, 75), mkWord("(30", 395, 525, 30), mkWord("1", 705, 539, 15), mkWord("Pcs", 795, 539, 35), mkWord("375.00", 910, 539, 60), mkWord("375.00", 1065, 539, 60)], 525),
+    mkLine(12, [mkWord("PIN)", 100, 553, 40)], 553),
+    mkLine(13, [mkWord("6", 55, 595, 15), mkWord("PIR", 100, 595, 35), mkWord("MOTION", 140, 595, 75), mkWord("SENSOR", 220, 595, 80), mkWord("1", 705, 595, 15), mkWord("Pcs", 795, 595, 35), mkWord("79.00", 910, 595, 55), mkWord("79.00", 1065, 595, 55)], 595),
+    mkLine(14, [mkWord("7", 55, 640, 15), mkWord("DHT22", 100, 640, 65), mkWord("-", 170, 640, 10), mkWord("TEMPERATURE", 185, 640, 130), mkWord("&", 320, 640, 15), mkWord("HUMIDITY", 340, 640, 95), mkWord("1", 705, 654, 15), mkWord("Pcs", 795, 654, 35), mkWord("150.00", 910, 654, 60), mkWord("150.00", 1065, 654, 60)], 640),
+    mkLine(15, [mkWord("SENSOR", 100, 668, 80), mkWord("MODULE", 185, 668, 80)], 668),
+    mkLine(16, [mkWord("8", 55, 710, 15), mkWord("18650", 100, 710, 55), mkWord("-", 160, 710, 10), mkWord("1", 175, 710, 15), mkWord("CELL", 195, 710, 50), mkWord("HOLDER", 250, 710, 75), mkWord("BIG", 330, 710, 35), mkWord("1", 705, 710, 15), mkWord("Pcs", 795, 710, 35), mkWord("16.00", 910, 710, 55), mkWord("16.00", 1065, 710, 55)], 710),
+    mkLine(17, [mkWord("9", 55, 755, 15), mkWord("4", 100, 755, 15), mkWord("PIN", 120, 755, 35), mkWord("TACTILE", 160, 755, 75), mkWord("PUSH", 240, 755, 55), mkWord("BUTTON", 300, 755, 75)], 755),
+    mkLine(18, [mkWord("3", 705, 769, 15), mkWord("Pcs", 795, 769, 35), mkWord("3.00", 910, 769, 45), mkWord("9.00", 1065, 769, 45)], 769),
+    mkLine(19, [mkWord("SWITCH", 100, 783, 70)], 783),
+    mkLine(20, [mkWord("10", 55, 825, 25), mkWord("RGB", 100, 825, 45), mkWord("LED", 150, 825, 40), mkWord("(4", 195, 825, 25), mkWord("TERMINAL)", 225, 825, 95), mkWord("3", 705, 825, 15), mkWord("Pcs", 795, 825, 35), mkWord("5.00", 910, 825, 45), mkWord("15.00", 1065, 825, 55)], 825),
+    mkLine(21, [mkWord("Total", 100, 875, 50), mkWord("54", 705, 875, 25), mkWord("1676.00", 1065, 875, 70)], 875),
+    mkLine(22, [mkWord("Sub", 900, 920, 40), mkWord("Total:", 945, 920, 55), mkWord("1676.00", 1065, 920, 70)], 920),
+    mkLine(23, [mkWord("Grand", 900, 955, 55), mkWord("Total:", 960, 955, 55), mkWord("1676.00", 1065, 955, 70)], 955),
+  ],
+};
+const r23 = runInvoicePipeline([sanitized10ItemPage]);
+assert.equal(r23.metadata.invoice_number, "MZCBE26-27/3598");
+assert.equal(r23.metadata.invoice_date, "03-08-2026");
+assert.equal(r23.line_items.length, 10);
+assert.equal(r23.line_items.reduce((s, it) => s + (it.quantity || 0), 0), 54);
+assert.equal(r23.line_items[3].item_name, "ESP32 WROOM - WIFI MODULE (38 PIN) TYPE C");
+assert.equal(r23.line_items[4].item_name, "ESP32 WROOM - WIFI MODULE (30 PIN)");
+assert.equal(r23.line_items[6].item_name, "DHT22 - TEMPERATURE & HUMIDITY SENSOR MODULE");
+assert.equal(r23.line_items[8].item_name, "4 PIN TACTILE PUSH BUTTON SWITCH");
+assert.equal(r23.line_items.every((it) => !it.hsn_code), true);
+assert.equal(r23.metadata.gst_tax, 0);
+assert.equal(r23.metadata.tax_treatment, "none");
+assert.equal(r23.metadata.printed_subtotal, 1676);
+assert.equal(r23.metadata.printed_grand_total, 1676);
+assert.equal(r23.metadata.calculated_grand_total, 1676);
+assert.equal(r23.metadata.discrepancy_amount, 0);
+assert.equal(r23.reconciliation_status, "reconciled");
+
 console.log("READABLE_105_AND_10PAGE_TRACE:", JSON.stringify({
   items105: { detected: r18.coverage.detected_table_rows, valid: r18.coverage.valid_items, unresolved: r18.coverage.unresolved_rows, row36: r18.line_items[35].item_name, row36Rate: r18.line_items[35].unit_price, total: r18.metadata.calculated_grand_total, status: r18.reconciliation_status },
   pages10: { pages: r18Ten.coverage.total_pages, items: r18Ten.line_items.length, status: r18Ten.reconciliation_status },
