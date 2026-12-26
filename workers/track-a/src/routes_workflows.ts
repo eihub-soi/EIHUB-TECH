@@ -3611,6 +3611,28 @@ export async function handleWorkflowRoute(
           grand_total: grandTotalForPo,
           discrepancy_acknowledged: Boolean(body.metadata?.acknowledge_mismatch),
           discrepancy_reason: sanitizeText(body.metadata?.discrepancy_reason || "", 300),
+          confirmed_by: sanitizeText(user.email || user.id, 120),
+          confirmed_at: now,
+          correction_audit: Array.isArray(body.metadata?.correction_audit)
+            ? body.metadata.correction_audit.slice(0, 100).map((c: any) => ({
+                field: sanitizeText(c?.field || "", 40),
+                item_name: sanitizeText(c?.item_name || "", 120),
+                row_id: sanitizeText(c?.row_id || "", 64),
+                original_value: c?.original_value ?? null,
+                corrected_value: c?.corrected_value ?? null,
+                corrected_by: sanitizeText(c?.corrected_by || user.email || user.id, 120),
+                corrected_at: sanitizeText(c?.corrected_at || now, 40),
+                source_mode: c?.source_mode === "manual_verified" ? "manual_verified" : "ocr",
+              }))
+            : [],
+          item_provenance: Array.isArray(body.metadata?.item_provenance)
+            ? body.metadata.item_provenance.slice(0, 100).map((p: any) => ({
+                id: sanitizeText(p?.id || "", 64),
+                item_name: sanitizeText(p?.item_name || "", 120),
+                original_item_name: sanitizeText(p?.original_item_name || "", 160),
+                source_mode: p?.source_mode === "manual_verified" ? "manual_verified" : "ocr",
+              }))
+            : [],
           items_count: items.length,
           new_components: newCompsCreated,
           updated_components: existingCompsUpdated,

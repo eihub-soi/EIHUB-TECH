@@ -104,10 +104,26 @@ interface InvoiceMetadata {
   } | null;
 }
 
+interface CorrectionAuditEntry {
+  field: string;
+  item_name: string;
+  row_id: string;
+  original_value: any;
+  corrected_value: any;
+  corrected_by: string;
+  corrected_at: string;
+  source_mode: 'ocr' | 'manual_verified';
+}
+
+const PURCHASE_DRAFT_STORAGE_KEY = 'ei_hub_purchase_ocr_draft_v1';
+
 interface ComponentRow {
   id: string;
   item_name: string;
   original_item_name?: string;
+  ocr_baseline?: Record<string, any>;
+  correction_log?: CorrectionAuditEntry[];
+  manually_corrected?: boolean;
   hsn_code: string;
   part_number: string;
   category: string;
@@ -744,6 +760,14 @@ export const PurchaseBillImport: React.FC = () => {
           raw_unit_price: item.raw_unit_price,
           raw_total: item.raw_total,
           calculated_total: item.calculated_total,
+          ocr_baseline: {
+            item_name: cleanedName,
+            quantity: q,
+            unit_price: rate,
+            total: calcTotal,
+            tax_rate: item.tax_rate !== undefined && item.tax_rate !== null ? Number(item.tax_rate) : 0,
+            discount: disc,
+          },
           field_confidences: item.field_confidences || {},
           errors: Array.isArray(item.errors) ? item.errors : [],
           warnings: Array.isArray(item.warnings) ? item.warnings : [],
@@ -760,8 +784,24 @@ export const PurchaseBillImport: React.FC = () => {
         };
       });
 
+      let savedDraftItems: any[] = [];
+      try {
+        const rawDraft = localStorage.getItem(PURCHASE_DRAFT_STORAGE_KEY);
+        if (rawDraft) {
+          const parsedDraft = JSON.parse(rawDraft);
+          if (
+            parsedDraft &&
+            Array.isArray(parsedDraft.lineItems) &&
+            (parsedDraft.file_name === selectedFile.name ||
+              (result?.metadata?.invoice_number && parsedDraft?.metadata?.invoice_number === result.metadata.invoice_number))
+          ) {
+            savedDraftItems = parsedDraft.lineItems;
+          }
+        }
+      } catch {}
+
       const manuallyCorrectedById = new Map(
-        lineItems
+        [...savedDraftItems, ...lineItems]
           .filter((it: any) => it?.manually_corrected)
           .map((it: any) => [it.id, it]),
       );
@@ -907,6 +947,17 @@ export const PurchaseBillImport: React.FC = () => {
   const handleCellEdit = (index: number, field: keyof ComponentRow, value: any) => {
     const updated = [...lineItems];
     const row = { ...updated[index] };
+    const prevValue = (row as any)[field];
+    if (!row.ocr_baseline) {
+      row.ocr_baseline = {
+        item_name: row.item_name,
+        quantity: row.quantity,
+        unit_price: row.unit_price,
+        total: row.total,
+        tax_rate: row.tax_rate,
+        discount: row.discount,
+      };
+    }
 
     if (field === 'item_name') {
       const rawVal = String(value || '');
@@ -984,6 +1035,21 @@ export const PurchaseBillImport: React.FC = () => {
     }
 
     (row as any).manually_corrected = true;
+    const origVal = row.ocr_baseline && field in row.ocr_baseline ? row.ocr_baseline[field] : prevValue;
+    const newVal = (row as any)[field];
+    const actorLabel = user?.email || user?.full_name || user?.id || 'admin';
+    const nextEntry: CorrectionAuditEntry = {
+      field: String(field),
+      item_name: row.item_name || row.original_item_name || 'Item',
+      row_id: row.id,
+      original_value: origVal,
+      corrected_value: newVal,
+      corrected_by: actorLabel,
+      corrected_at: new Date().toISOString(),
+      source_mode: 'manual_verified',
+    };
+    const prevLog = Array.isArray(row.correction_log) ? row.correction_log.filter((e) => e.field !== String(field)) : [];
+    row.correction_log = [...prevLog, nextEntry];
     if (
       row.item_name?.trim() &&
       row.quantity !== null &&
@@ -1120,7 +1186,14 @@ export const PurchaseBillImport: React.FC = () => {
             acknowledge_mismatch: acknowledgeMismatch,
             discrepancy_reason: discrepancyReason.trim(),
             allow_duplicate: allowDuplicateCommit,
-            duplicates_merged: lineItems.filter(r => (r.warnings || []).some(w => w.includes("Merged"))).length
+            duplicates_merged: lineItems.filter(r => (r.warnings || []).some(w => w.includes("Merged"))).length,
+            correction_audit: lineItems.flatMap(r => r.correction_log || []),
+            item_provenance: selectedItems.map(r => ({
+              id: r.id,
+              item_name: r.item_name,
+              original_item_name: r.original_item_name || r.item_name,
+              source_mode: r.manually_corrected ? 'manual_verified' : 'ocr',
+            })),
           },
           line_items: selectedItems
         })
@@ -1128,6 +1201,7 @@ export const PurchaseBillImport: React.FC = () => {
 
       setImportSummary(response.metrics);
       setStep(5);
+      try { localStorage.removeItem(PURCHASE_DRAFT_STORAGE_KEY); } catch {}
       void mockEngine.syncWithD1(true);
       toast.success("Purchase bill committed successfully! Inventory stocks and register updated.");
     } catch (error: any) {
@@ -1136,6 +1210,52 @@ export const PurchaseBillImport: React.FC = () => {
       setIsConfirming(false);
     }
   };
+
+  // Restore unsaved purchase invoice draft (including Admin corrections) across page refresh / reopen
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(PURCHASE_DRAFT_STORAGE_KEY);
+      if (!raw) return;
+      const draft = JSON.parse(raw);
+      if (!draft || !Array.isArray(draft.lineItems) || draft.lineItems.length === 0) return;
+      if (draft.saved_at && Date.now() - draft.saved_at > 24 * 60 * 60 * 1000) {
+        localStorage.removeItem(PURCHASE_DRAFT_STORAGE_KEY);
+        return;
+      }
+      if (draft.metadata) setMetadata(draft.metadata);
+      setLineItems(draft.lineItems);
+      if (draft.extractionCoverage) setExtractionCoverage(draft.extractionCoverage);
+      if (draft.extractionStatus) setExtractionStatus(draft.extractionStatus);
+      if (typeof draft.acknowledgeMismatch === 'boolean') setAcknowledgeMismatch(draft.acknowledgeMismatch);
+      if (typeof draft.discrepancyReason === 'string') setDiscrepancyReason(draft.discrepancyReason);
+      if (draft.fileSizeStr) setFileSizeStr(draft.fileSizeStr);
+      if (draft.step === 3 || draft.step === 4) setStep(draft.step);
+      toast.info('Restored unsaved purchase invoice draft with your verification edits.');
+    } catch {}
+  }, []);
+
+  // Persist in-progress purchase invoice draft & manual corrections automatically
+  useEffect(() => {
+    if (lineItems.length === 0 || (step !== 3 && step !== 4)) return;
+    try {
+      localStorage.setItem(
+        PURCHASE_DRAFT_STORAGE_KEY,
+        JSON.stringify({
+          file_name: file?.name || '',
+          file_size: file?.size || 0,
+          fileSizeStr,
+          step,
+          metadata,
+          lineItems,
+          extractionCoverage,
+          extractionStatus,
+          acknowledgeMismatch,
+          discrepancyReason,
+          saved_at: Date.now(),
+        }),
+      );
+    } catch {}
+  }, [lineItems, metadata, step, extractionCoverage, extractionStatus, acknowledgeMismatch, discrepancyReason, file, fileSizeStr]);
 
   // Cleanup temporary document object URLs to ensure zero permanent storage/memory leak
   useEffect(() => {
@@ -1155,6 +1275,7 @@ export const PurchaseBillImport: React.FC = () => {
       } catch {}
     }
     setStep(1);
+    try { localStorage.removeItem(PURCHASE_DRAFT_STORAGE_KEY); } catch {}
     setFile(null);
     setPreviewUrl(null);
     setFileType(null);

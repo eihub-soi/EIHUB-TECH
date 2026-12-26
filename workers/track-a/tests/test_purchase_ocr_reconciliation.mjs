@@ -83,7 +83,7 @@ const admTok = makeJwt("uid_adm", "admin@kgkite.ac.in");
 const facTok = makeJwt("uid_fac", "faculty@kgkite.ac.in");
 const stuTok = makeJwt("uid_stu", "student@kgkite.ac.in");
 
-async function postJson(path, body) {
+async function postJson(path, body, extraHeaders = {}) {
   return worker.fetch(
     new Request(`https://testcase-ei.vercel.app${path}`, {
       method: "POST",
@@ -91,6 +91,7 @@ async function postJson(path, body) {
         "content-type": "application/json",
         authorization: `Bearer ${admTok}`,
         ...signEdge("POST", path),
+        ...extraHeaders,
       },
       body: JSON.stringify(body),
     }),
@@ -169,6 +170,32 @@ const okRes = await postJson("/api/imports/purchase/confirm", {
     has_discrepancy: true,
     acknowledge_mismatch: true,
     discrepancy_reason: "Includes 100 INR shipping fee",
+    correction_audit: [
+      {
+        field: "total",
+        item_name: "12V - 2AMP - ADAPTER",
+        row_id: "p1-r15",
+        original_value: 145,
+        corrected_value: 149,
+        corrected_by: "admin@kgkite.ac.in",
+        corrected_at: "2026-12-26T15:10:00.000Z",
+        source_mode: "manual_verified",
+      },
+      {
+        field: "unit_price",
+        item_name: "4 PIN TACTILE PUSH BUTTON SWITCH",
+        row_id: "p1-r28",
+        original_value: 2,
+        corrected_value: 3,
+        corrected_by: "admin@kgkite.ac.in",
+        corrected_at: "2026-12-26T15:10:05.000Z",
+        source_mode: "manual_verified",
+      },
+    ],
+    item_provenance: [
+      { id: "p1-r15", item_name: "12V - 2AMP - ADAPTER", original_item_name: "1 12V - 2AMP - ADAPTER", source_mode: "manual_verified" },
+      { id: "p1-r28", item_name: "4 PIN TACTILE PUSH BUTTON SWITCH", original_item_name: "9 4 PIN TACTILE PUSH BUTTON SWITCH", source_mode: "manual_verified" },
+    ],
   },
   line_items: verifyJson.line_items,
 });
@@ -184,6 +211,15 @@ assert.equal(oledAfter.total_stock, 6);
 const audit = sqlite.prepare("SELECT action, details_json FROM audit_logs WHERE action = 'purchase.import.confirm'").get();
 assert.ok(audit);
 assert.ok(audit.details_json.includes("Includes 100 INR shipping fee"));
+const parsedAudit = JSON.parse(audit.details_json);
+assert.equal(parsedAudit.confirmed_by, "admin@kgkite.ac.in");
+assert.equal(parsedAudit.correction_audit.length, 2);
+assert.equal(parsedAudit.correction_audit[0].original_value, 145);
+assert.equal(parsedAudit.correction_audit[0].corrected_value, 149);
+assert.equal(parsedAudit.correction_audit[1].original_value, 2);
+assert.equal(parsedAudit.correction_audit[1].corrected_value, 3);
+assert.equal(parsedAudit.correction_audit[1].source_mode, "manual_verified");
+assert.equal(parsedAudit.item_provenance.length, 2);
 
 // 4. Duplicate invoice submission (sequential & concurrent) must fail with 409 and never double-increment stock
 const dupRes = await postJson("/api/imports/purchase/confirm", {
