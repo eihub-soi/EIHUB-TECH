@@ -125,6 +125,10 @@ export interface PipelineResult {
     due_date: string;
     po_number: string;
     tax_mode: "intra" | "inter" | "mixed";
+    tax_inclusive?: boolean;
+    tax_treatment?: "exclusive" | "inclusive" | "ambiguous" | "none";
+    gross_subtotal?: number;
+    total_discount?: number;
     subtotal: number;
     printed_subtotal: number | null;
     taxable_amount: number;
@@ -138,6 +142,8 @@ export interface PipelineResult {
     cess: number;
     gst_tax: number;
     printed_gst_tax: number | null;
+    freight_charges?: number;
+    packing_charges?: number;
     other_charges: number;
     discount: number;
     round_off: number;
@@ -161,8 +167,21 @@ export interface PipelineResult {
   warnings: string[];
 }
 
+function toPaise(val: number): number {
+  return Math.round((val + Number.EPSILON) * 100);
+}
+
+function fromPaise(paise: number): number {
+  return paise / 100;
+}
+
+function mulRatePercentPaise(basePaise: number, pct: number): number {
+  const pctBasis = Math.round((pct + Number.EPSILON) * 100);
+  return Math.round((basePaise * pctBasis) / 10_000);
+}
+
 function round2(val: number): number {
-  return Math.round((val + Number.EPSILON) * 100) / 100;
+  return fromPaise(toPaise(val));
 }
 
 function parseAmount(text: string, regex: RegExp): number {
@@ -720,10 +739,15 @@ function tryParseItemCandidate(
     return null;
   }
 
-  const grossAmount = round2(qty * rate);
-  const discountAmount = round2(grossAmount * (discount / 100));
-  const taxableValue = round2(grossAmount - discountAmount);
-  const gstAmount = round2(taxableValue * (taxRate / 100));
+  const grossPaise = Math.round(toPaise(rate) * qty);
+  const discountPaise = mulRatePercentPaise(grossPaise, discount);
+  const taxablePaise = grossPaise - discountPaise;
+  const gstPaise = mulRatePercentPaise(taxablePaise, taxRate);
+
+  const grossAmount = fromPaise(grossPaise);
+  const discountAmount = fromPaise(discountPaise);
+  const taxableValue = fromPaise(taxablePaise);
+  const gstAmount = fromPaise(gstPaise);
 
   return {
     serial,
@@ -907,8 +931,8 @@ function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
         !curIsCandidate &&
         /^[A-Za-z(]/.test(curCleaned) &&
         /[A-Za-z]{2,}/.test(curCleaned) &&
-        curCleaned.length <= 60 &&
-        (anchors.qtyX === undefined || cur.bbox.x1 < anchors.qtyX + 20);
+        curCleaned.length <= 80 &&
+        (page.isSynthetic || anchors.qtyX === undefined || cur.bbox.x1 < anchors.qtyX + 20);
 
       const shouldMerge =
         dy <= maxLineGap &&
@@ -919,7 +943,7 @@ function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
             (prevHasSerial && curIsCandidate) ||
             (isWrappedDescContinuation && prevHasNoPrice)
           )) ||
-          (anchors.qtyX !== undefined && isWrappedDescContinuation)
+          (!page.isSynthetic && anchors.qtyX !== undefined && isWrappedDescContinuation)
         );
 
       if (shouldMerge) {
@@ -954,7 +978,7 @@ function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
 
     const lastRow = prevTableRows[prevTableRows.length - 1];
     const firstRow = nextTableRows[0];
-    if (tryParseItemCandidate(lastRow.text, 0) !== null) continue;
+    const lastIsCandidate = tryParseItemCandidate(lastRow.text, 0) !== null;
 
     const nextCleaned = cleanTableLine(firstRow.text);
     const nextHasSerial = extractSerialPrefix(nextCleaned).serial !== null;
@@ -962,11 +986,17 @@ function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
 
     const nextIsNumericTail = /^\d+(?:\.\d+)?\s*(?:pcs|pc|pce|pces|pieces?|pes|pos|nos|no|units?|ea|set|sets|box|pack|pkts?|kit)?\s+\d+(?:,\d{3})*(?:\.\d{1,2})?/i.test(nextCleaned);
     const nextIsCandidate = tryParseItemCandidate(firstRow.text, 0) !== null;
-    const nextIsWrapped = /^[A-Za-z(]/.test(nextCleaned) && nextCleaned.length <= 60;
+    const nextIsWrapped = /^[A-Za-z(]/.test(nextCleaned) && !nextIsCandidate && nextCleaned.length <= 80;
 
-    if (nextIsNumericTail || nextIsCandidate || nextIsWrapped) {
+    if (!lastIsCandidate && (nextIsNumericTail || nextIsCandidate || nextIsWrapped)) {
       lastRow.text = `${lastRow.text} ${firstRow.text}`.trim();
       lastRow.words = [...lastRow.words, ...firstRow.words];
+      firstRow.region = "TERMS_AND_FOOTER";
+      firstRow.text = "";
+    } else if (lastIsCandidate && nextIsWrapped) {
+      const merged = reconstructMergedRowText(lastRow.words, firstRow.words, {}, `${lastRow.text} ${firstRow.text}`.trim());
+      lastRow.text = merged.text;
+      lastRow.words = merged.words;
       firstRow.region = "TERMS_AND_FOOTER";
       firstRow.text = "";
     }
@@ -998,12 +1028,16 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
   const sgst = parseAmount(fullText, /(?:sgst|utgst)(?:\s*@?\s*\d+(?:\.\d+)?%?)?[^0-9\n]*([0-9,]+(?:\.\d{1,2})?)/i);
   const igst = parseAmount(fullText, /igst(?:\s*@?\s*\d+(?:\.\d+)?%?)?[^0-9\n]*([0-9,]+(?:\.\d{1,2})?)/i);
   const cess = parseAmount(fullText, /cess(?:\s*@?\s*\d+(?:\.\d+)?%?)?[^0-9\n]*([0-9,]+(?:\.\d{1,2})?)/i);
-  const gstTax = round2(cgst + sgst + igst) || parseAmount(fullText, /(?:total\s*tax|gst\s*(?:tax|amount))\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
-  const otherCharges = parseAmount(fullText, /(?:(?:freight|shipping|packing|handling)(?:\s*charges?)?|other\s*charges?)\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+  const gstTax = fromPaise(toPaise(cgst) + toPaise(sgst) + toPaise(igst)) || parseAmount(fullText, /(?:total\s*tax|gst\s*(?:tax|amount))\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+  const freightCharges = parseAmount(fullText, /(?:freight|shipping)(?:\s*charges?)?\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+  const packingCharges = parseAmount(fullText, /(?:packing|handling)(?:\s*charges?)?\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+  const otherCharges = parseAmount(fullText, /other\s*charges?\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
   const printedDiscount = parseAmount(fullText, /(?:overall\s*discount|total\s*discount|less\s*discount)\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
   const roundOffMatch = fullText.match(/round\s*off[^0-9\-\n]*(-?[0-9,]+(?:\.\d{1,2})?)/i);
   const roundOff = roundOffMatch && roundOffMatch[1] ? Number(roundOffMatch[1].replace(/,/g, "")) || 0 : 0;
-  const printedGrandTotal = parseAmount(fullText, /(?:grand\s*total|total\s*(?:invoice\s*)?amount|amount\s*payable|net\s*payable|invoice\s*total)\s*[:.\-]?\s*(?:INR|USD|Rs\.?|₹|\$)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+  const printedGrandTotal = parseAmount(fullText, /(?:grand\s*total|total\s*(?:invoice\s*)?amount|net\s*(?:amount|payable)|total\s*payable|amount\s*payable|bill\s*amount|total\s*value|invoice\s*total)\s*[:.\-]?\s*(?:INR|USD|Rs\.?|₹|\$)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+
+  const explicitInclusive = /(?:inclusive\s+of\s+(?:all\s+)?tax(?:es)?|incl\.?\s*(?:of\s+)?(?:gst|tax)|prices?\s+are\s+tax\s*inclusive|rate\s*\(\s*incl\.?\s*tax\s*\))/i.test(fullText);
 
   let taxMode: "intra" | "inter" | "mixed" = "intra";
   if (igst > 0 && cgst === 0 && sgst === 0) taxMode = "inter";
@@ -1225,13 +1259,68 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
   const supplierHeaderLine = pages[0]?.lines.find((l) => l.region === "SUPPLIER_HEADER");
   const supplierName = supplierHeaderLine?.text.slice(0, 100) || "";
 
-  const itemsSubtotal = round2(lineItems.reduce((sum, it) => sum + it.taxable_value, 0));
-  const itemsGstSum = round2(lineItems.reduce((sum, it) => sum + it.gst_amount, 0));
+  const rawItemsSumPaise = lineItems.reduce((sum, it) => sum + toPaise(it.taxable_value), 0);
+  const extraChargesPaise = toPaise(freightCharges) + toPaise(packingCharges) + toPaise(otherCharges);
+  const printedAdjustmentPaise = extraChargesPaise - toPaise(printedDiscount) + toPaise(roundOff);
+  const inferredInclusive =
+    !explicitInclusive &&
+    gstTax > 0 &&
+    printedGrandTotal > 0 &&
+    Math.abs(fromPaise(rawItemsSumPaise + printedAdjustmentPaise) - printedGrandTotal) <= 0.5 &&
+    Math.abs(fromPaise(rawItemsSumPaise + toPaise(gstTax) + printedAdjustmentPaise) - printedGrandTotal) > 0.5;
+  const taxInclusive = explicitInclusive || inferredInclusive;
+
+  if (taxInclusive) {
+    const gstTotalPaise = toPaise(gstTax);
+    for (const it of lineItems) {
+      if (it.classification !== "VALID_ITEM") continue;
+      const effectiveRate = it.tax_rate > 0 ? it.tax_rate : defaultTaxRate;
+      const inclusivePaise = toPaise(it.taxable_value);
+      if (effectiveRate > 0) {
+        const pctBasis = Math.round((effectiveRate + Number.EPSILON) * 100);
+        const basePaise = Math.round((inclusivePaise * 10_000) / (10_000 + pctBasis));
+        const taxPaise = inclusivePaise - basePaise;
+        it.tax_rate = effectiveRate;
+        it.taxable_value = fromPaise(basePaise);
+        it.gst_amount = fromPaise(taxPaise);
+        it.line_total = fromPaise(basePaise);
+      } else if (gstTotalPaise > 0 && rawItemsSumPaise > gstTotalPaise) {
+        const taxPaise = Math.round((inclusivePaise * gstTotalPaise) / rawItemsSumPaise);
+        const basePaise = inclusivePaise - taxPaise;
+        it.tax_rate = basePaise > 0 ? round2((taxPaise / basePaise) * 100) : 0;
+        it.taxable_value = fromPaise(basePaise);
+        it.gst_amount = fromPaise(taxPaise);
+        it.line_total = fromPaise(basePaise);
+      }
+    }
+  }
+
+  const grossSubtotalPaise = lineItems.reduce((sum, it) => sum + toPaise(it.gross_amount), 0);
+  const totalItemDiscountPaise = lineItems.reduce((sum, it) => sum + toPaise(it.discount_amount), 0);
+  const itemsSubtotalPaise = lineItems.reduce((sum, it) => sum + toPaise(it.taxable_value), 0);
+  const itemsGstPaise = lineItems.reduce((sum, it) => sum + toPaise(it.gst_amount), 0);
+
+  const grossSubtotal = fromPaise(grossSubtotalPaise);
+  const totalDiscount = fromPaise(totalItemDiscountPaise + toPaise(printedDiscount));
+  const itemsSubtotal = fromPaise(itemsSubtotalPaise);
+  const itemsGstSum = fromPaise(itemsGstPaise);
   const effectiveGstTax = gstTax > 0 ? gstTax : itemsGstSum;
+  const effectiveGstPaise = toPaise(effectiveGstTax);
+  const effectiveCgst = cgst > 0 ? cgst : (taxMode === "intra" && effectiveGstPaise > 0 ? fromPaise(Math.floor(effectiveGstPaise / 2)) : 0);
+  const effectiveSgst = sgst > 0 ? sgst : (taxMode === "intra" && effectiveGstPaise > 0 ? fromPaise(effectiveGstPaise - toPaise(effectiveCgst)) : 0);
+  const effectiveIgst = igst > 0 ? igst : (taxMode === "inter" && effectiveGstPaise > 0 ? effectiveGstTax : 0);
+
   const taxableAmount = validItemsCount > 0 ? itemsSubtotal : printedSubtotal;
   const calculatedGrandTotal =
     validItemsCount > 0
-      ? round2(itemsSubtotal + effectiveGstTax + cess + otherCharges - printedDiscount + roundOff)
+      ? fromPaise(
+          itemsSubtotalPaise +
+            effectiveGstPaise +
+            toPaise(cess) +
+            extraChargesPaise -
+            toPaise(printedDiscount) +
+            toPaise(roundOff),
+        )
       : 0;
 
   const discrepancyAmount =
@@ -1332,20 +1421,26 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
       due_date: dueMatch?.[1] || "",
       po_number: poMatch?.[1] || "",
       tax_mode: taxMode,
+      tax_inclusive: taxInclusive,
+      tax_treatment: effectiveGstTax === 0 && !hasUnreadableTaxLine ? "none" : taxInclusive ? "inclusive" : "exclusive",
+      gross_subtotal: grossSubtotal,
+      total_discount: totalDiscount,
       subtotal: itemsSubtotal,
       printed_subtotal: printedSubtotal > 0 ? printedSubtotal : null,
       taxable_amount: taxableAmount,
       printed_taxable_amount: printedSubtotal > 0 ? printedSubtotal : null,
-      cgst,
+      cgst: effectiveCgst,
       printed_cgst: cgst > 0 ? cgst : null,
-      sgst,
+      sgst: effectiveSgst,
       printed_sgst: sgst > 0 ? sgst : null,
-      igst,
+      igst: effectiveIgst,
       printed_igst: igst > 0 ? igst : null,
       cess,
       gst_tax: effectiveGstTax,
       printed_gst_tax: gstTax > 0 ? gstTax : null,
-      other_charges: otherCharges,
+      freight_charges: freightCharges,
+      packing_charges: packingCharges,
+      other_charges: fromPaise(extraChargesPaise),
       discount: printedDiscount,
       round_off: roundOff,
       grand_total: printedGrandTotal,

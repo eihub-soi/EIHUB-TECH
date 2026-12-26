@@ -979,6 +979,78 @@ assert.equal(r20Majestronicz.coverage.valid_items, 4);
 assert.equal(r20Majestronicz.coverage.unresolved_rows, 0);
 assert.equal(r20Majestronicz.metadata.calculated_grand_total, 549);
 
+// Test 21: 3-line description (numeric on line 2 + line 3 continuation), cross-page continuation, tax-inclusive, and CGST+SGST+Freight=5292
+const threeLineInvoice = `
+Supplier Tech Pvt Ltd
+Invoice No: INV-3LINE-21
+Sl.No  Description  Qty  Rate  Amount
+1  ESP32 Development Board
+Wi-Fi + Bluetooth, 38 Pin  10  350.00  3500.00
+With USB Cable
+2  ESP32 DevKit V1 (30 Pin)  2  300.00  600.00
+3  ESP32 DevKit V1 (38 Pin)  2  350.00  700.00
+Grand Total: 4800.00
+`;
+const r21ThreeLine = parsePurchaseBillText(threeLineInvoice, 92);
+assert.equal(r21ThreeLine.line_items.length, 3, "3-line item + 2 similar items must produce 3 distinct items");
+assert.match(r21ThreeLine.line_items[0].item_name, /ESP32 Development Board Wi-Fi \+ Bluetooth, 38 Pin/i);
+assert.match(`${r21ThreeLine.line_items[0].item_name} ${r21ThreeLine.line_items[0].description}`, /With USB Cable/i);
+assert.equal(r21ThreeLine.line_items[0].quantity, 10);
+assert.equal(r21ThreeLine.line_items[0].unit_price, 350);
+assert.equal(r21ThreeLine.line_items[0].line_total, 3500);
+assert.equal(r21ThreeLine.reconciliation_status, "reconciled");
+
+// Cross-page 2-page continuation after numeric row on Page 1
+const r21CrossPage = runInvoicePipeline([
+  {
+    pageNumber: 1,
+    width: 1000,
+    height: 1400,
+    confidence: 95,
+    lines: [
+      mkLine(1, [mkWord("Supplier", 40, 40), mkWord("Co", 140, 40)], 40),
+      mkLine(2, [mkWord("Sl.No", 40, 90), mkWord("Description", 110, 90), mkWord("Qty", 600, 90), mkWord("Rate", 720, 90), mkWord("Amount", 850, 90)], 90),
+      mkLine(3, [mkWord("1", 40, 140), mkWord("ESP32", 110, 140), mkWord("Board", 190, 140), mkWord("10", 600, 140), mkWord("350.00", 720, 140), mkWord("3500.00", 850, 140)], 140),
+    ],
+  },
+  {
+    pageNumber: 2,
+    width: 1000,
+    height: 1400,
+    confidence: 95,
+    lines: [
+      mkLine(1, [mkWord("Sl.No", 40, 90), mkWord("Description", 110, 90), mkWord("Qty", 600, 90), mkWord("Rate", 720, 90), mkWord("Amount", 850, 90)], 90),
+      mkLine(2, [mkWord("With", 110, 140), mkWord("USB", 170, 140), mkWord("Cable", 230, 140)], 140),
+      mkLine(3, [mkWord("Grand", 700, 220), mkWord("Total:", 770, 220), mkWord("3500.00", 850, 220)], 220),
+    ],
+  },
+]);
+assert.equal(r21CrossPage.line_items.length, 1);
+assert.match(r21CrossPage.line_items[0].item_name, /ESP32 Board With USB Cable/i);
+assert.equal(r21CrossPage.reconciliation_status, "reconciled");
+
+// Tax-inclusive invoice (₹1,180 inclusive of 18% GST -> taxable ₹1,000, GST ₹180, total ₹1,180)
+const r21Inclusive = parsePurchaseBillText(
+  "Supplier Co\nInvoice No: INV-INCL-1\nPrices are Inclusive of all taxes\nSl.No Description Qty Rate Amount\n1 Sensor Kit 1 1180.00 1180.00\nCGST @ 9%: 90.00\nSGST @ 9%: 90.00\nGrand Total: 1180.00\n",
+  94,
+);
+assert.equal(r21Inclusive.metadata.tax_inclusive, true);
+assert.equal(r21Inclusive.metadata.taxable_amount, 1000);
+assert.equal(r21Inclusive.metadata.gst_tax, 180);
+assert.equal(r21Inclusive.metadata.calculated_grand_total, 1180);
+assert.equal(r21Inclusive.reconciliation_status, "reconciled");
+
+// Prompt example: 10×350 + 5×200 (4500) - Discount 100 = 4400 + CGST 396 + SGST 396 + Freight 100 = 5292
+const r21PromptExample = parsePurchaseBillText(
+  "Supplier Co\nInvoice No: INV-EX-5292\nSl.No Description Qty Rate Amount\n1 ESP32 Board 10 350.00 3500.00\n2 Sensor Pack 5 200.00 1000.00\nOverall Discount: 100.00\nCGST: 396.00\nSGST: 396.00\nFreight: 100.00\nGrand Total: 5292.00\n",
+  95,
+);
+assert.equal(r21PromptExample.metadata.gross_subtotal, 4500);
+assert.equal(r21PromptExample.metadata.total_discount, 100);
+assert.equal(r21PromptExample.metadata.freight_charges, 100);
+assert.equal(r21PromptExample.metadata.calculated_grand_total, 5292);
+assert.equal(r21PromptExample.reconciliation_status, "reconciled");
+
 console.log("READABLE_105_AND_10PAGE_TRACE:", JSON.stringify({
   items105: { detected: r18.coverage.detected_table_rows, valid: r18.coverage.valid_items, unresolved: r18.coverage.unresolved_rows, row36: r18.line_items[35].item_name, row36Rate: r18.line_items[35].unit_price, total: r18.metadata.calculated_grand_total, status: r18.reconciliation_status },
   pages10: { pages: r18Ten.coverage.total_pages, items: r18Ten.line_items.length, status: r18Ten.reconciliation_status },

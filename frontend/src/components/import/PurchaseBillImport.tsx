@@ -72,6 +72,9 @@ interface InvoiceMetadata {
   tax_mode?: 'intra' | 'inter' | 'mixed';
   cess?: number;
   other_charges?: number;
+  tax_inclusive?: boolean;
+  freight_charges?: number;
+  packing_charges?: number;
   discount: number;
   round_off: number;
   grand_total: number;
@@ -116,6 +119,9 @@ interface ComponentRow {
   unit_price: number;
   raw_unit_price?: number | null;
   matched_component_id?: string | null;
+  tax_inclusive?: boolean;
+  freight_charges?: number;
+  packing_charges?: number;
   discount: number;
   tax_rate: number;
   cgst_amount?: number;
@@ -303,6 +309,11 @@ export const PurchaseBillImport: React.FC = () => {
     sgst_rate: 0,
     igst_rate: 0,
     tax_mode: 'intra',
+    tax_inclusive: false,
+    cess: 0,
+    freight_charges: 0,
+    packing_charges: 0,
+    other_charges: 0,
     discount: 0,
     round_off: 0,
     grand_total: 0,
@@ -676,6 +687,11 @@ export const PurchaseBillImport: React.FC = () => {
         sgst_rate: initialSgstRate,
         igst_rate: initialIgstRate,
         tax_mode: initialTaxMode,
+        tax_inclusive: Boolean(meta.tax_inclusive),
+        cess: meta.cess || 0,
+        freight_charges: meta.freight_charges || 0,
+        packing_charges: meta.packing_charges || 0,
+        other_charges: meta.other_charges || 0,
         discount: meta.discount || 0,
         round_off: meta.round_off || 0,
         grand_total: meta.grand_total || 0,
@@ -702,7 +718,11 @@ export const PurchaseBillImport: React.FC = () => {
         const disc = item.discount || 0;
         const lineAmt = q !== null && rate !== null ? roundHalfUp(q * rate, 2) : 0;
         const discAmt = roundHalfUp(lineAmt * (disc / 100), 2);
-        const calcTotal = roundHalfUp(lineAmt - discAmt, 2);
+        const rawTaxable = roundHalfUp(lineAmt - discAmt, 2);
+        const calcTotal =
+          meta.tax_inclusive && Number(item.taxable_value) > 0
+            ? roundHalfUp(Number(item.taxable_value), 2)
+            : rawTaxable;
         return {
           ...item,
           id: item.id || `row-${idx}-${Date.now()}`,
@@ -1139,7 +1159,10 @@ export const PurchaseBillImport: React.FC = () => {
       sgst_rate: 0,
       igst_rate: 0,
       tax_mode: 'intra',
+      tax_inclusive: false,
       cess: 0,
+      freight_charges: 0,
+      packing_charges: 0,
       other_charges: 0,
       discount: 0,
       round_off: 0,
@@ -1249,14 +1272,17 @@ export const PurchaseBillImport: React.FC = () => {
     : 0;
   const hasGstMismatch = printedTotalGst !== null && printedTotalGst > 0 && gstDifference > 0.50;
 
-  // Fix 3: Invoice Grand Total = Calculated Taxable Amount + Applicable GST + Cess + Other Charges - Additional Discount + Round-off
+  // Fix 3: Invoice Grand Total = Calculated Taxable Amount + Applicable GST + Cess + Other/Freight/Packing Charges - Additional Discount + Round-off
   const calculatedGrandTotal = useMemo(() => {
     const disc = metadata.discount || 0;
     const rOff = metadata.round_off || 0;
     const cess = metadata.cess || 0;
-    const other = metadata.other_charges || 0;
-    return roundHalfUp(calculatedTaxableAmount + calculatedTotalGst + cess + other - disc + rOff, 2);
-  }, [calculatedTaxableAmount, calculatedTotalGst, metadata.cess, metadata.other_charges, metadata.discount, metadata.round_off]);
+    const chargesSum = Math.max(
+      metadata.other_charges || 0,
+      roundHalfUp((metadata.freight_charges || 0) + (metadata.packing_charges || 0), 2),
+    );
+    return roundHalfUp(calculatedTaxableAmount + calculatedTotalGst + cess + chargesSum - disc + rOff, 2);
+  }, [calculatedTaxableAmount, calculatedTotalGst, metadata.cess, metadata.freight_charges, metadata.packing_charges, metadata.other_charges, metadata.discount, metadata.round_off]);
 
   // Supplier's printed invoice total (preserved separately, NEVER silently replaced)
   const printedGrandTotal = metadata.printed_grand_total ?? (metadata.grand_total > 0 ? metadata.grand_total : 0);
@@ -2820,10 +2846,37 @@ export const PurchaseBillImport: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Card C: Adjustments (Discount & Round-off) */}
+                  {/* Card C: Charges & Adjustments (Freight, Packing, Discount & Round-off) */}
                   <div className="bg-white p-3.5 rounded-2xl border border-gray-200 shadow-xs space-y-2">
-                    <span className="text-[10px] font-bold text-gray-500 uppercase block">Adjustments</span>
-                    <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold text-gray-500 uppercase">Charges &amp; Adjustments</span>
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                        {metadata.tax_inclusive ? 'Tax-Inclusive' : calculatedTotalGst > 0 ? 'Tax-Exclusive' : 'No Tax (0%)'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <div>
+                        <label className="text-[10px] text-gray-500 block mb-0.5">Freight (₹)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={metadata.freight_charges || 0}
+                          onChange={e => handleMetadataChange('freight_charges', e.target.value)}
+                          className="w-full px-2 py-1 border border-gray-300 rounded-lg font-mono text-right text-xs bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] text-gray-500 block mb-0.5">Packing (₹)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={metadata.packing_charges || 0}
+                          onChange={e => handleMetadataChange('packing_charges', e.target.value)}
+                          className="w-full px-2 py-1 border border-gray-300 rounded-lg font-mono text-right text-xs bg-white"
+                        />
+                      </div>
                       <div>
                         <label className="text-[10px] text-gray-500 block mb-0.5">Addl Discount (₹)</label>
                         <input
