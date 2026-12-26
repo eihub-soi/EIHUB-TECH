@@ -286,7 +286,9 @@ export const PurchaseBillImport: React.FC = () => {
   const ocrAbortRef = useRef<AbortController | null>(null);
   const ocrJobIdRef = useRef<number>(0);
 
-  // Processing Progress simulation
+  const draftOwnerId = String(user?.id || user?.email || 'anon').toLowerCase();
+  const draftStorageKey = `${PURCHASE_DRAFT_STORAGE_KEY}_${draftOwnerId}`;
+  const draftRestoredForOwnerRef = useRef<string | null>(null);
   const [extractionProgress, setExtractionProgress] = useState<number>(15);
   const [extractionStage, setExtractionStage] = useState<string>('Validating document...');
 
@@ -786,11 +788,15 @@ export const PurchaseBillImport: React.FC = () => {
 
       let savedDraftItems: any[] = [];
       try {
-        const rawDraft = localStorage.getItem(PURCHASE_DRAFT_STORAGE_KEY);
+        const rawDraft = localStorage.getItem(draftStorageKey);
         if (rawDraft) {
           const parsedDraft = JSON.parse(rawDraft);
           if (
             parsedDraft &&
+            typeof parsedDraft === 'object' &&
+            parsedDraft.owner_id === draftOwnerId &&
+            Number.isFinite(parsedDraft.saved_at) &&
+            Date.now() - parsedDraft.saved_at <= 24 * 60 * 60 * 1000 &&
             Array.isArray(parsedDraft.lineItems) &&
             (parsedDraft.file_name === selectedFile.name ||
               (result?.metadata?.invoice_number && parsedDraft?.metadata?.invoice_number === result.metadata.invoice_number))
@@ -1201,7 +1207,7 @@ export const PurchaseBillImport: React.FC = () => {
 
       setImportSummary(response.metrics);
       setStep(5);
-      try { localStorage.removeItem(PURCHASE_DRAFT_STORAGE_KEY); } catch {}
+      try { localStorage.removeItem(draftStorageKey); } catch {}
       void mockEngine.syncWithD1(true);
       toast.success("Purchase bill committed successfully! Inventory stocks and register updated.");
     } catch (error: any) {
@@ -1211,36 +1217,48 @@ export const PurchaseBillImport: React.FC = () => {
     }
   };
 
-  // Restore unsaved purchase invoice draft (including Admin corrections) across page refresh / reopen
+  // Restore unsaved purchase invoice draft (scoped to current user, validated, 24h TTL)
   useEffect(() => {
+    if (draftRestoredForOwnerRef.current === draftOwnerId) return;
+    draftRestoredForOwnerRef.current = draftOwnerId;
     try {
-      const raw = localStorage.getItem(PURCHASE_DRAFT_STORAGE_KEY);
+      const raw = localStorage.getItem(draftStorageKey);
       if (!raw) return;
       const draft = JSON.parse(raw);
-      if (!draft || !Array.isArray(draft.lineItems) || draft.lineItems.length === 0) return;
-      if (draft.saved_at && Date.now() - draft.saved_at > 24 * 60 * 60 * 1000) {
-        localStorage.removeItem(PURCHASE_DRAFT_STORAGE_KEY);
+      const validShape =
+        draft &&
+        typeof draft === 'object' &&
+        draft.owner_id === draftOwnerId &&
+        Number.isFinite(draft.saved_at) &&
+        Array.isArray(draft.lineItems) &&
+        draft.lineItems.length > 0 &&
+        draft.lineItems.every((it: any) => it && typeof it === 'object' && typeof it.id === 'string');
+      if (!validShape || Date.now() - draft.saved_at > 24 * 60 * 60 * 1000) {
+        localStorage.removeItem(draftStorageKey);
         return;
       }
-      if (draft.metadata) setMetadata(draft.metadata);
+      if (draft.metadata && typeof draft.metadata === 'object') setMetadata(draft.metadata);
       setLineItems(draft.lineItems);
       if (draft.extractionCoverage) setExtractionCoverage(draft.extractionCoverage);
       if (draft.extractionStatus) setExtractionStatus(draft.extractionStatus);
       if (typeof draft.acknowledgeMismatch === 'boolean') setAcknowledgeMismatch(draft.acknowledgeMismatch);
       if (typeof draft.discrepancyReason === 'string') setDiscrepancyReason(draft.discrepancyReason);
-      if (draft.fileSizeStr) setFileSizeStr(draft.fileSizeStr);
+      if (typeof draft.fileSizeStr === 'string') setFileSizeStr(draft.fileSizeStr);
       if (draft.step === 3 || draft.step === 4) setStep(draft.step);
       toast.info('Restored unsaved purchase invoice draft with your verification edits.');
-    } catch {}
-  }, []);
+    } catch {
+      try { localStorage.removeItem(draftStorageKey); } catch {}
+    }
+  }, [draftOwnerId, draftStorageKey]);
 
-  // Persist in-progress purchase invoice draft & manual corrections automatically
+  // Persist in-progress purchase invoice draft & manual corrections automatically (no tokens/credentials)
   useEffect(() => {
     if (lineItems.length === 0 || (step !== 3 && step !== 4)) return;
     try {
       localStorage.setItem(
-        PURCHASE_DRAFT_STORAGE_KEY,
+        draftStorageKey,
         JSON.stringify({
+          owner_id: draftOwnerId,
           file_name: file?.name || '',
           file_size: file?.size || 0,
           fileSizeStr,
@@ -1255,7 +1273,7 @@ export const PurchaseBillImport: React.FC = () => {
         }),
       );
     } catch {}
-  }, [lineItems, metadata, step, extractionCoverage, extractionStatus, acknowledgeMismatch, discrepancyReason, file, fileSizeStr]);
+  }, [lineItems, metadata, step, extractionCoverage, extractionStatus, acknowledgeMismatch, discrepancyReason, file, fileSizeStr, draftOwnerId, draftStorageKey]);
 
   // Cleanup temporary document object URLs to ensure zero permanent storage/memory leak
   useEffect(() => {
@@ -1275,7 +1293,7 @@ export const PurchaseBillImport: React.FC = () => {
       } catch {}
     }
     setStep(1);
-    try { localStorage.removeItem(PURCHASE_DRAFT_STORAGE_KEY); } catch {}
+    try { localStorage.removeItem(draftStorageKey); } catch {}
     setFile(null);
     setPreviewUrl(null);
     setFileType(null);

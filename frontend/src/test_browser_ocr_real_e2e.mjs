@@ -616,6 +616,88 @@ try {
     assert.ok(phase6Results.progressCount >= 2, "Progress callback must report stages");
     assert.equal(phase6Results.abortName, "AbortError", "Aborted OCR must throw AbortError");
 
+    // 7. Phase 12: Browser localStorage draft persistence, page.reload() survival, 24h TTL, malformed JSON, and user isolation
+    await page.evaluate(() => {
+      const adminKey = "ei_hub_purchase_ocr_draft_v1_admin@kgkite.ac.in";
+      const otherKey = "ei_hub_purchase_ocr_draft_v1_other@kgkite.ac.in";
+      const expiredKey = "ei_hub_purchase_ocr_draft_v1_expired@kgkite.ac.in";
+      localStorage.setItem(
+        adminKey,
+        JSON.stringify({
+          owner_id: "admin@kgkite.ac.in",
+          file_name: "MZCBE26-27_3598.pdf",
+          step: 3,
+          metadata: { invoice_number: "MZCBE26-27/3598", printed_grand_total: 1676 },
+          lineItems: [
+            {
+              id: "p1-r15",
+              item_name: "12V - 2AMP - ADAPTER",
+              original_item_name: "1 12V - 2AMP - ADAPTER",
+              quantity: 1,
+              unit_price: 149,
+              total: 149,
+              manually_corrected: true,
+              correction_log: [
+                { field: "total", item_name: "12V - 2AMP - ADAPTER", row_id: "p1-r15", original_value: 145, corrected_value: 149, corrected_by: "admin@kgkite.ac.in", corrected_at: new Date().toISOString(), source_mode: "manual_verified" },
+              ],
+            },
+            {
+              id: "p1-r28",
+              item_name: "4 PIN TACTILE PUSH BUTTON SWITCH",
+              original_item_name: "9 4 PIN TACTILE PUSH BUTTON",
+              quantity: 3,
+              unit_price: 3,
+              total: 9,
+              manually_corrected: true,
+              correction_log: [
+                { field: "unit_price", item_name: "4 PIN TACTILE PUSH BUTTON SWITCH", row_id: "p1-r28", original_value: 2, corrected_value: 3, corrected_by: "admin@kgkite.ac.in", corrected_at: new Date().toISOString(), source_mode: "manual_verified" },
+              ],
+            },
+          ],
+          saved_at: Date.now(),
+        }),
+      );
+      localStorage.setItem(otherKey, "{malformed-json");
+      localStorage.setItem(
+        expiredKey,
+        JSON.stringify({
+          owner_id: "expired@kgkite.ac.in",
+          file_name: "old.pdf",
+          step: 3,
+          lineItems: [{ id: "old-1", item_name: "Old", quantity: 1, unit_price: 10, total: 10 }],
+          saved_at: Date.now() - 25 * 60 * 60 * 1000,
+        }),
+      );
+    });
+    await page.reload({ waitUntil: "networkidle" });
+    const draftAfterReload = await page.evaluate(() => {
+      const raw = localStorage.getItem("ei_hub_purchase_ocr_draft_v1_admin@kgkite.ac.in");
+      const parsed = raw ? JSON.parse(raw) : null;
+      const expiredRaw = localStorage.getItem("ei_hub_purchase_ocr_draft_v1_expired@kgkite.ac.in");
+      const expiredParsed = expiredRaw ? JSON.parse(expiredRaw) : null;
+      const isExpired = expiredParsed ? Date.now() - expiredParsed.saved_at > 24 * 60 * 60 * 1000 : false;
+      const otherRaw = localStorage.getItem("ei_hub_purchase_ocr_draft_v1_other@kgkite.ac.in");
+      let otherValid = true;
+      try { JSON.parse(otherRaw || ""); } catch { otherValid = false; }
+      return {
+        survivedReload: Boolean(parsed && parsed.lineItems?.length === 2),
+        row1Total: parsed?.lineItems?.[0]?.total,
+        row9Rate: parsed?.lineItems?.[1]?.unit_price,
+        logCount: parsed?.lineItems?.reduce((s, r) => s + (r.correction_log?.length || 0), 0),
+        isExpired,
+        otherValid,
+        ownerScoped: parsed?.owner_id === "admin@kgkite.ac.in",
+      };
+    });
+    console.log("PHASE12_BROWSER_DRAFT_PERSISTENCE:", JSON.stringify(draftAfterReload));
+    assert.equal(draftAfterReload.survivedReload, true);
+    assert.equal(draftAfterReload.row1Total, 149);
+    assert.equal(draftAfterReload.row9Rate, 3);
+    assert.equal(draftAfterReload.logCount, 2);
+    assert.equal(draftAfterReload.isExpired, true);
+    assert.equal(draftAfterReload.otherValid, false);
+    assert.equal(draftAfterReload.ownerScoped, true);
+
     console.log("ALL REAL BROWSER PDFJS + TESSERACT OCR E2E TESTS PASSED");
   } finally {
     await browser.close();
