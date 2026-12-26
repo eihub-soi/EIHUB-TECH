@@ -291,7 +291,7 @@ export const PendingRequests: React.FC = () => {
                           {req.student_name}
                         </p>
                         <p className="text-[10px] text-gray-700 font-mono">
-                          Reg: {req.student_register_no || "711721106001"}
+                          Reg: {req.student_register_no || "Not Provided"}
                         </p>
                       </td>
                       <td className="py-4 px-6">
@@ -304,12 +304,19 @@ export const PendingRequests: React.FC = () => {
                             />
                           )}
                           <div>
-                            <p className="font-semibold text-[#111827]">
-                              {req.items && req.items.length > 1
-                                ? `${req.items[0].component_name || req.component_name} (+${req.items.length - 1} more)`
-                                : req.component_name}
-                            </p>
-                            <p className="text-[10px] text-gray-700">
+                            {req.items && req.items.length > 1 ? (
+                              <ul className="space-y-0.5">
+                                {req.items.map((item, idx) => (
+                                  <li key={item.id || `${req.id}-item-${idx}`} className="font-semibold text-[#111827] text-xs">
+                                    {item.component_name || req.component_name}{" "}
+                                    <span className="text-[#4B5565] font-mono">×{item.requested_qty}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <p className="font-semibold text-[#111827]">{req.component_name}</p>
+                            )}
+                            <p className="text-[10px] text-gray-700 mt-0.5">
                               {req.items && req.items.length > 1
                                 ? `${req.items.length} components`
                                 : req.component_category}

@@ -310,7 +310,7 @@ export const BrowseComponents: React.FC = () => {
                     />
                   ) : (
                     <div className="flex items-center justify-center text-center w-full h-full px-2">
-                      <h3 className="text-sm font-bold text-[#0B1F4A] leading-snug break-words line-clamp-3">
+                      <h3 className="text-sm font-bold text-[#0B1F4A] leading-snug break-words">
                         {comp.name}
                       </h3>
                     </div>
@@ -325,7 +325,7 @@ export const BrowseComponents: React.FC = () => {
                     {comp.name}
                   </h3>
                   {cleanDesc && (
-                    <p className="text-[11px] text-gray-700 line-clamp-2 mt-1">
+                    <p className="text-[11px] text-gray-700 mt-1 break-words leading-relaxed">
                       {cleanDesc}
                     </p>
                   )}

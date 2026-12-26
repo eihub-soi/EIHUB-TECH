@@ -295,7 +295,7 @@ export const StudentDashboard: React.FC = () => {
       {syncState.isSyncing && !syncState.hasSyncedOnce && requests.length === 0 ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {[1, 2, 3, 4].map((idx) => (
-            <div key={idx} className="h-24 rounded-xl bg-white border border-[#E5E7EB] animate-pulse" />
+            <div key={idx} className="h-24 rounded-xl bg-white border border-[#E5E7EB]" />
           ))}
         </div>
       ) : (
@@ -469,7 +469,7 @@ export const StudentDashboard: React.FC = () => {
                   Icon = CheckCircle2;
                 } else if (n.type === "warning") {
                   borderClass = "border-rose-500/20";
-                  textClass = "text-rose-450"; // standard text color
+                  textClass = "text-rose-900";
                   Icon = AlertCircle;
                 }
 

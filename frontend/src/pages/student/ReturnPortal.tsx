@@ -290,11 +290,11 @@ export const ReturnPortal: React.FC = () => {
                         <Clock className="w-3.5 h-3.5 text-[#0B1F4A]" /> Return History ({req.request_code})
                       </p>
                       {req.return_history.map((ret) => (
-                        <div key={ret.id} className="flex items-center justify-between gap-2 text-[#4B5565]">
+                        <div key={ret.id} className="flex flex-wrap items-center justify-between gap-2 text-[#4B5565]">
                           <span className="font-mono font-semibold text-[#0B1F4A]">
                             {ret.return_code} → {ret.original_request_code}
                           </span>
-                          <span className="truncate">
+                          <span className="break-words">
                             {(ret.items || []).map((ri) => `${ri.component_name} ×${ri.return_qty}`).join(", ")}
                           </span>
                           <span

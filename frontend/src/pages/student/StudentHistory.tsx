@@ -425,8 +425,8 @@ export const StudentHistory: React.FC = () => {
                         </div>
                       </td>
                       <td className="py-3.5 px-4">{renderStatusBadge(req)}</td>
-                      <td className="py-3.5 px-4 max-w-[200px]">
-                        <p className="text-[11px] text-gray-700 line-clamp-2" title={remarks || undefined}>
+                      <td className="py-3.5 px-4 max-w-[240px]">
+                        <p className="text-[11px] text-gray-700 break-words whitespace-normal">
                           {remarks || "—"}
                         </p>
                       </td>

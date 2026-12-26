@@ -605,17 +605,17 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                         </p>
                       )}
                     </td>
-                    <td className="py-3.5 px-4 max-w-[230px]">
-                      <p className="font-medium text-[#111827] truncate" title={req.return_condition}>
+                    <td className="py-3.5 px-4 max-w-[260px]">
+                      <p className="font-medium text-[#111827] break-words whitespace-normal">
                         {req.return_condition || "Good Working Condition"}
                       </p>
                       {req.return_description && (
-                        <p className="text-[11px] text-[#4B5565] truncate" title={req.return_description}>
+                        <p className="text-[11px] text-[#4B5565] break-words whitespace-normal mt-0.5">
                           {req.return_description}
                         </p>
                       )}
                       {req.return_remarks && (
-                        <p className="text-[11px] text-[#1D4ED8] mt-0.5 truncate" title={req.return_remarks}>
+                        <p className="text-[11px] text-[#1D4ED8] mt-0.5 break-words whitespace-normal">
                           Staff note: {req.return_remarks}
                         </p>
                       )}

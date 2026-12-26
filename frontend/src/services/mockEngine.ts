@@ -222,7 +222,7 @@ class MockEngine {
     if (!this.hasAuthSession()) return;
 
     const now = Date.now();
-    if (!force && this.hasSyncedOnce && now - this.lastSyncTime < 10_000) {
+    if (!force && this.hasSyncedOnce && !this.lastSyncError && now - this.lastSyncTime < 10_000) {
       return;
     }
 

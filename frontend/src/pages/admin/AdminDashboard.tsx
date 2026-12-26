@@ -145,7 +145,7 @@ export const AdminDashboard: React.FC = () => {
             <h1 className="text-2xl font-semibold text-[#111827] tracking-tight">
               Admin Dashboard
             </h1>
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-900 border border-gold-500/30">
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-900 border border-amber-500/30">
               System Admin Console
             </span>
           </div>
@@ -158,56 +158,56 @@ export const AdminDashboard: React.FC = () => {
 
       {/* Stock Metrics Panel */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
-          <p className="text-[10px] text-gray-700 font-bold uppercase">
+        <div className="p-4 rounded-xl bg-white border border-[#111827]/8 shadow-card text-center space-y-1">
+          <p className="text-[11px] text-[#4B5565] font-medium">
             Total Categories
           </p>
-          <h4 className="text-xl font-semibold text-[#111827]">
+          <h4 className="text-xl font-semibold text-[#111827] tabular-nums">
             {totalCategories}
           </h4>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
-          <p className="text-[10px] text-gray-700 font-bold uppercase">
+        <div className="p-4 rounded-xl bg-white border border-[#111827]/8 shadow-card text-center space-y-1">
+          <p className="text-[11px] text-[#4B5565] font-medium">
             Total Components
           </p>
-          <h4 className="text-xl font-semibold text-[#111827]">
+          <h4 className="text-xl font-semibold text-[#111827] tabular-nums">
             {stats.totalComponents}
           </h4>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
-          <p className="text-[10px] text-gray-700 font-bold uppercase">
+        <div className="p-4 rounded-xl bg-white border border-[#111827]/8 shadow-card text-center space-y-1">
+          <p className="text-[11px] text-[#4B5565] font-medium">
             Available Stock
           </p>
-          <h4 className="text-xl font-semibold text-emerald-900">
+          <h4 className="text-xl font-semibold text-emerald-900 tabular-nums">
             {stats.availableStock}
           </h4>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
-          <p className="text-[10px] text-gray-700 font-bold uppercase">
+        <div className="p-4 rounded-xl bg-white border border-[#111827]/8 shadow-card text-center space-y-1">
+          <p className="text-[11px] text-[#4B5565] font-medium">
             Outstanding Stock
           </p>
-          <h4 className="text-xl font-semibold text-blue-900">
+          <h4 className="text-xl font-semibold text-[#0B1F4A] tabular-nums">
             {stats.outstandingStock}
           </h4>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
-          <p className="text-[10px] text-gray-700 font-bold uppercase">
+        <div className="p-4 rounded-xl bg-white border border-[#111827]/8 shadow-card text-center space-y-1">
+          <p className="text-[11px] text-[#4B5565] font-medium">
             Low Stock Items
           </p>
-          <h4 className="text-xl font-semibold text-amber-900">
+          <h4 className="text-xl font-semibold text-amber-900 tabular-nums">
             {stats.lowStockItemsCount}
           </h4>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
-          <p className="text-[10px] text-gray-700 font-bold uppercase">
+        <div className="p-4 rounded-xl bg-white border border-[#111827]/8 shadow-card text-center space-y-1">
+          <p className="text-[11px] text-[#4B5565] font-medium">
             Out of Stock Items
           </p>
-          <h4 className="text-xl font-semibold text-rose-900">
+          <h4 className="text-xl font-semibold text-rose-900 tabular-nums">
             {stats.outOfStockItemsCount}
           </h4>
         </div>

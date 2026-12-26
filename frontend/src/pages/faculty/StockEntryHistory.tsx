@@ -115,9 +115,23 @@ export const StockEntryHistory: React.FC = () => {
 
   useEscapeKey(() => setSelectedEntry(null), !!selectedEntry);
 
-  const categories = Array.from(
-    new Set(mockEngine.getComponents().map((c) => c.category).filter(Boolean)),
-  ).sort();
+  const [categories, setCategories] = useState<string[]>(() =>
+    Array.from(
+      new Set(mockEngine.getComponents().map((c) => c.category).filter(Boolean)),
+    ).sort(),
+  );
+
+  useEffect(() => {
+    mockEngine.syncWithD1(false);
+    const unsub = mockEngine.subscribe(() => {
+      setCategories(
+        Array.from(
+          new Set(mockEngine.getComponents().map((c) => c.category).filter(Boolean)),
+        ).sort(),
+      );
+    });
+    return unsub;
+  }, []);
 
   const fetchEntries = useCallback(async (isBackground = false) => {
     const seq = ++fetchSeqRef.current;

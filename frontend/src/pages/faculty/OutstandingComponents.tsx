@@ -427,10 +427,10 @@ export const OutstandingComponents: React.FC = () => {
                           </div>
                         )}
                         <div className="min-w-0">
-                          <p className="font-semibold text-[#111827] truncate max-w-[200px]">
+                          <p className="font-semibold text-[#111827] break-words">
                             {row.componentName}
                           </p>
-                          <p className="text-[11px] font-mono text-[#6B7280] truncate">
+                          <p className="text-[11px] font-mono text-[#6B7280] break-words">
                             {row.componentSku} · {row.componentCategory}
                           </p>
                         </div>
@@ -469,7 +469,7 @@ export const OutstandingComponents: React.FC = () => {
                           : formatDateOnly(row.request.requested_at)}
                       </p>
                       {row.request.approved_by_name && (
-                        <p className="text-[11px] text-[#6B7280] truncate max-w-[160px]">
+                        <p className="text-[11px] text-[#6B7280] break-words">
                           By: {row.request.approved_by_name}
                         </p>
                       )}

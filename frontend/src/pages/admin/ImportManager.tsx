@@ -30,6 +30,7 @@ export const ImportManager: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'ocr' | 'csv' | 'history'>(initialTab);
   const [historyItems, setHistoryItems] = useState<ImportHistoryEntry[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
 
   useEffect(() => {
     const tabParam = searchParams.get('tab');
@@ -40,11 +41,13 @@ export const ImportManager: React.FC = () => {
 
   const loadHistory = async () => {
     setHistoryLoading(true);
+    setHistoryError(null);
     try {
       const res = await apiRequest('/api/imports/history');
       setHistoryItems(Array.isArray(res?.items) ? res.items : []);
-    } catch {
+    } catch (err: any) {
       setHistoryItems([]);
+      setHistoryError(err?.message || 'Failed to load import history.');
     } finally {
       setHistoryLoading(false);
     }
@@ -128,6 +131,18 @@ export const ImportManager: React.FC = () => {
                 Refresh
               </button>
             </div>
+            {historyError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-3 text-xs text-rose-800">
+                <span>{historyError}</span>
+                <button
+                  type="button"
+                  onClick={() => void loadHistory()}
+                  className="px-3 py-1.5 rounded-lg bg-rose-700 hover:bg-rose-800 text-white font-semibold shrink-0"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
             <div className="bg-white rounded-2xl border border-gray-200 overflow-x-auto">
               <table className="min-w-full divide-y divide-gray-200 text-xs">
                 <thead className="bg-gray-50">

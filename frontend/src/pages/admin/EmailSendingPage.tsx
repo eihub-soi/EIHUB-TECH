@@ -609,9 +609,9 @@ export const EmailSendingPage: React.FC = () => {
               <span className="text-gray-500 font-semibold">Sender Profile</span>
               <span className="text-[#111827] font-bold">eihubsoi@gmail.com</span>
             </div>
-            <div className="flex justify-between items-center">
-              <span className="text-gray-500 font-semibold">Subject</span>
-              <span className="text-[#111827] font-bold truncate max-w-[250px]">{subject}</span>
+            <div className="flex justify-between items-start gap-4">
+              <span className="text-gray-500 font-semibold shrink-0">Subject</span>
+              <span className="text-[#111827] font-bold text-right break-words">{subject}</span>
             </div>
             <div className="flex justify-between items-center">
               <span className="text-gray-500 font-semibold">Date Range</span>

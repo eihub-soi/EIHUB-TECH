@@ -391,14 +391,23 @@ export const ApprovalHistory: React.FC = () => {
                         </p>
                       </td>
                       <td className="py-4 px-6 font-semibold text-[#111827]">
-                        {req.items && req.items.length > 1
-                          ? `${req.items[0].component_name || req.component_name} (+${req.items.length - 1} more)`
-                          : req.component_name}
+                        {req.items && req.items.length > 1 ? (
+                          <ul className="space-y-0.5">
+                            {req.items.map((item, idx) => (
+                              <li key={item.id || `${req.id}-item-${idx}`} className="text-xs">
+                                {item.component_name || req.component_name}{" "}
+                                <span className="text-[#4B5565] font-mono">×{item.requested_qty}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          req.component_name
+                        )}
                       </td>
                       <td className="py-4 px-6 font-semibold text-indigo-900">
                         {req.total_requested_qty ?? req.quantity}
                       </td>
-                      <td className="py-4 px-6 text-[#111827] max-w-xs truncate">
+                      <td className="py-4 px-6 text-[#111827] max-w-xs break-words whitespace-normal">
                         {rowDetails.purpose || req.purpose}
                       </td>
                       <td className="py-4 px-6 text-[#111827] font-semibold">
@@ -414,12 +423,12 @@ export const ApprovalHistory: React.FC = () => {
                       </td>
                       <td className="py-4 px-6">
                         {effectiveStatus === "approved" && (
-                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/15 border border-emerald-500/20 text-emerald-350">
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-500/15 border border-emerald-500/20 text-emerald-900">
                             Approved
                           </span>
                         )}
                         {effectiveStatus === "rejected" && (
-                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-500/15 border border-rose-500/20 text-rose-350">
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-rose-500/15 border border-rose-500/20 text-rose-900">
                             Rejected
                           </span>
                         )}
