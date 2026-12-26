@@ -354,6 +354,217 @@ function tesseractResultToSpatialPage(
   return { ...synth[0], pageNumber, width, height };
 }
 
+function findPostCurrencyX(
+  ctx: CanvasRenderingContext2D,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): number | null {
+  const rx0 = Math.max(0, Math.floor(x0) - 2);
+  const ry0 = Math.max(0, Math.floor(y0) - 2);
+  const rw = Math.max(1, Math.min(ctx.canvas.width - rx0, Math.ceil(x1) - rx0 + 2));
+  const rh = Math.max(1, Math.min(ctx.canvas.height - ry0, Math.ceil(y1) - ry0 + 2));
+  if (rw < 14 || rh < 6) return null;
+
+  const data = ctx.getImageData(rx0, ry0, rw, rh).data;
+  const isDarkCol = (cx: number): boolean => {
+    for (let y = 0; y < rh; y++) {
+      const idx = (y * rw + cx) * 4;
+      if (data[idx] < 175) return true;
+    }
+    return false;
+  };
+
+  let x = 0;
+  while (x < rw && !isDarkCol(x)) x++;
+  if (x >= rw) return null;
+
+  const glyphStart = x;
+  while (x < rw && isDarkCol(x)) x++;
+  const glyphWidth = x - glyphStart;
+  // Currency glyph width is typically 0.3..1.25x line height
+  if (glyphWidth < 3 || glyphWidth > Math.max(20, rh * 1.25)) return null;
+
+  const gapStart = x;
+  while (x < rw && !isDarkCol(x)) x++;
+  const gapWidth = x - gapStart;
+  if (gapWidth < 2 || x >= rw) return null;
+
+  return rx0 + x;
+}
+
+async function recognizeNumericCrop(
+  srcCanvas: HTMLCanvasElement,
+  ocrWorker: Awaited<ReturnType<typeof createWorker>>,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+): Promise<{ text: string; confidence: number } | null> {
+  const sx = Math.max(0, Math.floor(x0));
+  const sy = Math.max(0, Math.floor(y0) - 4);
+  const sw = Math.max(1, Math.min(srcCanvas.width - sx, Math.ceil(x1) - sx + 6));
+  const sh = Math.max(1, Math.min(srcCanvas.height - sy, Math.ceil(y1) - sy + 8));
+  if (sw < 6 || sh < 6) return null;
+
+  const scale = 2;
+  const pad = 12;
+  const crop = document.createElement("canvas");
+  crop.width = sw * scale + pad * 2;
+  crop.height = sh * scale + pad * 2;
+  try {
+    const cctx = crop.getContext("2d");
+    if (!cctx) return null;
+    cctx.fillStyle = "#ffffff";
+    cctx.fillRect(0, 0, crop.width, crop.height);
+    cctx.drawImage(srcCanvas, sx, sy, sw, sh, pad, pad, sw * scale, sh * scale);
+    const res = await ocrWorker.recognize(crop);
+    const raw = String(res?.data?.text || "").trim().replace(/\s+/g, "");
+    const m = raw.match(/^(\d+(?:,\d{3})*(?:\.\d{1,2})?)$/);
+    if (!m) return null;
+    return { text: m[1], confidence: Number(res?.data?.confidence || 80) };
+  } finally {
+    crop.width = 0;
+    crop.height = 0;
+  }
+}
+
+async function refinePriceColumnsWithTargetedCrops(
+  canvas: HTMLCanvasElement,
+  page: SpatialPage,
+  ocrWorker: Awaited<ReturnType<typeof createWorker>>,
+  signal?: AbortSignal,
+): Promise<void> {
+  const ctx = canvas.getContext("2d");
+  if (!ctx || page.lines.length < 2) return;
+
+  // Locate Rate and Amount column boundaries from TABLE_HEADER
+  let rateX: number | undefined;
+  let amountX: number | undefined;
+  let headerY1 = 0;
+  for (const ln of page.lines) {
+    const joined = ln.text.toLowerCase();
+    if (/(?:rate|price)/.test(joined) && /(?:amount|total)/.test(joined)) {
+      for (const w of ln.words) {
+        const t = w.text.toLowerCase().replace(/[^a-z0-9]/g, "");
+        const cx = (w.x0 + w.x1) / 2;
+        if (/^(?:rate|price|unitprice|priceunit)$/.test(t) && rateX === undefined) rateX = cx;
+        else if (/^(?:amount|total|net|netamount)$/.test(t)) amountX = cx;
+      }
+      headerY1 = ln.bbox.y1;
+      break;
+    }
+  }
+  if (rateX === undefined || amountX === undefined || amountX - rateX < 40) return;
+
+  const colGapMid = (rateX + amountX) / 2;
+  const rateLeftBound = rateX - (amountX - rateX) * 0.55;
+
+  type CellRef = { line: SpatialLine; words: SpatialWord[]; digitsStartX: number | null; hasArtifact: boolean };
+  const rateCells: CellRef[] = [];
+  const amountCells: CellRef[] = [];
+
+  for (const ln of page.lines) {
+    if (ln.bbox.y0 <= headerY1) continue;
+    const lower = ln.text.toLowerCase();
+    if (/^(?:total\b|sub\s*total|grand\s*total|received|balance)/.test(lower.trim())) break;
+
+    const rWords = ln.words.filter((w) => w.x0 >= rateLeftBound && w.x0 < colGapMid);
+    const aWords = ln.words.filter((w) => w.x0 >= colGapMid);
+
+    if (rWords.length > 0) {
+      const rx0 = Math.min(...rWords.map((w) => w.x0));
+      const ry0 = Math.min(...rWords.map((w) => w.y0));
+      const rx1 = Math.max(...rWords.map((w) => w.x1));
+      const ry1 = Math.max(...rWords.map((w) => w.y1));
+      const digitsStartX = findPostCurrencyX(ctx, rx0, ry0, rx1, ry1);
+      const hasArtifact = rWords.some((w) => /[₹$£€¥ZTf]/.test(w.text)) || rWords.length >= 2;
+      rateCells.push({ line: ln, words: rWords, digitsStartX, hasArtifact });
+    }
+    if (aWords.length > 0) {
+      const ax0 = Math.min(...aWords.map((w) => w.x0));
+      const ay0 = Math.min(...aWords.map((w) => w.y0));
+      const ax1 = Math.max(...aWords.map((w) => w.x1));
+      const ay1 = Math.max(...aWords.map((w) => w.y1));
+      const digitsStartX = findPostCurrencyX(ctx, ax0, ay0, ax1, ay1);
+      const hasArtifact = aWords.some((w) => /[₹$£€¥ZTf]/.test(w.text)) || aWords.length >= 2;
+      amountCells.push({ line: ln, words: aWords, digitsStartX, hasArtifact });
+    }
+  }
+
+  const rateCurrencyHits = rateCells.filter((c) => c.digitsStartX !== null || c.hasArtifact).length;
+  const amountCurrencyHits = amountCells.filter((c) => c.digitsStartX !== null || c.hasArtifact).length;
+  if (rateCurrencyHits < 2 && amountCurrencyHits < 2) return;
+
+  await ocrWorker.setParameters({
+    tessedit_pageseg_mode: "7" as any,
+    tessedit_char_whitelist: "0123456789.,",
+  });
+  try {
+    const processColumn = async (cells: CellRef[], active: boolean) => {
+      if (!active) return;
+      const detectedXs = cells
+        .map((c) => c.digitsStartX)
+        .filter((x): x is number => x !== null)
+        .sort((a, b) => a - b);
+      const colDigitsX =
+        detectedXs.length >= 2 ? detectedXs[Math.floor(detectedXs.length * 0.75)] : null;
+      const colMaxX1 = Math.max(
+        0,
+        ...cells.flatMap((c) => c.words.map((w) => w.x1)),
+      );
+
+      for (const cell of cells) {
+        if (signal?.aborted) throw new DOMException("OCR cancelled", "AbortError");
+        const cellMinX = Math.min(...cell.words.map((w) => w.x0));
+        const cropStartX =
+          colDigitsX !== null && cellMinX < colDigitsX
+            ? Math.max(colDigitsX, cell.digitsStartX ?? 0)
+            : cell.digitsStartX;
+        if (cropStartX === null) continue;
+        const y0 = Math.min(...cell.words.map((w) => w.y0));
+        const x1 = Math.max(colMaxX1, ...cell.words.map((w) => w.x1));
+        const y1 = Math.max(...cell.words.map((w) => w.y1));
+        const cropRes = await recognizeNumericCrop(canvas, ocrWorker, cropStartX, y0, x1, y1);
+        if (!cropRes) continue;
+        const newWord: SpatialWord = {
+          text: cropRes.text,
+          x0: cropStartX,
+          y0,
+          x1,
+          y1,
+          confidence: cropRes.confidence,
+        };
+        const removeSet = new Set(cell.words);
+        // Also strip any isolated currency-artifact word immediately preceding cropStartX
+        for (const w of cell.line.words) {
+          if (
+            !removeSet.has(w) &&
+            w.x1 <= cropStartX + 6 &&
+            cropStartX - w.x0 <= 70 &&
+            /^[23ZTf£¥€₹]$/.test(w.text.trim())
+          ) {
+            removeSet.add(w);
+          }
+        }
+        cell.line.words = [...cell.line.words.filter((w) => !removeSet.has(w)), newWord].sort(
+          (a, b) => a.x0 - b.x0,
+        );
+        cell.line.text = cell.line.words.map((w) => w.text).join(" ").trim();
+      }
+    };
+
+    await processColumn(rateCells, rateCurrencyHits >= 2);
+    await processColumn(amountCells, amountCurrencyHits >= 2);
+  } finally {
+    await ocrWorker.setParameters({
+      tessedit_pageseg_mode: "3" as any,
+      tessedit_char_whitelist: "",
+    });
+  }
+}
+
 export async function extractPurchaseBillLocally(
   file: File,
   signal?: AbortSignal,
@@ -433,6 +644,7 @@ export async function extractPurchaseBillLocally(
             enhanceCanvasForOcr(canvas);
             const res = await ocrWorker.recognize(canvas, {}, { blocks: true });
             const ocrPage = tesseractResultToSpatialPage(res.data, p, canvas.width, canvas.height);
+            await refinePriceColumnsWithTargetedCrops(canvas, ocrPage, ocrWorker, signal);
             // Pick whichever extraction yielded more structured items without duplicating text
             const ocrItems = runInvoicePipeline([ocrPage]).line_items.length;
             spatialPages.push(nativeItems > ocrItems ? spatialPage : ocrPage);
@@ -469,9 +681,9 @@ export async function extractPurchaseBillLocally(
     }
     canvas = await fileToCanvas(file);
     const bestRes = await worker.recognize(canvas, {}, { blocks: true });
-    let bestParsed = runInvoicePipeline([
-      tesseractResultToSpatialPage(bestRes.data, 1, canvas.width, canvas.height),
-    ]);
+    const bestPage = tesseractResultToSpatialPage(bestRes.data, 1, canvas.width, canvas.height);
+    await refinePriceColumnsWithTargetedCrops(canvas, bestPage, worker, signal);
+    let bestParsed = runInvoicePipeline([bestPage]);
 
     if (bestParsed.line_items.length === 0 || bestParsed.ocr_confidence < 50) {
       for (const deg of [90, 270] as const) {
