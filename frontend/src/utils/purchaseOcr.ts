@@ -1089,6 +1089,74 @@ async function refinePriceColumnsWithTargetedCrops(
 
     await processColumn(rateCells, rateCurrencyHits >= 2);
     await processColumn(amountCells, amountCurrencyHits >= 2);
+
+    // Also refine Total / Grand Total currency-prefixed value and low-confidence Invoice No. value
+    for (const ln of page.lines) {
+      if (signal?.aborted) throw new DOMException("OCR cancelled", "AbortError");
+      const trimmedLower = ln.text.toLowerCase().trim();
+      if (/^(?:total\b|grand\s*total\b|invoice\s*total\b)/.test(trimmedLower) && ln.words.length >= 2) {
+        const lastW = [...ln.words].sort((a, b) => a.x0 - b.x0)[ln.words.length - 1];
+        if (/^[237₹$£€¥ZTf]\d*(?:,\d{3})*(?:\.\d{1,2})?$/.test(lastW.text.replace(/\s+/g, ""))) {
+          const digitsX = findPostCurrencyX(ctx, lastW.x0, lastW.y0, lastW.x1, lastW.y1);
+          if (digitsX !== null) {
+            const cropRes = await recognizeNumericCrop(canvas, ocrWorker, digitsX, lastW.y0, lastW.x1, lastW.y1);
+            if (cropRes && /^\d+(?:,\d{3})*\.\d{2}$/.test(cropRes.text)) {
+              lastW.text = cropRes.text;
+              lastW.x0 = digitsX;
+              lastW.confidence = cropRes.confidence;
+              ln.text = ln.words.map((w) => w.text).join(" ").trim();
+            }
+          }
+        }
+      }
+    }
+
+    // Refine low-confidence Invoice No. token using 3x + Otsu alphanumeric crop
+    const invLine = page.lines.find((ln) => /\binvoice\s*(?:no|num|number|#)\b/i.test(ln.text));
+    if (invLine && invLine.words.length >= 2) {
+      const sortedW = [...invLine.words].sort((a, b) => a.x0 - b.x0);
+      const valWord = sortedW[sortedW.length - 1];
+      if (valWord && /^[A-Z0-9\-\/]{3,24}$/i.test(valWord.text) && valWord.confidence < 90) {
+        const sx = Math.max(0, Math.floor(valWord.x0) - 2);
+        const sy = Math.max(0, Math.floor(valWord.y0) - 4);
+        const sw = Math.max(1, Math.min(canvas.width - sx, Math.ceil(valWord.x1) - sx + 6));
+        const sh = Math.max(1, Math.min(canvas.height - sy, Math.ceil(valWord.y1) - sy + 8));
+        if (sw >= 8 && sh >= 8) {
+          await ocrWorker.setParameters({
+            tessedit_pageseg_mode: "7" as any,
+            tessedit_char_whitelist: "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/:",
+          });
+          const crop = document.createElement("canvas");
+          crop.width = sw * 3 + 28;
+          crop.height = sh * 3 + 28;
+          try {
+            const cctx = crop.getContext("2d");
+            if (cctx) {
+              cctx.fillStyle = "#ffffff";
+              cctx.fillRect(0, 0, crop.width, crop.height);
+              cctx.drawImage(canvas, sx, sy, sw, sh, 14, 14, sw * 3, sh * 3);
+              const r1 = await ocrWorker.recognize(crop);
+              const t1 = String(r1?.data?.text || "").trim().replace(/\s+/g, "");
+              const c1 = Number(r1?.data?.confidence || 0);
+              applyOtsuToGrayCanvas(crop);
+              const r2 = await ocrWorker.recognize(crop);
+              const t2 = String(r2?.data?.text || "").trim().replace(/\s+/g, "");
+              const c2 = Number(r2?.data?.confidence || 0);
+              const best = c2 > c1 && /^[A-Z0-9\-\/]{3,24}$/i.test(t2) ? { text: t2, conf: c2 } :
+                           /^[A-Z0-9\-\/]{3,24}$/i.test(t1) ? { text: t1, conf: c1 } : null;
+              if (best && best.conf > valWord.confidence) {
+                valWord.text = best.text;
+                valWord.confidence = best.conf;
+                invLine.text = invLine.words.map((w) => w.text).join(" ").trim();
+              }
+            }
+          } finally {
+            crop.width = 0;
+            crop.height = 0;
+          }
+        }
+      }
+    }
   } finally {
     await ocrWorker.setParameters({
       tessedit_pageseg_mode: "3" as any,

@@ -1088,20 +1088,20 @@ function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
         curCleaned.length <= 80 &&
         (page.isSynthetic || anchors.qtyX === undefined || cur.bbox.x1 < anchors.qtyX + 20);
 
-      const isCenteredSerialNumericLine = (ln: SpatialLine | undefined): boolean => {
+      const isNumericOnlyLine = (ln: SpatialLine | undefined): boolean => {
         if (!ln) return false;
         const c = cleanTableLine(ln.text);
-        if (!c || extractSerialPrefix(c).serial === null) return false;
+        if (!c) return false;
         return (
-          /^\d{1,3}\s+\d+(?:\.\d+)?\s*(?:pcs|pc|pce|pces|pieces?|pes|pos|nos|no|units?|ea|set|sets|box|pack|pkts?|kit)?(?:\s+[^\s]+){1,4}$/i.test(c) &&
+          /^(?:\d{1,3}\s+)?\d+(?:\.\d+)?\s*(?:pcs|pc|pce|pces|pieces?|pes|pos|nos|no|units?|ea|set|sets|box|pack|pkts?|kit)?(?:\s+[^\s]+){1,4}$/i.test(c) &&
           !/[A-Za-z]{4,}/.test(
             c.replace(/\b(?:pcs|pc|pce|pces|pieces?|pes|pos|nos|no|units?|ea|set|sets|box|pack|pkts?|kit|total|inr|rs)\b/gi, ""),
           )
         );
       };
-      const curIsCenteredSerialNumericOnly = isCenteredSerialNumericLine(cur);
+      const curIsCenteredSerialNumericOnly = curHasSerial && isNumericOnlyLine(cur);
       const nextTableLine = page.lines.slice(i + 1).find((l) => l.region === "TABLE_ROW" && l.text);
-      const nextIsCenteredSerialNumeric = isCenteredSerialNumericLine(nextTableLine);
+      const nextIsCenteredOrNumericOnly = isNumericOnlyLine(nextTableLine);
 
       const hasOpenParenInPrev = /\([^)}]*$/.test(prevCleaned) || (activeRow.text.includes("(") && !activeRow.text.includes(")") && !activeRow.text.includes("}"));
       const shouldMerge =
@@ -1114,7 +1114,7 @@ function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
               (prevHasSerial && curIsCandidate) ||
               (isWrappedDescContinuation && prevHasNoPrice)
             )) ||
-            (isWrappedDescContinuation && !nextIsCenteredSerialNumeric && (hasOpenParenInPrev || (!page.isSynthetic && anchors.qtyX !== undefined && curCleaned.split(/\s+/).length <= 3)))
+            (isWrappedDescContinuation && !nextIsCenteredOrNumericOnly && (hasOpenParenInPrev || (!page.isSynthetic && anchors.qtyX !== undefined && curCleaned.split(/\s+/).length <= 3)))
           ))
         );
 
@@ -1568,15 +1568,51 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
         )
       : 0;
 
-  // Normalize OCR '₹' -> '2'/'3'/'7' prefix on printedGrandTotal ONLY when doubly confirmed by Sub Total / Received and calculatedGrandTotal
+  const parseAmountInWords = (text: string): number => {
+    const wordsMap: Record<string, number> = {
+      zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9,
+      ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16,
+      seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50,
+      sixty: 60, seventy: 70, eighty: 80, ninety: 90,
+    };
+    const scales: Record<string, number> = { hundred: 100, thousand: 1000, lakh: 100000, crore: 10000000 };
+    const m = text.match(/([A-Za-z\s-]+)\b(?:rupees?|inr)\s*(?:only)?/i);
+    if (!m) return 0;
+    const tokens = m[1].toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter(Boolean);
+    let total = 0;
+    let current = 0;
+    let matched = false;
+    for (const tok of tokens) {
+      if (tok === "and") continue;
+      if (tok in wordsMap) {
+        current += wordsMap[tok];
+        matched = true;
+      } else if (tok === "hundred") {
+        current = (current || 1) * 100;
+        matched = true;
+      } else if (tok in scales) {
+        total += (current || 1) * scales[tok];
+        current = 0;
+        matched = true;
+      } else {
+        // Reset if preceding noise words appeared before the actual amount phrase
+        if (matched && total === 0 && current === 0) matched = false;
+      }
+    }
+    return matched ? total + current : 0;
+  };
+  const amountInWords = parseAmountInWords(fullText);
+
+  // Normalize OCR '₹' -> '2'/'3'/'7' prefix on printedGrandTotal ONLY when doubly confirmed by Sub Total / Received / Amount-in-Words and calculatedGrandTotal
   if (printedGrandTotal > 0 && Math.abs(printedGrandTotal - calculatedGrandTotal) > 1) {
     const gtStr = String(printedGrandTotal).match(/^([237])(\d+(?:\.\d{1,2})?)$/);
     if (gtStr) {
       const strippedTotal = Number(gtStr[2]);
-      const confirmedBySubtotalOrReceived =
+      const confirmedByIndependentSignal =
         (printedSubtotal > 0 && Math.abs(strippedTotal - printedSubtotal) <= 0.05) ||
-        (receivedAmount > 0 && Math.abs(strippedTotal - receivedAmount) <= 0.05);
-      if (confirmedBySubtotalOrReceived && Math.abs(strippedTotal - calculatedGrandTotal) <= 0.05) {
+        (receivedAmount > 0 && Math.abs(strippedTotal - receivedAmount) <= 0.05) ||
+        (amountInWords > 0 && Math.abs(strippedTotal - amountInWords) <= 0.05);
+      if (confirmedByIndependentSignal && Math.abs(strippedTotal - calculatedGrandTotal) <= 0.05) {
         printedGrandTotal = strippedTotal;
       }
     }

@@ -1404,4 +1404,74 @@ assert.equal(r31TotalPrefix.metadata.printed_grand_total, 32);
 assert.equal(r31TotalPrefix.metadata.calculated_grand_total, 32);
 assert.equal(r31TotalPrefix.reconciliation_status, "reconciled");
 
+// Test 32: Invoice A (synthetic 7-item ₹700 regression: BIG PUSH BUTTON SWITCH WITH CAP - 1 PIECE separated from BUZZER 5V, Total 3,700 -> 700 via Amount-in-Words + Sub Total)
+const r32InvoiceA = parsePurchaseBillText(
+  [
+    "MAJESTRONICZ COIMBATORE",
+    "Invoice No: INV-A-700",
+    "Sl.No Description Qty Unit Rate Amount",
+    "1 ITEM ONE 1 Pcs 67.00 67.00",
+    "2 ITEM TWO 1 Pcs 60.00 60.00",
+    "3 BUZZER 5V 1 Pcs 15.00 15.00",
+    "4 BIG PUSH BUTTON SWITCH WITH CAP - 1 PIECE",
+    "2 Pcs 8.00 16.00",
+    "5 ITEM FIVE 1 Pcs 365.00 365.00",
+    "6 ITEM SIX 1 Pcs 175.00 175.00",
+    "7 ITEM SEVEN 1 Pcs 2.00 2.00",
+    "Invoice Amount In Words: Seven Hundred Rupees only",
+    "Sub Total 700.00",
+    "Total 3,700.00",
+    "Received 700.00",
+    "Balance 0.00",
+  ].join("\n"),
+  85,
+);
+assert.equal(r32InvoiceA.line_items.length, 7);
+assert.equal(r32InvoiceA.line_items[2].item_name, "BUZZER 5V");
+assert.equal(r32InvoiceA.line_items[2].line_total, 15);
+assert.equal(r32InvoiceA.line_items[3].item_name, "BIG PUSH BUTTON SWITCH WITH CAP - 1 PIECE");
+assert.equal(r32InvoiceA.line_items[3].quantity, 2);
+assert.equal(r32InvoiceA.line_items[3].unit_price, 8);
+assert.equal(r32InvoiceA.line_items[3].line_total, 16);
+assert.equal(r32InvoiceA.metadata.printed_grand_total, 700);
+assert.equal(r32InvoiceA.metadata.calculated_grand_total, 700);
+assert.equal(r32InvoiceA.metadata.discrepancy_amount, 0);
+assert.equal(r32InvoiceA.reconciliation_status, "reconciled");
+
+// Test 32b: Even if serial '4' is missing on BIG PUSH BUTTON SWITCH WITH CAP - 1 PIECE, it must NOT merge into BUZZER 5V
+const r32bNoSerial = parsePurchaseBillText(
+  [
+    "MAJESTRONICZ COIMBATORE",
+    "Invoice No: INV-A-700B",
+    "Sl.No Description Qty Unit Rate Amount",
+    "3 BUZZER 5V 1 Pcs 15.00 15.00",
+    "BIG PUSH BUTTON SWITCH WITH CAP - 1 PIECE",
+    "2 Pcs 8.00 16.00",
+    "Grand Total: 31.00",
+  ].join("\n"),
+  85,
+);
+assert.equal(r32bNoSerial.line_items.length, 2);
+assert.equal(r32bNoSerial.line_items[0].item_name, "BUZZER 5V");
+assert.equal(r32bNoSerial.line_items[1].item_name, "BIG PUSH BUTTON SWITCH WITH CAP - 1 PIECE");
+assert.equal(r32bNoSerial.line_items[1].line_total, 16);
+
+// Test 33: Genuine totals ₹132, ₹232, ₹332 must NEVER be altered when Sub Total / items match them
+for (const genuineTotal of [132, 232, 332]) {
+  const rGen = parsePurchaseBillText(
+    [
+      "Genuine Totals Co",
+      `Invoice No: GEN-${genuineTotal}`,
+      "Sl.No Description Qty Rate Amount",
+      `1 Lab Kit 1 ${genuineTotal.toFixed(2)} ${genuineTotal.toFixed(2)}`,
+      `Sub Total ${genuineTotal.toFixed(2)}`,
+      `Total ${genuineTotal.toFixed(2)}`,
+    ].join("\n"),
+    95,
+  );
+  assert.equal(rGen.metadata.printed_grand_total, genuineTotal);
+  assert.equal(rGen.metadata.calculated_grand_total, genuineTotal);
+  assert.equal(rGen.reconciliation_status, "reconciled");
+}
+
 console.log("ALL PURCHASE OCR PARSER & RECONCILIATION TESTS PASSED");
