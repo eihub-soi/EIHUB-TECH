@@ -9,7 +9,7 @@ import {
   exportEnterpriseReportExcel,
   exportLaboratoryComponentListExcel,
 } from "../../utils/excelExport";
-import { fetchAllPaginated } from "../../utils/api";
+import { apiRequest, fetchAllPaginated } from "../../utils/api";
 import { computeReportAnalytics } from "../../utils/reportAnalytics";
 import {
   type DatePreset,
@@ -20,6 +20,10 @@ import {
   getReportFilename,
   resolveDatePresetRange,
 } from "../../utils/reportFilters";
+import {
+  SearchableSelect,
+  type RemoteOptionsPage,
+} from "../../components/common/SearchableSelect";
 import { formatTimestamp } from "../../utils/timestamp";
 import { useAuth } from "../../contexts/AuthContext";
 import { toast } from "sonner";
@@ -35,6 +39,9 @@ import {
   Filter,
   RotateCcw,
   X,
+  ChevronDown,
+  SlidersHorizontal,
+  Check,
 } from "lucide-react";
 import {
   ResponsiveContainer,
@@ -53,10 +60,11 @@ export const ReportsAnalytics: React.FC = () => {
     "pdf" | "xlsx" | "components" | null
   >(null);
 
-  // Date & Attribute Filters
+  // Date & Attribute Filters (draft vs applied)
   const [datePreset, setDatePreset] = useState<DatePreset>("all");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  const [appliedDatePreset, setAppliedDatePreset] = useState<DatePreset>("all");
   const [appliedFromDate, setAppliedFromDate] = useState("");
   const [appliedToDate, setAppliedToDate] = useState("");
 
@@ -66,6 +74,17 @@ export const ReportsAnalytics: React.FC = () => {
   const [departmentFilter, setDepartmentFilter] = useState("All");
   const [facultyFilter, setFacultyFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("All");
+  const [stockConditionFilter, setStockConditionFilter] = useState("All");
+
+  const [appliedCategory, setAppliedCategory] = useState("All");
+  const [appliedComponent, setAppliedComponent] = useState("All");
+  const [appliedStudent, setAppliedStudent] = useState("All");
+  const [appliedDepartment, setAppliedDepartment] = useState("All");
+  const [appliedFaculty, setAppliedFaculty] = useState("All");
+  const [appliedStatus, setAppliedStatus] = useState("All");
+  const [appliedStockCondition, setAppliedStockCondition] = useState("All");
+
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
 
   // Modals
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
@@ -126,14 +145,44 @@ export const ReportsAnalytics: React.FC = () => {
     const { fromDate: nextFrom, toDate: nextTo } = resolveDatePresetRange(preset);
     setFromDate(nextFrom);
     setToDate(nextTo);
+    setAppliedDatePreset(preset);
     setAppliedFromDate(nextFrom);
     setAppliedToDate(nextTo);
+  };
+
+  const handleApplyFilters = () => {
+    if (datePreset === "custom") {
+      if (!fromDate || !toDate) {
+        toast.error("Select both From and To dates.");
+        return;
+      }
+      if (new Date(fromDate) > new Date(toDate)) {
+        toast.error("From date cannot be after To date.");
+        return;
+      }
+      setAppliedFromDate(fromDate);
+      setAppliedToDate(toDate);
+    } else {
+      const { fromDate: nextFrom, toDate: nextTo } = resolveDatePresetRange(datePreset);
+      setAppliedFromDate(nextFrom);
+      setAppliedToDate(nextTo);
+    }
+    setAppliedDatePreset(datePreset);
+    setAppliedCategory(categoryFilter);
+    setAppliedComponent(componentFilter);
+    setAppliedStudent(studentFilter);
+    setAppliedDepartment(departmentFilter);
+    setAppliedFaculty(facultyFilter);
+    setAppliedStatus(statusFilter);
+    setAppliedStockCondition(stockConditionFilter);
+    toast.success("Filters applied.");
   };
 
   const handleResetFilters = () => {
     setDatePreset("all");
     setFromDate("");
     setToDate("");
+    setAppliedDatePreset("all");
     setAppliedFromDate("");
     setAppliedToDate("");
     setCategoryFilter("All");
@@ -142,58 +191,257 @@ export const ReportsAnalytics: React.FC = () => {
     setDepartmentFilter("All");
     setFacultyFilter("All");
     setStatusFilter("All");
+    setStockConditionFilter("All");
+    setAppliedCategory("All");
+    setAppliedComponent("All");
+    setAppliedStudent("All");
+    setAppliedDepartment("All");
+    setAppliedFaculty("All");
+    setAppliedStatus("All");
+    setAppliedStockCondition("All");
     toast.info("All report filters reset.");
   };
 
-  // Dynamic Filter Dropdown Options
+  const hasPendingFilterChanges =
+    datePreset !== appliedDatePreset ||
+    (datePreset === "custom" && (fromDate !== appliedFromDate || toDate !== appliedToDate)) ||
+    categoryFilter !== appliedCategory ||
+    componentFilter !== appliedComponent ||
+    studentFilter !== appliedStudent ||
+    departmentFilter !== appliedDepartment ||
+    facultyFilter !== appliedFaculty ||
+    statusFilter !== appliedStatus ||
+    stockConditionFilter !== appliedStockCondition;
+
+  // Dynamic Filter Dropdown Options (local fallback + immediate render)
   const filterOptions = useMemo(() => {
     const categories = Array.from(
       new Set(rawComponents.map((c) => c.category).filter(Boolean)),
-    ).sort();
+    ).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
     const componentNames = Array.from(
       new Set(rawComponents.map((c) => c.name).filter(Boolean)),
-    ).sort();
+    ).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
     const students = Array.from(
       new Set(rawRequests.map((r) => r.student_name).filter(Boolean)),
-    ).sort();
+    ).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
     const departments = Array.from(
       new Set(rawRequests.map((r) => r.student_department).filter(Boolean)),
-    ).sort();
+    ).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
     const faculty = Array.from(
       new Set(
         rawRequests
           .flatMap((r) => [r.approved_by_name, r.return_reviewed_by_name])
           .filter(Boolean),
       ),
-    ).sort();
+    ).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
     const statuses = Array.from(
       new Set(rawRequests.map((r) => (r.status || "").toLowerCase()).filter(Boolean)),
-    ).sort();
-    return { categories, componentNames, students, departments, faculty, statuses };
+    ).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+    const stockConditions = Array.from(
+      new Set([
+        "Damaged / Repair",
+        "New",
+        "Refurbished",
+        "Used - Good",
+        ...rawComponents.map((c) => c.stock_condition).filter(Boolean),
+      ]),
+    ).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+    return {
+      categories,
+      componentNames,
+      students,
+      departments,
+      faculty,
+      statuses,
+      stockConditions,
+    };
   }, [rawComponents, rawRequests]);
+
+  const fetchRemoteFilterField = React.useCallback(
+    async (field: string, search: string, page: number): Promise<RemoteOptionsPage> => {
+      const qs = new URLSearchParams({
+        field,
+        page: String(page),
+        limit: "50",
+      });
+      if (search) qs.set("search", search);
+      const res = await apiRequest(`/api/reports/filter-options?${qs.toString()}`);
+      return {
+        items: Array.isArray(res?.items) ? res.items : [],
+        has_more: Boolean(res?.has_more),
+        total: typeof res?.total === "number" ? res.total : undefined,
+      };
+    },
+    [],
+  );
+
+  const fetchRemoteCategories = React.useCallback(
+    (s: string, p: number) => fetchRemoteFilterField("categories", s, p),
+    [fetchRemoteFilterField],
+  );
+  const fetchRemoteComponents = React.useCallback(
+    (s: string, p: number) => fetchRemoteFilterField("components", s, p),
+    [fetchRemoteFilterField],
+  );
+  const fetchRemoteDepartments = React.useCallback(
+    (s: string, p: number) => fetchRemoteFilterField("departments", s, p),
+    [fetchRemoteFilterField],
+  );
+  const fetchRemoteStudents = React.useCallback(
+    (s: string, p: number) => fetchRemoteFilterField("students", s, p),
+    [fetchRemoteFilterField],
+  );
+  const fetchRemoteFaculty = React.useCallback(
+    (s: string, p: number) => fetchRemoteFilterField("faculty", s, p),
+    [fetchRemoteFilterField],
+  );
+  const fetchRemoteStatuses = React.useCallback(
+    (s: string, p: number) => fetchRemoteFilterField("statuses", s, p),
+    [fetchRemoteFilterField],
+  );
+  const fetchRemoteStockConditions = React.useCallback(
+    (s: string, p: number) => fetchRemoteFilterField("stock_conditions", s, p),
+    [fetchRemoteFilterField],
+  );
 
   const activeFilters = useMemo(
     () => ({
       fromDate: appliedFromDate,
       toDate: appliedToDate,
-      category: categoryFilter,
-      component: componentFilter,
-      student: studentFilter,
-      department: departmentFilter,
-      faculty: facultyFilter,
-      status: statusFilter,
+      category: appliedCategory,
+      component: appliedComponent,
+      student: appliedStudent,
+      department: appliedDepartment,
+      faculty: appliedFaculty,
+      status: appliedStatus,
+      stockCondition: appliedStockCondition,
     }),
     [
       appliedFromDate,
       appliedToDate,
-      categoryFilter,
-      componentFilter,
-      studentFilter,
-      departmentFilter,
-      facultyFilter,
-      statusFilter,
+      appliedCategory,
+      appliedComponent,
+      appliedStudent,
+      appliedDepartment,
+      appliedFaculty,
+      appliedStatus,
+      appliedStockCondition,
     ],
   );
+
+  const activeChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; value: string; onRemove: () => void }> = [];
+    if (appliedDatePreset !== "all" || appliedFromDate || appliedToDate) {
+      chips.push({
+        key: "date",
+        label: "Date",
+        value: formatReportDateRangeText(appliedFromDate, appliedToDate),
+        onRemove: () => {
+          setDatePreset("all");
+          setFromDate("");
+          setToDate("");
+          setAppliedDatePreset("all");
+          setAppliedFromDate("");
+          setAppliedToDate("");
+        },
+      });
+    }
+    if (appliedCategory !== "All") {
+      chips.push({
+        key: "category",
+        label: "Category",
+        value: appliedCategory,
+        onRemove: () => {
+          setCategoryFilter("All");
+          setAppliedCategory("All");
+        },
+      });
+    }
+    if (appliedComponent !== "All") {
+      chips.push({
+        key: "component",
+        label: "Component",
+        value: appliedComponent,
+        onRemove: () => {
+          setComponentFilter("All");
+          setAppliedComponent("All");
+        },
+      });
+    }
+    if (appliedStatus !== "All") {
+      chips.push({
+        key: "status",
+        label: "Status",
+        value: appliedStatus.replace(/\b\w/g, (c) => c.toUpperCase()),
+        onRemove: () => {
+          setStatusFilter("All");
+          setAppliedStatus("All");
+        },
+      });
+    }
+    if (appliedDepartment !== "All") {
+      chips.push({
+        key: "department",
+        label: "Department",
+        value: appliedDepartment,
+        onRemove: () => {
+          setDepartmentFilter("All");
+          setAppliedDepartment("All");
+        },
+      });
+    }
+    if (appliedStudent !== "All") {
+      chips.push({
+        key: "student",
+        label: "Student",
+        value: appliedStudent,
+        onRemove: () => {
+          setStudentFilter("All");
+          setAppliedStudent("All");
+        },
+      });
+    }
+    if (appliedFaculty !== "All") {
+      chips.push({
+        key: "faculty",
+        label: "Faculty",
+        value: appliedFaculty,
+        onRemove: () => {
+          setFacultyFilter("All");
+          setAppliedFaculty("All");
+        },
+      });
+    }
+    if (appliedStockCondition !== "All") {
+      chips.push({
+        key: "stockCondition",
+        label: "Condition",
+        value: appliedStockCondition,
+        onRemove: () => {
+          setStockConditionFilter("All");
+          setAppliedStockCondition("All");
+        },
+      });
+    }
+    return chips;
+  }, [
+    appliedDatePreset,
+    appliedFromDate,
+    appliedToDate,
+    appliedCategory,
+    appliedComponent,
+    appliedStatus,
+    appliedDepartment,
+    appliedStudent,
+    appliedFaculty,
+    appliedStockCondition,
+  ]);
+
+  const advancedDraftCount =
+    (departmentFilter !== "All" ? 1 : 0) +
+    (studentFilter !== "All" ? 1 : 0) +
+    (facultyFilter !== "All" ? 1 : 0) +
+    (stockConditionFilter !== "All" ? 1 : 0);
 
   const filteredComponents = useMemo(
     () => filterReportComponents(rawComponents, activeFilters),
@@ -201,8 +449,8 @@ export const ReportsAnalytics: React.FC = () => {
   );
 
   const filteredRequests = useMemo(
-    () => filterReportRequests(rawRequests, activeFilters),
-    [rawRequests, activeFilters],
+    () => filterReportRequests(rawRequests, activeFilters, rawComponents),
+    [rawRequests, activeFilters, rawComponents],
   );
 
   const analytics = useMemo(
@@ -366,15 +614,16 @@ export const ReportsAnalytics: React.FC = () => {
     setIsExportModalOpen(false);
     const params = new URLSearchParams({
       reportType,
-      date_preset: datePreset,
+      date_preset: appliedDatePreset,
       from_date: appliedFromDate,
       to_date: appliedToDate,
-      category: categoryFilter,
-      component: componentFilter,
-      department: departmentFilter,
-      student: studentFilter,
-      faculty: facultyFilter,
-      status: statusFilter,
+      category: appliedCategory,
+      component: appliedComponent,
+      department: appliedDepartment,
+      student: appliedStudent,
+      faculty: appliedFaculty,
+      status: appliedStatus,
+      stock_condition: appliedStockCondition,
       attach_pdf: exportPdf ? "1" : "0",
       attach_xlsx: exportExcel ? "1" : "0",
     });
@@ -499,16 +748,54 @@ export const ReportsAnalytics: React.FC = () => {
       {/* Report Filter Panel */}
       <div className="p-5 rounded-2xl bg-white border border-[#E5E7EB] shadow-card space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E5E7EB] pb-3">
-          <div className="flex items-center gap-2 text-xs font-bold text-[#0B1F4A]">
-            <Filter className="w-4 h-4" /> Report Configuration &amp; Filters
+          <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-[#0B1F4A]">
+            <Filter className="w-4 h-4" />
+            <span>Report Configuration &amp; Filters</span>
+            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#EFF6FF] text-[#0B1F4A] border border-blue-200">
+              {activeChips.length} active
+            </span>
+            {hasPendingFilterChanges && (
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                Unapplied changes
+              </span>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={handleResetFilters}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F6F7F9] hover:bg-gray-200 text-gray-800 text-xs font-semibold self-start sm:self-auto"
-          >
-            <RotateCcw className="w-3.5 h-3.5" /> Reset All Filters
-          </button>
+
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() => setShowAdvancedFilters((prev) => !prev)}
+              aria-expanded={showAdvancedFilters}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#E5E7EB] bg-white hover:bg-[#F6F7F9] text-[#111827] text-xs font-semibold transition-colors"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 text-[#0B1F4A]" />
+              <span>Advanced Filters</span>
+              {advancedDraftCount > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#0B1F4A] text-white text-[10px] font-bold">
+                  {advancedDraftCount}
+                </span>
+              )}
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-gray-500 transition-transform duration-200 ${
+                  showAdvancedFilters ? "rotate-180" : ""
+                }`}
+              />
+            </button>
+            <button
+              type="button"
+              onClick={handleApplyFilters}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] text-white text-xs font-bold transition-colors"
+            >
+              <Check className="w-3.5 h-3.5" /> Apply Filters
+            </button>
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#F6F7F9] hover:bg-gray-200 text-gray-800 text-xs font-semibold transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" /> Reset All
+            </button>
+          </div>
         </div>
 
         {/* Date Presets */}
@@ -539,168 +826,166 @@ export const ReportsAnalytics: React.FC = () => {
           ))}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-          <div>
-            <label className="block text-[10px] text-gray-700 font-bold uppercase mb-1">
-              Report Type
-            </label>
-            <select
-              value={reportType}
-              onChange={(e) => setReportType(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-[#111827]"
-            >
-              <option value="Inventory Report">Inventory Report</option>
-              <option value="Transaction Report">Transaction Report</option>
-              <option value="Department Report">Department Report</option>
-              <option value="Faculty Report">Faculty Report</option>
-              <option value="Usage Report">Usage Report</option>
-            </select>
-          </div>
+        {/* Primary Filters: 4-col Desktop, 2-col Tablet, 1-col Mobile */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs items-end">
+          <SearchableSelect
+            id="report-filter-type"
+            label="Report Type"
+            value={reportType}
+            onChange={setReportType}
+            options={[
+              "Department Report",
+              "Faculty Report",
+              "Inventory Report",
+              "Transaction Report",
+              "Usage Report",
+            ]}
+            placeholder="Search report type..."
+          />
 
-          <div>
-            <label className="block text-[10px] text-gray-700 font-bold uppercase mb-1">
-              Category
-            </label>
-            <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-[#111827]"
-            >
-              <option value="All">All Categories</option>
-              {filterOptions.categories.map((cat) => (
-                <option key={cat} value={cat}>{cat}</option>
-              ))}
-            </select>
-          </div>
+          <SearchableSelect
+            id="report-filter-category"
+            label="Category"
+            value={categoryFilter}
+            onChange={setCategoryFilter}
+            options={filterOptions.categories}
+            allOptionLabel="All Categories"
+            placeholder="Search category..."
+            fetchRemoteOptions={fetchRemoteCategories}
+          />
 
-          <div>
-            <label className="block text-[10px] text-gray-700 font-bold uppercase mb-1">
-              Component
-            </label>
-            <select
-              value={componentFilter}
-              onChange={(e) => setComponentFilter(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-[#111827]"
-            >
-              <option value="All">All Components</option>
-              {filterOptions.componentNames.map((name) => (
-                <option key={name} value={name}>{name}</option>
-              ))}
-            </select>
-          </div>
+          <SearchableSelect
+            id="report-filter-component"
+            label="Component"
+            value={componentFilter}
+            onChange={setComponentFilter}
+            options={filterOptions.componentNames}
+            allOptionLabel="All Components"
+            placeholder="Search component..."
+            fetchRemoteOptions={fetchRemoteComponents}
+          />
 
-          <div>
-            <label className="block text-[10px] text-gray-700 font-bold uppercase mb-1">
-              Department
-            </label>
-            <select
-              value={departmentFilter}
-              onChange={(e) => setDepartmentFilter(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-[#111827]"
-            >
-              <option value="All">All Departments</option>
-              {filterOptions.departments.map((d) => (
-                <option key={d} value={d}>{d}</option>
-              ))}
-            </select>
-          </div>
+          <SearchableSelect
+            id="report-filter-status"
+            label="Transaction Status"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={filterOptions.statuses}
+            allOptionLabel="All Statuses"
+            placeholder="Search status..."
+            capitalizeOptions
+            fetchRemoteOptions={fetchRemoteStatuses}
+          />
+        </div>
 
-          <div>
-            <label className="block text-[10px] text-gray-700 font-bold uppercase mb-1">
-              Student
-            </label>
-            <select
-              value={studentFilter}
-              onChange={(e) => setStudentFilter(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-[#111827]"
-            >
-              <option value="All">All Students</option>
-              {filterOptions.students.map((s) => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
+        {/* Custom Date Range */}
+        {datePreset === "custom" && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 items-end gap-3 pt-1">
+            <div className="min-w-0">
+              <label className="block text-[10px] text-gray-700 font-bold uppercase mb-1">
+                From Date
+              </label>
+              <input
+                type="date"
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+                className="w-full h-10 min-w-0 px-3 rounded-xl glass-input text-xs text-[#111827]"
+              />
+            </div>
+            <div className="min-w-0">
+              <label className="block text-[10px] text-gray-700 font-bold uppercase mb-1">
+                To Date
+              </label>
+              <input
+                type="date"
+                value={toDate}
+                onChange={(e) => setToDate(e.target.value)}
+                className="w-full h-10 min-w-0 px-3 rounded-xl glass-input text-xs text-[#111827]"
+              />
+            </div>
           </div>
+        )}
 
-          <div>
-            <label className="block text-[10px] text-gray-700 font-bold uppercase mb-1">
-              Faculty / Approver
-            </label>
-            <select
-              value={facultyFilter}
-              onChange={(e) => setFacultyFilter(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-[#111827]"
-            >
-              <option value="All">All Faculty</option>
-              {filterOptions.faculty.map((f) => (
-                <option key={f} value={f}>{f}</option>
-              ))}
-            </select>
+        {/* Expandable Advanced Filters (Preserves state when collapsed) */}
+        <div
+          className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out ${
+            showAdvancedFilters ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0 pointer-events-none"
+          }`}
+        >
+          <div className="overflow-hidden">
+            <div className="pt-3 border-t border-[#E5E7EB] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs items-end">
+              <SearchableSelect
+                id="report-filter-department"
+                label="Department"
+                value={departmentFilter}
+                onChange={setDepartmentFilter}
+                options={filterOptions.departments}
+                allOptionLabel="All Departments"
+                placeholder="Search department..."
+                fetchRemoteOptions={fetchRemoteDepartments}
+              />
+
+              <SearchableSelect
+                id="report-filter-student"
+                label="Student"
+                value={studentFilter}
+                onChange={setStudentFilter}
+                options={filterOptions.students}
+                allOptionLabel="All Students"
+                placeholder="Search student..."
+                fetchRemoteOptions={fetchRemoteStudents}
+              />
+
+              <SearchableSelect
+                id="report-filter-faculty"
+                label="Faculty / Approver"
+                value={facultyFilter}
+                onChange={setFacultyFilter}
+                options={filterOptions.faculty}
+                allOptionLabel="All Faculty"
+                placeholder="Search faculty..."
+                fetchRemoteOptions={fetchRemoteFaculty}
+              />
+
+              <SearchableSelect
+                id="report-filter-stock-condition"
+                label="Stock Condition"
+                value={stockConditionFilter}
+                onChange={setStockConditionFilter}
+                options={filterOptions.stockConditions}
+                allOptionLabel="All Conditions"
+                placeholder="Search condition..."
+                fetchRemoteOptions={fetchRemoteStockConditions}
+              />
+            </div>
           </div>
+        </div>
 
-          <div>
-            <label className="block text-[10px] text-gray-700 font-bold uppercase mb-1">
-              Transaction Status
-            </label>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl glass-input font-semibold text-[#111827]"
-            >
-              <option value="All">All Statuses</option>
-              {filterOptions.statuses.map((st) => (
-                <option key={st} value={st} className="capitalize">{st}</option>
-              ))}
-            </select>
-          </div>
-
-          {datePreset === "custom" && (
-            <div className="sm:col-span-2 lg:col-span-4 grid grid-cols-1 sm:grid-cols-3 items-end gap-2.5 pt-1">
-              <div className="min-w-0">
-                <label className="block text-[10px] text-gray-700 font-bold uppercase mb-1">
-                  From
-                </label>
-                <input
-                  type="date"
-                  value={fromDate}
-                  onChange={(e) => setFromDate(e.target.value)}
-                  className="w-full min-w-0 px-2.5 py-2 rounded-xl glass-input text-[#111827]"
-                />
-              </div>
-              <div className="min-w-0">
-                <label className="block text-[10px] text-gray-700 font-bold uppercase mb-1">
-                  To
-                </label>
-                <input
-                  type="date"
-                  value={toDate}
-                  onChange={(e) => setToDate(e.target.value)}
-                  className="w-full min-w-0 px-2.5 py-2 rounded-xl glass-input text-[#111827]"
-                />
-              </div>
-              <div>
+        {/* Active Filter Chips */}
+        {activeChips.length > 0 && (
+          <div className="pt-2 border-t border-[#E5E7EB] flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold text-gray-600 uppercase tracking-wide">
+              Active ({activeChips.length}):
+            </span>
+            {activeChips.map((chip) => (
+              <span
+                key={chip.key}
+                className="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full bg-[#EFF6FF] border border-blue-200 text-[#0B1F4A] text-xs font-semibold"
+              >
+                <span className="text-gray-600 font-medium">{chip.label}:</span>
+                <span className="max-w-[180px] truncate">{chip.value}</span>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (!fromDate || !toDate) {
-                      toast.error("Select both From and To dates.");
-                      return;
-                    }
-                    if (new Date(fromDate) > new Date(toDate)) {
-                      toast.error("From date cannot be after To date.");
-                      return;
-                    }
-                    setAppliedFromDate(fromDate);
-                    setAppliedToDate(toDate);
-                    toast.success("Custom date range applied.");
-                  }}
-                  className="w-full sm:w-auto px-4 py-2 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold transition-colors"
+                  onClick={chip.onRemove}
+                  aria-label={`Remove ${chip.label} filter`}
+                  className="p-0.5 rounded-full hover:bg-blue-200/70 text-[#0B1F4A] transition-colors"
                 >
-                  Apply
+                  <X className="w-3 h-3" />
                 </button>
-              </div>
-            </div>
-          )}
-        </div>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Live Enterprise Report Preview Card */}

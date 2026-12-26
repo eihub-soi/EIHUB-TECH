@@ -113,6 +113,7 @@ export const EmailSendingPage: React.FC = () => {
   const studentParam = searchParams.get("student") || "All";
   const facultyParam = searchParams.get("faculty") || "All";
   const statusParam = searchParams.get("status") || "All";
+  const stockConditionParam = searchParams.get("stock_condition") || "All";
 
   const attachPdf = searchParams.get("attach_pdf") !== "0";
   const attachXlsx = searchParams.get("attach_xlsx") === "1";
@@ -246,6 +247,7 @@ export const EmailSendingPage: React.FC = () => {
     student: studentParam,
     faculty: facultyParam,
     status: statusParam,
+    stockCondition: stockConditionParam,
   };
 
   const dateRangeText = formatReportDateRangeText(fromDateParam, toDateParam);
@@ -271,7 +273,7 @@ export const EmailSendingPage: React.FC = () => {
 
   // 2. Apply exact same filtering & analytics logic as ReportsAnalytics
   const filteredComponents = filterReportComponents(rawComponents, activeFilters);
-  const filteredRequests = filterReportRequests(rawRequests, activeFilters);
+  const filteredRequests = filterReportRequests(rawRequests, activeFilters, rawComponents);
   const analytics = computeReportAnalytics(filteredComponents, filteredRequests);
 
   const stats = {

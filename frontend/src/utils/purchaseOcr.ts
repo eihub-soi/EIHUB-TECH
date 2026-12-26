@@ -527,7 +527,10 @@ function rotateCanvas(src: HTMLCanvasElement, degrees: 90 | 180 | 270): HTMLCanv
   return dst;
 }
 
-async function fileToCanvas(file: File): Promise<HTMLCanvasElement> {
+async function fileToCanvas(
+  file: File,
+  rawCanvasOut?: { current: HTMLCanvasElement | null },
+): Promise<HTMLCanvasElement> {
   const bitmap = await createImageBitmap(file);
   try {
     const scale = bitmap.width < 1200 ? Math.min(2, 1600 / Math.max(1, bitmap.width)) : 1;
@@ -542,6 +545,13 @@ async function fileToCanvas(file: File): Promise<HTMLCanvasElement> {
       canvas.width = 0;
       canvas.height = 0;
       canvas = deskewed;
+    }
+    if (rawCanvasOut) {
+      const rawCopy = document.createElement("canvas");
+      rawCopy.width = canvas.width;
+      rawCopy.height = canvas.height;
+      rawCopy.getContext("2d")?.drawImage(canvas, 0, 0);
+      rawCanvasOut.current = rawCopy;
     }
     enhanceCanvasForOcr(canvas);
     return canvas;
@@ -860,8 +870,9 @@ async function recognizeNumericCrop(
   y0: number,
   x1: number,
   y1: number,
-): Promise<{ text: string; confidence: number; disagreed?: boolean } | null> {
-  const sx = Math.max(0, Math.floor(x0));
+  forceBothPasses = false,
+): Promise<{ text: string; confidence: number; disagreed?: boolean; alt?: { text: string; confidence: number } } | null> {
+  const sx = Math.max(0, Math.floor(x0) - 2);
   const sy = Math.max(0, Math.floor(y0) - 4);
   const sw = Math.max(1, Math.min(srcCanvas.width - sx, Math.ceil(x1) - sx + 6));
   const sh = Math.max(1, Math.min(srcCanvas.height - sy, Math.ceil(y1) - sy + 8));
@@ -885,7 +896,7 @@ async function recognizeNumericCrop(
     const m1 = raw1.match(/^(\d+(?:,\d{3})*(?:\.\d{1,2})?)$/);
     const conf1 = Number(res1?.data?.confidence || 0);
     const isCleanDecimal1 = Boolean(m1 && /\.\d{2}$/.test(m1[1]));
-    if (isCleanDecimal1 && conf1 >= 82 && m1) {
+    if (!forceBothPasses && isCleanDecimal1 && conf1 >= 82 && m1) {
       return { text: m1[1], confidence: conf1, disagreed: false };
     }
 
@@ -902,14 +913,14 @@ async function recognizeNumericCrop(
         return { text: m1[1], confidence: Math.max(conf1, conf2, 90), disagreed: false };
       }
       if (isCleanDecimal2 && !isCleanDecimal1) {
-        return { text: m2[1], confidence: conf2, disagreed: false };
+        return { text: m2[1], confidence: conf2, disagreed: false, alt: { text: m1[1], confidence: conf1 } };
       }
       if (isCleanDecimal1 && !isCleanDecimal2) {
-        return { text: m1[1], confidence: conf1, disagreed: false };
+        return { text: m1[1], confidence: conf1, disagreed: false, alt: { text: m2[1], confidence: conf2 } };
       }
       return conf2 > conf1
-        ? { text: m2[1], confidence: conf2, disagreed: true }
-        : { text: m1[1], confidence: conf1, disagreed: true };
+        ? { text: m2[1], confidence: conf2, disagreed: true, alt: { text: m1[1], confidence: conf1 } }
+        : { text: m1[1], confidence: conf1, disagreed: true, alt: { text: m2[1], confidence: conf2 } };
     }
     if (m2) return { text: m2[1], confidence: conf2, disagreed: false };
     if (m1) return { text: m1[1], confidence: conf1, disagreed: false };
@@ -925,11 +936,13 @@ async function refinePriceColumnsWithTargetedCrops(
   page: SpatialPage,
   ocrWorker: Awaited<ReturnType<typeof createWorker>>,
   signal?: AbortSignal,
+  rawCanvas?: HTMLCanvasElement | null,
 ): Promise<void> {
   const ctx = canvas.getContext("2d");
   if (!ctx || page.lines.length < 2) return;
 
-  // Locate Rate and Amount column boundaries from TABLE_HEADER
+  // Locate Qty, Rate and Amount column boundaries from TABLE_HEADER
+  let qtyX: number | undefined;
   let rateX: number | undefined;
   let amountX: number | undefined;
   let headerY1 = 0;
@@ -939,7 +952,8 @@ async function refinePriceColumnsWithTargetedCrops(
       for (const w of ln.words) {
         const t = w.text.toLowerCase().replace(/[^a-z0-9]/g, "");
         const cx = (w.x0 + w.x1) / 2;
-        if (/^(?:rate|price|unitprice|priceunit)$/.test(t) && rateX === undefined) rateX = cx;
+        if (/^(?:qty|quantity)$/.test(t) && qtyX === undefined) qtyX = cx;
+        else if (/^(?:rate|price|unitprice|priceunit)$/.test(t) && rateX === undefined) rateX = cx;
         else if (/^(?:amount|total|net|netamount)$/.test(t)) amountX = cx;
       }
       headerY1 = ln.bbox.y1;
@@ -1020,7 +1034,11 @@ async function refinePriceColumnsWithTargetedCrops(
 
   const rateCurrencyHits = rateCells.filter((c) => c.digitsStartX !== null || c.hasArtifact).length;
   const amountCurrencyHits = amountCells.filter((c) => c.digitsStartX !== null || c.hasArtifact).length;
-  if (rateCurrencyHits < 2 && amountCurrencyHits < 2) return;
+  const hasAnyMathMismatch = [...rateCells, ...amountCells].some((cell) => {
+    const nums = cell.line.text.replace(/[₹$£€¥,]/g, "").match(/\b\d+(?:\.\d{1,2})?\b/g)?.map(Number) || [];
+    return nums.length >= 3 && nums[nums.length - 3] > 0 && Math.abs(nums[nums.length - 3] * nums[nums.length - 2] - nums[nums.length - 1]) > 1.5;
+  });
+  if (rateCurrencyHits < 2 && amountCurrencyHits < 2 && !hasAnyMathMismatch) return;
 
   await ocrWorker.setParameters({
     tessedit_pageseg_mode: "7" as any,
@@ -1028,8 +1046,11 @@ async function refinePriceColumnsWithTargetedCrops(
   });
   try {
     const processColumn = async (cells: CellRef[], active: boolean) => {
-      if (!active) return;
       const explicitCurrencyHits = cells.filter((c) => c.hasArtifact).length;
+      const colMinX0 = Math.min(
+        Infinity,
+        ...cells.flatMap((c) => c.words.map((w) => w.x0)),
+      );
       const colMaxX1 = Math.max(
         0,
         ...cells.flatMap((c) => c.words.map((w) => w.x1)),
@@ -1046,6 +1067,7 @@ async function refinePriceColumnsWithTargetedCrops(
           rowNums.length >= 3 &&
           rowNums[rowNums.length - 3] > 0 &&
           Math.abs(rowNums[rowNums.length - 3] * rowNums[rowNums.length - 2] - rowNums[rowNums.length - 1]) > 1.5;
+        if (!active && !rowHasMathMismatch) continue;
 
         // Never re-crop cells that already have a clean decimal price with no artifact, no currency-gap shift, and no row math mismatch
         const cellJoined = cell.words.map((w) => w.text).join(" ").trim();
@@ -1053,20 +1075,49 @@ async function refinePriceColumnsWithTargetedCrops(
         if (!cell.hasArtifact && !hasCurrencyGapShift && !rowHasMathMismatch && /^\d+(?:,\d{3})*\.\d{2}$/.test(cellJoined)) continue;
 
         const cellMinX = Math.min(...cell.words.map((w) => w.x0));
-        const cropStartX = cell.digitsStartX ?? (cell.hasArtifact || rowHasMathMismatch ? cellMinX : null);
-        if (cropStartX === null) continue;
         const y0 = Math.min(...cell.words.map((w) => w.y0));
         const x1 = Math.max(colMaxX1, ...cell.words.map((w) => w.x1));
         const y1 = Math.max(...cell.words.map((w) => w.y1));
-        const cropRes = await recognizeNumericCrop(canvas, ocrWorker, cropStartX, y0, x1, y1);
+        let cropStartX = cell.digitsStartX ?? (cell.hasArtifact || rowHasMathMismatch ? cellMinX : null);
+        if (rowHasMathMismatch && cells === amountCells) {
+          const widerDigitsX = findPostCurrencyX(ctx, colGapMid, y0, x1, y1);
+          cropStartX = widerDigitsX !== null ? widerDigitsX : Math.max(colGapMid, Math.min(cellMinX, colMinX0));
+        }
+        if (cropStartX === null) continue;
+        const cropRes = await recognizeNumericCrop(canvas, ocrWorker, cropStartX, y0, x1, y1, rowHasMathMismatch);
         if (!cropRes) continue;
+        let chosen = { text: cropRes.text, confidence: cropRes.confidence };
+        if (rowHasMathMismatch && rowNums.length >= 3) {
+          const q = rowNums[rowNums.length - 3];
+          const r = rowNums[rowNums.length - 2];
+          const a = rowNums[rowNums.length - 1];
+          const isRateCol = cells === rateCells;
+          const matchesRow = (valText: string) => {
+            const num = Number(valText.replace(/,/g, ""));
+            return isRateCol ? Math.abs(q * num - a) <= 0.05 : Math.abs(q * r - num) <= 0.05;
+          };
+          const primaryMatches = matchesRow(cropRes.text);
+          const altMatches = cropRes.alt ? matchesRow(cropRes.alt.text) : false;
+          if (!primaryMatches && altMatches && cropRes.alt) {
+            chosen = cropRes.alt;
+          } else if (!primaryMatches && rawCanvas) {
+            const rawRes = await recognizeNumericCrop(rawCanvas, ocrWorker, cropStartX, y0 - 2, x1, y1 + 2, true);
+            if (rawRes) {
+              if (matchesRow(rawRes.text)) {
+                chosen = { text: rawRes.text, confidence: rawRes.confidence };
+              } else if (rawRes.alt && matchesRow(rawRes.alt.text)) {
+                chosen = rawRes.alt;
+              }
+            }
+          }
+        }
         const newWord: SpatialWord = {
-          text: cropRes.text,
+          text: chosen.text,
           x0: cropStartX,
           y0,
           x1,
           y1,
-          confidence: cropRes.confidence,
+          confidence: chosen.confidence,
         };
         const removeSet = new Set(cell.words);
         // Also strip any isolated currency-artifact word immediately preceding cropStartX
@@ -1089,6 +1140,105 @@ async function refinePriceColumnsWithTargetedCrops(
 
     await processColumn(rateCells, rateCurrencyHits >= 2);
     await processColumn(amountCells, amountCurrencyHits >= 2);
+
+    // Refine Quantity word on any row that still has a math mismatch when qtyX is known,
+    // and re-check Rate with both OCR passes if a small discrepancy (e.g. 8.20 vs 8.00) remains.
+    if (qtyX !== undefined) {
+      for (const cell of rateCells) {
+        if (signal?.aborted) throw new DOMException("OCR cancelled", "AbortError");
+        const ln = cell.line;
+        const rowNums = ln.text.replace(/[₹$£€¥,]/g, "").match(/\b\d+(?:\.\d{1,2})?\b/g)?.map(Number) || [];
+        const rowHasMathMismatch =
+          rowNums.length >= 3 &&
+          rowNums[rowNums.length - 3] > 0 &&
+          Math.abs(rowNums[rowNums.length - 3] * rowNums[rowNums.length - 2] - rowNums[rowNums.length - 1]) > 0.05;
+        if (!rowHasMathMismatch) continue;
+        const qtyW = ln.words.find(
+          (w) => Math.abs((w.x0 + w.x1) / 2 - qtyX!) <= 45 && /^\d+(?:\.\d+)?$/.test(w.text.trim()),
+        );
+        if (qtyW) {
+          const cropRes = await recognizeNumericCrop(canvas, ocrWorker, Math.max(0, qtyW.x0 - 3), qtyW.y0, qtyW.x1, qtyW.y1, true);
+          if (cropRes && /^\d+(?:\.\d+)?$/.test(cropRes.text) && Number(cropRes.text) > 0) {
+            const r = rowNums[rowNums.length - 2];
+            const a = rowNums[rowNums.length - 1];
+            let chosen = { text: cropRes.text, confidence: cropRes.confidence };
+            if (
+              cropRes.alt &&
+              /^\d+(?:\.\d+)?$/.test(cropRes.alt.text) &&
+              Number(cropRes.alt.text) > 0 &&
+              Math.abs(Number(cropRes.text) * r - a) > 0.05 &&
+              Math.abs(Number(cropRes.alt.text) * r - a) <= 0.05
+            ) {
+              chosen = cropRes.alt;
+            }
+            // Only replace existing positive Qty if new Qty is positive and either matches Amount or fixes a non-digit/low-conf read
+            const oldQty = Number(qtyW.text);
+            const newQty = Number(chosen.text);
+            if (newQty > 0 && (Math.abs(newQty * r - a) <= 0.05 || oldQty <= 0 || qtyW.confidence < 75)) {
+              qtyW.text = chosen.text;
+              qtyW.confidence = chosen.confidence;
+              ln.text = ln.words.map((w) => w.text).join(" ").trim();
+            }
+          }
+        }
+        // Re-check Rate with both OCR passes against the updated Quantity and Amount
+        const updatedNums = ln.text.replace(/[₹$£€¥,]/g, "").match(/\b\d+(?:\.\d{1,2})?\b/g)?.map(Number) || [];
+        if (
+          updatedNums.length >= 3 &&
+          updatedNums[updatedNums.length - 3] > 0 &&
+          Math.abs(updatedNums[updatedNums.length - 3] * updatedNums[updatedNums.length - 2] - updatedNums[updatedNums.length - 1]) > 0.05
+        ) {
+          const q = updatedNums[updatedNums.length - 3];
+          const a = updatedNums[updatedNums.length - 1];
+          const rx0 = Math.min(...cell.words.map((w) => w.x0));
+          const ry0 = Math.min(...cell.words.map((w) => w.y0));
+          const rx1 = Math.max(...cell.words.map((w) => w.x1));
+          const ry1 = Math.max(...cell.words.map((w) => w.y1));
+          const rateCrop = await recognizeNumericCrop(canvas, ocrWorker, cell.digitsStartX ?? rx0, ry0, rx1, ry1, true);
+          if (rateCrop) {
+            const candidates = [rateCrop, ...(rateCrop.alt ? [rateCrop.alt] : [])];
+            const exact = candidates.find((c) => Math.abs(q * Number(c.text.replace(/,/g, "")) - a) <= 0.05);
+            if (exact) {
+              const targetW = ln.words.find((w) => w.x0 >= rateLeftBound && w.x0 < colGapMid);
+              if (targetW) {
+                targetW.text = exact.text;
+                targetW.confidence = exact.confidence;
+                ln.text = ln.words.map((w) => w.text).join(" ").trim();
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Recover garbled 1-2 char serial-column tokens (e.g. '4' misread as 'n') using the serial column's X position
+    const serialXs = page.lines
+      .filter((ln) => ln.bbox.y0 > headerY1 && ln.words.length >= 2)
+      .map((ln) => ln.words[0])
+      .filter((w) => w.x0 < rateLeftBound * 0.25 && /^\d{1,3}$/.test(w.text.trim()))
+      .map((w) => w.x0)
+      .sort((a, b) => a - b);
+    if (serialXs.length >= 2) {
+      const medianSerialX = serialXs[Math.floor(serialXs.length / 2)];
+      for (const ln of page.lines) {
+        if (ln.bbox.y0 <= headerY1 || ln.words.length < 2) continue;
+        const lower = ln.text.toLowerCase().trim();
+        if (/^(?:total\b|sub\s*total|grand\s*total|received|balance)/.test(lower)) break;
+        const w0 = ln.words[0];
+        if (
+          Math.abs(w0.x0 - medianSerialX) <= 22 &&
+          !/^\d{1,3}$/.test(w0.text.trim()) &&
+          w0.text.trim().length <= 2
+        ) {
+          const sCrop = await recognizeNumericCrop(rawCanvas ?? canvas, ocrWorker, w0.x0, w0.y0, w0.x1, w0.y1, true);
+          if (sCrop && /^\d{1,3}$/.test(sCrop.text)) {
+            w0.text = sCrop.text;
+            w0.confidence = sCrop.confidence;
+            ln.text = ln.words.map((w) => w.text).join(" ").trim();
+          }
+        }
+      }
+    }
 
     // Also refine Total / Grand Total currency-prefixed value and low-confidence Invoice No. value
     for (const ln of page.lines) {
@@ -1379,11 +1529,20 @@ export async function extractPurchaseBillLocally(
     }
 
     onProgress?.({ stage: "Preprocessing image", percent: 25 });
-    canvas = await fileToCanvas(file);
+    const rawCanvasRef: { current: HTMLCanvasElement | null } = { current: null };
+    canvas = await fileToCanvas(file, rawCanvasRef);
     onProgress?.({ stage: "Running OCR", percent: 55 });
     const bestRes = await worker.recognize(canvas, {}, { blocks: true });
     const bestPage = tesseractResultToSpatialPage(bestRes.data, 1, canvas.width, canvas.height);
-    await refinePriceColumnsWithTargetedCrops(canvas, bestPage, worker, signal);
+    try {
+      await refinePriceColumnsWithTargetedCrops(canvas, bestPage, worker, signal, rawCanvasRef.current);
+    } finally {
+      if (rawCanvasRef.current) {
+        rawCanvasRef.current.width = 0;
+        rawCanvasRef.current.height = 0;
+        rawCanvasRef.current = null;
+      }
+    }
     let bestParsed = runInvoicePipeline([bestPage]);
 
     if (bestParsed.line_items.length === 0 || bestParsed.ocr_confidence < 50) {

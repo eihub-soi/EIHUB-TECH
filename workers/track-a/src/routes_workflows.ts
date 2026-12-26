@@ -2649,6 +2649,155 @@ export async function handleWorkflowRoute(
     return json({ id: nid, is_read: 1 }, 200);
   }
 
+  // Paginated, searchable, deduplicated filter options for Admin & Faculty Reports & Analytics
+  if (path === "/api/reports/filter-options" && method === "GET") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const reqUrl = new URL(request.url);
+    const field = sanitizeText(reqUrl.searchParams.get("field") || "", 32).toLowerCase();
+    const search = sanitizeText(reqUrl.searchParams.get("search") || "", 100).toLowerCase();
+    const rawPage = Number(reqUrl.searchParams.get("page"));
+    const page = Number.isInteger(rawPage) && rawPage >= 1 ? rawPage : 1;
+    const rawLimit = Number(reqUrl.searchParams.get("limit"));
+    const limit = Number.isInteger(rawLimit) && rawLimit >= 1 && rawLimit <= 100 ? rawLimit : 50;
+    const offset = (page - 1) * limit;
+
+    const dedupeAndPage = (rawValues: Array<unknown>) => {
+      const byLower = new Map<string, string>();
+      for (const v of rawValues) {
+        const clean = String(v ?? "").trim();
+        if (!clean) continue;
+        if (search && !clean.toLowerCase().includes(search)) continue;
+        const key = clean.toLowerCase();
+        if (!byLower.has(key)) byLower.set(key, clean);
+      }
+      const sorted = Array.from(byLower.values()).sort((a, b) =>
+        a.localeCompare(b, undefined, { sensitivity: "base" }),
+      );
+      const total = sorted.length;
+      const items = sorted.slice(offset, offset + limit);
+      const totalPages = Math.max(1, Math.ceil(total / limit));
+      return { field, items, total, page, limit, total_pages: totalPages, has_more: page < totalPages };
+    };
+
+    if (field === "categories") {
+      const [compCats, settingsRow] = await Promise.all([
+        appDb.all<{ val?: string }>(
+          "SELECT DISTINCT TRIM(category) AS val FROM components WHERE TRIM(COALESCE(category, '')) != ''",
+          [],
+        ),
+        db
+          .prepare("SELECT value_json FROM app_settings WHERE key = 'component_categories' LIMIT 1")
+          .first<{ value_json?: string }>()
+          .catch(() => null),
+      ]);
+      const extra: string[] = [];
+      if (settingsRow?.value_json) {
+        try {
+          const parsed = JSON.parse(settingsRow.value_json);
+          if (Array.isArray(parsed)) parsed.forEach((v) => extra.push(String(v ?? "")));
+        } catch {
+          // Ignore malformed JSON
+        }
+      }
+      return json(dedupeAndPage([...compCats.map((r) => r.val), ...extra]), 200);
+    }
+
+    if (field === "components") {
+      const likePattern = `%${search}%`;
+      const whereClause = search
+        ? "WHERE TRIM(COALESCE(name, '')) != '' AND LOWER(name) LIKE ?"
+        : "WHERE TRIM(COALESCE(name, '')) != ''";
+      const params = search ? [likePattern] : [];
+      const [countRow, rows] = await Promise.all([
+        appDb.first<{ total: number }>(
+          `SELECT COUNT(DISTINCT TRIM(name)) AS total FROM components ${whereClause}`,
+          params,
+        ),
+        appDb.all<{ val?: string }>(
+          `SELECT DISTINCT TRIM(name) AS val FROM components ${whereClause} ORDER BY LOWER(TRIM(name)) ASC LIMIT ? OFFSET ?`,
+          [...params, limit, offset],
+        ),
+      ]);
+      const items = rows.map((r) => String(r.val ?? "").trim()).filter(Boolean);
+      const total = Number(countRow?.total ?? items.length);
+      const totalPages = Math.max(1, Math.ceil(total / limit));
+      return json({ field, items, total, page, limit, total_pages: totalPages, has_more: page < totalPages }, 200);
+    }
+
+    if (field === "departments") {
+      const [deptRows, profRows, reqRows] = await Promise.all([
+        appDb.all<{ val?: string }>("SELECT DISTINCT TRIM(name) AS val FROM departments WHERE TRIM(COALESCE(name, '')) != ''", []).catch(() => []),
+        appDb.all<{ val?: string }>("SELECT DISTINCT TRIM(department) AS val FROM profiles WHERE TRIM(COALESCE(department, '')) != ''", []),
+        appDb.all<{ val?: string }>("SELECT DISTINCT TRIM(student_department) AS val FROM requests WHERE TRIM(COALESCE(student_department, '')) != ''", []).catch(() => []),
+      ]);
+      return json(dedupeAndPage([...deptRows, ...profRows, ...reqRows].map((r) => r.val)), 200);
+    }
+
+    if (field === "students") {
+      const likePattern = `%${search}%`;
+      const profWhere = search
+        ? "WHERE role = 'student' AND TRIM(COALESCE(full_name, '')) != '' AND LOWER(full_name) LIKE ?"
+        : "WHERE role = 'student' AND TRIM(COALESCE(full_name, '')) != ''";
+      const reqWhere = search
+        ? "WHERE TRIM(COALESCE(student_name, '')) != '' AND LOWER(student_name) LIKE ?"
+        : "WHERE TRIM(COALESCE(student_name, '')) != ''";
+      const params = search ? [likePattern, likePattern] : [];
+      const [countRow, rows] = await Promise.all([
+        appDb.first<{ total: number }>(
+          `SELECT COUNT(*) AS total FROM (SELECT TRIM(full_name) AS val FROM profiles ${profWhere} UNION SELECT TRIM(student_name) AS val FROM requests ${reqWhere})`,
+          params,
+        ),
+        appDb.all<{ val?: string }>(
+          `SELECT val FROM (SELECT TRIM(full_name) AS val FROM profiles ${profWhere} UNION SELECT TRIM(student_name) AS val FROM requests ${reqWhere}) ORDER BY LOWER(val) ASC LIMIT ? OFFSET ?`,
+          [...params, limit, offset],
+        ),
+      ]);
+      const items = rows.map((r) => String(r.val ?? "").trim()).filter(Boolean);
+      const total = Number(countRow?.total ?? items.length);
+      const totalPages = Math.max(1, Math.ceil(total / limit));
+      return json({ field, items, total, page, limit, total_pages: totalPages, has_more: page < totalPages }, 200);
+    }
+
+    if (field === "faculty") {
+      const [profRows, approvedRows, returnRows] = await Promise.all([
+        appDb.all<{ val?: string }>(
+          "SELECT DISTINCT TRIM(full_name) AS val FROM profiles WHERE role IN ('faculty', 'admin') AND TRIM(COALESCE(full_name, '')) != ''",
+          [],
+        ),
+        appDb.all<{ val?: string }>(
+          "SELECT DISTINCT TRIM(approved_by_name) AS val FROM requests WHERE TRIM(COALESCE(approved_by_name, '')) != ''",
+          [],
+        ).catch(() => []),
+        appDb.all<{ val?: string }>(
+          "SELECT DISTINCT TRIM(return_reviewed_by_name) AS val FROM requests WHERE TRIM(COALESCE(return_reviewed_by_name, '')) != ''",
+          [],
+        ).catch(() => []),
+      ]);
+      return json(dedupeAndPage([...profRows, ...approvedRows, ...returnRows].map((r) => r.val)), 200);
+    }
+
+    if (field === "statuses") {
+      const rows = await appDb.all<{ val?: string }>(
+        "SELECT DISTINCT LOWER(TRIM(status)) AS val FROM requests WHERE TRIM(COALESCE(status, '')) != ''",
+        [],
+      );
+      return json(dedupeAndPage(rows.map((r) => r.val)), 200);
+    }
+
+    if (field === "stock_conditions") {
+      const rows = await appDb
+        .all<{ val?: string }>(
+          "SELECT DISTINCT TRIM(COALESCE(NULLIF(stock_condition, ''), 'New')) AS val FROM components",
+          [],
+        )
+        .catch(() => []);
+      const defaults = ["New", "Refurbished", "Used - Good", "Damaged / Repair"];
+      return json(dedupeAndPage([...defaults, ...rows.map((r) => r.val)]), 200);
+    }
+
+    throw new HttpError(400, "Invalid filter-options field.");
+  }
+
   // Reports (Shared filtered report helper: Components, Transaction Log, Low Stock, from_date, to_date)
   if (path === "/api/admin/reports/preview-pdf" && method === "GET") {
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");

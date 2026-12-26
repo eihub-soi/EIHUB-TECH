@@ -82,10 +82,15 @@ assert.ok(reportsSrc.includes("Export Excel"), "Export Excel button must remain"
 assert.ok(reportsSrc.includes("Print Report"), "Print Report button must remain");
 assert.ok(reportsSrc.includes("Email"), "Email button must remain");
 assert.ok(reportsSrc.includes("attach_xlsx"), "ReportsAnalytics Email modal must support Excel (.xlsx)");
-assert.ok(reportsSrc.includes("department: departmentFilter"), "ReportsAnalytics must pass department filter to Email");
-assert.ok(reportsSrc.includes("student: studentFilter"), "ReportsAnalytics must pass student filter to Email");
-assert.ok(reportsSrc.includes("faculty: facultyFilter"), "ReportsAnalytics must pass faculty filter to Email");
-assert.ok(reportsSrc.includes("status: statusFilter"), "ReportsAnalytics must pass status filter to Email");
+assert.ok(reportsSrc.includes("department: appliedDepartment"), "ReportsAnalytics must pass department filter to Email");
+assert.ok(reportsSrc.includes("student: appliedStudent"), "ReportsAnalytics must pass student filter to Email");
+assert.ok(reportsSrc.includes("faculty: appliedFaculty"), "ReportsAnalytics must pass faculty filter to Email");
+assert.ok(reportsSrc.includes("status: appliedStatus"), "ReportsAnalytics must pass status filter to Email");
+assert.ok(reportsSrc.includes("stock_condition: appliedStockCondition"), "ReportsAnalytics must pass stock_condition filter to Email");
+assert.ok(reportsSrc.includes("SearchableSelect"), "ReportsAnalytics must use SearchableSelect for all filter dropdowns");
+assert.ok(reportsSrc.includes("Advanced Filters"), "ReportsAnalytics must include expandable Advanced Filters");
+assert.ok(reportsSrc.includes("Apply Filters"), "ReportsAnalytics must include Apply Filters button");
+assert.ok(reportsSrc.includes("Reset All"), "ReportsAnalytics must include Reset All button");
 
 assert.equal(emailSrc.includes("/api/admin/reports/preview-pdf"), false, "EmailSendingPage must NOT fetch component-only preview-pdf");
 assert.ok(emailSrc.includes("generateEnterpriseReportPdf"), "EmailSendingPage must generate full Enterprise PDF");
@@ -308,4 +313,45 @@ assert.ok(excelSrc.includes('"Outstanding Stock"'), "Excel Inventory sheet must 
 assert.ok(emailSrc.includes("Outstanding Stock:"), "Email body must use Outstanding Stock");
 assert.equal(emailSrc.includes("Borrowed Stock:"), false, "Email body must not use Borrowed Stock");
 
-console.log("ALL 13 REPORT FILTER, PDF, EXCEL & EMAIL CONSISTENCY TESTS PASSED");
+// 6. Stock Condition filter + 1,200+ components & 1,200+ students large-dataset filtering benchmark
+const condComponents = [
+  { id: "sc1", name: "Oscilloscope A", category: "Test Equipment", total_stock: 4, available_stock: 3, stock_condition: "New" },
+  { id: "sc2", name: "Oscilloscope B", category: "Test Equipment", total_stock: 2, available_stock: 1, stock_condition: "Refurbished" },
+  { id: "sc3", name: "Multimeter C", category: "Test Equipment", total_stock: 5, available_stock: 2, stock_condition: "Damaged / Repair" },
+];
+const condRequests = [
+  { id: "sr1", component_name: "Oscilloscope A", component_category: "Test Equipment", student_name: "Alice", student_department: "ECE", status: "approved", requested_at: "2026-12-20T09:00:00Z" },
+  { id: "sr2", component_name: "Multimeter C", component_category: "Test Equipment", student_name: "Bob", student_department: "CSE", status: "approved", requested_at: "2026-12-20T09:00:00Z" },
+];
+assert.equal(filterReportComponents(condComponents, { stockCondition: "Refurbished" }).length, 1);
+assert.equal(filterReportRequests(condRequests, { stockCondition: "Damaged / Repair" }, condComponents).length, 1);
+assert.ok(formatReportFiltersSummary({ stockCondition: "Refurbished" }).includes("Condition: Refurbished"));
+
+const largeComponents = Array.from({ length: 1200 }, (_, i) => ({
+  id: `lc-${i}`,
+  name: `Component ${String(1200 - i).padStart(4, "0")}`,
+  category: i % 4 === 0 ? "Sensors" : i % 4 === 1 ? "Actuators" : i % 4 === 2 ? "Microcontrollers" : "Power",
+  total_stock: 10,
+  available_stock: 8,
+  stock_condition: i % 5 === 0 ? "Refurbished" : "New",
+}));
+const largeRequests = Array.from({ length: 1200 }, (_, i) => ({
+  id: `lr-${i}`,
+  component_name: largeComponents[i].name,
+  component_category: largeComponents[i].category,
+  student_name: `Student ${String(1200 - i).padStart(4, "0")}`,
+  student_department: i % 3 === 0 ? "ECE" : i % 3 === 1 ? "CSE" : "EEE",
+  approved_by_name: i % 2 === 0 ? "Dr. Alpha" : "Prof. Beta",
+  status: i % 2 === 0 ? "approved" : "returned",
+  requested_at: "2026-12-20T10:00:00Z",
+}));
+
+const t0 = performance.now();
+const largeFilteredComps = filterReportComponents(largeComponents, { category: "Sensors", stockCondition: "Refurbished" });
+const largeFilteredReqs = filterReportRequests(largeRequests, { department: "EEE", student: "Student 0001" }, largeComponents);
+const elapsedMs = performance.now() - t0;
+assert.equal(largeFilteredComps.length, 60, "1,200-component multi-filter (1/4 * 1/5 = 60) must be exact");
+assert.equal(largeFilteredReqs.length, 1, "1,200-student multi-filter must locate exact student");
+assert.ok(elapsedMs < 200, `1,200-record filtering should be fast (got ${elapsedMs.toFixed(2)}ms)`);
+
+console.log(`ALL 14 REPORT FILTER, STOCK CONDITION, LARGE-DATASET (1200+), PDF, EXCEL & EMAIL TESTS PASSED (${elapsedMs.toFixed(2)}ms)`);

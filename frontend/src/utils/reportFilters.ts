@@ -18,6 +18,7 @@ export interface ReportFilterCriteria {
   student?: string;
   faculty?: string;
   status?: string;
+  stockCondition?: string;
 }
 
 export const toIsoDateInput = (d: Date): string => {
@@ -101,6 +102,7 @@ export function filterReportComponents<T extends Record<string, any>>(
 ): T[] {
   const category = filters.category || "All";
   const component = filters.component || "All";
+  const stockCondition = (filters.stockCondition || "All").trim().toLowerCase();
   // Components that existed up to the selected end date must remain visible;
   // do not exclude components created prior to fromDate.
   const to = filters.toDate ? parseIstDateStr(filters.toDate, true) : null;
@@ -117,6 +119,10 @@ export function filterReportComponents<T extends Record<string, any>>(
     .filter((c) => {
       if (category !== "All" && c.category !== category) return false;
       if (component !== "All" && c.name !== component) return false;
+      if (stockCondition !== "all") {
+        const cond = String(c.stock_condition || "New").trim().toLowerCase();
+        if (cond !== stockCondition) return false;
+      }
       return true;
     })
     .map((c) => {
@@ -141,6 +147,7 @@ export function filterReportComponents<T extends Record<string, any>>(
 export function filterReportRequests<T extends Record<string, any>>(
   rawRequests: T[],
   filters: ReportFilterCriteria,
+  rawComponents?: Array<{ name?: string; stock_condition?: string }>,
 ): T[] {
   const category = filters.category || "All";
   const component = filters.component || "All";
@@ -148,6 +155,15 @@ export function filterReportRequests<T extends Record<string, any>>(
   const department = filters.department || "All";
   const faculty = filters.faculty || "All";
   const status = (filters.status || "All").toLowerCase();
+  const stockCondition = (filters.stockCondition || "All").trim().toLowerCase();
+  const componentConditionByName =
+    stockCondition !== "all" && Array.isArray(rawComponents)
+      ? new Map(
+          rawComponents
+            .filter((c) => c?.name)
+            .map((c) => [String(c.name).trim().toLowerCase(), String(c.stock_condition || "New").trim().toLowerCase()]),
+        )
+      : null;
 
   const from = filters.fromDate ? parseIstDateStr(filters.fromDate, false) : null;
   const to = filters.toDate ? parseIstDateStr(filters.toDate, true) : null;
@@ -176,6 +192,13 @@ export function filterReportRequests<T extends Record<string, any>>(
     if (status !== "all" && (r.status || "").toLowerCase() !== status) {
       return false;
     }
+    if (stockCondition !== "all") {
+      const reqCond = r.stock_condition
+        ? String(r.stock_condition).trim().toLowerCase()
+        : componentConditionByName?.get(String(r.component_name || "").trim().toLowerCase());
+      if (reqCond && reqCond !== stockCondition) return false;
+      if (!reqCond && componentConditionByName && componentConditionByName.size > 0) return false;
+    }
     return true;
   });
 }
@@ -202,6 +225,7 @@ export function formatReportFiltersSummary(filters: ReportFilterCriteria): strin
   if (filters.department && filters.department !== "All") parts.push(`Dept: ${filters.department}`);
   if (filters.faculty && filters.faculty !== "All") parts.push(`Faculty: ${filters.faculty}`);
   if (filters.status && filters.status !== "All") parts.push(`Status: ${filters.status}`);
+  if (filters.stockCondition && filters.stockCondition !== "All") parts.push(`Condition: ${filters.stockCondition}`);
   return parts.length > 0 ? parts.join(", ") : "None";
 }
 

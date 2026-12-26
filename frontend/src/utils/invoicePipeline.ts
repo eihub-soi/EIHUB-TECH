@@ -238,10 +238,10 @@ const PAYMENT_INFO_RE =
   /^(?:bank\s*(?:details|name)|a\/c\s*no|account\s*(?:no|number|name)|ifsc(?:\s*code)?|branch|upi(?:\s*id)?|payment\s*terms|pay\s*by|cheque|neft|rtgs|imps)/i;
 
 const TAX_SUMMARY_RE =
-  /^(?:tax\s*summary|hsn\s*summary|cgst(?:\s*@|\s*:|\s+\d)|sgst(?:\s*@|\s*:|\s+\d)|utgst(?:\s*@|\s*:|\s+\d)|igst(?:\s*@|\s*:|\s+\d)|cess(?:\s*@|\s*:|\s+\d)|total\s*tax|gst\s*(?:total|amount)|taxable\s*(?:value|amount))/i;
+  /^(?:tax\s*summary|hsn\s*summary|tax(?:\s*@|\s*:|\s+\d)|cgst(?:\s*@|\s*:|\s+\d)|sgst(?:\s*@|\s*:|\s+\d)|utgst(?:\s*@|\s*:|\s+\d)|igst(?:\s*@|\s*:|\s+\d)|cess(?:\s*@|\s*:|\s+\d)|total\s*tax|gst\s*(?:total|amount)|taxable\s*(?:value|amount))/i;
 
 const INVOICE_TOTALS_RE =
-  /^(?:sub[\s\-]?total|subtotal|gross\s*total|total\s*before\s*tax|total\s*discount|less\s*discount|overall\s*discount|freight|shipping|packing|handling|other\s*charges?|round\s*off|rounding|grand\s*total|total\s*(?:invoice\s*)?amount|net\s*(?:payable|amount)|amount\s*payable|invoice\s*total|(?:previous\s+|current\s+)?balance(?:\s*due)?|received\b|amount\s*paid|total\s+(?:\d+(?:\s+(?:pcs|nos|units?|qty))?\s+)?(?:[₹$£€¥]|rs\.?|inr)?\s*\d+(?:,\d{3})*(?:\.\d{1,2})?)/i;
+  /^(?:sub[\s\-]?total|subtotal|gross\s*total|total\s*before\s*tax|(?:total\s*|less\s*|overall\s*)?discount(?:\s*:|\s+\d)?|freight|shipping|packing|handling|other\s*charges?|round\s*off|rounding|grand\s*total|total\s*(?:invoice\s*)?amount|net\s*(?:payable|amount)|amount\s*payable|invoice\s*total|(?:previous\s+|current\s+)?balance(?:\s*due)?|received\b|amount\s*paid|total\s+(?:\d+(?:\s+(?:pcs|nos|units?|qty))?\s+)?(?:[₹$£€¥]|rs\.?|inr)?\s*\d+(?:,\d{3})*(?:\.\d{1,2})?)/i;
 
 const CUSTOMER_INFO_RE =
   /^(?:bill\s*to|billed\s*to|ship\s*to|shipped\s*to|buyer|consignee|customer|recipient|sold\s*to)\b/i;
@@ -1006,10 +1006,31 @@ function reconstructMergedRowText(
   let rightWords: SpatialWord[];
 
   if (tailActiveX === undefined && tailCurX !== undefined) {
-    // Line 1 is pure description/serial; Line 2 has optional description prefix + numeric columns
-    activeLeft = activeWords;
-    curLeft = curWords.filter((w) => w.x0 < tailCurX - 5).sort((a, b) => a.x0 - b.x0);
-    rightWords = curWords.filter((w) => w.x0 >= tailCurX - 5).sort((a, b) => a.x0 - b.x0);
+    // Line 1 is description/serial (+ optional trailing unit column); Line 2 has optional serial/desc + numeric columns
+    const boundary = tailCurX - 5;
+    const qtyBoundary = getQtyBoundary(anchors);
+    const lastActive = activeWords[activeWords.length - 1];
+    const unitAnchorX = qtyBoundary !== undefined ? qtyBoundary : boundary;
+    const trailingUnitWord =
+      lastActive &&
+      KNOWN_UNITS.has(lastActive.text.toLowerCase().replace(/[^a-z]/g, "")) &&
+      lastActive.x0 >= unitAnchorX
+        ? lastActive
+        : null;
+    const descBoundary = anchors.descriptionX !== undefined ? anchors.descriptionX - 10 : undefined;
+    const isSerialColToken = (w: SpatialWord) =>
+      descBoundary !== undefined && w.x0 < descBoundary && (/^\d{1,3}[.)]?$/.test(w.text.trim()) || /^[A-Za-z]$/.test(w.text.trim()));
+    const curSerial = curWords
+      .filter((w) => isSerialColToken(w) && /^\d{1,3}[.)]?$/.test(w.text.trim()))
+      .sort((a, b) => a.x0 - b.x0);
+    activeLeft = [...curSerial, ...activeWords.filter((w) => w !== trailingUnitWord)];
+    curLeft = curWords
+      .filter((w) => w.x0 < boundary && !isSerialColToken(w))
+      .sort((a, b) => a.x0 - b.x0);
+    rightWords = [
+      ...(trailingUnitWord ? [trailingUnitWord] : []),
+      ...curWords.filter((w) => w.x0 >= boundary),
+    ].sort((a, b) => a.x0 - b.x0);
   } else if (tailActiveX !== undefined) {
     // Line 1 already has numeric columns; Line 2 is wrapped description (or extra numeric cols)
     const boundary = tailActiveX - 5;
@@ -1066,7 +1087,10 @@ function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
 
       const curCleaned = cleanTableLine(cur.text);
       const prevCleaned = cleanTableLine(activeRow.text);
-      const curIsNumericTail = /^\d+(?:\.\d+)?\s*(?:pcs|pc|pce|pces|pieces?|pes|pos|nos|no|units?|ea|set|sets|box|pack|pkts?|kit)?\s+\d+(?:,\d{3})*(?:\.\d{1,2})?/i.test(curCleaned);
+      const curIsNumericTail =
+        /^\d+(?:\.\d+)?\s*(?:pcs|pc|pce|pces|pieces?|pes|pos|nos|no|units?|ea|set|sets|box|pack|pkts?|kit)?\s+\d+(?:,\d{3})*(?:\.\d{1,2})?/i.test(curCleaned) ||
+        (/^(?:[A-Za-z]\s+)?\d+(?:\.\d+)?\s+\d+(?:,\d{3})*\.\d{2}\s+\d+(?:,\d{3})*\.\d{2}\s*$/.test(curCleaned) &&
+          !/[A-Za-z]{4,}/.test(curCleaned));
       const prevHasNoPrice = !/\d+(?:,\d{3})*\.\d{2}\s*$/.test(prevCleaned) && /[A-Za-z]{3,}/.test(prevCleaned);
       const prevHasSerial = extractSerialPrefix(prevCleaned).serial !== null;
       const curHasSerial = extractSerialPrefix(curCleaned).serial !== null;
@@ -1078,7 +1102,12 @@ function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
       const alignedInNumericCols =
         qtyBoundary !== undefined &&
         cur.words.length > 0 &&
-        cur.words[0].x0 >= qtyBoundary;
+        (cur.words[0].x0 >= qtyBoundary ||
+          (anchors.descriptionX !== undefined &&
+            cur.words[0].x0 < anchors.descriptionX - 10 &&
+            cur.words[0].text.trim().length <= 2 &&
+            cur.words.length >= 2 &&
+            cur.words[1].x0 >= qtyBoundary));
 
       const isWrappedDescContinuation =
         !curHasSerial &&
@@ -1375,11 +1404,18 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
         continue;
       }
 
-      // Wrapped description for the immediately preceding item (NOT starting with a serial number)
+      // Wrapped description for the immediately preceding item (NOT starting with a serial number, and never containing prices)
+      const prevItemComplete =
+        lastItem && lastItem.quantity !== null && lastItem.unit_price !== null && !/\([^)]*$/.test(lastItem.item_name);
+      const looksLikeNewItemDesc =
+        prevItemComplete &&
+        /\b(?:pcs|pc|pce|pces|pieces?|pes|pos|nos|units?|set|sets|box|pack|pkts?|kit)\s*$/i.test(cleaned);
       if (
         lastItem &&
+        !looksLikeNewItemDesc &&
         !/^\d{1,3}[.)\s]+[A-Za-z]/.test(cleaned) &&
         !/\d{4,}/.test(cleaned) &&
+        !/\d+(?:,\d{3})*\.\d{2}/.test(cleaned) &&
         cleaned.length >= 3 &&
         cleaned.length <= 80 &&
         /[A-Za-z]{2,}/.test(cleaned)
@@ -1456,17 +1492,19 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
     for (let i = 0; i < lineItems.length; i++) {
       const it = lineItems[i];
       if (it.serial_number !== null) continue;
-      const m = it.item_name.match(/^(\d{1,3})\s+([A-Za-z].*)$/);
+      const m = it.item_name.match(/^(\d{1,3})\s+([A-Za-z0-9].*)$/);
       if (!m) continue;
       const candidateNum = Number(m[1]);
       const restName = m[2].trim();
       const firstWord = (restName.split(/\s+/)[0] || "").toLowerCase().replace(/[^a-z]/g, "");
-      if (!SPEC_PREFIX_UNITS.has(firstWord) && !KNOWN_UNITS.has(firstWord)) continue;
+      const startsWithModelSpec = /^\d+(?:\*\d+|[A-Za-z])/.test(restName);
+      if (!startsWithModelSpec && !SPEC_PREFIX_UNITS.has(firstWord) && !KNOWN_UNITS.has(firstWord)) continue;
       const prevSerial = i > 0 ? lineItems[i - 1].serial_number : null;
       const nextSerial = i + 1 < lineItems.length ? lineItems[i + 1].serial_number : null;
-      const fitsSequence =
-        (prevSerial !== null && candidateNum === prevSerial + 1) ||
-        (nextSerial !== null && candidateNum === nextSerial - 1);
+      const fitsSequence = startsWithModelSpec
+        ? prevSerial !== null && nextSerial !== null && candidateNum === prevSerial + 1 && candidateNum === nextSerial - 1
+        : (prevSerial !== null && candidateNum === prevSerial + 1) ||
+          (nextSerial !== null && candidateNum === nextSerial - 1);
       if (fitsSequence && /[A-Za-z]{2,}/.test(restName)) {
         it.serial_number = candidateNum;
         it.item_name = restName;
