@@ -489,8 +489,14 @@ export const PurchaseBillImport: React.FC = () => {
       if (isSpreadsheet) {
         const unified = await parseImportFileUnified(selectedFile, { allowOcr: false, signal: controller.signal });
         if (currentJobId !== ocrJobIdRef.current) return;
-        const bestIdx = unified.sheets.findIndex((s) => s.rows.length > 0);
-        const activeIdx = bestIdx >= 0 ? bestIdx : 0;
+        let activeIdx = 0;
+        let maxRows = -1;
+        unified.sheets.forEach((s, idx) => {
+          if (s.rows.length > maxRows) {
+            maxRows = s.rows.length;
+            activeIdx = idx;
+          }
+        });
         const sheet = unified.sheets[activeIdx];
         if (!sheet || sheet.rows.length === 0) {
           throw new Error('Spreadsheet contains no data rows.');

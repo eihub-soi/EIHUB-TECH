@@ -918,6 +918,38 @@ function extractColumnAnchors(headerLine: SpatialLine): TableColumnAnchors {
 }
 
 /**
+ * Infers column X-centers from word alignment when TABLE_HEADER is unreadable
+ * (inspired by jsvine/pdfplumber vertical_strategy: "text").
+ */
+function inferColumnAnchorsFromTextAlignment(lines: SpatialLine[]): TableColumnAnchors {
+  const rateXs: number[] = [];
+  const amountXs: number[] = [];
+  const qtyXs: number[] = [];
+  for (const ln of lines) {
+    if (ln.region !== "TABLE_ROW" || ln.words.length < 3) continue;
+    const tailX = findNumericTailStartX(ln.words);
+    if (tailX === undefined) continue;
+    const tailWords = ln.words.filter((w) => w.x0 >= tailX - 2).sort((a, b) => a.x0 - b.x0);
+    const numWords = tailWords.filter((w) => /^\d+(?:,\d{3})*(?:\.\d{1,2})?$/.test(w.text.replace(/[₹$£€¥]/g, "")));
+    if (numWords.length >= 3) {
+      qtyXs.push((numWords[0].x0 + numWords[0].x1) / 2);
+      rateXs.push((numWords[numWords.length - 2].x0 + numWords[numWords.length - 2].x1) / 2);
+      amountXs.push((numWords[numWords.length - 1].x0 + numWords[numWords.length - 1].x1) / 2);
+    }
+  }
+  const median = (arr: number[]) => {
+    if (arr.length < 2) return undefined;
+    const s = [...arr].sort((a, b) => a - b);
+    return s[Math.floor(s.length / 2)];
+  };
+  return {
+    qtyX: median(qtyXs),
+    rateX: median(rateXs),
+    amountX: median(amountXs),
+  };
+}
+
+/**
  * Merges vertically adjacent numeric-only column lines (e.g. from vertically centered table cells)
  * onto an immediately preceding description-only TABLE_ROW within <= 24px.
  */
@@ -1011,7 +1043,7 @@ function reconstructMergedRowText(
 
 function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
   for (const page of pages) {
-    let anchors: TableColumnAnchors = {};
+    let anchors: TableColumnAnchors = page.isSynthetic ? {} : inferColumnAnchorsFromTextAlignment(page.lines);
     const maxLineGap = Math.max(28, Math.round((page.height || 1100) * 0.045));
     let activeRow: SpatialLine | null = null;
 
@@ -1216,7 +1248,7 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
   let unresolvedRowsCount = 0;
 
   for (const page of pages) {
-    let pageAnchors: TableColumnAnchors = {};
+    let pageAnchors: TableColumnAnchors = page.isSynthetic ? {} : inferColumnAnchorsFromTextAlignment(page.lines);
     for (const line of page.lines) {
       if (line.region === "TABLE_HEADER") {
         pageAnchors = extractColumnAnchors(line);
