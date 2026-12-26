@@ -853,12 +853,35 @@ export const PurchaseBillImport: React.FC = () => {
   };
 
   const handleMetadataChange = (field: keyof InvoiceMetadata, val: any) => {
-    setMetadata(prev => ({
-      ...prev,
-      [field]: ['grand_total', 'subtotal', 'taxable_amount', 'cgst', 'sgst', 'igst', 'gst_tax', 'discount', 'round_off', 'cgst_rate', 'sgst_rate', 'igst_rate'].includes(field)
-        ? (val === '' ? 0 : parseFloat(val) || 0)
-        : val
-    }));
+    const numericFields = [
+      'grand_total', 'subtotal', 'taxable_amount', 'cgst', 'sgst', 'igst', 'gst_tax',
+      'discount', 'round_off', 'cgst_rate', 'sgst_rate', 'igst_rate',
+      'cess', 'other_charges', 'freight_charges', 'packing_charges',
+    ];
+    const parsed = numericFields.includes(field)
+      ? (val === '' ? 0 : parseFloat(val) || 0)
+      : val;
+
+    setMetadata(prev => {
+      if (field === 'freight_charges' || field === 'packing_charges') {
+        const nextVal = Math.max(0, Number(parsed) || 0);
+        const prevMiscOther = Math.max(
+          0,
+          roundHalfUp((prev.other_charges || 0) - (prev.freight_charges || 0) - (prev.packing_charges || 0), 2),
+        );
+        const nextFreight = field === 'freight_charges' ? nextVal : (prev.freight_charges || 0);
+        const nextPacking = field === 'packing_charges' ? nextVal : (prev.packing_charges || 0);
+        return {
+          ...prev,
+          [field]: nextVal,
+          other_charges: roundHalfUp(prevMiscOther + nextFreight + nextPacking, 2),
+        };
+      }
+      return {
+        ...prev,
+        [field]: parsed,
+      };
+    });
   };
 
   const setTaxMode = (mode: 'intra' | 'inter' | 'mixed') => {
@@ -1277,12 +1300,9 @@ export const PurchaseBillImport: React.FC = () => {
     const disc = metadata.discount || 0;
     const rOff = metadata.round_off || 0;
     const cess = metadata.cess || 0;
-    const chargesSum = Math.max(
-      metadata.other_charges || 0,
-      roundHalfUp((metadata.freight_charges || 0) + (metadata.packing_charges || 0), 2),
-    );
+    const chargesSum = metadata.other_charges || 0;
     return roundHalfUp(calculatedTaxableAmount + calculatedTotalGst + cess + chargesSum - disc + rOff, 2);
-  }, [calculatedTaxableAmount, calculatedTotalGst, metadata.cess, metadata.freight_charges, metadata.packing_charges, metadata.other_charges, metadata.discount, metadata.round_off]);
+  }, [calculatedTaxableAmount, calculatedTotalGst, metadata.cess, metadata.other_charges, metadata.discount, metadata.round_off]);
 
   // Supplier's printed invoice total (preserved separately, NEVER silently replaced)
   const printedGrandTotal = metadata.printed_grand_total ?? (metadata.grand_total > 0 ? metadata.grand_total : 0);
