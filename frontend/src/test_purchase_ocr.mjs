@@ -24,7 +24,7 @@ assert.ok(purchaseOcrSrc.includes("AbortError"));
 assert.ok(!purchaseOcrSrc.includes("jsdelivr"), "Must not use external CDN");
 
 // 4. Run real Tesseract.js English OCR on synthetic invoice image
-const imgPath = path.resolve("../experiments/commercial-saas/tests/synthetic_english_invoice.png");
+const imgPath = path.resolve("src/fixtures/synthetic_english_invoice.png");
 const worker = await createWorker("eng", 1, { langPath: ocrDir, gzip: true });
 try {
   const { data } = await worker.recognize(imgPath);

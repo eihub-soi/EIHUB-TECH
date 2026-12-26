@@ -26,7 +26,6 @@ frontend/dev-dist/
 dev-dist/
 test-results/
 .pytest_cache/
-experiments/
 frontend/eng.traineddata
 
 # Generated security, audit, migration & diagnostic reports (preserve locally, exclude from Git)
