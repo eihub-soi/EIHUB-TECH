@@ -230,6 +230,9 @@ const CUSTOMER_INFO_RE =
 const INVOICE_META_RE =
   /^(?:tax\s*invoice|invoice\s*(?:no|number|date|#)|bill\s*(?:no|date)|dated|due\s*date|p\.?o\.?\s*(?:no|number)|purchase\s*order|gstin|pan\s*:|state\s*(?:name|code)|place\s+of\s+supply)/i;
 
+const CARRIED_FORWARD_RE =
+  /^(?:carried\s*forward|brought\s*forward|c\/f\b|b\/f\b|balance\s*(?:b\/f|c\/f)|continued\s*(?:from|on)\s*(?:prev(?:ious)?|next)?\s*page)/i;
+
 function isTableHeaderLine(text: string): boolean {
   let hits = 0;
   for (const re of TABLE_HEADER_KEYWORDS) {
@@ -345,6 +348,8 @@ export function synthesizeSpatialPagesFromText(
 }
 
 function classifyPagesIntoRegions(pages: SpatialPage[]): void {
+  let seenTableInDocument = false;
+
   for (const page of pages) {
     let inTable = false;
     let tableClosed = false;
@@ -356,7 +361,13 @@ function classifyPagesIntoRegions(pages: SpatialPage[]): void {
       if (isTableHeaderLine(cleaned)) {
         line.region = "TABLE_HEADER";
         inTable = true;
+        seenTableInDocument = true;
         tableClosed = false;
+        continue;
+      }
+
+      if (CARRIED_FORWARD_RE.test(cleaned)) {
+        line.region = "INVOICE_TOTALS";
         continue;
       }
 
@@ -397,9 +408,13 @@ function classifyPagesIntoRegions(pages: SpatialPage[]): void {
           line.region = "INVOICE_METADATA";
           continue;
         }
-        // Check if an item row starts directly even without a detected header
-        if (tryParseItemCandidate(line.text, 0)) {
+        // Check if an item row starts directly (or continues from a previous page without a repeated header)
+        if (
+          tryParseItemCandidate(line.text, 0) ||
+          (seenTableInDocument && /^\d{1,3}[.)\s]+[A-Za-z]/.test(cleaned))
+        ) {
           inTable = true;
+          seenTableInDocument = true;
           line.region = "TABLE_ROW";
           continue;
         }
@@ -503,6 +518,10 @@ function tryParseItemCandidate(
       if (Number.isFinite(val)) {
         numericCols.unshift({ val, isPercent: numMatch[2] === "%", raw: t, idx: i });
         firstNumericIdx = i;
+        if (unitSeen) {
+          // Only one quantity token precedes the unit; stop so trailing model numbers (e.g. "Item 37") stay in itemName
+          break;
+        }
         continue;
       }
     }
@@ -813,6 +832,33 @@ function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
       }
     }
   }
+
+  // Cross-page boundary continuation: if page N ends with an incomplete TABLE_ROW and page N+1
+  // begins with a non-serial wrapped continuation or numeric tail, merge them into one row.
+  for (let p = 0; p < pages.length - 1; p++) {
+    const prevTableRows = pages[p].lines.filter((l) => l.region === "TABLE_ROW" && l.text);
+    const nextTableRows = pages[p + 1].lines.filter((l) => l.region === "TABLE_ROW" && l.text);
+    if (prevTableRows.length === 0 || nextTableRows.length === 0) continue;
+
+    const lastRow = prevTableRows[prevTableRows.length - 1];
+    const firstRow = nextTableRows[0];
+    if (tryParseItemCandidate(lastRow.text, 0) !== null) continue;
+
+    const nextCleaned = cleanTableLine(firstRow.text);
+    const nextHasSerial = extractSerialPrefix(nextCleaned).serial !== null;
+    if (nextHasSerial) continue;
+
+    const nextIsNumericTail = /^\d+(?:\.\d+)?\s*(?:pcs|pc|pce|pces|pieces?|pes|pos|nos|no|units?|ea|set|sets|box|pack|pkts?|kit)?\s+\d+(?:,\d{3})*(?:\.\d{1,2})?/i.test(nextCleaned);
+    const nextIsCandidate = tryParseItemCandidate(firstRow.text, 0) !== null;
+    const nextIsWrapped = /^[A-Za-z(]/.test(nextCleaned) && nextCleaned.length <= 60;
+
+    if (nextIsNumericTail || nextIsCandidate || nextIsWrapped) {
+      lastRow.text = `${lastRow.text} ${firstRow.text}`.trim();
+      lastRow.words = [...lastRow.words, ...firstRow.words];
+      firstRow.region = "TERMS_AND_FOOTER";
+      firstRow.text = "";
+    }
+  }
 }
 
 export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
@@ -841,7 +887,7 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
   const igst = parseAmount(fullText, /igst(?:\s*@?\s*\d+(?:\.\d+)?%?)?[^0-9\n]*([0-9,]+(?:\.\d{1,2})?)/i);
   const cess = parseAmount(fullText, /cess(?:\s*@?\s*\d+(?:\.\d+)?%?)?[^0-9\n]*([0-9,]+(?:\.\d{1,2})?)/i);
   const gstTax = round2(cgst + sgst + igst) || parseAmount(fullText, /(?:total\s*tax|gst\s*(?:tax|amount))\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
-  const otherCharges = parseAmount(fullText, /(?:freight|shipping|packing|handling|other\s*charges?)\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+  const otherCharges = parseAmount(fullText, /(?:(?:freight|shipping|packing|handling)(?:\s*charges?)?|other\s*charges?)\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
   const printedDiscount = parseAmount(fullText, /(?:overall\s*discount|total\s*discount|less\s*discount)\s*[:.\-]?\s*(?:INR|Rs\.?|₹)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
   const roundOffMatch = fullText.match(/round\s*off[^0-9\-\n]*(-?[0-9,]+(?:\.\d{1,2})?)/i);
   const roundOff = roundOffMatch && roundOffMatch[1] ? Number(roundOffMatch[1].replace(/,/g, "")) || 0 : 0;
@@ -851,7 +897,11 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
   if (igst > 0 && cgst === 0 && sgst === 0) taxMode = "inter";
   else if (igst > 0 && (cgst > 0 || sgst > 0)) taxMode = "mixed";
 
-  const defaultTaxRate = igst > 0 || cgst > 0 || sgst > 0 ? 18 : 0;
+  // Infer rate only from explicit tax/subtotal amounts on the invoice; NEVER hardcode 18%
+  const defaultTaxRate =
+    gstTax > 0 && printedSubtotal > 0
+      ? round2((gstTax / printedSubtotal) * 100)
+      : 0;
 
   const lineItems: PipelineLineItem[] = [];
   const excludedItems: ExcludedRowRecord[] = [];
@@ -866,6 +916,10 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
       if (line.region === "TABLE_HEADER") {
         pageAnchors = extractColumnAnchors(line);
         lastItem = null;
+        continue;
+      }
+      // Skip lines already consumed by mergeVerticallyAlignedTableRows without resetting lastItem
+      if (!line.text) {
         continue;
       }
       if (line.region !== "TABLE_ROW") {
@@ -980,7 +1034,13 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
         cleaned.length <= 80 &&
         /[A-Za-z]{2,}/.test(cleaned)
       ) {
-        lastItem.description = lastItem.description ? `${lastItem.description} ${cleaned}` : cleaned;
+        const hasOpenParen = /\([^)]*$/.test(lastItem.item_name);
+        const isShortTitleContinuation = cleaned.split(/\s+/).length <= 2 && !/[+:]/.test(cleaned);
+        if (hasOpenParen || isShortTitleContinuation) {
+          lastItem.item_name = `${lastItem.item_name} ${cleaned}`.trim();
+        } else {
+          lastItem.description = lastItem.description ? `${lastItem.description} ${cleaned}` : cleaned;
+        }
         continue;
       }
 
@@ -1054,10 +1114,12 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
   const supplierName = supplierHeaderLine?.text.slice(0, 100) || "";
 
   const itemsSubtotal = round2(lineItems.reduce((sum, it) => sum + it.taxable_value, 0));
+  const itemsGstSum = round2(lineItems.reduce((sum, it) => sum + it.gst_amount, 0));
+  const effectiveGstTax = gstTax > 0 ? gstTax : itemsGstSum;
   const taxableAmount = validItemsCount > 0 ? itemsSubtotal : printedSubtotal;
   const calculatedGrandTotal =
     validItemsCount > 0
-      ? round2(itemsSubtotal + gstTax + cess + otherCharges - printedDiscount + roundOff)
+      ? round2(itemsSubtotal + effectiveGstTax + cess + otherCharges - printedDiscount + roundOff)
       : 0;
 
   const discrepancyAmount =
@@ -1070,6 +1132,24 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
     discrepancies.push(
       `Calculated total (${calculatedGrandTotal.toFixed(2)}) differs from printed invoice total (${printedGrandTotal.toFixed(2)}) by ${discrepancyAmount.toFixed(2)}`,
     );
+  }
+
+  if (igst > 0 && (cgst > 0 || sgst > 0)) {
+    discrepancies.push("Incompatible GST structures detected: IGST cannot be combined with CGST/SGST on the same invoice.");
+  }
+
+  // Detect ambiguous or unreadable tax lines (tax keyword present with no valid numeric amount and not explicitly 0/Nil/Exempt)
+  const taxKeywordLines = fullText
+    .split(/\r?\n/)
+    .filter((ln) => /\b(?:cgst|sgst|utgst|igst|total\s*tax|gst\s*(?:amount|tax))\b/i.test(ln));
+  const hasUnreadableTaxLine =
+    taxKeywordLines.length > 0 &&
+    effectiveGstTax === 0 &&
+    taxKeywordLines.some(
+      (ln) => !/\b(?:0+(?:\.0{1,2})?|nil|exempt|none|n\/a|no\s*tax)\b/i.test(ln),
+    );
+  if (hasUnreadableTaxLine) {
+    discrepancies.push("Tax/GST line detected on invoice, but tax rate or amount could not be read — verify tax details.");
   }
 
   if (supplierGst && recipientGst) {
@@ -1151,7 +1231,7 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
       igst,
       printed_igst: igst > 0 ? igst : null,
       cess,
-      gst_tax: gstTax,
+      gst_tax: effectiveGstTax,
       printed_gst_tax: gstTax > 0 ? gstTax : null,
       other_charges: otherCharges,
       discount: printedDiscount,
@@ -1169,7 +1249,10 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
         overall: avgConfidence,
         invoice_number: invMatch ? Math.max(75, Math.round(avgConfidence)) : 0,
       },
-      uncertain_fields: avgConfidence < 60 ? ["overall"] : [],
+      uncertain_fields: [
+        ...(avgConfidence < 60 ? ["overall"] : []),
+        ...(hasUnreadableTaxLine ? ["tax"] : []),
+      ],
       is_duplicate: false,
       duplicate_info: null,
       supplier_match: null,

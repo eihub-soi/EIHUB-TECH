@@ -69,8 +69,14 @@ assert.equal(altRes.columnToField[3], "description");
 assert.equal(altRes.columnToField[4], "location");
 assert.equal(altRes.columnToField[5], "minimum_stock");
 
-// 4. Uncertain / unrecognized header triggers manual mapping screen
-const uncertainRes = autoMapHeaders(["Particulars", "Department", "Count"]);
+// 4. Supplier aliases ("Particulars", "Nos", "Rate") and genuinely unrecognized headers
+const supplierRes = autoMapHeaders(["Particulars", "Nos", "Rate"]);
+assert.equal(supplierRes.hasRequiredName, true);
+assert.equal(supplierRes.columnToField[0], "name");
+assert.equal(supplierRes.columnToField[1], "total_stock");
+assert.equal(supplierRes.columnToField[2], "unit_cost");
+
+const uncertainRes = autoMapHeaders(["Item Label", "Department", "Count"]);
 assert.equal(uncertainRes.hasRequiredName, false);
 assert.equal(uncertainRes.needsManualMapping, true);
 
@@ -313,4 +319,31 @@ await assert.rejects(
   () => parseImportFileUnified(makeMockFile("truncated.xls", "application/vnd.ms-excel", truncatedXls)),
   /Invalid CFBF|Workbook stream not found/i,
 );
+
+// Non-BIFF8 binary .xls must be rejected instead of falling back to CSV
+const binaryGarbageXls = new Uint8Array(64);
+binaryGarbageXls[0] = 0x7f;
+binaryGarbageXls[1] = 0x45;
+binaryGarbageXls[2] = 0x00;
+binaryGarbageXls[3] = 0x46;
+await assert.rejects(
+  () => parseImportFileUnified(makeMockFile("corrupt.xls", "application/vnd.ms-excel", binaryGarbageXls)),
+  /Invalid or corrupted binary \.xls/i,
+);
+
+// Malformed CSV quotes must surface parser warnings
+const malformedCsv = 'Name,Qty\n"Unclosed quote,5\nResistor,10\n';
+const malformedCsvRes = await parseImportFileUnified(
+  makeMockFile("malformed.csv", "text/csv", new TextEncoder().encode(malformedCsv)),
+);
+assert.ok(malformedCsvRes.warnings.some((w) => /CSV row/i.test(w)), "Malformed CSV should produce a parse warning");
+
+// Duplicate CSV headers must populate duplicateHeaders and warnings
+const dupHeaderCsv = "Name,Name,Qty\nResistor,10k,20\n";
+const dupHeaderRes = await parseImportFileUnified(
+  makeMockFile("dup_headers.csv", "text/csv", new TextEncoder().encode(dupHeaderCsv)),
+);
+assert.ok(dupHeaderRes.sheets[0].duplicateHeaders?.includes("Name"), "duplicateHeaders must record 'Name'");
+assert.ok(dupHeaderRes.warnings.some((w) => /Duplicate\/ambiguous column headers/i.test(w)), "warnings must mention duplicate header");
+
 console.log("ALL UNIFIED IMPORT ENGINE TESTS PASSED");

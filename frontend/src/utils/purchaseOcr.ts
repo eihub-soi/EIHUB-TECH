@@ -14,7 +14,7 @@ import {
 pdfjsLib.GlobalWorkerOptions.workerSrc = "/ocr/pdf.worker.min.mjs";
 
 export const MAX_OCR_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MiB
-export const MAX_OCR_PDF_PAGES = 5;
+export const MAX_OCR_PDF_PAGES = 10;
 export const ALLOWED_OCR_MIMES = new Set([
   "image/png",
   "image/jpeg",
@@ -137,6 +137,17 @@ async function fileToCanvas(file: File): Promise<HTMLCanvasElement> {
   }
 }
 
+function multiplyPdfMatrix(m1: number[], m2: number[]): number[] {
+  return [
+    m1[0] * m2[0] + m1[2] * m2[1],
+    m1[1] * m2[0] + m1[3] * m2[1],
+    m1[0] * m2[2] + m1[2] * m2[3],
+    m1[1] * m2[2] + m1[3] * m2[3],
+    m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
+    m1[1] * m2[4] + m1[3] * m2[5] + m1[5],
+  ];
+}
+
 async function extractNativePdfSpatialPage(
   page: pdfjsLib.PDFPageProxy,
   pageNumber: number,
@@ -148,22 +159,31 @@ async function extractNativePdfSpatialPage(
     transform?: number[];
     width?: number;
     height?: number;
+    hasEOL?: boolean;
   }>;
 
-  const rowBuckets: Array<{ y: number; words: SpatialWord[] }> = [];
+  const rowBuckets: Array<{ y: number; h: number; closed?: boolean; words: SpatialWord[] }> = [];
   let charCount = 0;
 
   for (const item of items) {
-    const str = String(item.str || "").trim();
-    if (!str || !Array.isArray(item.transform)) continue;
+    const rawStr = String(item.str || "");
+    const str = rawStr.trim();
+    if (!str || !Array.isArray(item.transform) || item.transform.length < 6) {
+      if (item.hasEOL && rowBuckets.length > 0) {
+        rowBuckets[rowBuckets.length - 1].closed = true;
+      }
+      continue;
+    }
     charCount += str.replace(/\s+/g, "").length;
 
-    const x0 = Number(item.transform[4] || 0);
-    // PDF y=0 is bottom; convert to top-down y
-    const pdfY = Number(item.transform[5] || 0);
-    const h = Math.max(8, Number(item.height || 10));
-    const y0 = Math.max(0, viewport.height - pdfY - h);
-    const w = Math.max(8, Number(item.width || str.length * 5));
+    // Use Mozilla PDF.js 2D affine transform (viewport.transform x item.transform) for consistent
+    // top-down viewport coordinates across rotated pages and non-zero CropBoxes.
+    const tx = multiplyPdfMatrix(viewport.transform, item.transform);
+    const x0 = Number(tx[4] || 0);
+    const yBaseline = Number(tx[5] || 0);
+    const h = Math.max(6, Number(item.height || Math.hypot(tx[2], tx[3]) || 10));
+    const y0 = Math.max(0, yBaseline - h);
+    const w = Math.max(4, Number(item.width || str.length * (h * 0.5)));
 
     const word: SpatialWord = {
       text: str,
@@ -174,26 +194,53 @@ async function extractNativePdfSpatialPage(
       confidence: 98,
     };
 
-    let target = rowBuckets.find((r) => Math.abs(r.y - y0) <= 4);
+    const yTol = Math.max(3, Math.min(8, h * 0.45));
+    let target = rowBuckets.find((r) => !r.closed && Math.abs(r.y - y0) <= yTol);
     if (!target) {
-      target = { y: y0, words: [] };
+      target = { y: y0, h, words: [] };
       rowBuckets.push(target);
     }
     target.words.push(word);
+    if (item.hasEOL) {
+      target.closed = true;
+    }
   }
 
   rowBuckets.sort((a, b) => a.y - b.y);
   const lines: SpatialLine[] = rowBuckets.map((bucket, idx) => {
     const sorted = bucket.words.sort((a, b) => a.x0 - b.x0);
-    const x0 = Math.min(...sorted.map((w) => w.x0));
-    const y0 = Math.min(...sorted.map((w) => w.y0));
-    const x1 = Math.max(...sorted.map((w) => w.x1));
-    const y1 = Math.max(...sorted.map((w) => w.y1));
+    // Merge adjacent glyph/sub-word fragments (gap <= 1.5pt) so split tokens like "375"+".00" stay intact
+    const mergedWords: SpatialWord[] = [];
+    for (const w of sorted) {
+      const prev = mergedWords[mergedWords.length - 1];
+      if (prev && w.x0 - prev.x1 <= 1.5 && Math.abs(w.y0 - prev.y0) <= 4) {
+        prev.text = `${prev.text}${w.text}`;
+        prev.x1 = Math.max(prev.x1, w.x1);
+        prev.y0 = Math.min(prev.y0, w.y0);
+        prev.y1 = Math.max(prev.y1, w.y1);
+      } else {
+        mergedWords.push({ ...w });
+      }
+    }
+
+    let lineText = "";
+    for (let i = 0; i < mergedWords.length; i++) {
+      if (i > 0) {
+        const gap = mergedWords[i].x0 - mergedWords[i - 1].x1;
+        lineText += gap > 8 ? "  " : " ";
+      }
+      lineText += mergedWords[i].text;
+    }
+
+    const x0 = Math.min(...mergedWords.map((w) => w.x0));
+    const y0 = Math.min(...mergedWords.map((w) => w.y0));
+    const x1 = Math.max(...mergedWords.map((w) => w.x1));
+    const y1 = Math.max(...mergedWords.map((w) => w.y1));
     return {
       page: pageNumber,
       rowIndex: idx + 1,
-      text: sorted.map((w) => w.text).join("  "),
-      words: sorted,
+      text: lineText,
+      words: mergedWords,
       bbox: { x0, y0, x1, y1, pageWidth: viewport.width, pageHeight: viewport.height },
     };
   });
@@ -322,7 +369,9 @@ export async function extractPurchaseBillLocally(
         try {
           const page = await pdfDoc.getPage(p);
           const { spatialPage, charCount } = await extractNativePdfSpatialPage(page, p);
-          if (charCount >= 40) {
+          const nativeItems = charCount >= 40 ? runInvoicePipeline([spatialPage]).line_items.length : 0;
+          const nativeSufficient = charCount >= 40 && spatialPage.lines.length >= 4 && nativeItems > 0;
+          if (nativeSufficient) {
             spatialPages.push(spatialPage);
             continue;
           }
@@ -343,7 +392,10 @@ export async function extractPurchaseBillLocally(
             await page.render({ canvasContext: ctx, viewport, canvas }).promise;
             enhanceCanvasForOcr(canvas);
             const res = await ocrWorker.recognize(canvas, {}, { blocks: true });
-            spatialPages.push(tesseractResultToSpatialPage(res.data, p, canvas.width, canvas.height));
+            const ocrPage = tesseractResultToSpatialPage(res.data, p, canvas.width, canvas.height);
+            // Pick whichever extraction yielded more structured items without duplicating text
+            const ocrItems = runInvoicePipeline([ocrPage]).line_items.length;
+            spatialPages.push(nativeItems > ocrItems ? spatialPage : ocrPage);
           } finally {
             canvas.width = 0;
             canvas.height = 0;

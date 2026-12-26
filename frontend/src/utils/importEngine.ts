@@ -25,6 +25,8 @@ export interface ParsedWorksheet {
   rows: string[][];
   totalRows: number;
   headerRowIndex: number;
+  preHeaderLines?: string[];
+  duplicateHeaders?: string[];
 }
 
 export interface UnifiedParseResult {
@@ -118,12 +120,29 @@ function matrixToWorksheet(name: string, rawMatrix: string[][]): ParsedWorksheet
     .map((r) => Array.from({ length: maxCols }, (_, i) => r[i] ?? ""))
     .filter((r) => r.some((c) => c.length > 0));
 
+  const preHeaderLines = nonEmptyRows
+    .slice(0, headerIdx)
+    .map((r) => r.filter((c) => c.length > 0).join(" "))
+    .filter((line) => line.length > 0);
+
+  const seenMapped = new Set<string>();
+  const duplicateHeaders: string[] = [];
+  for (const h of headers) {
+    const mapped = HEADER_ALIAS_MAP[normalizeImportHeader(h)];
+    if (mapped) {
+      if (seenMapped.has(mapped)) duplicateHeaders.push(h);
+      seenMapped.add(mapped);
+    }
+  }
+
   return {
     name,
     headers,
     rows: dataRows,
     totalRows: dataRows.length,
     headerRowIndex: headerIdx,
+    preHeaderLines,
+    duplicateHeaders: duplicateHeaders.length > 0 ? duplicateHeaders : undefined,
   };
 }
 
@@ -261,12 +280,18 @@ export async function parseImportFileUnified(
       Array.isArray(r) ? r.map((c) => String(c ?? "")) : [],
     );
     const ws = matrixToWorksheet("CSV Sheet", rawMatrix);
+    const csvWarnings = (parsed.errors || []).map(
+      (e) => `CSV row ${typeof e.row === "number" ? e.row + 1 : "?"}: ${e.message}`,
+    );
+    if (ws.duplicateHeaders?.length) {
+      csvWarnings.push(`Duplicate/ambiguous column headers detected: ${ws.duplicateHeaders.join(", ")}`);
+    }
     return {
       filename: file.name,
       format,
       fileHash,
       isOcr: false,
-      warnings: [],
+      warnings: csvWarnings,
       sheets: [ws],
     };
   }
@@ -292,13 +317,15 @@ export async function parseImportFileUnified(
         sheets,
       };
     }
+    if (bytes.slice(0, 512).includes(0)) {
+      throw new Error("Invalid or corrupted binary .xls workbook (not valid BIFF8 or XML/HTML spreadsheet).");
+    }
     const text = new TextDecoder("utf-8").decode(bytes).replace(/^\uFEFF/, "");
     const isXmlOrHtml = /<(?:table|workbook|\?xml)/i.test(text.slice(0, 1024));
-    const rawMatrix = isXmlOrHtml
-      ? parseXmlOrHtmlTable(text)
-      : (Papa.parse<string[]>(text, { skipEmptyLines: "greedy" }).data || []).map((r) =>
-          Array.isArray(r) ? r.map((c) => String(c ?? "")) : [],
-        );
+    if (!isXmlOrHtml) {
+      throw new Error("Unsupported or corrupted .xls file (expected BIFF8 binary or XML/HTML spreadsheet).");
+    }
+    const rawMatrix = parseXmlOrHtmlTable(text);
     const ws = matrixToWorksheet("Sheet 1", rawMatrix);
     return {
       filename: file.name,

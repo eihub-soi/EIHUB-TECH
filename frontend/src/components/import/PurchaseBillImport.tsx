@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { ExtractionCoverage, extractPurchaseBillLocally } from '../../utils/purchaseOcr';
-import { parseImportFileUnified } from '../../utils/importEngine';
+import { parseImportFileUnified, ParsedWorksheet } from '../../utils/importEngine';
 import { HEADER_ALIAS_MAP, normalizeImportHeader } from '../../utils/importColumnMapper';
 import {
   Upload,
@@ -257,8 +257,12 @@ export const PurchaseBillImport: React.FC = () => {
   const [step, setStep] = useState<number>(1);
   const [file, setFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [fileType, setFileType] = useState<'pdf' | 'image' | null>(null);
+  const [fileType, setFileType] = useState<'pdf' | 'image' | 'spreadsheet' | null>(null);
   const [fileSizeStr, setFileSizeStr] = useState<string>('');
+  const [spreadsheetSheets, setSpreadsheetSheets] = useState<ParsedWorksheet[]>([]);
+  const [selectedSheetIndex, setSelectedSheetIndex] = useState<number>(0);
+  const ocrAbortRef = useRef<AbortController | null>(null);
+  const ocrJobIdRef = useRef<number>(0);
 
   // Processing Progress simulation
   const [extractionProgress, setExtractionProgress] = useState<number>(15);
@@ -295,9 +299,9 @@ export const PurchaseBillImport: React.FC = () => {
     printed_igst: null,
     gst_tax: 0,
     printed_gst_tax: null,
-    cgst_rate: 9,
-    sgst_rate: 9,
-    igst_rate: 18,
+    cgst_rate: 0,
+    sgst_rate: 0,
+    igst_rate: 0,
     tax_mode: 'intra',
     discount: 0,
     round_off: 0,
@@ -400,9 +404,15 @@ export const PurchaseBillImport: React.FC = () => {
     }
     setFile(selectedFile);
     setFileSizeStr(formatFileSize(selectedFile.size));
-    const isPdfDoc = ext === 'pdf';
-    setFileType(isPdfDoc ? 'pdf' : 'image');
-    setPreviewUrl(isSpreadsheet ? null : URL.createObjectURL(selectedFile));
+    const fileExt = ext || '';
+    const isPdfDoc = fileExt === 'pdf';
+    const isSheetDoc = ['csv', 'xlsx', 'xlsm', 'xls'].includes(fileExt);
+    setFileType(isPdfDoc ? 'pdf' : isSheetDoc ? 'spreadsheet' : 'image');
+    setPreviewUrl(isSheetDoc ? null : URL.createObjectURL(selectedFile));
+    if (!isSheetDoc) {
+      setSpreadsheetSheets([]);
+      setSelectedSheetIndex(0);
+    }
     setZoomLevel(100);
     setRotation(0);
     setStep(2);
@@ -416,6 +426,11 @@ export const PurchaseBillImport: React.FC = () => {
   };
 
   const processOCR = async (selectedFile: File) => {
+    ocrAbortRef.current?.abort();
+    const controller = new AbortController();
+    ocrAbortRef.current = controller;
+    const currentJobId = ++ocrJobIdRef.current;
+
     setIsProcessing(true);
     setExtractionStatus('not_completed');
     setOcrError(null);
@@ -443,41 +458,99 @@ export const PurchaseBillImport: React.FC = () => {
       let result: any;
 
       if (isSpreadsheet) {
-        const unified = await parseImportFileUnified(selectedFile, { allowOcr: false });
-        const sheet = unified.sheets.find((s) => s.rows.length > 0) || unified.sheets[0];
+        const unified = await parseImportFileUnified(selectedFile, { allowOcr: false, signal: controller.signal });
+        if (currentJobId !== ocrJobIdRef.current) return;
+        const bestIdx = unified.sheets.findIndex((s) => s.rows.length > 0);
+        const activeIdx = bestIdx >= 0 ? bestIdx : 0;
+        const sheet = unified.sheets[activeIdx];
         if (!sheet || sheet.rows.length === 0) {
           throw new Error('Spreadsheet contains no data rows.');
         }
-        const mappedItems = sheet.rows.map((cells, idx) => {
+        setSpreadsheetSheets(unified.sheets);
+        setSelectedSheetIndex(activeIdx);
+
+        const preText = (sheet.preHeaderLines || []).join('\n');
+        const gstMatch = preText.match(/\b([0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z])\b/);
+        const invMatch = preText.match(/(?:invoice|bill|inv)\s*(?:no\.?|number|#|:)?\s*[:.\-]?\s*([A-Z0-9\-\/]{3,32})/i);
+        const dateMatch = preText.match(/(?:invoice\s*date|bill\s*date|dated|date)\s*[:.\-]?\s*(\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}|\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i);
+        const poMatch = preText.match(/(?:p\.?o\.?|purchase\s*order)\s*(?:no\.?|number|#|:)?\s*[:.\-]?\s*([A-Z0-9\-\/]{3,32})/i);
+
+        let printedSub = 0;
+        let printedCgst = 0;
+        let printedSgst = 0;
+        let printedIgst = 0;
+        let printedGrand = 0;
+
+        const mappedItems: any[] = [];
+        sheet.rows.forEach((cells, idx) => {
+          const joinedRow = cells.join(' ').trim();
+          if (isInvoiceSummaryRow(joinedRow)) {
+            const nums = cells.map((c) => Number(String(c).replace(/[₹$,\s]/g, ''))).filter((n) => Number.isFinite(n) && n > 0);
+            const lastNum = nums[nums.length - 1] || 0;
+            if (/grand\s*total|net\s*payable|amount\s*payable|invoice\s*total/i.test(joinedRow)) printedGrand = lastNum;
+            else if (/sub[\s\-]?total|taxable/i.test(joinedRow)) printedSub = lastNum;
+            else if (/cgst/i.test(joinedRow)) printedCgst = lastNum;
+            else if (/sgst|utgst/i.test(joinedRow)) printedSgst = lastNum;
+            else if (/igst/i.test(joinedRow)) printedIgst = lastNum;
+            return;
+          }
+
           const obj: Record<string, string> = {};
           sheet.headers.forEach((h, cIdx) => {
             const norm = normalizeImportHeader(h);
             const key = HEADER_ALIAS_MAP[norm] || norm;
             obj[key] = cells[cIdx] ?? '';
           });
-          const itemName = (obj.name || obj['item name'] || '').trim();
-          const qty = Number(obj.total_stock || obj.quantity || 0);
-          const rate = Number(obj.unit_cost || obj.rate || 0);
-          const disc = Number(obj.discount || 0);
-          const valid = Boolean(itemName) && Number.isFinite(qty) && qty > 0 && Number.isFinite(rate) && rate >= 0;
-          return {
+
+          const itemName = (obj.name || obj['item name'] || obj.description || '').trim();
+          const rawQty = (obj.total_stock || obj.quantity || '').trim();
+          const rawRate = (obj.unit_cost || obj.rate || obj['unit price'] || '').trim();
+          const rawDisc = (obj.discount || '').trim();
+          const rawTax = (obj.gst || obj['tax rate'] || obj.tax || '').trim();
+
+          const parsedQty = rawQty !== '' ? Number(rawQty.replace(/,/g, '')) : NaN;
+          const parsedRate = rawRate !== '' ? Number(rawRate.replace(/[₹$,]/g, '')) : NaN;
+          const qtyValid = Number.isFinite(parsedQty) && parsedQty > 0;
+          const rateValid = Number.isFinite(parsedRate) && parsedRate >= 0;
+
+          const disc = rawDisc !== '' && Number.isFinite(Number(rawDisc)) ? Math.max(0, Math.min(100, Number(rawDisc))) : 0;
+          const taxRate = rawTax !== '' && Number.isFinite(Number(rawTax.replace(/%/g, ''))) ? Number(rawTax.replace(/%/g, '')) : 0;
+          const valid = Boolean(itemName) && qtyValid && rateValid;
+
+          const rowErrors: string[] = [];
+          if (!itemName) rowErrors.push('Component name is required');
+          if (!qtyValid) rowErrors.push('Missing or uncached quantity — manual verification required');
+          if (!rateValid) rowErrors.push('Missing or uncached unit price — manual verification required');
+
+          mappedItems.push({
+            id: `sheet-${activeIdx}-r${idx + 1}`,
+            source_page: activeIdx + 1,
+            source_row_index: idx + 1,
             item_name: itemName || `Row #${idx + 1}`,
-            original_item_name: cells.join(' | '),
-            description: obj.description || '',
+            original_item_name: cells.filter(Boolean).join(' | '),
+            description: obj.description && obj.description !== itemName ? obj.description : '',
             category: obj.category || 'General',
-            quantity: Number.isFinite(qty) && qty > 0 ? qty : 1,
-            unit_price: Number.isFinite(rate) && rate >= 0 ? rate : 0,
-            discount: Number.isFinite(disc) ? disc : 0,
-            tax_rate: 18,
-            unit: obj.unit || 'pcs',
-            hsn_code: obj.hsn || obj['hsn code'] || '',
+            quantity: qtyValid ? parsedQty : null,
+            unit_price: rateValid ? parsedRate : null,
+            discount: disc,
+            tax_rate: taxRate,
+            unit: (obj.unit || 'pcs').toLowerCase(),
+            hsn_code: obj.hsn || obj['hsn code'] || obj['hsn/sac'] || '',
             confidence_score: valid ? 100 : 40,
-            status: valid ? '✓ VERIFIED NEW' : '⚠ NEEDS EDIT',
-            errors: valid ? [] : ['Verify item name, quantity, and unit rate'],
+            status: valid ? '✓ VERIFIED NEW' : '⚠ UNRESOLVED',
+            errors: rowErrors,
             warnings: [],
-          };
+          });
         });
-        const subtotal = roundHalfUp(mappedItems.reduce((s, it) => s + it.quantity * it.unit_price * (1 - it.discount / 100), 0), 2);
+
+        const subtotal = roundHalfUp(
+          mappedItems.reduce(
+            (s, it) => s + (it.quantity !== null && it.unit_price !== null ? it.quantity * it.unit_price * (1 - it.discount / 100) : 0),
+            0,
+          ),
+          2,
+        );
+        const gstTax = roundHalfUp(printedCgst + printedSgst + printedIgst, 2);
         result = {
           ocr_confidence: 100,
           extraction_status: mappedItems.length > 0 ? 'completed' : 'completed_no_items',
@@ -485,27 +558,29 @@ export const PurchaseBillImport: React.FC = () => {
             total_pages: unified.sheets.length,
             pages_processed: unified.sheets.length,
             failed_pages: [],
-            detected_table_rows: sheet.rows.length,
-            parsed_rows: mappedItems.filter((m) => m.status !== '⚠ NEEDS EDIT').length,
-            unresolved_rows: mappedItems.filter((m) => m.status === '⚠ NEEDS EDIT').length,
+            detected_table_rows: mappedItems.length,
+            parsed_rows: mappedItems.filter((m) => m.status !== '⚠ UNRESOLVED').length,
+            unresolved_rows: mappedItems.filter((m) => m.status === '⚠ UNRESOLVED').length,
             serial_gaps: [],
           },
           metadata: {
-            supplier_name: '',
-            supplier_gst: '',
-            invoice_number: '',
-            invoice_date: '',
+            supplier_name: (sheet.preHeaderLines && sheet.preHeaderLines[0]) || '',
+            supplier_gst: gstMatch?.[1] || '',
+            invoice_number: invMatch?.[1] || '',
+            invoice_date: dateMatch?.[1] || '',
             due_date: '',
-            po_number: '',
+            po_number: poMatch?.[1] || '',
             subtotal,
+            printed_subtotal: printedSub > 0 ? printedSub : null,
             taxable_amount: subtotal,
-            cgst: 0,
-            sgst: 0,
-            igst: 0,
+            cgst: printedCgst,
+            sgst: printedSgst,
+            igst: printedIgst,
             cess: 0,
             other_charges: 0,
-            gst_tax: 0,
-            grand_total: 0,
+            gst_tax: gstTax,
+            grand_total: printedGrand,
+            printed_grand_total: printedGrand > 0 ? printedGrand : null,
             confidence: { overall: 100 },
           },
           line_items: mappedItems,
@@ -513,7 +588,8 @@ export const PurchaseBillImport: React.FC = () => {
           warnings: unified.warnings,
         };
       } else {
-        result = await extractPurchaseBillLocally(selectedFile);
+        result = await extractPurchaseBillLocally(selectedFile, controller.signal);
+        if (currentJobId !== ocrJobIdRef.current) return;
       }
 
       if (import.meta.env?.DEV) {
@@ -549,10 +625,10 @@ export const PurchaseBillImport: React.FC = () => {
         initialTaxMode = 'mixed';
       }
 
-      // Infer rates from extracted amounts if taxable amount > 0
-      let initialCgstRate = 9;
-      let initialSgstRate = 9;
-      let initialIgstRate = 18;
+      // Infer rates ONLY from explicit tax amounts extracted from the invoice; default to 0% when no tax is charged
+      let initialCgstRate = 0;
+      let initialSgstRate = 0;
+      let initialIgstRate = 0;
 
       if (extractedTaxable > 0) {
         if (extractedCgst > 0) {
@@ -563,6 +639,15 @@ export const PurchaseBillImport: React.FC = () => {
         }
         if (extractedIgst > 0) {
           initialIgstRate = roundHalfUp((extractedIgst / extractedTaxable) * 100, 2);
+        }
+        if (extractedCgst === 0 && extractedSgst === 0 && extractedIgst === 0 && extractedGst > 0) {
+          const inferredTotalRate = roundHalfUp((extractedGst / extractedTaxable) * 100, 2);
+          if (initialTaxMode === 'inter') {
+            initialIgstRate = inferredTotalRate;
+          } else {
+            initialCgstRate = roundHalfUp(inferredTotalRate / 2, 2);
+            initialSgstRate = roundHalfUp(inferredTotalRate / 2, 2);
+          }
         }
       }
 
@@ -628,7 +713,7 @@ export const PurchaseBillImport: React.FC = () => {
           quantity: q as any,
           unit_price: rate as any,
           discount: disc,
-          tax_rate: item.tax_rate || 18,
+          tax_rate: item.tax_rate !== undefined && item.tax_rate !== null ? Number(item.tax_rate) : 0,
           total: calcTotal,
           raw_quantity: item.raw_quantity,
           raw_unit_price: item.raw_unit_price,
@@ -650,7 +735,17 @@ export const PurchaseBillImport: React.FC = () => {
         };
       });
 
-      setLineItems(parsedItems);
+      const manuallyCorrectedById = new Map(
+        lineItems
+          .filter((it: any) => it?.manually_corrected)
+          .map((it: any) => [it.id, it]),
+      );
+      const mergedItems = parsedItems.map((it: any) => {
+        const preserved = manuallyCorrectedById.get(it.id);
+        return preserved ? { ...it, ...preserved, manually_corrected: true } : it;
+      });
+
+      setLineItems(mergedItems);
       if (import.meta.env?.DEV) {
         console.debug('[PurchaseOCR:dev] Mapped parsedItems:', parsedItems.map((it: any) => ({
           id: it.id,
@@ -723,6 +818,9 @@ export const PurchaseBillImport: React.FC = () => {
       clearTimeout(stageTimer1);
       clearTimeout(stageTimer2);
       clearTimeout(stageTimer3);
+      if (err?.name === 'AbortError' || currentJobId !== ocrJobIdRef.current) {
+        return;
+      }
       const errMsg = err?.message || 'OCR extraction failed';
       setOcrError(errMsg);
       setExtractionStatus('failed');
@@ -803,6 +901,9 @@ export const PurchaseBillImport: React.FC = () => {
     } else if (field === 'total') {
       const amt = parseFloat(value);
       row.total = Number.isFinite(amt) ? Math.max(0, roundHalfUp(amt, 2)) : 0;
+    } else if (field === 'tax_rate') {
+      const t = parseFloat(value);
+      row.tax_rate = Number.isFinite(t) ? Math.max(0, Math.min(100, t)) : 0;
     } else if (field === 'description') {
       row.description = String(value ?? '');
     } else if (field === 'discount') {
@@ -865,7 +966,7 @@ export const PurchaseBillImport: React.FC = () => {
       unit: 'pcs',
       unit_price: 0,
       discount: 0,
-      tax_rate: 18,
+      tax_rate: 0,
       total: 0,
       confidence_score: 100,
       errors: ['Required category selection'],
@@ -1009,6 +1110,8 @@ export const PurchaseBillImport: React.FC = () => {
     setPreviewUrl(null);
     setFileType(null);
     setFileSizeStr('');
+    setSpreadsheetSheets([]);
+    setSelectedSheetIndex(0);
     setZoomLevel(100);
     setRotation(0);
     setMetadata({
@@ -1032,9 +1135,9 @@ export const PurchaseBillImport: React.FC = () => {
       printed_igst: null,
       gst_tax: 0,
       printed_gst_tax: null,
-      cgst_rate: 9,
-      sgst_rate: 9,
-      igst_rate: 18,
+      cgst_rate: 0,
+      sgst_rate: 0,
+      igst_rate: 0,
       tax_mode: 'intra',
       cess: 0,
       other_charges: 0,
@@ -1084,27 +1187,46 @@ export const PurchaseBillImport: React.FC = () => {
     : 0;
   const hasTaxableMismatch = printedTaxableAmount !== null && printedTaxableAmount > 0 && taxableDifference > 0.50;
 
-  // Fix 2: GST Recalculation using configured rates and tax mode
+  // Fix 2: GST Recalculation using configured rates and tax mode (defaults to 0% when no tax is charged)
   const taxMode: 'intra' | 'inter' | 'mixed' = metadata.tax_mode || 'intra';
-  const cgstRate = metadata.cgst_rate !== undefined ? metadata.cgst_rate : 9;
-  const sgstRate = metadata.sgst_rate !== undefined ? metadata.sgst_rate : 9;
-  const igstRate = metadata.igst_rate !== undefined ? metadata.igst_rate : 18;
+  const cgstRate = metadata.cgst_rate !== undefined ? metadata.cgst_rate : 0;
+  const sgstRate = metadata.sgst_rate !== undefined ? metadata.sgst_rate : 0;
+  const igstRate = metadata.igst_rate !== undefined ? metadata.igst_rate : 0;
+
+  // Support mixed taxable + non-taxable line items when items carry differing explicit tax_rate values
+  const hasMixedItemTaxRates = useMemo(() => {
+    const selected = lineItems.filter((r) => r.selected);
+    const rates = new Set(selected.map((r) => Number(r.tax_rate || 0)));
+    return rates.size > 1;
+  }, [lineItems]);
+
+  const itemLevelTotalTax = useMemo(() => {
+    return lineItems
+      .filter((r) => r.selected)
+      .reduce((sum, r) => {
+        const lineTaxable = roundHalfUp((r.quantity || 0) * (r.unit_price || 0) * (1 - (r.discount || 0) / 100), 2);
+        return roundHalfUp(sum + roundHalfUp(lineTaxable * ((Number(r.tax_rate) || 0) / 100), 2), 2);
+      }, 0);
+  }, [lineItems]);
 
   // Dynamic GST calculation based on current calculatedTaxableAmount and active rates
   const calculatedCgst = useMemo(() => {
     if (taxMode === 'inter') return 0;
+    if (hasMixedItemTaxRates) return roundHalfUp(itemLevelTotalTax / 2, 2);
     return roundHalfUp(calculatedTaxableAmount * (cgstRate / 100), 2);
-  }, [calculatedTaxableAmount, cgstRate, taxMode]);
+  }, [calculatedTaxableAmount, cgstRate, taxMode, hasMixedItemTaxRates, itemLevelTotalTax]);
 
   const calculatedSgst = useMemo(() => {
     if (taxMode === 'inter') return 0;
+    if (hasMixedItemTaxRates) return roundHalfUp(itemLevelTotalTax - roundHalfUp(itemLevelTotalTax / 2, 2), 2);
     return roundHalfUp(calculatedTaxableAmount * (sgstRate / 100), 2);
-  }, [calculatedTaxableAmount, sgstRate, taxMode]);
+  }, [calculatedTaxableAmount, sgstRate, taxMode, hasMixedItemTaxRates, itemLevelTotalTax]);
 
   const calculatedIgst = useMemo(() => {
     if (taxMode === 'intra') return 0;
+    if (hasMixedItemTaxRates && taxMode === 'inter') return itemLevelTotalTax;
     return roundHalfUp(calculatedTaxableAmount * (igstRate / 100), 2);
-  }, [calculatedTaxableAmount, igstRate, taxMode]);
+  }, [calculatedTaxableAmount, igstRate, taxMode, hasMixedItemTaxRates, itemLevelTotalTax]);
 
   const calculatedTotalGst = useMemo(() => {
     if (taxMode === 'inter') return calculatedIgst;
@@ -1580,7 +1702,105 @@ export const PurchaseBillImport: React.FC = () => {
 
             {/* Document Canvas / Viewport */}
             <div className="flex-1 bg-gray-100/70 overflow-auto p-4 flex items-center justify-center min-h-[500px]">
-              {fileType === 'pdf' && previewUrl ? (
+              {fileType === 'spreadsheet' && spreadsheetSheets.length > 0 ? (
+                <div className="w-full h-full min-h-[550px] flex flex-col bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden self-start">
+                  <div className="px-3 py-2 bg-gray-50 border-b border-gray-200 flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-gray-700">
+                      Worksheet Preview ({spreadsheetSheets.length} {spreadsheetSheets.length === 1 ? 'sheet' : 'sheets'})
+                    </span>
+                    {spreadsheetSheets.length > 1 && (
+                      <select
+                        aria-label="Select worksheet"
+                        value={selectedSheetIndex}
+                        onChange={(e) => {
+                          const nextIdx = Number(e.target.value);
+                          setSelectedSheetIndex(nextIdx);
+                          const nextSheet = spreadsheetSheets[nextIdx];
+                          if (nextSheet && nextSheet.rows.length > 0) {
+                            const nextItems = nextSheet.rows
+                              .filter((cells) => !isInvoiceSummaryRow(cells.join(' ').trim()))
+                              .map((cells, idx) => {
+                                const obj: Record<string, string> = {};
+                                nextSheet.headers.forEach((h, cIdx) => {
+                                  const norm = normalizeImportHeader(h);
+                                  const key = HEADER_ALIAS_MAP[norm] || norm;
+                                  obj[key] = cells[cIdx] ?? '';
+                                });
+                                const itemName = (obj.name || obj['item name'] || obj.description || '').trim();
+                                const rawQty = (obj.total_stock || obj.quantity || '').trim();
+                                const rawRate = (obj.unit_cost || obj.rate || obj['unit price'] || '').trim();
+                                const parsedQty = rawQty !== '' ? Number(rawQty.replace(/,/g, '')) : NaN;
+                                const parsedRate = rawRate !== '' ? Number(rawRate.replace(/[₹$,]/g, '')) : NaN;
+                                const qtyValid = Number.isFinite(parsedQty) && parsedQty > 0;
+                                const rateValid = Number.isFinite(parsedRate) && parsedRate >= 0;
+                                const valid = Boolean(itemName) && qtyValid && rateValid;
+                                return {
+                                  id: `sheet-${nextIdx}-r${idx + 1}`,
+                                  source_page: nextIdx + 1,
+                                  source_row_index: idx + 1,
+                                  item_name: cleanItemSerialNumber(itemName || `Row #${idx + 1}`, idx),
+                                  original_item_name: cells.filter(Boolean).join(' | '),
+                                  description: obj.description && obj.description !== itemName ? obj.description : '',
+                                  category: obj.category || 'General',
+                                  quantity: qtyValid ? parsedQty : null,
+                                  unit_price: rateValid ? parsedRate : null,
+                                  discount: 0,
+                                  tax_rate: 0,
+                                  total: qtyValid && rateValid ? roundHalfUp(parsedQty * parsedRate, 2) : 0,
+                                  unit: (obj.unit || 'pcs').toLowerCase(),
+                                  hsn_code: obj.hsn || obj['hsn code'] || obj['hsn/sac'] || '',
+                                  confidence_score: valid ? 100 : 40,
+                                  status: valid ? '✓ VERIFIED NEW' : '⚠ UNRESOLVED',
+                                  errors: valid ? [] : ['Missing or uncached quantity/unit price — manual verification required'],
+                                  warnings: [],
+                                  is_new: true,
+                                  is_existing: false,
+                                  selected: true,
+                                } as any;
+                              });
+                            setLineItems(nextItems);
+                          }
+                        }}
+                        className="px-2 py-1 rounded border border-gray-300 bg-white text-xs font-medium text-gray-700"
+                      >
+                        {spreadsheetSheets.map((s, idx) => (
+                          <option key={s.name + idx} value={idx}>
+                            {s.name} ({s.rows.length} rows)
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                  <div className="flex-1 overflow-auto p-3">
+                    {(() => {
+                      const activeSheet = spreadsheetSheets[selectedSheetIndex] || spreadsheetSheets[0];
+                      if (!activeSheet) return null;
+                      return (
+                        <table className="w-full text-left border-collapse text-[11px]">
+                          <thead>
+                            <tr className="bg-gray-100 border-b border-gray-200">
+                              <th className="px-2 py-1.5 font-bold text-gray-500">#</th>
+                              {activeSheet.headers.map((h, i) => (
+                                <th key={i} className="px-2 py-1.5 font-bold text-gray-700 whitespace-nowrap">{h}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-gray-100">
+                            {activeSheet.rows.map((row, rIdx) => (
+                              <tr key={rIdx} className="hover:bg-sky-50/40">
+                                <td className="px-2 py-1 text-gray-400 font-mono">{rIdx + 1}</td>
+                                {row.map((cell, cIdx) => (
+                                  <td key={cIdx} className="px-2 py-1 text-gray-800 whitespace-nowrap">{cell || '—'}</td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      );
+                    })()}
+                  </div>
+                </div>
+              ) : fileType === 'pdf' && previewUrl ? (
                 <div
                   className="w-full h-full min-h-[550px] transition-transform duration-200 origin-top flex items-center justify-center"
                   style={{
@@ -2004,6 +2224,7 @@ export const PurchaseBillImport: React.FC = () => {
                       <th className="px-2 py-2.5 text-center w-20">Unit</th>
                       <th className="px-2 py-2.5 text-right w-24">Rate (₹)</th>
                       <th className="px-2 py-2.5 text-right w-20">Disc (%)</th>
+                      <th className="px-2 py-2.5 text-right w-20">Tax (%)</th>
                       <th className="px-2 py-2.5 text-right w-28">Amount (₹)</th>
                       <th className="px-3 py-2.5 text-center min-w-[160px]">Master Matching</th>
                       <th className="px-2 py-2.5 text-center w-10">Del</th>
@@ -2195,6 +2416,19 @@ export const PurchaseBillImport: React.FC = () => {
                               max="100"
                               value={item.discount || 0}
                               onChange={e => handleCellEdit(actualIdx, 'discount', e.target.value)}
+                              className="w-full px-1 py-1 rounded-lg border border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white text-xs text-right font-mono"
+                            />
+                          </td>
+
+                          {/* Tax % */}
+                          <td className="px-2 py-2 text-right w-20">
+                            <input
+                              type="number"
+                              step="0.5"
+                              min="0"
+                              max="100"
+                              value={item.tax_rate ?? 0}
+                              onChange={e => handleCellEdit(actualIdx, 'tax_rate', e.target.value)}
                               className="w-full px-1 py-1 rounded-lg border border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white text-xs text-right font-mono"
                             />
                           </td>

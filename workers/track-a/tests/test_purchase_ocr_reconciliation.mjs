@@ -52,7 +52,8 @@ sqlite.exec(`
   CREATE TABLE purchase_orders (id TEXT PRIMARY KEY, po_number TEXT NOT NULL UNIQUE, supplier_name TEXT NOT NULL, component_id TEXT, quantity INTEGER NOT NULL, total_cost REAL NOT NULL, purchased_by TEXT, purchased_by_name TEXT, status TEXT NOT NULL, purchased_at TEXT NOT NULL, created_at TEXT NOT NULL);
   INSERT INTO profiles (id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES
     ('p_adm', 'uid_adm', 'admin@kgkite.ac.in', 'Admin User', 'admin', 1, '2026-01-01', '2026-01-01'),
-    ('p_fac', 'uid_fac', 'faculty@kgkite.ac.in', 'Faculty User', 'faculty', 1, '2026-01-01', '2026-01-01');
+    ('p_fac', 'uid_fac', 'faculty@kgkite.ac.in', 'Faculty User', 'faculty', 1, '2026-01-01', '2026-01-01'),
+    ('p_stu', 'uid_stu', 'student@kgkite.ac.in', 'Student User', 'student', 1, '2026-01-01', '2026-01-01');
   INSERT INTO components (id, name, category, total_stock, available_stock, created_at, updated_at) VALUES
     ('comp_uno', 'Arduino Uno R3', 'Microcontrollers', 5, 5, '2026-01-01', '2026-01-01');
 `);
@@ -80,6 +81,7 @@ const env = {
 
 const admTok = makeJwt("uid_adm", "admin@kgkite.ac.in");
 const facTok = makeJwt("uid_fac", "faculty@kgkite.ac.in");
+const stuTok = makeJwt("uid_stu", "student@kgkite.ac.in");
 
 async function postJson(path, body) {
   return worker.fetch(
@@ -130,6 +132,31 @@ const unackRes = await postJson("/api/imports/purchase/confirm", {
   line_items: verifyJson.line_items,
 });
 assert.equal(unackRes.status, 400);
+
+// 2b. Negative tax amount must be rejected with 400
+const negTaxRes = await postJson("/api/imports/purchase/confirm", {
+  metadata: {
+    supplier_name: "Robocraze",
+    invoice_number: "INV-NEG-TAX",
+    cgst: -10,
+    calculated_grand_total: 2870,
+  },
+  line_items: verifyJson.line_items,
+});
+assert.equal(negTaxRes.status, 400);
+
+// 2c. Incompatible GST structures (IGST + CGST simultaneously) must be rejected with 400
+const mixedGstStructRes = await postJson("/api/imports/purchase/confirm", {
+  metadata: {
+    supplier_name: "Robocraze",
+    invoice_number: "INV-MIXED-GST-ERR",
+    cgst: 90,
+    igst: 180,
+    calculated_grand_total: 1270,
+  },
+  line_items: verifyJson.line_items,
+});
+assert.equal(mixedGstStructRes.status, 400);
 
 // 3. Acknowledged discrepancy WITH reason succeeds, updates stock, inserts new component, and logs audit
 const okRes = await postJson("/api/imports/purchase/confirm", {
@@ -184,7 +211,64 @@ assert.equal([concA.status, concB.status].filter((s) => s === 409).length, 1, "S
 const unoFinal = sqlite.prepare("SELECT total_stock FROM components WHERE id = 'comp_uno'").get();
 assert.equal(unoFinal.total_stock, 11, "Stock must increment only once (9 + 2 = 11)");
 
-// 5. Non-admin (Faculty) commit must be rejected with 403
+// 5. RBAC: Student rejected on both /verify and /confirm (403); Faculty allowed on /verify (200) without stock change, rejected on /confirm (403)
+const stuVerifyRes = await worker.fetch(
+  new Request("https://testcase-ei.vercel.app/api/imports/purchase/verify", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${stuTok}`,
+      ...signEdge("POST", "/api/imports/purchase/verify"),
+    },
+    body: JSON.stringify({
+      metadata: { supplier_name: "Robocraze", invoice_number: "INV-STU-1" },
+      line_items: [{ item_name: "Arduino Uno R3", category: "Microcontrollers", quantity: 1, unit_price: 450 }],
+    }),
+  }),
+  env,
+);
+assert.equal(stuVerifyRes.status, 403, "Student must be rejected on /verify");
+
+const stuCommitRes = await worker.fetch(
+  new Request("https://testcase-ei.vercel.app/api/imports/purchase/confirm", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${stuTok}`,
+      ...signEdge("POST", "/api/imports/purchase/confirm"),
+    },
+    body: JSON.stringify({
+      metadata: { supplier_name: "Robocraze", invoice_number: "INV-STU-1", calculated_grand_total: 450 },
+      line_items: [{ item_name: "Arduino Uno R3", category: "Microcontrollers", quantity: 1, unit_price: 450 }],
+    }),
+  }),
+  env,
+);
+assert.equal(stuCommitRes.status, 403, "Student must be rejected on /confirm");
+
+const facVerifyRes = await worker.fetch(
+  new Request("https://testcase-ei.vercel.app/api/imports/purchase/verify", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${facTok}`,
+      ...signEdge("POST", "/api/imports/purchase/verify"),
+    },
+    body: JSON.stringify({
+      metadata: { supplier_name: "Robocraze", invoice_number: "INV-2026-77" },
+      line_items: [{ item_name: "Arduino Uno R3 Board", category: "Microcontrollers", quantity: 2, unit_price: 450 }],
+    }),
+  }),
+  env,
+);
+assert.equal(facVerifyRes.status, 200, "Faculty must be allowed on /verify");
+const facVerifyJson = await facVerifyRes.json();
+assert.equal(facVerifyJson.is_duplicate, true, "/verify must flag existing invoice INV-2026-77 as duplicate");
+assert.equal(facVerifyJson.line_items[0].matched_component_id, null, "Fuzzy match must not auto-assign component ID");
+assert.equal(facVerifyJson.line_items[0].status, "⚠ POSSIBLE MATCH");
+const unoAfterFacVerify = sqlite.prepare("SELECT total_stock FROM components WHERE id = 'comp_uno'").get();
+assert.equal(unoAfterFacVerify.total_stock, 11, "/verify must NEVER modify stock");
+
 const facCommitRes = await worker.fetch(
   new Request("https://testcase-ei.vercel.app/api/imports/purchase/confirm", {
     method: "POST",

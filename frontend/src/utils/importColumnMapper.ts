@@ -46,6 +46,9 @@ export const HEADER_ALIAS_MAP: Record<string, ImportSystemField> = {
   "product name": "name",
   component: "name",
   title: "name",
+  particulars: "name",
+  material: "name",
+  "item description": "name",
   // category
   category: "category",
   "component category": "category",
@@ -58,6 +61,7 @@ export const HEADER_ALIAS_MAP: Record<string, ImportSystemField> = {
   "total stock": "total_stock",
   "available quantity": "total_stock",
   count: "total_stock",
+  nos: "total_stock",
   // description
   description: "description",
   details: "description",
@@ -90,6 +94,7 @@ export const HEADER_ALIAS_MAP: Record<string, ImportSystemField> = {
   // unit_cost
   "unit price": "unit_cost",
   price: "unit_cost",
+  rate: "unit_cost",
   cost: "unit_cost",
   "unit cost": "unit_cost",
   // image_url

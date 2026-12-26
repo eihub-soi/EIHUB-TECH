@@ -670,4 +670,243 @@ console.log("ACTUAL_INVOICE_ROW_5_9:", JSON.stringify(r14.line_items.slice(0, 2)
   status: it.status,
 }))));
 
+// 15. Non-GST invoice must default tax_rate=0, cgst=0, sgst=0, igst=0, gst_tax=0, grand_total=taxable
+const nonGstInvoice = `
+KITE Electronics
+Invoice No: NG-2026-01
+Sl.No Description Qty Unit Rate Amount
+1 Arduino Uno R3 2 Pcs 450.00 900.00
+2 Jumper Wires 5 Pcs 20.00 100.00
+Sub Total: 1000.00
+Grand Total: 1000.00
+`;
+const r15 = parsePurchaseBillText(nonGstInvoice, 94);
+assert.equal(r15.line_items.length, 2);
+assert.equal(r15.line_items[0].tax_rate, 0);
+assert.equal(r15.line_items[1].tax_rate, 0);
+assert.equal(r15.metadata.cgst, 0);
+assert.equal(r15.metadata.sgst, 0);
+assert.equal(r15.metadata.igst, 0);
+assert.equal(r15.metadata.gst_tax, 0);
+assert.equal(r15.metadata.calculated_grand_total, 1000);
+assert.equal(r15.reconciliation_status, "reconciled");
+
+// 16. Six GST & Tax Verification Scenarios
+// Test 1: Without GST (₹1,000, 0% -> tax ₹0, total ₹1,000)
+const t1 = parsePurchaseBillText("KITE\nInvoice No: T-01\nSl.No Description Qty Unit Rate Amount\n1 Sensor Kit 1 Pcs 1000.00 1000.00\nGrand Total: 1000.00", 95);
+assert.equal(t1.metadata.taxable_amount, 1000);
+assert.equal(t1.metadata.gst_tax, 0);
+assert.equal(t1.metadata.calculated_grand_total, 1000);
+assert.equal(t1.reconciliation_status, "reconciled");
+
+// Test 2: 18% GST (₹1,000, 18% -> tax ₹180, total ₹1,180)
+const t2 = parsePurchaseBillText("KITE\nInvoice No: T-02\nSl.No Description Qty Unit Rate Amount\n1 Sensor Kit 1 Pcs 1000.00 1000.00\nSub Total: 1000.00\nCGST 9%: 90.00\nSGST 9%: 90.00\nGrand Total: 1180.00", 95);
+assert.equal(t2.metadata.taxable_amount, 1000);
+assert.equal(t2.metadata.cgst, 90);
+assert.equal(t2.metadata.sgst, 90);
+assert.equal(t2.metadata.gst_tax, 180);
+assert.equal(t2.metadata.calculated_grand_total, 1180);
+assert.equal(t2.reconciliation_status, "reconciled");
+
+// Test 3: 5% GST (₹1,000, 5% -> tax ₹50, total ₹1,050)
+const t3 = parsePurchaseBillText("KITE\nInvoice No: T-03\nSl.No Description Qty Unit Rate Amount\n1 Sensor Kit 1 Pcs 1000.00 1000.00\nSub Total: 1000.00\nIGST 5%: 50.00\nGrand Total: 1050.00", 95);
+assert.equal(t3.metadata.taxable_amount, 1000);
+assert.equal(t3.metadata.igst, 50);
+assert.equal(t3.metadata.gst_tax, 50);
+assert.equal(t3.metadata.calculated_grand_total, 1050);
+assert.equal(t3.reconciliation_status, "reconciled");
+
+// Test 4: Mixed taxable (₹1,000 @ 18%) and non-taxable (₹500 @ 0%) -> tax ₹180, total ₹1,680
+const t4 = parsePurchaseBillText("KITE\nInvoice No: T-04\nSl.No Description Qty Unit Rate Tax Amount\n1 Item A 1 Pcs 1000.00 18% 1000.00\n2 Item B 1 Pcs 500.00 0% 500.00\nSub Total: 1500.00\nGrand Total: 1680.00", 95);
+assert.equal(t4.line_items[0].tax_rate, 18);
+assert.equal(t4.line_items[0].gst_amount, 180);
+assert.equal(t4.line_items[1].tax_rate, 0);
+assert.equal(t4.line_items[1].gst_amount, 0);
+assert.equal(t4.metadata.taxable_amount, 1500);
+assert.equal(t4.metadata.gst_tax, 180);
+assert.equal(t4.metadata.calculated_grand_total, 1680);
+assert.equal(t4.reconciliation_status, "reconciled");
+
+// Test 5: Discount with GST (₹1,000, 10% discount -> ₹900 taxable, 18% GST -> ₹162 tax, ₹1,062 total)
+const t5 = parsePurchaseBillText("KITE\nInvoice No: T-05\nSl.No Description Qty Unit Rate Disc Tax Amount\n1 Item D 1 Pcs 1000.00 10% 18% 900.00\nSub Total: 900.00\nCGST 9%: 81.00\nSGST 9%: 81.00\nGrand Total: 1062.00", 95);
+assert.equal(t5.line_items[0].discount, 10);
+assert.equal(t5.line_items[0].taxable_value, 900);
+assert.equal(t5.line_items[0].gst_amount, 162);
+assert.equal(t5.metadata.taxable_amount, 900);
+assert.equal(t5.metadata.gst_tax, 162);
+assert.equal(t5.metadata.calculated_grand_total, 1062);
+assert.equal(t5.reconciliation_status, "reconciled");
+
+// Test 6: Missing/unreadable tax information must NOT silently classify as 0%
+const t6 = parsePurchaseBillText("KITE\nInvoice No: T-06\nSl.No Description Qty Unit Rate Amount\n1 Sensor Kit 1 Pcs 1000.00 1000.00\nSub Total: 1000.00\nCGST @ __% : ____\nSGST @ __% : ____\nGrand Total: 1000.00", 85);
+assert.equal(t6.metadata.has_discrepancy, true);
+assert.ok(t6.metadata.uncertain_fields.includes("tax"));
+assert.equal(t6.reconciliation_status, "not_reconciled_mismatch");
+
+console.log("GST_6_SCENARIOS:", JSON.stringify({
+  t1: { taxable: t1.metadata.taxable_amount, tax: t1.metadata.gst_tax, total: t1.metadata.calculated_grand_total, status: t1.reconciliation_status },
+  t2: { taxable: t2.metadata.taxable_amount, tax: t2.metadata.gst_tax, total: t2.metadata.calculated_grand_total, status: t2.reconciliation_status },
+  t3: { taxable: t3.metadata.taxable_amount, tax: t3.metadata.gst_tax, total: t3.metadata.calculated_grand_total, status: t3.reconciliation_status },
+  t4: { taxable: t4.metadata.taxable_amount, tax: t4.metadata.gst_tax, total: t4.metadata.calculated_grand_total, status: t4.reconciliation_status },
+  t5: { taxable: t5.metadata.taxable_amount, tax: t5.metadata.gst_tax, total: t5.metadata.calculated_grand_total, status: t5.reconciliation_status },
+  t6: { has_discrepancy: t6.metadata.has_discrepancy, uncertain: t6.metadata.uncertain_fields, status: t6.reconciliation_status },
+}));
+
+// 17. 3-page invoice with continued table (no repeated header on Page 2, Carried Forward) + 105-item completeness
+const p1Lines = [
+  "KITE Electronics",
+  "Invoice No: MP-2026-105",
+  "Sl.No Description Qty Unit Rate Amount",
+];
+for (let i = 1; i <= 35; i++) {
+  p1Lines.push(`${i} Component Item ${i} 1 Pcs 10.00 10.00`);
+}
+p1Lines.push("Carried Forward: 350.00");
+
+const p2Lines = [
+  "Brought Forward: 350.00",
+  // Intentionally NO repeated table header on Page 2, and first row is unresolved to verify continuation!
+  "36 ESP32 WROOM - WIFI MODULE (30 f",
+];
+for (let i = 37; i <= 70; i++) {
+  p2Lines.push(`${i} Component Item ${i} 1 Pcs 10.00 10.00`);
+}
+
+const p3Lines = [
+  "Sl.No Description Qty Unit Rate Amount",
+];
+for (let i = 71; i <= 105; i++) {
+  p3Lines.push(`${i} Component Item ${i} 1 Pcs 10.00 10.00`);
+}
+p3Lines.push("Sub Total: 1040.00");
+p3Lines.push("Grand Total: 1040.00");
+
+const r17 = parsePurchaseBillText("", 90, { pageTexts: [p1Lines.join("\n"), p2Lines.join("\n"), p3Lines.join("\n")] });
+assert.equal(r17.coverage.total_pages, 3);
+assert.equal(r17.coverage.pages_processed, 3);
+assert.equal(r17.line_items.length, 105, "All 105 items across 3 pages must be extracted without truncation");
+assert.equal(r17.line_items[0].serial_number, 1);
+assert.equal(r17.line_items[35].serial_number, 36, "Unresolved row at start of Page 2 without header must not be dropped");
+assert.equal(r17.line_items[35].classification, "UNRESOLVED_ITEM");
+assert.equal(r17.line_items[104].serial_number, 105, "Final item #105 must be extracted");
+assert.equal(r17.coverage.serial_gaps.length, 0, "Zero serial gaps across 1..105");
+assert.equal(r17.coverage.missing_or_unaccounted_rows, 0);
+console.log("MULTIPAGE_105_TRACE:", JSON.stringify({
+  pages: r17.coverage.total_pages,
+  detected: r17.coverage.detected_table_rows,
+  displayed: r17.line_items.length,
+  valid: r17.coverage.valid_items,
+  unresolved: r17.coverage.unresolved_rows,
+  firstSerial: r17.line_items[0].serial_number,
+  lastSerial: r17.line_items[104].serial_number,
+  serialGaps: r17.coverage.serial_gaps,
+}));
+
+// 18. Readable 105-item 3-page invoice with Row #36 split across Page 1 -> Page 2 boundary + 10-page check
+const p1Full = ["KITE Electronics", "Invoice No: MP-FULL-105", "Sl.No Description Qty Unit Rate Amount"];
+for (let i = 1; i <= 35; i++) p1Full.push(`${i} Component Item ${i} 1 Pcs 10.00 10.00`);
+p1Full.push("36 ESP32 WROOM - WIFI MODULE (30");
+
+const p2Full = ["PIN) 1 Pcs 375.00 375.00"];
+for (let i = 37; i <= 70; i++) p2Full.push(`${i} Component Item ${i} 1 Pcs 10.00 10.00`);
+
+const p3Full = ["Sl.No Description Qty Unit Rate Amount"];
+for (let i = 71; i <= 105; i++) p3Full.push(`${i} Component Item ${i} 1 Pcs 10.00 10.00`);
+p3Full.push("Sub Total: 1415.00");
+p3Full.push("Grand Total: 1415.00");
+
+const r18 = parsePurchaseBillText("", 95, { pageTexts: [p1Full.join("\n"), p2Full.join("\n"), p3Full.join("\n")] });
+assert.equal(r18.line_items.length, 105);
+assert.equal(r18.coverage.valid_items, 105);
+assert.equal(r18.coverage.unresolved_rows, 0);
+assert.match(r18.line_items[35].item_name, /ESP32 WROOM - WIFI MODULE \(30 PIN\)/i);
+assert.equal(r18.line_items[35].quantity, 1);
+assert.equal(r18.line_items[35].unit_price, 375);
+assert.equal(r18.line_items[35].line_total, 375);
+assert.equal(r18.metadata.calculated_grand_total, 1415);
+assert.equal(r18.reconciliation_status, "reconciled");
+
+// 10-page PDF simulation (100 items, 10 items/page)
+const tenPages = Array.from({ length: 10 }, (_, p) => {
+  const lines = p === 0 ? ["KITE Electronics", "Invoice No: MP-10P", "Sl.No Description Qty Unit Rate Amount"] : ["Sl.No Description Qty Unit Rate Amount"];
+  for (let j = 1; j <= 10; j++) {
+    const idx = p * 10 + j;
+    lines.push(`${idx} Item ${idx} 1 Pcs 10.00 10.00`);
+  }
+  if (p === 9) lines.push("Grand Total: 1000.00");
+  return lines.join("\n");
+});
+const r18Ten = parsePurchaseBillText("", 95, { pageTexts: tenPages });
+assert.equal(r18Ten.coverage.total_pages, 10);
+assert.equal(r18Ten.line_items.length, 100);
+assert.equal(r18Ten.reconciliation_status, "reconciled");
+
+// Test 19: Missing printed total, printed total mismatch, other charges + round-off, and failedPages handling
+const r19MissingTotal = parsePurchaseBillText(
+  "Supplier Co\nInvoice No: INV-19A\nSl.No  Description  Qty  Unit  Rate  Amount\n1  ESP32 DevKit  2  Pcs  350.00  700.00\n",
+  92,
+);
+assert.equal(r19MissingTotal.reconciliation_status, "not_reconciled_missing_total");
+
+const r19Mismatch = parsePurchaseBillText(
+  "Supplier Co\nInvoice No: INV-19B\nSl.No  Description  Qty  Unit  Rate  Amount\n1  ESP32 DevKit  2  Pcs  350.00  700.00\nGrand Total: 999.00\n",
+  92,
+);
+assert.equal(r19Mismatch.reconciliation_status, "not_reconciled_mismatch");
+
+const r19Charges = parsePurchaseBillText(
+  "Supplier Co\nInvoice No: INV-19C\nSl.No  Description  Qty  Unit  Rate  Amount\n1  ESP32 DevKit  2  Pcs  350.20  700.40\nShipping Charges: 50.00\nRound Off: -0.40\nGrand Total: 750.00\n",
+  92,
+);
+assert.equal(r19Charges.metadata.other_charges, 50);
+assert.equal(r19Charges.metadata.round_off, -0.4);
+assert.equal(r19Charges.metadata.calculated_grand_total, 750);
+assert.equal(r19Charges.reconciliation_status, "reconciled");
+
+const r19FailedPage = runInvoicePipeline(
+  [
+    {
+      pageNumber: 1,
+      width: 1000,
+      height: 1400,
+      source: "native_pdf",
+      confidence: 95,
+      lines: [
+        "Supplier Co",
+        "Invoice No: INV-19D",
+        "Sl.No Description Qty Rate Amount",
+        "1 Jumper Wires 5 20.00 100.00",
+        "Grand Total: 100.00",
+      ].map((text, idx) => ({
+        text,
+        confidence: 95,
+        bbox: { x0: 40, y0: 40 + idx * 30, x1: 800, y1: 60 + idx * 30 },
+        words: text.split(/\s+/).map((w, wi) => ({
+          text: w,
+          confidence: 95,
+          bbox: { x0: 40 + wi * 90, y0: 40 + idx * 30, x1: 40 + wi * 90 + 70, y1: 60 + idx * 30 },
+        })),
+      })),
+    },
+    {
+      pageNumber: 2,
+      width: 1000,
+      height: 1400,
+      source: "tesseract_ocr",
+      confidence: 0,
+      failed: true,
+      lines: [],
+    },
+  ],
+);
+assert.equal(r19FailedPage.coverage.pages_processed, 1);
+assert.deepEqual(r19FailedPage.coverage.failed_pages, [2]);
+assert.equal(r19FailedPage.reconciliation_status, "not_reconciled_unresolved_items");
+assert.ok(r19FailedPage.warnings.some((w) => /Page\(s\) 2 failed OCR/i.test(w)));
+
+console.log("READABLE_105_AND_10PAGE_TRACE:", JSON.stringify({
+  items105: { detected: r18.coverage.detected_table_rows, valid: r18.coverage.valid_items, unresolved: r18.coverage.unresolved_rows, row36: r18.line_items[35].item_name, row36Rate: r18.line_items[35].unit_price, total: r18.metadata.calculated_grand_total, status: r18.reconciliation_status },
+  pages10: { pages: r18Ten.coverage.total_pages, items: r18Ten.line_items.length, status: r18Ten.reconciliation_status },
+}));
+
 console.log("ALL PURCHASE OCR PARSER & RECONCILIATION TESTS PASSED");

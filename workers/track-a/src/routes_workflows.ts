@@ -3371,8 +3371,8 @@ export async function handleWorkflowRoute(
       discount: Number((it as { discount?: number }).discount ?? 0),
     }));
     if (items.length === 0) throw new HttpError(400, "At least one purchase item is required.");
-    if (!path.endsWith("/verify") && items.length > 100) {
-      throw new HttpError(400, "Maximum 100 items allowed per purchase import batch. Please split into smaller batches.");
+    if (!path.endsWith("/verify") && items.length > 250) {
+      throw new HttpError(400, "Maximum 250 items allowed per purchase import batch. Please split into smaller batches.");
     }
     const supplier = sanitizeText(body.supplier_name || body.metadata?.supplier_name || "Imported Supplier", 120);
     const poNum = sanitizeText(body.po_number || body.metadata?.po_number || body.metadata?.invoice_number || `PO-${Date.now()}`, 64);
@@ -3509,6 +3509,22 @@ export async function handleWorkflowRoute(
       }
     }
 
+    const metaCgst = Number(body.metadata?.cgst ?? 0);
+    const metaSgst = Number(body.metadata?.sgst ?? 0);
+    const metaIgst = Number(body.metadata?.igst ?? 0);
+    const metaTaxable = Number(body.metadata?.taxable_amount ?? totalCost);
+    if (
+      !Number.isFinite(metaCgst) || metaCgst < 0 ||
+      !Number.isFinite(metaSgst) || metaSgst < 0 ||
+      !Number.isFinite(metaIgst) || metaIgst < 0 ||
+      !Number.isFinite(metaTaxable) || metaTaxable < 0
+    ) {
+      throw new HttpError(400, "Tax and taxable amounts cannot be negative.");
+    }
+    if (metaIgst > 0 && (metaCgst > 0 || metaSgst > 0)) {
+      throw new HttpError(400, "Incompatible GST structures: cannot apply IGST simultaneously with CGST/SGST.");
+    }
+
     const dupPo = await appDb.first<{ id: string }>(
       "SELECT id FROM purchase_orders WHERE po_number = ? LIMIT 1",
       [poNum],
@@ -3603,7 +3619,15 @@ export async function handleWorkflowRoute(
       ],
     });
 
-    await appDb.batch(stmts);
+    try {
+      await appDb.batch(stmts);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/unique/i.test(msg) && /po_number|purchase_orders/i.test(msg)) {
+        throw new HttpError(409, `Duplicate purchase order / invoice number '${poNum}'.`);
+      }
+      throw err;
+    }
     return json(
       {
         status: "success",
