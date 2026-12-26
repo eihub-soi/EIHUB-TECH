@@ -1424,6 +1424,21 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
         it.item_name = restName;
       }
     }
+
+    // Recover single-character OCR-confusable serials (e.g. '8' -> 'a'/'B', '5' -> 'S') strictly between consecutive serials
+    for (let i = 1; i < lineItems.length - 1; i++) {
+      const it = lineItems[i];
+      if (it.serial_number !== null) continue;
+      const prevSerial = lineItems[i - 1].serial_number;
+      const nextSerial = lineItems[i + 1].serial_number;
+      if (prevSerial !== null && nextSerial !== null && nextSerial === prevSerial + 2) {
+        const mChar = it.item_name.match(/^([aAbBsS&@])\s+(.+)$/);
+        if (mChar && /[A-Za-z0-9]{3,}/.test(mChar[2])) {
+          it.serial_number = prevSerial + 1;
+          it.item_name = mChar[2].trim();
+        }
+      }
+    }
   }
 
   // Serial-number gap detection

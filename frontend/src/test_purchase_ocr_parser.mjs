@@ -1347,4 +1347,22 @@ assert.equal(r28Centered.line_items[2].line_total, 375);
 assert.equal(r28Centered.metadata.calculated_grand_total, 949);
 assert.equal(r28Centered.metadata.discrepancy_amount, 0);
 
+// Test 29: Single-character OCR serial artifact ('a' -> 8) between consecutive serials 7 and 9
+const r29SerialArtifact = parsePurchaseBillText(
+  [
+    "MAJESTRONICZ COIMBATORE",
+    "Invoice No: MZCBE-SER-29",
+    "Sl.No Description Qty Rate Amount",
+    "7 DHT22 SENSOR MODULE 1 150.00 150.00",
+    "a 18650 - 1 CELL HOLDER BIG 1 16.00 16.00",
+    "9 4 PIN TACTILE PUSH BUTTON 3 3.00 9.00",
+    "Grand Total: 175.00",
+  ].join("\n"),
+  85,
+);
+assert.equal(r29SerialArtifact.line_items.length, 3);
+assert.deepEqual(r29SerialArtifact.line_items.map((it) => it.serial_number), [7, 8, 9]);
+assert.equal(r29SerialArtifact.line_items[1].item_name, "18650 - 1 CELL HOLDER BIG");
+assert.equal(r29SerialArtifact.reconciliation_status, "reconciled");
+
 console.log("ALL PURCHASE OCR PARSER & RECONCILIATION TESTS PASSED");

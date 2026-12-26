@@ -994,7 +994,8 @@ export const PurchaseBillImport: React.FC = () => {
       row.unit_price >= 0
     ) {
       row.errors = (row.errors || []).filter((e) => !e.toLowerCase().includes('unresolved') && !e.toLowerCase().includes('quantity') && !e.toLowerCase().includes('rate'));
-      if ((row.status || '').includes('UNRESOLVED') || (row.status || '').includes('NEEDS EDIT')) {
+      (row as any).needs_review = false;
+      if ((row.status || '').includes('UNRESOLVED') || (row.status || '').includes('NEEDS EDIT') || (row.status || '').includes('NEEDS REVIEW')) {
         row.status = row.is_existing ? '✓ VERIFIED EXISTING' : '✓ VERIFIED NEW';
       }
     }
