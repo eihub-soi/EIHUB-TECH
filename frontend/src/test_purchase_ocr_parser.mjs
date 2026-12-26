@@ -1051,6 +1051,32 @@ assert.equal(r21PromptExample.metadata.freight_charges, 100);
 assert.equal(r21PromptExample.metadata.calculated_grand_total, 5292);
 assert.equal(r21PromptExample.reconciliation_status, "reconciled");
 
+// Test 22: Contextual OCR '₹'->'2', O->0/I->1 in numeric cols, cancelling item math errors, and per-field confidence
+const r22OcrNorm = parsePurchaseBillText(
+  "Supplier Tech\nInvoice No: INV-OCR-22\nSl.No Description Qty Unit Rate Amount\n1 ESP32 WROOM 2 Pcs 2375.00 750.00\n2 Sensor 5 Pcs 200.00 1000.00\n3 ESP32 Board I0 Pcs 35O.00 3500.00\nGrand Total: 5250.00\n",
+  90,
+);
+assert.equal(r22OcrNorm.line_items.length, 3);
+assert.equal(r22OcrNorm.line_items[0].unit_price, 375, "Contextual '2375.00' should normalize to 375 when 2*375=750");
+assert.equal(r22OcrNorm.line_items[0].field_confidences.unit_price, 72);
+assert.equal(r22OcrNorm.line_items[1].unit_price, 200, "Genuine 200.00 must NOT be altered");
+assert.equal(r22OcrNorm.line_items[2].item_name, "ESP32 Board", "Product name must remain intact");
+assert.equal(r22OcrNorm.line_items[2].quantity, 10, "I0 in qty column -> 10");
+assert.equal(r22OcrNorm.line_items[2].unit_price, 350, "35O.00 in rate column -> 350");
+assert.equal(r22OcrNorm.metadata.calculated_grand_total, 5250);
+assert.ok(r22OcrNorm.metadata.confidence.grand_total > 0);
+assert.ok(typeof r22OcrNorm.line_items[0].field_confidences.line_total === "number");
+
+// Cancelling item errors: Grand Total matches (600 == 600), but both items have wrong line amounts
+const r22Cancelling = parsePurchaseBillText(
+  "Supplier Tech\nInvoice No: INV-CANCEL-22\nSl.No Description Qty Unit Rate Amount\n1 Relay 2 Pcs 100.00 300.00\n2 Jumper 2 Pcs 200.00 300.00\nGrand Total: 600.00\n",
+  92,
+);
+assert.equal(r22Cancelling.reconciliation_status, "not_reconciled_mismatch", "Matching Grand Total must not hide cancelling item math errors");
+assert.equal(r22Cancelling.line_items[0].needs_review, true);
+assert.equal(r22Cancelling.line_items[1].needs_review, true);
+assert.ok(r22Cancelling.metadata.discrepancies.some((d) => /Item-level calculation mismatch/i.test(d)));
+
 console.log("READABLE_105_AND_10PAGE_TRACE:", JSON.stringify({
   items105: { detected: r18.coverage.detected_table_rows, valid: r18.coverage.valid_items, unresolved: r18.coverage.unresolved_rows, row36: r18.line_items[35].item_name, row36Rate: r18.line_items[35].unit_price, total: r18.metadata.calculated_grand_total, status: r18.reconciliation_status },
   pages10: { pages: r18Ten.coverage.total_pages, items: r18Ten.line_items.length, status: r18Ten.reconciliation_status },

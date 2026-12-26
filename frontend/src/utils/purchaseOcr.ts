@@ -91,7 +91,7 @@ function enhanceCanvasForOcr(canvas: HTMLCanvasElement): void {
   if (!ctx) return;
   const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
   const d = imgData.data;
-  const contrast = 1.35;
+  const contrast = 1.22;
   const intercept = 128 * (1 - contrast);
   for (let i = 0; i < d.length; i += 4) {
     const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];

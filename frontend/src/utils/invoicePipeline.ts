@@ -486,7 +486,19 @@ interface ParsedItemCandidate {
   taxRate: number;
   gstAmount: number;
   lineTotal: number;
+  printedLineTotal: number;
+  mathMismatch: boolean;
+  ocrNormalized?: boolean;
   confidence: number;
+}
+
+function normalizeNumericColumnToken(token: string): string {
+  // Only normalize O->0 and I/l->1 when the token already looks like a numeric/decimal value (never touch pure words)
+  if (!/[\d.]/.test(token)) return token;
+  if (/^[A-Za-z]{2,}\d/.test(token)) return token;
+  return token
+    .replace(/(?<=\d)[Oo]|[Oo](?=[\d.])/g, "0")
+    .replace(/^[Il](?=\d)|(?<=\d)[Il](?=\d|\.)/g, "1");
 }
 
 function findTokenCenterX(words: SpatialWord[] | undefined, rawToken: string): number | null {
@@ -542,11 +554,12 @@ function tryParseItemCandidate(
       firstNumericIdx = i;
       continue;
     }
-    const numMatch = t.match(/^(-?\d+(?:,\d{3})*(?:\.\d{1,4})?)(%?)$/);
+    const normT = normalizeNumericColumnToken(t);
+    const numMatch = normT.match(/^(-?\d+(?:,\d{3})*(?:\.\d{1,4})?)(%?)$/);
     if (numMatch) {
       const val = Number(numMatch[1].replace(/,/g, ""));
       if (Number.isFinite(val)) {
-        numericCols.unshift({ val, isPercent: numMatch[2] === "%", raw: t, idx: i });
+        numericCols.unshift({ val, isPercent: numMatch[2] === "%", raw: normT, idx: i });
         firstNumericIdx = i;
         if (unitSeen) {
           // Only one quantity token precedes the unit; stop so trailing model numbers (e.g. "Item 37") stay in itemName
@@ -595,6 +608,8 @@ function tryParseItemCandidate(
   let taxRate = defaultTaxRate;
   let printedLineTotal = 0;
   let confidence = 85;
+  let ocrNormalized = false;
+  let mathMismatch = false;
 
   // If a trailing monetary value had '%' attached without a space (e.g. '150.00%', '5.00%'),
   // treat it as a price rather than a tax percentage when it is the final token with 2 decimals or >= 100.
@@ -666,6 +681,8 @@ function tryParseItemCandidate(
           taxRate,
           gstAmount: 0,
           lineTotal: 0,
+          printedLineTotal: second,
+          mathMismatch: false,
           confidence: 45,
         };
       }
@@ -707,6 +724,8 @@ function tryParseItemCandidate(
           taxRate,
           gstAmount: 0,
           lineTotal: 0,
+          printedLineTotal,
+          mathMismatch: false,
           confidence: 45,
         };
       }
@@ -714,7 +733,7 @@ function tryParseItemCandidate(
 
     explicitZeroRate = rate === 0 && nonPct[1].raw.includes("0");
 
-    const gross = round2(qty * rate);
+    let gross = round2(qty * rate);
     if (nonPct.length === 4) {
       const mid = nonPct[2].val;
       if (gross > 0 && Math.abs(gross - mid - printedLineTotal) <= 1.0) {
@@ -727,13 +746,40 @@ function tryParseItemCandidate(
       }
     }
 
-    const expectedAfterDisc = round2(gross * (1 - discount / 100));
+    // Contextual OCR '₹' -> '2' normalization: only when Qty * Rate disagrees with Amount AND stripping leading '2' reconciles exactly
+    let expectedAfterDisc = round2(gross * (1 - discount / 100));
+    if (qty > 0 && printedLineTotal > 0 && Math.abs(expectedAfterDisc - printedLineTotal) > 1.5) {
+      const rateRaw = nonPct[1].raw.replace(/,/g, "");
+      const amtRaw = nonPct[nonPct.length - 1].raw.replace(/,/g, "");
+      const rateTwoMatch = rateRaw.match(/^2(\d+(?:\.\d{1,2})?)$/);
+      const amtTwoMatch = amtRaw.match(/^2(\d+(?:\.\d{1,2})?)$/);
+      if (rateTwoMatch) {
+        const candRate = Number(rateTwoMatch[1]);
+        const candGross = round2(qty * candRate);
+        const candAfterDisc = round2(candGross * (1 - discount / 100));
+        if (Math.abs(candAfterDisc - printedLineTotal) <= 1.0) {
+          rate = candRate;
+          gross = candGross;
+          expectedAfterDisc = candAfterDisc;
+          ocrNormalized = true;
+        }
+      }
+      if (!ocrNormalized && amtTwoMatch) {
+        const candAmt = Number(amtTwoMatch[1]);
+        if (Math.abs(expectedAfterDisc - candAmt) <= 1.0) {
+          printedLineTotal = candAmt;
+          ocrNormalized = true;
+        }
+      }
+    }
+
     if (Math.abs(expectedAfterDisc - printedLineTotal) <= 1.5) {
-      confidence = 95;
+      confidence = ocrNormalized ? 78 : 95;
     } else if (expectedAfterDisc > 0 && Math.abs(expectedAfterDisc * (1 + taxRate / 100) - printedLineTotal) <= 2.0) {
-      confidence = 90;
+      confidence = ocrNormalized ? 78 : 90;
     } else {
-      confidence = 70;
+      confidence = 65;
+      mathMismatch = qty > 0 && rate > 0 && printedLineTotal > 0;
     }
   } else {
     return null;
@@ -764,6 +810,9 @@ function tryParseItemCandidate(
     taxRate,
     gstAmount,
     lineTotal: taxableValue,
+    printedLineTotal,
+    mathMismatch: typeof mathMismatch === "boolean" ? mathMismatch : false,
+    ocrNormalized: typeof ocrNormalized === "boolean" ? ocrNormalized : false,
     confidence,
   };
 }
@@ -1156,14 +1205,27 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
           hsn_code: candidate.hsnCode,
           explicit_zero_rate: candidate.explicitZeroRate,
           confidence_score: Math.min(100, Math.round((candidate.confidence + Math.max(avgConfidence, 50)) / 2)),
-          needs_review: candidate.confidence < 75 || avgConfidence < 60,
-          status: avgConfidence < 60 ? "⚠ LOW OCR CONFIDENCE" : "✓ VERIFIED NEW",
+          needs_review: candidate.mathMismatch || candidate.confidence < 75 || avgConfidence < 60,
+          status: candidate.mathMismatch
+            ? "⚠ NEEDS REVIEW"
+            : avgConfidence < 60
+              ? "⚠ LOW OCR CONFIDENCE"
+              : "✓ VERIFIED NEW",
           errors: [],
-          warnings: [],
+          warnings: [
+            ...(candidate.ocrNormalized ? ["OCR normalized likely '₹'→'2' prefix using row math — please verify rate/amount"] : []),
+            ...(candidate.mathMismatch ? [`Row math mismatch: Qty × Rate (${candidate.grossAmount.toFixed(2)}) ≠ printed line amount (${candidate.printedLineTotal.toFixed(2)})`] : []),
+          ],
           field_confidences: {
             item_name: Math.round(avgConfidence || 80),
             quantity: candidate.confidence,
-            unit_price: candidate.confidence,
+            unit: candidate.unit ? 90 : 50,
+            unit_price: candidate.mathMismatch ? 40 : candidate.ocrNormalized ? 72 : candidate.confidence,
+            hsn_code: candidate.hsnCode ? 90 : 0,
+            discount: candidate.discount > 0 ? 85 : 95,
+            tax_rate: candidate.taxRate > 0 ? 85 : 80,
+            tax_amount: candidate.gstAmount > 0 ? 85 : 80,
+            line_total: candidate.mathMismatch ? 40 : candidate.confidence,
           },
         };
         lineItems.push(item);
@@ -1353,6 +1415,15 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
     discrepancies.push("Tax/GST line detected on invoice, but tax rate or amount could not be read — verify tax details.");
   }
 
+  const mathMismatchItems = lineItems.filter(
+    (it) => it.classification === "VALID_ITEM" && it.warnings.some((w) => w.includes("Row math mismatch")),
+  );
+  if (mathMismatchItems.length > 0 && !taxInclusive) {
+    discrepancies.push(
+      `Item-level calculation mismatch on ${mathMismatchItems.length} row(s) — verify individual rates/quantities (a matching grand total does not override row errors).`,
+    );
+  }
+
   if (supplierGst && recipientGst) {
     const sameState = supplierGst.slice(0, 2) === recipientGst.slice(0, 2);
     if (sameState && igst > 0 && cgst === 0 && sgst === 0) {
@@ -1454,11 +1525,17 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
       fields: {},
       confidence: {
         overall: avgConfidence,
+        supplier_name: supplierName ? Math.round(avgConfidence || 80) : 0,
         invoice_number: invMatch ? Math.max(75, Math.round(avgConfidence)) : 0,
+        invoice_date: dateMatch ? Math.max(75, Math.round(avgConfidence)) : 0,
+        subtotal: itemsSubtotal > 0 ? Math.round(avgConfidence || 85) : 0,
+        gst_tax: hasUnreadableTaxLine ? 25 : effectiveGstTax > 0 ? 90 : 85,
+        grand_total: printedGrandTotal > 0 ? (hasTotalMismatch ? 55 : 95) : 0,
       },
       uncertain_fields: [
         ...(avgConfidence < 60 ? ["overall"] : []),
         ...(hasUnreadableTaxLine ? ["tax"] : []),
+        ...(mathMismatchItems.length > 0 && !taxInclusive ? ["line_items"] : []),
       ],
       is_duplicate: false,
       duplicate_info: null,
