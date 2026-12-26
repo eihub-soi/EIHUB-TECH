@@ -263,6 +263,7 @@ function isTableHeaderLine(text: string): boolean {
 function cleanTableLine(raw: string): string {
   return raw
     .replace(/[|¦│┃]/g, "  ")
+    .replace(/\s+=\s+/g, " ")
     .replace(/[₹$£€¥]/g, " ")
     // Tesseract often misreads leading '₹' before a number as '%' (e.g. '%5.00' or '% 15.00')
     .replace(/(^|\s)%\s*(?=\d)/g, "$1")
@@ -927,7 +928,7 @@ function findNumericTailStartX(words: SpatialWord[]): number | undefined {
   let tailStartX: number | undefined;
   for (let i = sorted.length - 1; i >= 1; i--) {
     const t = sorted[i].text.replace(/[₹$£€¥|]/g, "").trim();
-    if (!t) continue;
+    if (!t || /^[=|\\/_—–-]+$/.test(t)) continue;
     if (numCount >= 1 && /^[%Xx×]$/.test(t)) {
       tailStartX = sorted[i].x0;
       continue;
@@ -1055,7 +1056,7 @@ function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
           curCleaned.replace(/\b(?:pcs|pc|pce|pces|pieces?|pes|pos|nos|no|units?|ea|set|sets|box|pack|pkts?|kit|total|inr|rs)\b/gi, ""),
         );
 
-      const hasOpenParenInPrev = /\([^)]*$/.test(prevCleaned) || (activeRow.text.includes("(") && !activeRow.text.includes(")"));
+      const hasOpenParenInPrev = /\([^)}]*$/.test(prevCleaned) || (activeRow.text.includes("(") && !activeRow.text.includes(")") && !activeRow.text.includes("}"));
       const shouldMerge =
         dy <= maxLineGap &&
         (

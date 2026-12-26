@@ -972,7 +972,8 @@ async function refinePriceColumnsWithTargetedCrops(
       amountXs.sort((a, b) => a - b);
       rateX = rateXs[Math.floor(rateXs.length / 2)];
       amountX = amountXs[Math.floor(amountXs.length / 2)];
-      headerY1 = Math.max(0, firstRowY - 12);
+      // Allow rows immediately above firstRowY (e.g. Row 1 if it had a garbled price)
+      headerY1 = Math.max(0, firstRowY - 80);
     }
   }
   if (rateX === undefined || amountX === undefined || amountX - rateX < 40) return;
@@ -988,6 +989,7 @@ async function refinePriceColumnsWithTargetedCrops(
     if (ln.bbox.y0 <= headerY1) continue;
     const lower = ln.text.toLowerCase();
     if (/^(?:total\b|sub\s*total|grand\s*total|received|balance)/.test(lower.trim())) break;
+    if (/^(?:invoice|date|time|bill\s*to|contact|phone|email|gstin|state)/i.test(lower.trim())) continue;
 
     const rWords = ln.words.filter((w) => w.x0 >= rateLeftBound && w.x0 < colGapMid);
     const aWords = ln.words.filter((w) => w.x0 >= colGapMid);
@@ -1034,12 +1036,22 @@ async function refinePriceColumnsWithTargetedCrops(
 
       for (const cell of cells) {
         if (signal?.aborted) throw new DOMException("OCR cancelled", "AbortError");
-        // Never re-crop cells that already have a clean decimal price with no artifact
+        // Check if this row has a math mismatch between Qty, Rate, and Amount
+        const rowNums = cell.line.text
+          .replace(/[₹$£€¥,]/g, "")
+          .match(/\b\d+(?:\.\d{1,2})?\b/g)
+          ?.map(Number) || [];
+        const rowHasMathMismatch =
+          rowNums.length >= 3 &&
+          rowNums[rowNums.length - 3] > 0 &&
+          Math.abs(rowNums[rowNums.length - 3] * rowNums[rowNums.length - 2] - rowNums[rowNums.length - 1]) > 1.5;
+
+        // Never re-crop cells that already have a clean decimal price with no artifact and no row math mismatch
         const cellJoined = cell.words.map((w) => w.text).join(" ").trim();
-        if (!cell.hasArtifact && /^\d+(?:,\d{3})*\.\d{2}$/.test(cellJoined)) continue;
+        if (!cell.hasArtifact && !rowHasMathMismatch && /^\d+(?:,\d{3})*\.\d{2}$/.test(cellJoined)) continue;
 
         const cellMinX = Math.min(...cell.words.map((w) => w.x0));
-        const cropStartX = cell.digitsStartX ?? (cell.hasArtifact ? cellMinX : null);
+        const cropStartX = cell.digitsStartX ?? (cell.hasArtifact || rowHasMathMismatch ? cellMinX : null);
         if (cropStartX === null) continue;
         const y0 = Math.min(...cell.words.map((w) => w.y0));
         const x1 = Math.max(colMaxX1, ...cell.words.map((w) => w.x1));
