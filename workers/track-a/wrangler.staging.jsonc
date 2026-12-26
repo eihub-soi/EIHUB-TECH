@@ -19,9 +19,9 @@
   "vars": {
     "ENVIRONMENT": "staging",
     "FIREBASE_PROJECT_ID": "eihub-track-a-staging",
-    "ALLOWED_ORIGINS": "https://testcase-r6bxopb82-ei-hub.vercel.app,https://testcase-h45g7hdtp-ei-hub.vercel.app,http://localhost:5173,http://127.0.0.1:5173",
+    "ALLOWED_ORIGINS": "https://testcase-7bhgbpsls-ei-hub.vercel.app,https://testcase-r6bxopb82-ei-hub.vercel.app,https://testcase-h45g7hdtp-ei-hub.vercel.app,http://localhost:5173,http://127.0.0.1:5173",
     "BREVO_SENDER_EMAIL": "eihubsoi@gmail.com",
-    "EDGE_REQUIRE_SIGNATURE": "false",
+    "EDGE_REQUIRE_SIGNATURE": "true",
     "DISABLE_EMAIL_SENDING": "true",
     "R2_ENABLED": "false",
     "NOTIFICATION_RETENTION_DAYS": "90",
