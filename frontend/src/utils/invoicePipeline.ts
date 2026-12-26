@@ -1190,10 +1190,11 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
   const printedDiscount = parseAmount(fullText, /(?:overall\s*discount|total\s*discount|less\s*discount|(?:^|\n)\s*discount)\s*[:.\-]\s*(?:INR|Rs\.?|[₹$£€¥])?\s*([0-9,]+(?:\.\d{1,2})?)/i);
   const roundOffMatch = fullText.match(/round\s*off[^0-9\-\n]*(-?[0-9,]+(?:\.\d{1,2})?)/i);
   const roundOff = roundOffMatch && roundOffMatch[1] ? Number(roundOffMatch[1].replace(/,/g, "")) || 0 : 0;
-  const printedGrandTotal =
+  let printedGrandTotal =
     parseAmount(fullText, /(?:grand\s*total|total\s*(?:invoice\s*)?amount|net\s*(?:amount|payable)|total\s*payable|amount\s*payable|bill\s*amount|total\s*value|invoice\s*total)\s*[:.\-]?\s*(?:INR|USD|Rs\.?|[₹$£€¥]|[TFZ](?=\s+\d))?\s*([0-9,]+(?:\.\d{1,2})?)/i) ||
     parseAmount(fullText, /^total\s*[:.\-]\s*(?:INR|USD|Rs\.?|[₹$£€¥]|[TFZ](?=\s+\d))?\s*([0-9,]+(?:\.\d{1,2})?)/im) ||
     parseAmount(fullText, /^total\s+(?:\d+\s+)?(?:INR|USD|Rs\.?|[₹$£€¥]|[TFZ](?=\s+\d))?\s*([0-9,]+\.\d{2})\b/im);
+  const receivedAmount = parseAmount(fullText, /\breceived\s*[:.\-]?\s*(?:INR|USD|Rs\.?|[₹$£€¥]|[TFZ](?=\s+\d))?\s*([0-9,]+(?:\.\d{1,2})?)/i);
 
   const explicitInclusive = /(?:inclusive\s+of\s+(?:all\s+)?tax(?:es)?|incl\.?\s*(?:of\s+)?(?:gst|tax)|prices?\s+are\s+tax\s*inclusive|rate\s*\(\s*incl\.?\s*tax\s*\))/i.test(fullText);
 
@@ -1534,6 +1535,20 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
             toPaise(roundOff),
         )
       : 0;
+
+  // Normalize OCR '₹' -> '2'/'3'/'7' prefix on printedGrandTotal ONLY when doubly confirmed by Sub Total / Received and calculatedGrandTotal
+  if (printedGrandTotal > 0 && Math.abs(printedGrandTotal - calculatedGrandTotal) > 1) {
+    const gtStr = String(printedGrandTotal).match(/^([237])(\d+(?:\.\d{1,2})?)$/);
+    if (gtStr) {
+      const strippedTotal = Number(gtStr[2]);
+      const confirmedBySubtotalOrReceived =
+        (printedSubtotal > 0 && Math.abs(strippedTotal - printedSubtotal) <= 0.05) ||
+        (receivedAmount > 0 && Math.abs(strippedTotal - receivedAmount) <= 0.05);
+      if (confirmedBySubtotalOrReceived && Math.abs(strippedTotal - calculatedGrandTotal) <= 0.05) {
+        printedGrandTotal = strippedTotal;
+      }
+    }
+  }
 
   const discrepancyAmount =
     validItemsCount > 0 && printedGrandTotal > 0

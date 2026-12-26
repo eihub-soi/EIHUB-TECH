@@ -1386,4 +1386,22 @@ assert.equal(r30JpgRegression.line_items[1].item_name, "ESP32 WROOM - WIFI MODUL
 assert.equal(r30JpgRegression.metadata.calculated_grand_total, 823);
 assert.equal(r30JpgRegression.reconciliation_status, "reconciled");
 
+// Test 31: Grand Total '₹32.00' OCR'd as '232.00' while Sub Total & Received confirm '32.00'
+const r31TotalPrefix = parsePurchaseBillText(
+  [
+    "MAJESTRONICZ COIMBATORE",
+    "Invoice No: 5858",
+    "# Item name Quantity Unit Price/ Unit Amount",
+    "1 M-M JUMPER 20 Pcs 1.50 30.00",
+    "2 RESISTORS 8 Pcs 0.25 2.00",
+    "Sub Total 32.00",
+    "Total 232.00",
+    "Received 32.00",
+  ].join("\n"),
+  85,
+);
+assert.equal(r31TotalPrefix.metadata.printed_grand_total, 32);
+assert.equal(r31TotalPrefix.metadata.calculated_grand_total, 32);
+assert.equal(r31TotalPrefix.reconciliation_status, "reconciled");
+
 console.log("ALL PURCHASE OCR PARSER & RECONCILIATION TESTS PASSED");
