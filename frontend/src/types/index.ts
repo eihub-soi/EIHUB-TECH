@@ -117,6 +117,28 @@ export interface ComponentItem {
   unit?: string;
   location?: string;
   is_active?: boolean;
+  manufacturer?: string;
+  model_number?: string;
+  part_number?: string;
+  technical_specs?: string;
+  max_stock?: number;
+  reorder_level?: number;
+  stock_condition?: string;
+  supplier_name?: string;
+  supplier_contact?: string;
+  purchase_date?: string;
+  po_number?: string;
+  invoice_number?: string;
+  warranty_period?: string;
+  building?: string;
+  department?: string;
+  room_number?: string;
+  storage_position?: string;
+  qr_code?: string;
+  barcode?: string;
+  created_by?: string;
+  updated_by?: string;
+  low_stock_alert?: boolean;
   created_at: string;
   updated_at: string;
 }

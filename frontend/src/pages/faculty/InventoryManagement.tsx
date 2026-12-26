@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { mockEngine } from "../../services/mockEngine";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
-import { CategoryDropdown } from "../../components/common/CategoryDropdown";
+import { AddComponentModal, ComponentFormPayload } from "../../components/inventory/AddComponentModal";
 import { useAuth } from "../../contexts/AuthContext";
 import { useNavigate } from "react-router-dom";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
@@ -96,20 +96,6 @@ export const InventoryManagement: React.FC = () => {
     }
   };
 
-  // Form states for Add / Edit
-  const [formData, setFormData] = useState({
-    sku: "",
-    name: "",
-    category: "Microcontrollers" as ComponentCategory,
-    description: "",
-    total_stock: 10,
-    cabinet: "Lab A, Cabinet 1",
-    shelf: "Shelf 1",
-    image_url:
-      "https://images.unsplash.com/photo-1608564697071-ddf911d81370?w=400&auto=format&fit=crop&q=80",
-    unit_cost: 15.0,
-  });
-
   const filteredComponents = components
     .filter((c) => {
       const matchesCategory =
@@ -153,49 +139,25 @@ export const InventoryManagement: React.FC = () => {
   } = usePagination(filteredComponents, [categoryFilter, locationFilter, statusFilter, searchQuery]);
 
   const handleOpenAddModal = () => {
-    setFormData({
-      sku: "",
-      name: "",
-      category: "Microcontrollers",
-      description: "",
-      total_stock: 1,
-      cabinet: "",
-      shelf: "",
-      image_url:
-        "https://images.unsplash.com/photo-1608564697071-ddf911d81370?w=400&auto=format&fit=crop&q=80",
-      unit_cost: 0,
-    });
     setEditingComp(null);
     setShowAddModal(true);
   };
 
   const handleOpenEditModal = (comp: ComponentItem) => {
     setEditingComp(comp);
-    setFormData({
-      sku: comp.sku,
-      name: comp.name,
-      category: comp.category,
-      description: comp.description,
-      total_stock: comp.total_stock,
-      cabinet: comp.cabinet,
-      shelf: comp.shelf,
-      image_url: comp.image_url,
-      unit_cost: comp.unit_cost,
-    });
     setShowAddModal(true);
   };
 
-  const handleSaveComponent = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSaveComponent = async (payload: ComponentFormPayload) => {
     if (isSavingComp) return;
     setIsSavingComp(true);
     try {
       if (editingComp) {
-        await mockEngine.updateComponent(editingComp.id, formData);
-        toast.success(`Updated ${formData.name}`);
+        await mockEngine.updateComponent(editingComp.id, payload as any);
+        toast.success(`Updated ${payload.name}`);
       } else {
-        await mockEngine.addComponent(formData);
-        toast.success(`Added new component: ${formData.name}`);
+        await mockEngine.addComponent(payload as any);
+        toast.success(`Added new component: ${payload.name}`);
       }
       setComponents(mockEngine.getComponents());
       setShowAddModal(false);
@@ -551,173 +513,14 @@ export const InventoryManagement: React.FC = () => {
       )}
 
       {/* Add / Edit Component Modal */}
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
-          <div className="w-full max-w-lg bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
-              <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
-                <Boxes className="w-4 h-4 text-blue-900" />{" "}
-                {editingComp ? "Edit Component" : "Add New Component"}
-              </h3>
-              <button
-                onClick={() => setShowAddModal(false)}
-                className="p-1 rounded-xl text-gray-700 hover:text-[#111827]"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveComponent} className="space-y-4 text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[#111827] font-semibold mb-1">
-                    SKU Code
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.sku}
-                    onChange={(e) =>
-                      setFormData({ ...formData, sku: e.target.value })
-                    }
-                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-mono"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-[#111827] font-semibold mb-1">
-                    Category
-                  </label>
-                  <CategoryDropdown
-                    value={formData.category}
-                    onChange={(nextCategory) =>
-                      setFormData({ ...formData, category: nextCategory })
-                    }
-                    fallbackCategories={Array.from(
-                      new Set(components.map((c) => c.category).filter(Boolean)),
-                    )}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[#111827] font-semibold mb-1">
-                  Component Name
-                </label>
-                <input
-                  type="text"
-                  value={formData.name}
-                  onChange={(e) =>
-                    setFormData({ ...formData, name: e.target.value })
-                  }
-                  placeholder="E.g. Arduino Mega 2560"
-                  className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
-                  required
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[#111827] font-semibold mb-1">
-                    Total Stock
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={formData.total_stock}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        total_stock: parseInt(e.target.value) || 0,
-                      })
-                    }
-                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-[#111827] font-semibold mb-1">
-                    Unit Cost (₹ INR)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.1"
-                    value={formData.unit_cost}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        unit_cost: parseFloat(e.target.value) || 0,
-                      })
-                    }
-                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[#111827] font-semibold mb-1">
-                    Cabinet Rack
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.cabinet}
-                    onChange={(e) =>
-                      setFormData({ ...formData, cabinet: e.target.value })
-                    }
-                    placeholder="Lab A, Cabinet 3"
-                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[#111827] font-semibold mb-1">
-                    Shelf / Box
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.shelf}
-                    onChange={(e) =>
-                      setFormData({ ...formData, shelf: e.target.value })
-                    }
-                    placeholder="Shelf 2"
-                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-[#111827] font-semibold mb-1">
-                  Image URL
-                </label>
-                <input
-                  type="text"
-                  value={formData.image_url}
-                  onChange={(e) =>
-                    setFormData({ ...formData, image_url: e.target.value })
-                  }
-                  className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-3 border-t border-[#E5E7EB]">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 text-gray-700 hover:text-[#111827]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSavingComp}
-                  className="px-5 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {isSavingComp ? "Saving..." : editingComp ? "Update Component" : "Add Component"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <AddComponentModal
+        isOpen={showAddModal}
+        editingComp={editingComp}
+        existingComponents={components}
+        isSaving={isSavingComp}
+        onClose={() => setShowAddModal(false)}
+        onSave={handleSaveComponent}
+      />
 
       {viewingComp && (
         <div

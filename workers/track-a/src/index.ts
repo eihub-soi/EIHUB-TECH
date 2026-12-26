@@ -135,14 +135,66 @@ async function writeAuditLog(
 
 const componentsActiveColumnEnsured = new WeakSet<object>();
 
+const EXTENDED_COMPONENT_COLUMNS: Array<[string, string]> = [
+  ["is_active", "INTEGER NOT NULL DEFAULT 1"],
+  ["sku", "TEXT DEFAULT ''"],
+  ["manufacturer", "TEXT DEFAULT ''"],
+  ["model_number", "TEXT DEFAULT ''"],
+  ["part_number", "TEXT DEFAULT ''"],
+  ["technical_specs", "TEXT DEFAULT ''"],
+  ["datasheet_url", "TEXT DEFAULT ''"],
+  ["min_stock", "INTEGER NOT NULL DEFAULT 5"],
+  ["max_stock", "INTEGER NOT NULL DEFAULT 0"],
+  ["reorder_level", "INTEGER NOT NULL DEFAULT 5"],
+  ["unit_cost", "REAL NOT NULL DEFAULT 0"],
+  ["stock_condition", "TEXT DEFAULT 'New'"],
+  ["supplier_name", "TEXT DEFAULT ''"],
+  ["supplier_contact", "TEXT DEFAULT ''"],
+  ["purchase_date", "TEXT DEFAULT ''"],
+  ["po_number", "TEXT DEFAULT ''"],
+  ["invoice_number", "TEXT DEFAULT ''"],
+  ["warranty_period", "TEXT DEFAULT ''"],
+  ["building", "TEXT DEFAULT ''"],
+  ["department", "TEXT DEFAULT ''"],
+  ["room_number", "TEXT DEFAULT ''"],
+  ["cabinet", "TEXT DEFAULT ''"],
+  ["shelf", "TEXT DEFAULT ''"],
+  ["storage_position", "TEXT DEFAULT ''"],
+  ["qr_code", "TEXT DEFAULT ''"],
+  ["barcode", "TEXT DEFAULT ''"],
+  ["created_by", "TEXT DEFAULT ''"],
+  ["updated_by", "TEXT DEFAULT ''"],
+];
+
 async function ensureComponentsActiveColumn(db: D1Database): Promise<void> {
   if (!db || componentsActiveColumnEnsured.has(db)) return;
   try {
     const info = await db.prepare("PRAGMA table_info(components)").all<{ name?: string }>();
-    const hasCol = (info.results || []).some((col) => String(col.name || "").toLowerCase() === "is_active");
-    if (!hasCol) {
-      await db.prepare("ALTER TABLE components ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1").run();
+    const existingCols = new Set((info.results || []).map((col) => String(col.name || "").toLowerCase()));
+    for (const [colName, colDef] of EXTENDED_COMPONENT_COLUMNS) {
+      if (!existingCols.has(colName)) {
+        await db.prepare(`ALTER TABLE components ADD COLUMN ${colName} ${colDef}`).run();
+      }
     }
+    await db
+      .prepare(
+        `CREATE TABLE IF NOT EXISTS stock_transactions (
+          id TEXT PRIMARY KEY,
+          component_id TEXT NOT NULL,
+          transaction_type TEXT NOT NULL,
+          quantity_delta INTEGER NOT NULL,
+          balance_before INTEGER NOT NULL,
+          balance_after INTEGER NOT NULL,
+          unit_cost REAL NOT NULL DEFAULT 0,
+          reference_type TEXT DEFAULT '',
+          reference_id TEXT DEFAULT '',
+          notes TEXT DEFAULT '',
+          actor_id TEXT NOT NULL,
+          actor_name TEXT DEFAULT '',
+          created_at TEXT NOT NULL
+        )`,
+      )
+      .run();
     componentsActiveColumnEnsured.add(db);
   } catch {
     // Ignore concurrent duplicate column errors if two requests race during cold start
@@ -488,14 +540,21 @@ function sanitizeImageUrl(val: unknown): string {
   return raw;
 }
 
-      function composeComponentLocation(body: { location?: string; cabinet?: string; shelf?: string }, fallback = "Lab A, Shelf 1"): string {
+      function composeComponentLocation(
+        body: { location?: string; building?: string; department?: string; room_number?: string; cabinet?: string; shelf?: string; storage_position?: string },
+        fallback = "Lab A, Shelf 1",
+      ): string {
         const rawLoc = typeof body.location === "string" ? body.location.trim() : "";
-        if (rawLoc) return sanitizeText(rawLoc, 120);
-        const cab = body.cabinet ? sanitizeText(body.cabinet, 60) : "";
-        const shf = body.shelf ? sanitizeText(body.shelf, 60) : "";
-        if (cab || shf) return [cab, shf].filter(Boolean).join(", ");
+        if (rawLoc) return sanitizeText(rawLoc, 160);
+        const parts = [body.building, body.department, body.room_number, body.cabinet, body.shelf, body.storage_position]
+          .map((v) => (typeof v === "string" ? sanitizeText(v, 50) : ""))
+          .filter(Boolean);
+        if (parts.length > 0) return parts.join(", ");
         return fallback;
       }
+
+      const COMPONENT_SELECT_COLS =
+        "id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, sku, manufacturer, model_number, part_number, technical_specs, datasheet_url, min_stock, max_stock, reorder_level, unit_cost, stock_condition, supplier_name, supplier_contact, purchase_date, po_number, invoice_number, warranty_period, building, department, room_number, cabinet, shelf, storage_position, qr_code, barcode, created_by, updated_by, created_at, updated_at";
 
       function formatComponentRow(
         row: Record<string, unknown>,
@@ -511,19 +570,68 @@ function sanitizeImageUrl(val: unknown): string {
           ? Math.max(0, tot - outstanding)
           : Math.max(0, Math.min(tot, Number(row.available_stock ?? 0)));
         const parts = loc.split(",");
+        const sku = String(row.sku || `COMP-${compId.slice(0, 4).toUpperCase()}`);
+        const reorderLevel = Math.max(0, Number(row.reorder_level ?? row.min_stock ?? 5));
+        const minStock = Math.max(0, Number(row.min_stock ?? 5));
         return {
           ...row,
           total_stock: tot,
           available_stock: avail,
           borrowed_stock: outstanding,
           outstanding_stock: outstanding,
-          sku: String(row.sku || `COMP-${compId.slice(0, 4).toUpperCase()}`),
-          cabinet: loc.includes(",") ? parts[0].trim() : loc || "Lab A",
-          shelf: loc.includes(",") ? parts.slice(1).join(",").trim() : "Shelf 1",
+          sku,
+          cabinet: String(row.cabinet || (loc.includes(",") ? parts[0].trim() : loc || "Lab A")),
+          shelf: String(row.shelf || (loc.includes(",") ? parts.slice(1).join(",").trim() : "Shelf 1")),
           unit: String(row.unit || "pcs"),
           unit_cost: Number(row.unit_cost ?? 0),
+          min_stock: minStock,
+          min_threshold: minStock,
+          max_stock: Math.max(0, Number(row.max_stock ?? 0)),
+          reorder_level: reorderLevel,
+          stock_condition: String(row.stock_condition || "New"),
+          qr_code: String(row.qr_code || `EIHUB:COMP:${sku}:${compId}`),
+          barcode: String(row.barcode || sku.replace(/[^A-Z0-9-]/gi, "")),
+          low_stock_alert: avail <= reorderLevel,
           is_active: row.is_active === undefined || row.is_active === null ? true : Boolean(Number(row.is_active)),
         };
+      }
+
+      // KV File Upload & Retrieval for Component Images & Datasheets
+      if (path === "/api/storage/upload" && request.method === "POST") {
+        if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+        if (!env.FILES_KV) throw new HttpError(503, "Storage service unavailable.");
+        const form = await request.formData();
+        const fileEntry = form.get("file");
+        if (!fileEntry || typeof fileEntry === "string") throw new HttpError(400, "Missing file upload.");
+        const fileObj = fileEntry as File;
+        if (fileObj.size <= 0 || fileObj.size > MAX_UPLOAD_REQUEST_BYTES) {
+          throw new HttpError(400, "File must be between 1 byte and 2 MiB.");
+        }
+        const ab = await fileObj.arrayBuffer();
+        const b = new Uint8Array(ab);
+        const isPng = b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+        const isJpg = b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
+        const isWebp = b.length >= 12 && String.fromCharCode(b[0], b[1], b[2], b[3]) === "RIFF" && String.fromCharCode(b[8], b[9], b[10], b[11]) === "WEBP";
+        const isPdf = b.length >= 5 && String.fromCharCode(b[0], b[1], b[2], b[3], b[4]) === "%PDF-";
+        const detectedMime = isPng ? "image/png" : isJpg ? "image/jpeg" : isWebp ? "image/webp" : isPdf ? "application/pdf" : "";
+        if (!detectedMime) throw new HttpError(400, "Unsupported file type. Only PNG, JPEG, WEBP, or PDF files are allowed.");
+        const ext = detectedMime === "application/pdf" ? "pdf" : detectedMime.split("/")[1];
+        const key = `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}.${ext}`;
+        await env.FILES_KV.put(`file:${key}`, ab, { metadata: { contentType: detectedMime } });
+        return jsonResponse({ url: `/api/storage/files/${key}`, contentType: detectedMime, size: fileObj.size }, 201, cors);
+      }
+
+      if (path.startsWith("/api/storage/files/") && request.method === "GET") {
+        if (!env.FILES_KV) throw new HttpError(404, "File not found.");
+        const key = path.slice("/api/storage/files/".length).trim();
+        if (!key || key.includes("..") || key.includes("/")) throw new HttpError(400, "Invalid file key.");
+        const res = await env.FILES_KV.getWithMetadata<{ contentType?: string }>(`file:${key}`, "arrayBuffer");
+        if (!res.value) throw new HttpError(404, "File not found.");
+        const headers = new Headers(cors);
+        headers.set("content-type", res.metadata?.contentType || "application/octet-stream");
+        headers.set("x-content-type-options", "nosniff");
+        headers.set("cache-control", "public, max-age=86400");
+        return new Response(res.value, { status: 200, headers });
       }
 
       // Components
@@ -564,7 +672,7 @@ function sanitizeImageUrl(val: unknown): string {
               params,
             ),
             appDb.all<Record<string, unknown>>(
-              `SELECT id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components ${whereClause} ORDER BY LOWER(TRIM(name)) ASC, id ASC LIMIT ? OFFSET ?`,
+              `SELECT ${COMPONENT_SELECT_COLS} FROM components ${whereClause} ORDER BY LOWER(TRIM(name)) ASC, id ASC LIMIT ? OFFSET ?`,
               [...params, pageLimit, offset],
             ),
             computeOutstandingByComponent(appDb),
@@ -611,7 +719,7 @@ function sanitizeImageUrl(val: unknown): string {
           const whereClause = whereParts.length > 0 ? `WHERE ${whereParts.join(" AND ")}` : "";
           const [fetched, outstandingMap] = await Promise.all([
             appDb.all<Record<string, unknown>>(
-              `SELECT id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components ${whereClause} ORDER BY created_at DESC, id DESC LIMIT ?`,
+              `SELECT ${COMPONENT_SELECT_COLS} FROM components ${whereClause} ORDER BY created_at DESC, id DESC LIMIT ?`,
               [...params, limit + 1],
             ),
             computeOutstandingByComponent(appDb),
@@ -649,11 +757,11 @@ function sanitizeImageUrl(val: unknown): string {
         const [rows, outstandingMap] = await Promise.all([
           search
             ? appDb.all<Record<string, unknown>>(
-                `SELECT id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components${searchAndActive} ORDER BY LOWER(TRIM(name)) ASC, id ASC`,
+                `SELECT ${COMPONENT_SELECT_COLS} FROM components${searchAndActive} ORDER BY LOWER(TRIM(name)) ASC, id ASC`,
                 [`%${search}%`],
               )
             : appDb.all<Record<string, unknown>>(
-                `SELECT id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components${activeWhere} ORDER BY LOWER(TRIM(name)) ASC, id ASC`,
+                `SELECT ${COMPONENT_SELECT_COLS} FROM components${activeWhere} ORDER BY LOWER(TRIM(name)) ASC, id ASC`,
                 [],
               ),
           computeOutstandingByComponent(appDb),
@@ -664,19 +772,7 @@ function sanitizeImageUrl(val: unknown): string {
       if (path === "/api/components" && request.method === "POST") {
         if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
         await ensureComponentsActiveColumn(env.DB);
-        const body = (await parseJsonBody(request)) as {
-          name?: string;
-          category?: string;
-          description?: string;
-          total_stock?: number;
-          available_stock?: number;
-          location?: string;
-          cabinet?: string;
-          shelf?: string;
-          unit?: string;
-          image_url?: string;
-          is_active?: boolean | number;
-        };
+        const body = (await parseJsonBody(request)) as Record<string, unknown>;
         const name = sanitizeText(body.name, 120);
         const category = sanitizeText(body.category || "General", 80);
         if (!name || !category) throw new HttpError(400, "name and category are required.");
@@ -685,49 +781,141 @@ function sanitizeImageUrl(val: unknown): string {
           [name],
         );
         if (dup) throw new HttpError(400, "A component with this name already exists.");
+
+        const id = `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+        const catPrefix = category.replace(/[^A-Za-z0-9]/g, "").slice(0, 4).toUpperCase() || "GEN";
+        const rawSku = sanitizeText(body.sku, 48).toUpperCase();
+        const sku = rawSku || `EIH-${catPrefix}-${id.slice(-4).toUpperCase()}`;
+        const dupSku = await appDb.first<{ id: string }>(
+          "SELECT id FROM components WHERE LOWER(sku) = LOWER(?) AND sku != '' LIMIT 1",
+          [sku],
+        );
+        if (dupSku) throw new HttpError(400, "A component with this SKU already exists.");
+
         const stock = Number(body.total_stock ?? 0);
         const avail = body.available_stock !== undefined ? Number(body.available_stock) : stock;
+        const minStock = Number(body.min_stock ?? 5);
+        const maxStock = Number(body.max_stock ?? 0);
+        const reorderLevel = Number(body.reorder_level ?? minStock);
+        const unitCost = Number(body.unit_cost ?? 0);
         if (!Number.isInteger(stock) || !Number.isInteger(avail) || stock < 0 || avail < 0) {
           throw new HttpError(400, "Stock values must be non-negative integers.");
         }
         if (avail > stock) throw new HttpError(400, "Available stock cannot exceed total stock.");
+        if (!Number.isInteger(minStock) || minStock < 0 || !Number.isInteger(maxStock) || maxStock < 0 || !Number.isInteger(reorderLevel) || reorderLevel < 0) {
+          throw new HttpError(400, "Minimum, maximum, and reorder stock levels must be non-negative integers.");
+        }
+        if (maxStock > 0 && minStock > maxStock) {
+          throw new HttpError(400, "Minimum stock level cannot exceed maximum stock level.");
+        }
+        if (!Number.isFinite(unitCost) || unitCost < 0) {
+          throw new HttpError(400, "Unit cost must be a non-negative number.");
+        }
+
         const description = sanitizeText(body.description, 1000);
-        const location = composeComponentLocation(body);
-        const unit = sanitizeText(body.unit || "pcs", 40) || "pcs";
+        const location = composeComponentLocation(body as any);
+        const unit = sanitizeText(body.unit || "Pieces", 40) || "Pieces";
         const imageUrl = sanitizeImageUrl(body.image_url);
+        const datasheetUrl = sanitizeImageUrl(body.datasheet_url);
         const isActive = body.is_active === false || body.is_active === 0 ? 0 : 1;
-        const id = `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+        const manufacturer = sanitizeText(body.manufacturer, 120);
+        const modelNumber = sanitizeText(body.model_number, 80);
+        const partNumber = sanitizeText(body.part_number, 80);
+        const technicalSpecs = sanitizeText(body.technical_specs, 2000);
+        const stockCondition = sanitizeText(body.stock_condition || "New", 40) || "New";
+        const supplierName = sanitizeText(body.supplier_name, 120);
+        const supplierContact = sanitizeText(body.supplier_contact, 120);
+        const purchaseDate = sanitizeText(body.purchase_date, 32);
+        const poNumber = sanitizeText(body.po_number, 64);
+        const invoiceNumber = sanitizeText(body.invoice_number, 64);
+        const warrantyPeriod = sanitizeText(body.warranty_period, 64);
+        const building = sanitizeText(body.building, 64);
+        const department = sanitizeText(body.department, 80);
+        const roomNumber = sanitizeText(body.room_number, 48);
+        const cabinet = sanitizeText(body.cabinet, 64);
+        const shelf = sanitizeText(body.shelf, 64);
+        const storagePosition = sanitizeText(body.storage_position, 64);
+        const qrCode = sanitizeText(body.qr_code, 160) || `EIHUB:COMP:${sku}:${id}`;
+        const barcode = sanitizeText(body.barcode, 80) || sku.replace(/[^A-Z0-9-]/gi, "");
+        const actorLabel = sanitizeText(user.email || user.full_name || user.id, 120);
         const now = new Date().toISOString();
-        await appDb.run(
-          "INSERT INTO components (id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-          [id, name, category, description, stock, avail, location, imageUrl, unit, isActive, now, now],
-        );
+
+        const stmts: Array<{ sql: string; params: unknown[] }> = [
+          {
+            sql: `INSERT INTO components (
+              id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active,
+              sku, manufacturer, model_number, part_number, technical_specs, datasheet_url,
+              min_stock, max_stock, reorder_level, unit_cost, stock_condition,
+              supplier_name, supplier_contact, purchase_date, po_number, invoice_number, warranty_period,
+              building, department, room_number, cabinet, shelf, storage_position,
+              qr_code, barcode, created_by, updated_by, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            params: [
+              id, name, category, description, stock, avail, location, imageUrl, unit, isActive,
+              sku, manufacturer, modelNumber, partNumber, technicalSpecs, datasheetUrl,
+              minStock, maxStock, reorderLevel, unitCost, stockCondition,
+              supplierName, supplierContact, purchaseDate, poNumber, invoiceNumber, warrantyPeriod,
+              building, department, roomNumber, cabinet, shelf, storagePosition,
+              qrCode, barcode, actorLabel, actorLabel, now, now,
+            ],
+          },
+        ];
+
+        if (stock > 0) {
+          stmts.push({
+            sql: `INSERT INTO stock_transactions (
+              id, component_id, transaction_type, quantity_delta, balance_before, balance_after,
+              unit_cost, reference_type, reference_id, notes, actor_id, actor_name, created_at
+            ) VALUES (?, ?, 'initial_stock', ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            params: [
+              `stx_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
+              id,
+              stock,
+              stock,
+              unitCost,
+              poNumber ? "purchase_order" : invoiceNumber ? "invoice" : "component_create",
+              poNumber || invoiceNumber || id,
+              `Initial stock recorded on component creation (${stockCondition})`,
+              user.id,
+              actorLabel,
+              now,
+            ],
+          });
+        }
+
+        await appDb.batch(stmts);
         await writeAuditLog(appDb, user.id, "component.create", "component", id);
         return jsonResponse(
           formatComponentRow({
-            id,
-            name,
-            category,
-            description,
-            total_stock: stock,
-            available_stock: avail,
-            location,
-            image_url: imageUrl,
-            unit,
-            is_active: isActive,
-            created_at: now,
-            updated_at: now,
+            id, name, category, description, total_stock: stock, available_stock: avail, location, image_url: imageUrl, unit, is_active: isActive,
+            sku, manufacturer, model_number: modelNumber, part_number: partNumber, technical_specs: technicalSpecs, datasheet_url: datasheetUrl,
+            min_stock: minStock, max_stock: maxStock, reorder_level: reorderLevel, unit_cost: unitCost, stock_condition: stockCondition,
+            supplier_name: supplierName, supplier_contact: supplierContact, purchase_date: purchaseDate, po_number: poNumber, invoice_number: invoiceNumber, warranty_period: warrantyPeriod,
+            building, department, room_number: roomNumber, cabinet, shelf, storage_position: storagePosition,
+            qr_code: qrCode, barcode, created_by: actorLabel, updated_by: actorLabel, created_at: now, updated_at: now,
           }),
           201,
           cors,
         );
       }
 
+      if (path.startsWith("/api/components/") && path.endsWith("/transactions") && request.method === "GET") {
+        if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+        await ensureComponentsActiveColumn(env.DB);
+        const compId = path.slice("/api/components/".length, -"/transactions".length).trim();
+        if (!compId) throw new HttpError(400, "Component id is required.");
+        const rows = await appDb.all<Record<string, unknown>>(
+          "SELECT id, component_id, transaction_type, quantity_delta, balance_before, balance_after, unit_cost, reference_type, reference_id, notes, actor_id, actor_name, created_at FROM stock_transactions WHERE component_id = ? ORDER BY created_at DESC LIMIT 100",
+          [compId],
+        );
+        return jsonResponse({ items: rows }, 200, cors);
+      }
+
       if (path.startsWith("/api/components/") && !path.startsWith("/api/components/verify/") && request.method === "GET") {
         await ensureComponentsActiveColumn(env.DB);
         const compId = path.slice("/api/components/".length).trim();
         const comp = await appDb.first<Record<string, unknown>>(
-          "SELECT id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components WHERE id = ?",
+          `SELECT ${COMPONENT_SELECT_COLS} FROM components WHERE id = ?`,
           [compId],
         );
         if (!comp) throw new HttpError(404, "Component not found.");
@@ -775,25 +963,12 @@ function sanitizeImageUrl(val: unknown): string {
         await ensureComponentsActiveColumn(env.DB);
         const compId = path.slice("/api/components/".length);
         const existingComp = await appDb.first<Record<string, unknown>>(
-          "SELECT id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components WHERE id = ?",
+          `SELECT ${COMPONENT_SELECT_COLS} FROM components WHERE id = ?`,
           [compId],
         );
         if (!existingComp) throw new HttpError(404, "Component not found.");
 
-        const body = (await parseJsonBody(request)) as {
-          name?: string;
-          category?: string;
-          description?: string;
-          total_stock?: number;
-          available_stock?: number;
-          stock_delta?: number;
-          location?: string;
-          cabinet?: string;
-          shelf?: string;
-          unit?: string;
-          image_url?: string | null;
-          is_active?: boolean | number;
-        };
+        const body = (await parseJsonBody(request)) as Record<string, any>;
         const curTot = Number(existingComp.total_stock ?? 0);
         const curAvail = Number(existingComp.available_stock ?? curTot);
         const borrowedUnits = Math.max(0, curTot - curAvail);
@@ -823,6 +998,8 @@ function sanitizeImageUrl(val: unknown): string {
 
         const hasImageUrl = body.image_url !== undefined && body.image_url !== null;
         const imageUrlParam = hasImageUrl ? sanitizeImageUrl(body.image_url) : String(existingComp.image_url ?? "");
+        const hasDatasheetUrl = body.datasheet_url !== undefined && body.datasheet_url !== null;
+        const datasheetUrlParam = hasDatasheetUrl ? sanitizeImageUrl(body.datasheet_url) : String(existingComp.datasheet_url ?? "");
         const nextName = body.name !== undefined ? sanitizeText(body.name, 120) : String(existingComp.name ?? "");
         if (!nextName) throw new HttpError(400, "Component name cannot be empty.");
         if (nextName.toLowerCase() !== String(existingComp.name ?? "").toLowerCase()) {
@@ -832,6 +1009,14 @@ function sanitizeImageUrl(val: unknown): string {
           );
           if (dupComp) throw new HttpError(400, "A component with this name already exists.");
         }
+        const nextSku = body.sku !== undefined ? sanitizeText(body.sku, 48).toUpperCase() : String(existingComp.sku ?? "");
+        if (nextSku && nextSku.toLowerCase() !== String(existingComp.sku ?? "").toLowerCase()) {
+          const dupSku = await appDb.first<{ id: string }>(
+            "SELECT id FROM components WHERE LOWER(sku) = LOWER(?) AND id != ? AND sku != '' LIMIT 1",
+            [nextSku, compId],
+          );
+          if (dupSku) throw new HttpError(400, "A component with this SKU already exists.");
+        }
         const nextCat = body.category !== undefined ? sanitizeText(body.category, 80) : String(existingComp.category ?? "General");
         const nextDesc = body.description !== undefined ? sanitizeText(body.description, 1000) : String(existingComp.description ?? "");
         const nextLoc = composeComponentLocation(body, String(existingComp.location ?? "Lab A, Shelf 1"));
@@ -840,29 +1025,121 @@ function sanitizeImageUrl(val: unknown): string {
           body.is_active !== undefined
             ? (body.is_active === true || body.is_active === 1 ? 1 : 0)
             : Number(existingComp.is_active ?? 1);
+        const nextMinStock = body.min_stock !== undefined ? Number(body.min_stock) : Number(existingComp.min_stock ?? 5);
+        const nextMaxStock = body.max_stock !== undefined ? Number(body.max_stock) : Number(existingComp.max_stock ?? 0);
+        const nextReorderLevel = body.reorder_level !== undefined ? Number(body.reorder_level) : Number(existingComp.reorder_level ?? nextMinStock);
+        const nextUnitCost = body.unit_cost !== undefined ? Number(body.unit_cost) : Number(existingComp.unit_cost ?? 0);
+        if (!Number.isInteger(nextMinStock) || nextMinStock < 0 || !Number.isInteger(nextMaxStock) || nextMaxStock < 0 || !Number.isInteger(nextReorderLevel) || nextReorderLevel < 0) {
+          throw new HttpError(400, "Minimum, maximum, and reorder stock levels must be non-negative integers.");
+        }
+        if (nextMaxStock > 0 && nextMinStock > nextMaxStock) {
+          throw new HttpError(400, "Minimum stock level cannot exceed maximum stock level.");
+        }
+        if (!Number.isFinite(nextUnitCost) || nextUnitCost < 0) {
+          throw new HttpError(400, "Unit cost must be a non-negative number.");
+        }
+        const actorLabel = sanitizeText(user.email || user.full_name || user.id, 120);
         const now = new Date().toISOString();
         const stockAdded = nextTot - curTot;
         const updateStmt = stockDelta !== null
           ? {
               sql: `UPDATE components SET
                 name = ?, category = ?, description = ?, total_stock = total_stock + ?, available_stock = available_stock + ?,
-                location = ?, image_url = ?, unit = ?, is_active = ?, updated_at = ?
+                location = ?, image_url = ?, datasheet_url = ?, unit = ?, is_active = ?,
+                sku = ?, manufacturer = ?, model_number = ?, part_number = ?, technical_specs = ?,
+                min_stock = ?, max_stock = ?, reorder_level = ?, unit_cost = ?, stock_condition = ?,
+                supplier_name = ?, supplier_contact = ?, purchase_date = ?, po_number = ?, invoice_number = ?, warranty_period = ?,
+                building = ?, department = ?, room_number = ?, cabinet = ?, shelf = ?, storage_position = ?,
+                updated_by = ?, updated_at = ?
               WHERE id = ? AND total_stock + ? >= 0 AND available_stock + ? >= 0`,
-              params: [nextName, nextCat, nextDesc, stockDelta, stockDelta, nextLoc, imageUrlParam, nextUnit, nextActive, now, compId, stockDelta, stockDelta],
+              params: [
+                nextName, nextCat, nextDesc, stockDelta, stockDelta,
+                nextLoc, imageUrlParam, datasheetUrlParam, nextUnit, nextActive,
+                nextSku,
+                body.manufacturer !== undefined ? sanitizeText(body.manufacturer, 120) : String(existingComp.manufacturer ?? ""),
+                body.model_number !== undefined ? sanitizeText(body.model_number, 80) : String(existingComp.model_number ?? ""),
+                body.part_number !== undefined ? sanitizeText(body.part_number, 80) : String(existingComp.part_number ?? ""),
+                body.technical_specs !== undefined ? sanitizeText(body.technical_specs, 2000) : String(existingComp.technical_specs ?? ""),
+                nextMinStock, nextMaxStock, nextReorderLevel, nextUnitCost,
+                body.stock_condition !== undefined ? sanitizeText(body.stock_condition, 40) : String(existingComp.stock_condition ?? "New"),
+                body.supplier_name !== undefined ? sanitizeText(body.supplier_name, 120) : String(existingComp.supplier_name ?? ""),
+                body.supplier_contact !== undefined ? sanitizeText(body.supplier_contact, 120) : String(existingComp.supplier_contact ?? ""),
+                body.purchase_date !== undefined ? sanitizeText(body.purchase_date, 32) : String(existingComp.purchase_date ?? ""),
+                body.po_number !== undefined ? sanitizeText(body.po_number, 64) : String(existingComp.po_number ?? ""),
+                body.invoice_number !== undefined ? sanitizeText(body.invoice_number, 64) : String(existingComp.invoice_number ?? ""),
+                body.warranty_period !== undefined ? sanitizeText(body.warranty_period, 64) : String(existingComp.warranty_period ?? ""),
+                body.building !== undefined ? sanitizeText(body.building, 64) : String(existingComp.building ?? ""),
+                body.department !== undefined ? sanitizeText(body.department, 80) : String(existingComp.department ?? ""),
+                body.room_number !== undefined ? sanitizeText(body.room_number, 48) : String(existingComp.room_number ?? ""),
+                body.cabinet !== undefined ? sanitizeText(body.cabinet, 64) : String(existingComp.cabinet ?? ""),
+                body.shelf !== undefined ? sanitizeText(body.shelf, 64) : String(existingComp.shelf ?? ""),
+                body.storage_position !== undefined ? sanitizeText(body.storage_position, 64) : String(existingComp.storage_position ?? ""),
+                actorLabel, now, compId, stockDelta, stockDelta,
+              ],
             }
           : {
               sql: `UPDATE components SET
                 name = ?, category = ?, description = ?, total_stock = ?, available_stock = ?,
-                location = ?, image_url = ?, unit = ?, is_active = ?, updated_at = ?
+                location = ?, image_url = ?, datasheet_url = ?, unit = ?, is_active = ?,
+                sku = ?, manufacturer = ?, model_number = ?, part_number = ?, technical_specs = ?,
+                min_stock = ?, max_stock = ?, reorder_level = ?, unit_cost = ?, stock_condition = ?,
+                supplier_name = ?, supplier_contact = ?, purchase_date = ?, po_number = ?, invoice_number = ?, warranty_period = ?,
+                building = ?, department = ?, room_number = ?, cabinet = ?, shelf = ?, storage_position = ?,
+                updated_by = ?, updated_at = ?
               WHERE id = ?`,
-              params: [nextName, nextCat, nextDesc, nextTot, nextAvail, nextLoc, imageUrlParam, nextUnit, nextActive, now, compId],
+              params: [
+                nextName, nextCat, nextDesc, nextTot, nextAvail,
+                nextLoc, imageUrlParam, datasheetUrlParam, nextUnit, nextActive,
+                nextSku,
+                body.manufacturer !== undefined ? sanitizeText(body.manufacturer, 120) : String(existingComp.manufacturer ?? ""),
+                body.model_number !== undefined ? sanitizeText(body.model_number, 80) : String(existingComp.model_number ?? ""),
+                body.part_number !== undefined ? sanitizeText(body.part_number, 80) : String(existingComp.part_number ?? ""),
+                body.technical_specs !== undefined ? sanitizeText(body.technical_specs, 2000) : String(existingComp.technical_specs ?? ""),
+                nextMinStock, nextMaxStock, nextReorderLevel, nextUnitCost,
+                body.stock_condition !== undefined ? sanitizeText(body.stock_condition, 40) : String(existingComp.stock_condition ?? "New"),
+                body.supplier_name !== undefined ? sanitizeText(body.supplier_name, 120) : String(existingComp.supplier_name ?? ""),
+                body.supplier_contact !== undefined ? sanitizeText(body.supplier_contact, 120) : String(existingComp.supplier_contact ?? ""),
+                body.purchase_date !== undefined ? sanitizeText(body.purchase_date, 32) : String(existingComp.purchase_date ?? ""),
+                body.po_number !== undefined ? sanitizeText(body.po_number, 64) : String(existingComp.po_number ?? ""),
+                body.invoice_number !== undefined ? sanitizeText(body.invoice_number, 64) : String(existingComp.invoice_number ?? ""),
+                body.warranty_period !== undefined ? sanitizeText(body.warranty_period, 64) : String(existingComp.warranty_period ?? ""),
+                body.building !== undefined ? sanitizeText(body.building, 64) : String(existingComp.building ?? ""),
+                body.department !== undefined ? sanitizeText(body.department, 80) : String(existingComp.department ?? ""),
+                body.room_number !== undefined ? sanitizeText(body.room_number, 48) : String(existingComp.room_number ?? ""),
+                body.cabinet !== undefined ? sanitizeText(body.cabinet, 64) : String(existingComp.cabinet ?? ""),
+                body.shelf !== undefined ? sanitizeText(body.shelf, 64) : String(existingComp.shelf ?? ""),
+                body.storage_position !== undefined ? sanitizeText(body.storage_position, 64) : String(existingComp.storage_position ?? ""),
+                actorLabel, now, compId,
+              ],
             };
 
         const changes = await appDb.run(updateStmt.sql, updateStmt.params);
         if (changes === 0) throw new HttpError(400, "Component update rejected due to concurrent stock change.");
+        if (stockAdded !== 0) {
+          await appDb.run(
+            `INSERT INTO stock_transactions (
+              id, component_id, transaction_type, quantity_delta, balance_before, balance_after,
+              unit_cost, reference_type, reference_id, notes, actor_id, actor_name, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'component_update', ?, ?, ?, ?, ?)`,
+            [
+              `stx_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
+              compId,
+              stockAdded > 0 ? "restock" : "adjustment",
+              stockAdded,
+              curTot,
+              nextTot,
+              nextUnitCost,
+              compId,
+              sanitizeText(body.notes || (stockAdded > 0 ? "Stock increased via component edit" : "Stock adjusted via component edit"), 200),
+              user.id,
+              actorLabel,
+              now,
+            ],
+          );
+        }
         await writeAuditLog(appDb, user.id, "component.update", "component", compId);
         const updated = await appDb.first<Record<string, unknown>>(
-          "SELECT id, name, category, description, total_stock, available_stock, location, image_url, unit, is_active, created_at, updated_at FROM components WHERE id = ?",
+          `SELECT ${COMPONENT_SELECT_COLS} FROM components WHERE id = ?`,
           [compId],
         );
         return jsonResponse({ ...formatComponentRow(updated ?? { id: compId }), updated: true }, 200, cors);
