@@ -814,6 +814,45 @@ function findPostCurrencyX(
   return rx0 + x;
 }
 
+function applyOtsuToGrayCanvas(crop: HTMLCanvasElement): void {
+  const cctx = crop.getContext("2d");
+  if (!cctx || crop.width === 0 || crop.height === 0) return;
+  const img = cctx.getImageData(0, 0, crop.width, crop.height);
+  const d = img.data;
+  const hist = new Int32Array(256);
+  const n = crop.width * crop.height;
+  for (let i = 0; i < d.length; i += 4) {
+    const g = Math.max(0, Math.min(255, Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2])));
+    hist[g]++;
+  }
+  let sum = 0;
+  for (let t = 0; t < 256; t++) sum += t * hist[t];
+  let sumB = 0;
+  let wB = 0;
+  let maxVar = -1;
+  let threshold = 140;
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t];
+    if (wB === 0) continue;
+    const wF = n - wB;
+    if (wF === 0) break;
+    sumB += t * hist[t];
+    const mB = sumB / wB;
+    const mF = (sum - sumB) / wF;
+    const between = wB * wF * (mB - mF) * (mB - mF);
+    if (between > maxVar) {
+      maxVar = between;
+      threshold = t;
+    }
+  }
+  for (let i = 0; i < d.length; i += 4) {
+    const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    const v = g < threshold ? 0 : 255;
+    d[i] = v; d[i + 1] = v; d[i + 2] = v;
+  }
+  cctx.putImageData(img, 0, 0);
+}
+
 async function recognizeNumericCrop(
   srcCanvas: HTMLCanvasElement,
   ocrWorker: Awaited<ReturnType<typeof createWorker>>,
@@ -821,15 +860,15 @@ async function recognizeNumericCrop(
   y0: number,
   x1: number,
   y1: number,
-): Promise<{ text: string; confidence: number } | null> {
+): Promise<{ text: string; confidence: number; disagreed?: boolean } | null> {
   const sx = Math.max(0, Math.floor(x0));
   const sy = Math.max(0, Math.floor(y0) - 4);
   const sw = Math.max(1, Math.min(srcCanvas.width - sx, Math.ceil(x1) - sx + 6));
   const sh = Math.max(1, Math.min(srcCanvas.height - sy, Math.ceil(y1) - sy + 8));
   if (sw < 6 || sh < 6) return null;
 
-  const scale = 2;
-  const pad = 12;
+  const scale = 3;
+  const pad = 14;
   const crop = document.createElement("canvas");
   crop.width = sw * scale + pad * 2;
   crop.height = sh * scale + pad * 2;
@@ -839,11 +878,42 @@ async function recognizeNumericCrop(
     cctx.fillStyle = "#ffffff";
     cctx.fillRect(0, 0, crop.width, crop.height);
     cctx.drawImage(srcCanvas, sx, sy, sw, sh, pad, pad, sw * scale, sh * scale);
-    const res = await ocrWorker.recognize(crop);
-    const raw = String(res?.data?.text || "").trim().replace(/\s+/g, "");
-    const m = raw.match(/^(\d+(?:,\d{3})*(?:\.\d{1,2})?)$/);
-    if (!m) return null;
-    return { text: m[1], confidence: Number(res?.data?.confidence || 80) };
+
+    // Pass 1: 3x upscaled grayscale
+    const res1 = await ocrWorker.recognize(crop);
+    const raw1 = String(res1?.data?.text || "").trim().replace(/\s+/g, "");
+    const m1 = raw1.match(/^(\d+(?:,\d{3})*(?:\.\d{1,2})?)$/);
+    const conf1 = Number(res1?.data?.confidence || 0);
+    const isCleanDecimal1 = Boolean(m1 && /\.\d{2}$/.test(m1[1]));
+    if (isCleanDecimal1 && conf1 >= 82 && m1) {
+      return { text: m1[1], confidence: conf1, disagreed: false };
+    }
+
+    // Pass 2: Otsu binarization on 3x crop (only when Pass 1 is missing decimal or low confidence)
+    applyOtsuToGrayCanvas(crop);
+    const res2 = await ocrWorker.recognize(crop);
+    const raw2 = String(res2?.data?.text || "").trim().replace(/\s+/g, "");
+    const m2 = raw2.match(/^(\d+(?:,\d{3})*(?:\.\d{1,2})?)$/);
+    const conf2 = Number(res2?.data?.confidence || 0);
+    const isCleanDecimal2 = Boolean(m2 && /\.\d{2}$/.test(m2[1]));
+
+    if (m1 && m2) {
+      if (m1[1] === m2[1]) {
+        return { text: m1[1], confidence: Math.max(conf1, conf2, 90), disagreed: false };
+      }
+      if (isCleanDecimal2 && !isCleanDecimal1) {
+        return { text: m2[1], confidence: conf2, disagreed: false };
+      }
+      if (isCleanDecimal1 && !isCleanDecimal2) {
+        return { text: m1[1], confidence: conf1, disagreed: false };
+      }
+      return conf2 > conf1
+        ? { text: m2[1], confidence: conf2, disagreed: true }
+        : { text: m1[1], confidence: conf1, disagreed: true };
+    }
+    if (m2) return { text: m2[1], confidence: conf2, disagreed: false };
+    if (m1) return { text: m1[1], confidence: conf1, disagreed: false };
+    return null;
   } finally {
     crop.width = 0;
     crop.height = 0;
@@ -876,6 +946,35 @@ async function refinePriceColumnsWithTargetedCrops(
       break;
     }
   }
+  if (rateX === undefined || amountX === undefined || amountX - rateX < 40) {
+    // Fallback when TABLE_HEADER is unreadable (e.g. white text on colored header bar):
+    // infer Rate & Amount column centers from the rightmost 2 decimal/price tokens on item rows
+    const rateXs: number[] = [];
+    const amountXs: number[] = [];
+    let firstRowY = Infinity;
+    for (const ln of page.lines) {
+      const lower = ln.text.toLowerCase().trim();
+      if (/^(?:total\b|sub\s*total|grand\s*total|received|balance)/.test(lower)) break;
+      const priceWords = ln.words.filter((w) => /\d+(?:,\d{3})*\.\d{2}$/.test(w.text.replace(/[₹$£€¥ZTf,]/g, "")) || /[₹$£€¥]\s*\d/.test(w.text));
+      if (priceWords.length >= 2) {
+        const sortedP = [...priceWords].sort((a, b) => a.x0 - b.x0);
+        const rW = sortedP[sortedP.length - 2];
+        const aW = sortedP[sortedP.length - 1];
+        if (aW.x0 - rW.x0 >= 40) {
+          rateXs.push((rW.x0 + rW.x1) / 2);
+          amountXs.push((aW.x0 + aW.x1) / 2);
+          if (ln.bbox.y0 < firstRowY) firstRowY = ln.bbox.y0;
+        }
+      }
+    }
+    if (rateXs.length >= 2 && amountXs.length >= 2) {
+      rateXs.sort((a, b) => a - b);
+      amountXs.sort((a, b) => a - b);
+      rateX = rateXs[Math.floor(rateXs.length / 2)];
+      amountX = amountXs[Math.floor(amountXs.length / 2)];
+      headerY1 = Math.max(0, firstRowY - 12);
+    }
+  }
   if (rateX === undefined || amountX === undefined || amountX - rateX < 40) return;
 
   const colGapMid = (rateX + amountX) / 2;
@@ -899,7 +998,9 @@ async function refinePriceColumnsWithTargetedCrops(
       const rx1 = Math.max(...rWords.map((w) => w.x1));
       const ry1 = Math.max(...rWords.map((w) => w.y1));
       const digitsStartX = findPostCurrencyX(ctx, rx0, ry0, rx1, ry1);
-      const hasArtifact = rWords.some((w) => /[₹$£€¥ZTf]/.test(w.text)) || rWords.length >= 2;
+      const hasArtifact =
+        rWords.some((w) => /[₹$£€¥ZTfg]/.test(w.text) || /^[A-Za-z]\d/.test(w.text)) ||
+        rWords.length >= 2;
       rateCells.push({ line: ln, words: rWords, digitsStartX, hasArtifact });
     }
     if (aWords.length > 0) {
@@ -908,7 +1009,9 @@ async function refinePriceColumnsWithTargetedCrops(
       const ax1 = Math.max(...aWords.map((w) => w.x1));
       const ay1 = Math.max(...aWords.map((w) => w.y1));
       const digitsStartX = findPostCurrencyX(ctx, ax0, ay0, ax1, ay1);
-      const hasArtifact = aWords.some((w) => /[₹$£€¥ZTf]/.test(w.text)) || aWords.length >= 2;
+      const hasArtifact =
+        aWords.some((w) => /[₹$£€¥ZTfg]/.test(w.text) || /^[A-Za-z]\d/.test(w.text)) ||
+        aWords.length >= 2;
       amountCells.push({ line: ln, words: aWords, digitsStartX, hasArtifact });
     }
   }
@@ -924,12 +1027,6 @@ async function refinePriceColumnsWithTargetedCrops(
   try {
     const processColumn = async (cells: CellRef[], active: boolean) => {
       if (!active) return;
-      const detectedXs = cells
-        .map((c) => c.digitsStartX)
-        .filter((x): x is number => x !== null)
-        .sort((a, b) => a - b);
-      const colDigitsX =
-        detectedXs.length >= 2 ? detectedXs[Math.floor(detectedXs.length * 0.75)] : null;
       const colMaxX1 = Math.max(
         0,
         ...cells.flatMap((c) => c.words.map((w) => w.x1)),
@@ -937,11 +1034,12 @@ async function refinePriceColumnsWithTargetedCrops(
 
       for (const cell of cells) {
         if (signal?.aborted) throw new DOMException("OCR cancelled", "AbortError");
+        // Never re-crop cells that already have a clean decimal price with no artifact
+        const cellJoined = cell.words.map((w) => w.text).join(" ").trim();
+        if (!cell.hasArtifact && /^\d+(?:,\d{3})*\.\d{2}$/.test(cellJoined)) continue;
+
         const cellMinX = Math.min(...cell.words.map((w) => w.x0));
-        const cropStartX =
-          colDigitsX !== null && cellMinX < colDigitsX
-            ? Math.max(colDigitsX, cell.digitsStartX ?? 0)
-            : cell.digitsStartX;
+        const cropStartX = cell.digitsStartX ?? (cell.hasArtifact ? cellMinX : null);
         if (cropStartX === null) continue;
         const y0 = Math.min(...cell.words.map((w) => w.y0));
         const x1 = Math.max(colMaxX1, ...cell.words.map((w) => w.x1));
