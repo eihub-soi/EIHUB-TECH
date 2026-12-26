@@ -30,6 +30,13 @@ export type ExtractionStatus =
   | "completed_no_items"
   | "completed";
 
+export type OcrProgressCallback = (info: {
+  stage: string;
+  percent: number;
+  page?: number;
+  totalPages?: number;
+}) => void;
+
 export { runInvoicePipeline };
 export type ExtractionCoverage = PipelineCoverage;
 export type ParsedLineItem = PipelineLineItem;
@@ -88,19 +95,419 @@ export function parsePurchaseBillText(
 
 function enhanceCanvasForOcr(canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  if (!ctx || canvas.width === 0 || canvas.height === 0) return;
+  const w = canvas.width;
+  const h = canvas.height;
+  const imgData = ctx.getImageData(0, 0, w, h);
   const d = imgData.data;
+  const grayBuf = new Float32Array(w * h);
+  for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+    grayBuf[p] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  }
+
+  // Measure coarse illumination grid (12x12) to normalize shadows/uneven lighting only when present
+  const gx = 12;
+  const gy = 12;
+  const cellW = Math.max(1, Math.floor(w / gx));
+  const cellH = Math.max(1, Math.floor(h / gy));
+  const bgGrid = new Float32Array(gx * gy);
+  let minBg = 255;
+  let maxBg = 0;
+  for (let cy = 0; cy < gy; cy++) {
+    for (let cx = 0; cx < gx; cx++) {
+      const x0 = cx * cellW;
+      const y0 = cy * cellH;
+      const x1 = cx === gx - 1 ? w : x0 + cellW;
+      const y1 = cy === gy - 1 ? h : y0 + cellH;
+      const samples: number[] = [];
+      const stepX = Math.max(1, Math.floor((x1 - x0) / 8));
+      const stepY = Math.max(1, Math.floor((y1 - y0) / 8));
+      for (let y = y0; y < y1; y += stepY) {
+        const rowOff = y * w;
+        for (let x = x0; x < x1; x += stepX) {
+          samples.push(grayBuf[rowOff + x]);
+        }
+      }
+      samples.sort((a, b) => a - b);
+      const bg = samples.length > 0 ? samples[Math.floor(samples.length * 0.85)] : 240;
+      bgGrid[cy * gx + cx] = Math.max(40, bg);
+      if (bg < minBg) minBg = bg;
+      if (bg > maxBg) maxBg = bg;
+    }
+  }
+
+  const hasUnevenLighting = maxBg - minBg > 38;
   const contrast = 1.22;
   const intercept = 128 * (1 - contrast);
-  for (let i = 0; i < d.length; i += 4) {
-    const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-    const adj = Math.max(0, Math.min(255, gray * contrast + intercept));
-    d[i] = adj;
-    d[i + 1] = adj;
-    d[i + 2] = adj;
+
+  for (let y = 0; y < h; y++) {
+    const fy = Math.min(gy - 1.001, (y / Math.max(1, h - 1)) * (gy - 1));
+    const iy = Math.floor(fy);
+    const ty = fy - iy;
+    const rowOff = y * w;
+    for (let x = 0; x < w; x++) {
+      let g = grayBuf[rowOff + x];
+      if (hasUnevenLighting) {
+        const fx = Math.min(gx - 1.001, (x / Math.max(1, w - 1)) * (gx - 1));
+        const ix = Math.floor(fx);
+        const tx = fx - ix;
+        const b00 = bgGrid[iy * gx + ix];
+        const b10 = bgGrid[iy * gx + ix + 1];
+        const b01 = bgGrid[(iy + 1) * gx + ix];
+        const b11 = bgGrid[(iy + 1) * gx + ix + 1];
+        const localBg =
+          b00 * (1 - tx) * (1 - ty) +
+          b10 * tx * (1 - ty) +
+          b01 * (1 - tx) * ty +
+          b11 * tx * ty;
+        g = Math.min(255, g * (240 / Math.max(45, localBg)));
+      }
+      const adj = Math.max(0, Math.min(255, g * contrast + intercept));
+      const idx = (rowOff + x) * 4;
+      d[idx] = adj;
+      d[idx + 1] = adj;
+      d[idx + 2] = adj;
+    }
   }
   ctx.putImageData(imgData, 0, 0);
+}
+
+function deskewCanvasIfNeeded(canvas: HTMLCanvasElement): HTMLCanvasElement {
+  const ctx = canvas.getContext("2d");
+  if (!ctx || canvas.width < 120 || canvas.height < 120) return canvas;
+  const scale = Math.min(1, 420 / canvas.width);
+  const sw = Math.max(60, Math.round(canvas.width * scale));
+  const sh = Math.max(60, Math.round(canvas.height * scale));
+  const probe = document.createElement("canvas");
+  probe.width = sw;
+  probe.height = sh;
+  const pCtx = probe.getContext("2d");
+  if (!pCtx) return canvas;
+  pCtx.drawImage(canvas, 0, 0, sw, sh);
+  const pd = pCtx.getImageData(0, 0, sw, sh).data;
+  const dark = new Uint8Array(sw * sh);
+  for (let i = 0, p = 0; i < pd.length; i += 4, p++) {
+    const g = 0.299 * pd[i] + 0.587 * pd[i + 1] + 0.114 * pd[i + 2];
+    dark[p] = g < 165 ? 1 : 0;
+  }
+  probe.width = 0;
+  probe.height = 0;
+
+  const scoreAngle = (deg: number): number => {
+    const rad = (deg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const cx = sw / 2;
+    const cy = sh / 2;
+    const rowCounts = new Float64Array(sh);
+    for (let y = 0; y < sh; y += 2) {
+      const dy = y - cy;
+      for (let x = 0; x < sw; x += 2) {
+        if (!dark[y * sw + x]) continue;
+        const ry = Math.round((x - cx) * sin + dy * cos + cy);
+        if (ry >= 0 && ry < sh) rowCounts[ry]++;
+      }
+    }
+    let sumSq = 0;
+    for (let r = 0; r < sh; r++) sumSq += rowCounts[r] * rowCounts[r];
+    return sumSq;
+  };
+
+  const zeroScore = scoreAngle(0);
+  if (zeroScore <= 0) return canvas;
+  let bestDeg = 0;
+  let bestScore = zeroScore;
+  for (const deg of [-3.0, -2.0, -1.0, 1.0, 2.0, 3.0]) {
+    const s = scoreAngle(deg);
+    if (s > bestScore) {
+      bestScore = s;
+      bestDeg = deg;
+    }
+  }
+  // Only rotate when skew correction clearly sharpens horizontal text lines (>= 8% improvement)
+  if (bestDeg === 0 || bestScore < zeroScore * 1.08) return canvas;
+
+  const dst = document.createElement("canvas");
+  dst.width = canvas.width;
+  dst.height = canvas.height;
+  const dCtx = dst.getContext("2d");
+  if (!dCtx) return canvas;
+  dCtx.fillStyle = "#ffffff";
+  dCtx.fillRect(0, 0, dst.width, dst.height);
+  dCtx.translate(dst.width / 2, dst.height / 2);
+  dCtx.rotate((bestDeg * Math.PI) / 180);
+  dCtx.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
+  return dst;
+}
+
+export interface TiffPageSummary {
+  pageNumber: number;
+  width: number;
+  height: number;
+  compression: number;
+  bitsPerSample: number[];
+  samplesPerPixel: number;
+  photometric: number;
+  orientation: number;
+  supported: boolean;
+  unsupportedReason?: string;
+}
+
+export interface TiffInspectionResult {
+  littleEndian: boolean;
+  pageCount: number;
+  pages: TiffPageSummary[];
+}
+
+function readTiffVal(view: DataView, offset: number, type: number, le: boolean): number {
+  if (type === 3) return view.getUint16(offset, le);
+  if (type === 4) return view.getUint32(offset, le);
+  if (type === 1) return view.getUint8(offset);
+  return view.getUint32(offset, le);
+}
+
+function readTiffArray(view: DataView, entryOffset: number, type: number, count: number, le: boolean): number[] {
+  const unitSize = type === 3 ? 2 : type === 4 ? 4 : 1;
+  const totalBytes = count * unitSize;
+  const valOffset = totalBytes <= 4 ? entryOffset + 8 : view.getUint32(entryOffset + 8, le);
+  const out: number[] = [];
+  for (let i = 0; i < count; i++) {
+    const pos = valOffset + i * unitSize;
+    if (pos + unitSize > view.byteLength) break;
+    out.push(readTiffVal(view, pos, type, le));
+  }
+  return out;
+}
+
+function decompressPackBits(input: Uint8Array, expectedLen: number): Uint8Array {
+  const out = new Uint8Array(expectedLen);
+  let inPos = 0;
+  let outPos = 0;
+  while (inPos < input.length && outPos < expectedLen) {
+    const n = (input[inPos++] << 24) >> 24; // signed int8
+    if (n >= 0 && n <= 127) {
+      const count = Math.min(n + 1, input.length - inPos, expectedLen - outPos);
+      out.set(input.subarray(inPos, inPos + count), outPos);
+      inPos += count;
+      outPos += count;
+    } else if (n >= -127 && n <= -1) {
+      if (inPos >= input.length) break;
+      const val = input[inPos++];
+      const count = Math.min(1 - n, expectedLen - outPos);
+      out.fill(val, outPos, outPos + count);
+      outPos += count;
+    }
+  }
+  return out;
+}
+
+async function decompressDeflate(input: Uint8Array): Promise<Uint8Array> {
+  if (typeof DecompressionStream === "undefined") {
+    throw new Error("Deflate TIFF compression requires DecompressionStream support.");
+  }
+  const ds = new DecompressionStream("deflate");
+  const writer = ds.writable.getWriter();
+  await writer.write(input as unknown as BufferSource);
+  await writer.close();
+  const ab = await new Response(ds.readable).arrayBuffer();
+  return new Uint8Array(ab);
+}
+
+export function inspectTiffStructure(bytes: Uint8Array): TiffInspectionResult {
+  if (bytes.length < 8) {
+    throw new Error("Invalid or truncated TIFF file.");
+  }
+  const le = bytes[0] === 0x49 && bytes[1] === 0x49 && bytes[2] === 0x2a && bytes[3] === 0x00;
+  const be = bytes[0] === 0x4d && bytes[1] === 0x4d && bytes[2] === 0x00 && bytes[3] === 0x2a;
+  if (!le && !be) {
+    throw new Error("Invalid TIFF header.");
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let ifdOffset = view.getUint32(4, le);
+  const pages: TiffPageSummary[] = [];
+  const seenOffsets = new Set<number>();
+
+  while (ifdOffset !== 0 && ifdOffset + 2 <= bytes.length && !seenOffsets.has(ifdOffset) && pages.length < MAX_OCR_PDF_PAGES) {
+    seenOffsets.add(ifdOffset);
+    const numEntries = view.getUint16(ifdOffset, le);
+    let width = 0;
+    let height = 0;
+    let compression = 1;
+    let photometric = 1;
+    let orientation = 1;
+    let samplesPerPixel = 1;
+    let bitsPerSample = [1];
+    let planarConfig = 1;
+
+    for (let i = 0; i < numEntries; i++) {
+      const entryOff = ifdOffset + 2 + i * 12;
+      if (entryOff + 12 > bytes.length) break;
+      const tag = view.getUint16(entryOff, le);
+      const type = view.getUint16(entryOff + 2, le);
+      const count = view.getUint32(entryOff + 4, le);
+      const vals = readTiffArray(view, entryOff, type, count, le);
+      if (tag === 256 && vals[0]) width = vals[0];
+      else if (tag === 257 && vals[0]) height = vals[0];
+      else if (tag === 258 && vals.length > 0) bitsPerSample = vals;
+      else if (tag === 259 && vals[0]) compression = vals[0];
+      else if (tag === 262 && vals.length > 0) photometric = vals[0];
+      else if (tag === 274 && vals[0]) orientation = vals[0];
+      else if (tag === 277 && vals[0]) samplesPerPixel = vals[0];
+      else if (tag === 284 && vals[0]) planarConfig = vals[0];
+    }
+
+    const compSupported = compression === 1 || compression === 32773 || compression === 8 || compression === 32946;
+    const bps0 = bitsPerSample[0] || 8;
+    const depthSupported =
+      (photometric === 0 || photometric === 1) ? (bps0 === 1 || bps0 === 4 || bps0 === 8) :
+      photometric === 3 ? bps0 === 8 :
+      photometric === 2 ? (bps0 === 8 && (samplesPerPixel === 3 || samplesPerPixel === 4) && planarConfig === 1) :
+      false;
+
+    let unsupportedReason: string | undefined;
+    if (!compSupported) unsupportedReason = `Unsupported TIFF compression (${compression})`;
+    else if (!depthSupported) unsupportedReason = `Unsupported TIFF color/bit format (photometric=${photometric}, bps=${bitsPerSample.join("/")}, spp=${samplesPerPixel})`;
+    else if (width <= 0 || height <= 0) unsupportedReason = "Missing TIFF dimensions";
+
+    pages.push({
+      pageNumber: pages.length + 1,
+      width,
+      height,
+      compression,
+      bitsPerSample,
+      samplesPerPixel,
+      photometric,
+      orientation,
+      supported: !unsupportedReason,
+      unsupportedReason,
+    });
+
+    const nextOffPos = ifdOffset + 2 + numEntries * 12;
+    ifdOffset = nextOffPos + 4 <= bytes.length ? view.getUint32(nextOffPos, le) : 0;
+  }
+
+  return { littleEndian: le, pageCount: pages.length, pages };
+}
+
+export async function decodeTiffToCanvases(
+  bytes: Uint8Array,
+): Promise<{ canvases: HTMLCanvasElement[]; inspection: TiffInspectionResult }> {
+  const inspection = inspectTiffStructure(bytes);
+  const le = inspection.littleEndian;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const canvases: HTMLCanvasElement[] = [];
+
+  let ifdOffset = view.getUint32(4, le);
+  let pageIdx = 0;
+  const seenOffsets = new Set<number>();
+
+  while (ifdOffset !== 0 && ifdOffset + 2 <= bytes.length && !seenOffsets.has(ifdOffset) && pageIdx < MAX_OCR_PDF_PAGES) {
+    seenOffsets.add(ifdOffset);
+    const summary = inspection.pages[pageIdx];
+    const numEntries = view.getUint16(ifdOffset, le);
+    let stripOffsets: number[] = [];
+    let stripByteCounts: number[] = [];
+    let rowsPerStrip = summary?.height || 0;
+    let colorMap: number[] = [];
+
+    for (let i = 0; i < numEntries; i++) {
+      const entryOff = ifdOffset + 2 + i * 12;
+      if (entryOff + 12 > bytes.length) break;
+      const tag = view.getUint16(entryOff, le);
+      const type = view.getUint16(entryOff + 2, le);
+      const count = view.getUint32(entryOff + 4, le);
+      if (tag === 273) stripOffsets = readTiffArray(view, entryOff, type, count, le);
+      else if (tag === 278) {
+        const v = readTiffArray(view, entryOff, type, count, le);
+        if (v[0]) rowsPerStrip = v[0];
+      } else if (tag === 279) stripByteCounts = readTiffArray(view, entryOff, type, count, le);
+      else if (tag === 320) colorMap = readTiffArray(view, entryOff, type, count, le);
+    }
+
+    if (summary && summary.supported && stripOffsets.length > 0) {
+      const { width: w, height: h, compression, bitsPerSample, samplesPerPixel, photometric, orientation } = summary;
+      const bps = bitsPerSample[0] || 8;
+      const rowBytes = Math.ceil((w * samplesPerPixel * bps) / 8);
+      const rgba = new Uint8ClampedArray(w * h * 4);
+      let yOut = 0;
+
+      for (let s = 0; s < stripOffsets.length && yOut < h; s++) {
+        const off = stripOffsets[s];
+        const stripRows = Math.min(rowsPerStrip, h - yOut);
+        const expectedBytes = stripRows * rowBytes;
+        const rawLen = stripByteCounts[s] || expectedBytes;
+        if (off + rawLen > bytes.length) break;
+        const rawStrip = bytes.subarray(off, off + rawLen);
+        let stripBytes: Uint8Array;
+        if (compression === 1) stripBytes = rawStrip;
+        else if (compression === 32773) stripBytes = decompressPackBits(rawStrip, expectedBytes);
+        else stripBytes = await decompressDeflate(rawStrip);
+
+        for (let r = 0; r < stripRows && yOut < h; r++, yOut++) {
+          const srcRow = r * rowBytes;
+          for (let x = 0; x < w; x++) {
+            const dstIdx = (yOut * w + x) * 4;
+            if ((photometric === 0 || photometric === 1) && bps === 1) {
+              const byteVal = stripBytes[srcRow + (x >> 3)] ?? 0;
+              const bit = (byteVal >> (7 - (x & 7))) & 1;
+              const lum = photometric === 0 ? (bit ? 0 : 255) : (bit ? 255 : 0);
+              rgba[dstIdx] = lum; rgba[dstIdx + 1] = lum; rgba[dstIdx + 2] = lum; rgba[dstIdx + 3] = 255;
+            } else if ((photometric === 0 || photometric === 1) && bps === 4) {
+              const byteVal = stripBytes[srcRow + (x >> 1)] ?? 0;
+              const nib = x & 1 ? byteVal & 0x0f : (byteVal >> 4) & 0x0f;
+              const lum = photometric === 0 ? 255 - nib * 17 : nib * 17;
+              rgba[dstIdx] = lum; rgba[dstIdx + 1] = lum; rgba[dstIdx + 2] = lum; rgba[dstIdx + 3] = 255;
+            } else if ((photometric === 0 || photometric === 1) && bps === 8) {
+              const val = stripBytes[srcRow + x] ?? 255;
+              const lum = photometric === 0 ? 255 - val : val;
+              rgba[dstIdx] = lum; rgba[dstIdx + 1] = lum; rgba[dstIdx + 2] = lum; rgba[dstIdx + 3] = 255;
+            } else if (photometric === 3 && bps === 8) {
+              const idx = stripBytes[srcRow + x] ?? 0;
+              const n = 256;
+              rgba[dstIdx] = (colorMap[idx] ?? 0) >> 8;
+              rgba[dstIdx + 1] = (colorMap[n + idx] ?? 0) >> 8;
+              rgba[dstIdx + 2] = (colorMap[2 * n + idx] ?? 0) >> 8;
+              rgba[dstIdx + 3] = 255;
+            } else if (photometric === 2 && bps === 8) {
+              const pIdx = srcRow + x * samplesPerPixel;
+              rgba[dstIdx] = stripBytes[pIdx] ?? 0;
+              rgba[dstIdx + 1] = stripBytes[pIdx + 1] ?? 0;
+              rgba[dstIdx + 2] = stripBytes[pIdx + 2] ?? 0;
+              rgba[dstIdx + 3] = samplesPerPixel === 4 ? (stripBytes[pIdx + 3] ?? 255) : 255;
+            }
+          }
+        }
+      }
+
+      let pageCanvas = document.createElement("canvas");
+      pageCanvas.width = w;
+      pageCanvas.height = h;
+      const pCtx = pageCanvas.getContext("2d");
+      if (pCtx) {
+        pCtx.putImageData(new ImageData(rgba, w, h), 0, 0);
+        if (orientation === 3) {
+          const rot = rotateCanvas(pageCanvas, 180);
+          pageCanvas.width = 0; pageCanvas.height = 0;
+          pageCanvas = rot;
+        } else if (orientation === 6) {
+          const rot = rotateCanvas(pageCanvas, 90);
+          pageCanvas.width = 0; pageCanvas.height = 0;
+          pageCanvas = rot;
+        } else if (orientation === 8) {
+          const rot = rotateCanvas(pageCanvas, 270);
+          pageCanvas.width = 0; pageCanvas.height = 0;
+          pageCanvas = rot;
+        }
+        canvases.push(pageCanvas);
+      }
+    }
+
+    const nextOffPos = ifdOffset + 2 + numEntries * 12;
+    ifdOffset = nextOffPos + 4 <= bytes.length ? view.getUint32(nextOffPos, le) : 0;
+    pageIdx++;
+  }
+
+  return { canvases, inspection };
 }
 
 function rotateCanvas(src: HTMLCanvasElement, degrees: 90 | 180 | 270): HTMLCanvasElement {
@@ -124,12 +531,18 @@ async function fileToCanvas(file: File): Promise<HTMLCanvasElement> {
   const bitmap = await createImageBitmap(file);
   try {
     const scale = bitmap.width < 1200 ? Math.min(2, 1600 / Math.max(1, bitmap.width)) : 1;
-    const canvas = document.createElement("canvas");
+    let canvas = document.createElement("canvas");
     canvas.width = Math.round(bitmap.width * scale);
     canvas.height = Math.round(bitmap.height * scale);
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas 2D context unavailable.");
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const deskewed = deskewCanvasIfNeeded(canvas);
+    if (deskewed !== canvas) {
+      canvas.width = 0;
+      canvas.height = 0;
+      canvas = deskewed;
+    }
     enhanceCanvasForOcr(canvas);
     return canvas;
   } finally {
@@ -568,6 +981,7 @@ async function refinePriceColumnsWithTargetedCrops(
 export async function extractPurchaseBillLocally(
   file: File,
   signal?: AbortSignal,
+  onProgress?: OcrProgressCallback,
 ): Promise<ParsedPurchaseOcrResult> {
   if (signal?.aborted) {
     throw new DOMException("OCR cancelled", "AbortError");
@@ -617,6 +1031,12 @@ export async function extractPurchaseBillLocally(
       const spatialPages: SpatialPage[] = [];
       for (let p = 1; p <= pdfDoc.numPages; p++) {
         if (signal?.aborted) throw new DOMException("OCR cancelled", "AbortError");
+        onProgress?.({
+          stage: `Processing PDF page ${p} of ${pdfDoc.numPages}`,
+          percent: Math.min(92, Math.round(15 + (p / pdfDoc.numPages) * 75)),
+          page: p,
+          totalPages: pdfDoc.numPages,
+        });
         try {
           const page = await pdfDoc.getPage(p);
           const { spatialPage, charCount } = await extractNativePdfSpatialPage(page, p);
@@ -676,17 +1096,111 @@ export async function extractPurchaseBillLocally(
   let canvas: HTMLCanvasElement | null = null;
   try {
     if (resolvedMime === "image/tiff" || resolvedMime === "image/x-tiff") {
-      const tiffRes = await worker.recognize(file, {}, { blocks: true });
-      return runInvoicePipeline([tesseractResultToSpatialPage(tiffRes.data, 1, 1000, 1400)]);
+      onProgress?.({ stage: "Decoding TIFF pages", percent: 20 });
+      const { canvases, inspection } = await decodeTiffToCanvases(bytes);
+      if (canvases.length > 0) {
+        const spatialPages: SpatialPage[] = [];
+        try {
+          for (let i = 0; i < canvases.length; i++) {
+            if (signal?.aborted) throw new DOMException("OCR cancelled", "AbortError");
+            let pageCanvas = canvases[i];
+            onProgress?.({
+              stage: `Running OCR on TIFF page ${i + 1} of ${canvases.length}`,
+              percent: Math.min(92, Math.round(25 + ((i + 1) / canvases.length) * 65)),
+              page: i + 1,
+              totalPages: canvases.length,
+            });
+            const deskewed = deskewCanvasIfNeeded(pageCanvas);
+            if (deskewed !== pageCanvas) {
+              pageCanvas.width = 0;
+              pageCanvas.height = 0;
+              pageCanvas = deskewed;
+            }
+            enhanceCanvasForOcr(pageCanvas);
+            const res = await worker.recognize(pageCanvas, {}, { blocks: true });
+            let pageSpatial = tesseractResultToSpatialPage(res.data, i + 1, pageCanvas.width, pageCanvas.height);
+            await refinePriceColumnsWithTargetedCrops(pageCanvas, pageSpatial, worker, signal);
+            let pageParsed = runInvoicePipeline([pageSpatial]);
+            if (pageParsed.line_items.length === 0 || pageParsed.ocr_confidence < 50) {
+              for (const deg of [90, 180, 270] as const) {
+                if (signal?.aborted) throw new DOMException("OCR cancelled", "AbortError");
+                const rot = rotateCanvas(pageCanvas, deg);
+                try {
+                  const altRes = await worker.recognize(rot, {}, { blocks: true });
+                  const altSpatial = tesseractResultToSpatialPage(altRes.data, i + 1, rot.width, rot.height);
+                  const altParsed = runInvoicePipeline([altSpatial]);
+                  if (
+                    altParsed.line_items.length > pageParsed.line_items.length ||
+                    (altParsed.line_items.length === pageParsed.line_items.length &&
+                      altParsed.ocr_confidence > pageParsed.ocr_confidence)
+                  ) {
+                    pageSpatial = altSpatial;
+                    pageParsed = altParsed;
+                  }
+                } finally {
+                  rot.width = 0;
+                  rot.height = 0;
+                }
+              }
+            }
+            spatialPages.push(pageSpatial);
+            pageCanvas.width = 0;
+            pageCanvas.height = 0;
+          }
+        } finally {
+          for (const c of canvases) {
+            c.width = 0;
+            c.height = 0;
+          }
+        }
+        const unsupportedPages = inspection.pages.filter((p) => !p.supported);
+        for (const up of unsupportedPages) {
+          spatialPages.push({
+            pageNumber: up.pageNumber,
+            width: up.width || 800,
+            height: up.height || 1100,
+            confidence: 0,
+            failed: true,
+            lines: [],
+          });
+        }
+        const tiffResult = runInvoicePipeline(spatialPages);
+        if (unsupportedPages.length > 0) {
+          tiffResult.warnings.push(
+            ...unsupportedPages.map((p) => `TIFF page ${p.pageNumber}: ${p.unsupportedReason}`),
+          );
+        }
+        return tiffResult;
+      }
+
+      // Fallback to Tesseract native TIFF if IFD decoder could not decode (e.g. LZW/CCITT)
+      try {
+        const tiffRes = await worker.recognize(file, {}, { blocks: true });
+        const fallbackParsed = runInvoicePipeline([tesseractResultToSpatialPage(tiffRes.data, 1, 1000, 1400)]);
+        if (fallbackParsed.line_items.length > 0 || (tiffRes.data?.text || "").trim().length >= 20) {
+          return fallbackParsed;
+        }
+      } catch {
+        // Fall through to clear unsupported TIFF error
+      }
+      const reasons = inspection.pages
+        .map((p) => p.unsupportedReason)
+        .filter((r): r is string => Boolean(r));
+      throw new Error(
+        `Unsupported TIFF variant (${reasons.join("; ") || "unreadable compression/color depth"}). Could not extract invoice text. Please convert to PNG, JPEG, or PDF.`,
+      );
     }
+
+    onProgress?.({ stage: "Preprocessing image", percent: 25 });
     canvas = await fileToCanvas(file);
+    onProgress?.({ stage: "Running OCR", percent: 55 });
     const bestRes = await worker.recognize(canvas, {}, { blocks: true });
     const bestPage = tesseractResultToSpatialPage(bestRes.data, 1, canvas.width, canvas.height);
     await refinePriceColumnsWithTargetedCrops(canvas, bestPage, worker, signal);
     let bestParsed = runInvoicePipeline([bestPage]);
 
     if (bestParsed.line_items.length === 0 || bestParsed.ocr_confidence < 50) {
-      for (const deg of [90, 270] as const) {
+      for (const deg of [90, 180, 270] as const) {
         if (signal?.aborted) throw new DOMException("OCR cancelled", "AbortError");
         const rot = rotateCanvas(canvas, deg);
         try {

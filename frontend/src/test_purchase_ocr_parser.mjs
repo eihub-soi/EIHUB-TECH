@@ -1171,4 +1171,151 @@ console.log("READABLE_105_AND_10PAGE_TRACE:", JSON.stringify({
   pages10: { pages: r18Ten.coverage.total_pages, items: r18Ten.line_items.length, status: r18Ten.reconciliation_status },
 }));
 
+// Test 25: Serial number vs product specification ambiguity
+// 25a: Invoice WITHOUT serial numbers — spec prefixes MUST NOT be stripped
+const r25NoSerial = parsePurchaseBillText(
+  [
+    "Robocraze Components",
+    "Invoice No: INV-SPEC-25A",
+    "Description Qty Rate Amount",
+    "5 Cell Holder 2 45.00 90.00",
+    "3 Pin Connector 10 8.00 80.00",
+    "4 Channel Relay 1 180.00 180.00",
+    "2 Meter Cable 3 60.00 180.00",
+    "8 GB Memory Card 1 420.00 420.00",
+    "Grand Total: 950.00",
+  ].join("\n"),
+  95,
+);
+assert.equal(r25NoSerial.line_items.length, 5);
+assert.deepEqual(
+  r25NoSerial.line_items.map((it) => it.item_name),
+  ["5 Cell Holder", "3 Pin Connector", "4 Channel Relay", "2 Meter Cable", "8 GB Memory Card"],
+);
+assert.ok(r25NoSerial.line_items.every((it) => it.serial_number === null));
+assert.equal(r25NoSerial.reconciliation_status, "reconciled");
+
+// 25b: Invoice WITH explicit sequential serial numbers preceding spec-prefixed names
+const r25WithSerial = parsePurchaseBillText(
+  [
+    "Robocraze Components",
+    "Invoice No: INV-SPEC-25B",
+    "Sl.No Description Qty Rate Amount",
+    "1 5 Cell Holder 2 45.00 90.00",
+    "2 3 Pin Connector 10 8.00 80.00",
+    "3 4 Channel Relay 1 180.00 180.00",
+    "4 2 Meter Cable 3 60.00 180.00",
+    "5 8 GB Memory Card 1 420.00 420.00",
+    "Grand Total: 950.00",
+  ].join("\n"),
+  95,
+);
+assert.equal(r25WithSerial.line_items.length, 5);
+assert.deepEqual(r25WithSerial.line_items.map((it) => it.serial_number), [1, 2, 3, 4, 5]);
+assert.deepEqual(
+  r25WithSerial.line_items.map((it) => it.item_name),
+  ["5 Cell Holder", "3 Pin Connector", "4 Channel Relay", "2 Meter Cable", "8 GB Memory Card"],
+);
+
+// 25c: Contextual serial promotion when row N fits neighboring serial sequence
+const r25Ctx = parsePurchaseBillText(
+  [
+    "Robocraze Components",
+    "Invoice No: INV-SPEC-25C",
+    "Sl.No Description Qty Rate Amount",
+    "1 Arduino Uno 1 450.00 450.00",
+    "2 ESP32 Module 1 350.00 350.00",
+    "3 Pin Connector 10 8.00 80.00",
+    "4 STM32 Board 1 280.00 280.00",
+    "5 Cell Holder 2 45.00 90.00",
+    "Grand Total: 1250.00",
+  ].join("\n"),
+  95,
+);
+assert.deepEqual(r25Ctx.line_items.map((it) => it.serial_number), [1, 2, 3, 4, 5]);
+assert.equal(r25Ctx.line_items[2].item_name, "Pin Connector");
+assert.equal(r25Ctx.line_items[4].item_name, "Cell Holder");
+
+// Test 26: Diverse independent supplier invoice layouts
+const r26L1 = parsePurchaseBillText(
+  [
+    "Alpha Electronics",
+    "Invoice No: LAY-01",
+    "Serial | Description | HSN | Qty | Unit | Rate | Amount",
+    "1 | Buck Converter LM2596 | 85044090 | 5 | Pcs | 75.00 | 375.00",
+    "Grand Total: 375.00",
+  ].join("\n"),
+  94,
+);
+assert.equal(r26L1.line_items.length, 1);
+assert.equal(r26L1.line_items[0].hsn_code, "85044090");
+assert.equal(r26L1.line_items[0].line_total, 375);
+
+const r26L2 = parsePurchaseBillText(
+  [
+    "Beta Robotics",
+    "Invoice No: LAY-02",
+    "Description Qty Rate Tax Total",
+    "Ultrasonic Sensor HC-SR04 4 85.00 18% 401.20",
+    "Grand Total: 401.20",
+  ].join("\n"),
+  94,
+);
+assert.equal(r26L2.line_items.length, 1);
+assert.equal(r26L2.line_items[0].quantity, 4);
+assert.equal(r26L2.line_items[0].unit_price, 85);
+assert.equal(r26L2.reconciliation_status, "reconciled");
+
+const r26L3 = parsePurchaseBillText(
+  [
+    "Gamma Circuits",
+    "Invoice No: LAY-03",
+    "Item Quantity Unit Price GST Net Amount",
+    "Servo Motor SG90 10 95.00 12% 1064.00",
+    "Grand Total: 1064.00",
+  ].join("\n"),
+  94,
+);
+assert.equal(r26L3.line_items.length, 1);
+assert.equal(r26L3.line_items[0].tax_rate, 12);
+assert.equal(r26L3.reconciliation_status, "reconciled");
+
+// Test 27: Complete GST rate matrix (0%, 5%, 12%, 18%, 28%, IGST, CGST+SGST, freight/packing/other/round-off, mixed)
+for (const [rate, expectedTotal] of [[0, 1000], [5, 1050], [12, 1120], [18, 1180], [28, 1280]]) {
+  const gstLines = rate === 0 ? ["Tax: 0.00"] : [`IGST ${rate}%: ${(1000 * rate / 100).toFixed(2)}`];
+  const rGst = parsePurchaseBillText(
+    [
+      "Matrix Suppliers",
+      `Invoice No: GST-${rate}`,
+      "Sl.No Description Qty Rate Amount",
+      "1 Lab Kit 1 1000.00 1000.00",
+      ...gstLines,
+      `Grand Total: ${expectedTotal.toFixed(2)}`,
+    ].join("\n"),
+    96,
+  );
+  assert.equal(rGst.metadata.calculated_grand_total, expectedTotal, `GST ${rate}% grand total`);
+  assert.equal(rGst.reconciliation_status, "reconciled", `GST ${rate}% reconciled`);
+}
+
+const r27Charges = parsePurchaseBillText(
+  [
+    "Charges Suppliers",
+    "Invoice No: GST-CHG-01",
+    "Sl.No Description Qty Rate Amount",
+    "1 Bench Scope 1 1000.00 1000.00",
+    "Discount: 100.00",
+    "CGST: 81.00",
+    "SGST: 81.00",
+    "Freight Charges: 50.00",
+    "Packing Charges: 25.00",
+    "Other Charges: 10.00",
+    "Round Off: 0.00",
+    "Grand Total: 1147.00",
+  ].join("\n"),
+  96,
+);
+assert.equal(r27Charges.metadata.calculated_grand_total, 1147);
+assert.equal(r27Charges.reconciliation_status, "reconciled");
+
 console.log("ALL PURCHASE OCR PARSER & RECONCILIATION TESTS PASSED");

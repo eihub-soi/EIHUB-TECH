@@ -285,11 +285,16 @@ function cleanTableLine(raw: string): string {
 const SPEC_PREFIX_UNITS = new Set([
   "channel", "channels", "ch", "pin", "pins", "way", "ways", "port", "ports",
   "core", "cores", "wire", "wires", "cell", "cells", "bit", "bits",
-  "phase", "gang", "inch", "inches", "mm", "cm", "m", "v", "volt", "volts",
-  "w", "watt", "watts", "a", "amp", "amps", "ma", "mah", "ohm", "ohms", "k", "mhz", "ghz",
+  "phase", "gang", "inch", "inches", "mm", "cm", "m", "meter", "meters", "metre", "metres",
+  "v", "volt", "volts", "w", "watt", "watts", "a", "amp", "amps", "ma", "mah",
+  "ohm", "ohms", "k", "khz", "mhz", "ghz", "kb", "mb", "gb", "tb",
+  "rpm", "deg", "degree", "degrees", "layer", "layers", "digit", "digits", "segment", "axis", "dof", "led", "leds",
 ]);
 
-function extractSerialPrefix(line: string): { serial: number | null; rest: string } {
+function extractSerialPrefix(
+  line: string,
+  options?: { serialRightX?: number; descriptionLeftX?: number; words?: SpatialWord[] },
+): { serial: number | null; rest: string } {
   const mDelim = line.match(/^#?(\d{1,3})[.)]+\s*(?=[A-Za-z0-9])/);
   if (mDelim) {
     return { serial: Number(mDelim[1]), rest: line.slice(mDelim[0].length).trim() };
@@ -301,6 +306,20 @@ function extractSerialPrefix(line: string): { serial: number | null; rest: strin
     const firstWordAlpha = /^[a-z.,]+$/i.test(tokens[0] || "")
       ? (tokens[0] || "").toLowerCase().replace(/[^a-z]/g, "")
       : "";
+
+    // Use spatial column boundaries when available on real OCR/PDF coordinates
+    if (options?.words && options.words.length > 0 && (options.descriptionLeftX !== undefined || options.serialRightX !== undefined)) {
+      const leadWord = options.words.find((w) => w.text.replace(/[^0-9]/g, "") === mSpace[1]);
+      if (leadWord) {
+        if (options.descriptionLeftX !== undefined && leadWord.x0 >= options.descriptionLeftX - 6) {
+          return { serial: null, rest: line.trim() };
+        }
+        if (options.serialRightX !== undefined && leadWord.x1 <= options.serialRightX + 10) {
+          return { serial: Number(mSpace[1]), rest };
+        }
+      }
+    }
+
     if (firstWordAlpha && (KNOWN_UNITS.has(firstWordAlpha) || SPEC_PREFIX_UNITS.has(firstWordAlpha))) {
       return { serial: null, rest: line.trim() };
     }
@@ -534,7 +553,11 @@ function tryParseItemCandidate(
     return null;
   }
 
-  const { serial, rest: cleaned } = extractSerialPrefix(cleanedRaw);
+  const { serial, rest: cleaned } = extractSerialPrefix(cleanedRaw, {
+    serialRightX: anchors?.serialRightX,
+    descriptionLeftX: anchors?.descriptionLeftX,
+    words: lineWords,
+  });
   const tokens = cleaned.split(/\s+/);
   if (tokens.length < 3) return null;
 
@@ -852,7 +875,10 @@ function tryParseItemCandidate(
 }
 
 interface TableColumnAnchors {
+  serialX?: number;
+  serialRightX?: number;
   descriptionX?: number;
+  descriptionLeftX?: number;
   qtyX?: number;
   qtyLeftX?: number;
   rateX?: number;
@@ -864,8 +890,12 @@ function extractColumnAnchors(headerLine: SpatialLine): TableColumnAnchors {
   for (const w of headerLine.words) {
     const t = w.text.toLowerCase().replace(/[^a-z0-9]/g, "");
     const cx = (w.x0 + w.x1) / 2;
-    if (/^(?:desc|description|item|particulars|product|goods)/.test(t) && anchors.descriptionX === undefined) {
+    if (/^(?:sl|slno|sno|sr|srno|no|#)$/.test(t) && anchors.serialX === undefined) {
+      anchors.serialX = cx;
+      anchors.serialRightX = w.x1;
+    } else if (/^(?:desc|description|item|particulars|product|goods)/.test(t) && anchors.descriptionX === undefined) {
       anchors.descriptionX = cx;
+      anchors.descriptionLeftX = w.x0;
     } else if (/^(?:qty|quantity|qnty)$/.test(t) && anchors.qtyX === undefined) {
       anchors.qtyX = cx;
       anchors.qtyLeftX = w.x0;
@@ -1115,7 +1145,7 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
   const freightCharges = parseAmount(fullText, /(?:freight|shipping)(?:\s*charges?)?\s*[:.\-]?\s*(?:INR|Rs\.?|[₹$£€¥])?\s*([0-9,]+(?:\.\d{1,2})?)/i);
   const packingCharges = parseAmount(fullText, /(?:packing|handling)(?:\s*charges?)?\s*[:.\-]?\s*(?:INR|Rs\.?|[₹$£€¥])?\s*([0-9,]+(?:\.\d{1,2})?)/i);
   const otherCharges = parseAmount(fullText, /other\s*charges?\s*[:.\-]?\s*(?:INR|Rs\.?|[₹$£€¥])?\s*([0-9,]+(?:\.\d{1,2})?)/i);
-  const printedDiscount = parseAmount(fullText, /(?:overall\s*discount|total\s*discount|less\s*discount)\s*[:.\-]?\s*(?:INR|Rs\.?|[₹$£€¥])?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+  const printedDiscount = parseAmount(fullText, /(?:overall\s*discount|total\s*discount|less\s*discount|(?:^|\n)\s*discount)\s*[:.\-]\s*(?:INR|Rs\.?|[₹$£€¥])?\s*([0-9,]+(?:\.\d{1,2})?)/i);
   const roundOffMatch = fullText.match(/round\s*off[^0-9\-\n]*(-?[0-9,]+(?:\.\d{1,2})?)/i);
   const roundOff = roundOffMatch && roundOffMatch[1] ? Number(roundOffMatch[1].replace(/,/g, "")) || 0 : 0;
   const printedGrandTotal =
@@ -1339,6 +1369,32 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
           region: "TABLE_ROW",
           exclusion_reason: "Non-item annotation inside table",
         });
+      }
+    }
+  }
+
+  // Contextual serial-number disambiguation for items whose leading number precedes a spec/unit word
+  // (e.g. "5 Cell Holder", "3 Pin Connector", "4 Channel Relay", "2 Meter Cable", "8 GB Memory Card").
+  // Promote the leading integer to serial_number ONLY when neighboring items establish a sequential serial progression.
+  const hasAnySerials = lineItems.some((it) => it.serial_number !== null);
+  if (hasAnySerials) {
+    for (let i = 0; i < lineItems.length; i++) {
+      const it = lineItems[i];
+      if (it.serial_number !== null) continue;
+      const m = it.item_name.match(/^(\d{1,3})\s+([A-Za-z].*)$/);
+      if (!m) continue;
+      const candidateNum = Number(m[1]);
+      const restName = m[2].trim();
+      const firstWord = (restName.split(/\s+/)[0] || "").toLowerCase().replace(/[^a-z]/g, "");
+      if (!SPEC_PREFIX_UNITS.has(firstWord) && !KNOWN_UNITS.has(firstWord)) continue;
+      const prevSerial = i > 0 ? lineItems[i - 1].serial_number : null;
+      const nextSerial = i + 1 < lineItems.length ? lineItems[i + 1].serial_number : null;
+      const fitsSequence =
+        (prevSerial !== null && candidateNum === prevSerial + 1) ||
+        (nextSerial !== null && candidateNum === nextSerial - 1);
+      if (fitsSequence && /[A-Za-z]{2,}/.test(restName)) {
+        it.serial_number = candidateNum;
+        it.item_name = restName;
       }
     }
   }

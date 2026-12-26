@@ -446,6 +446,176 @@ try {
     assert.equal(phase4Results.genRes.metadata.calculated_grand_total, 3025);
     assert.equal(phase4Results.genRes.reconciliation_status, "reconciled");
 
+    // 6. Phase 6: Multi-page & PackBits TIFF decoding, unsupported TIFF error, shadowed/skewed photo OCR, progress & cancellation, and timing
+    const phase6Results = await page.evaluate(async () => {
+      const { extractPurchaseBillLocally, inspectTiffStructure, decodeTiffToCanvases } = await import("/src/utils/purchaseOcr.ts");
+
+      // Helper to build a multi-page or compressed TIFF from canvas pages
+      const buildTiffFromCanvases = (canvases, compression = 1, orientation = 1) => {
+        const packBitsEncode = (row) => {
+          const out = [];
+          let i = 0;
+          while (i < row.length) {
+            const len = Math.min(128, row.length - i);
+            out.push(len - 1);
+            for (let k = 0; k < len; k++) out.push(row[i + k]);
+            i += len;
+          }
+          return new Uint8Array(out);
+        };
+
+        const chunks = [];
+        let offset = 8;
+        const pageMeta = [];
+        for (const c of canvases) {
+          const ctx = c.getContext("2d");
+          const img = ctx.getImageData(0, 0, c.width, c.height).data;
+          const raw = new Uint8Array(c.width * c.height);
+          for (let p = 0; p < raw.length; p++) {
+            raw[p] = Math.round(0.299 * img[p * 4] + 0.587 * img[p * 4 + 1] + 0.114 * img[p * 4 + 2]);
+          }
+          const stripData = compression === 32773 ? packBitsEncode(raw) : raw;
+          pageMeta.push({ w: c.width, h: c.height, stripOffset: offset, stripLen: stripData.length, orientation });
+          chunks.push(stripData);
+          offset += stripData.length;
+        }
+        const ifdSize = 2 + 10 * 12 + 4;
+        const totalLen = offset + pageMeta.length * ifdSize;
+        const buf = new ArrayBuffer(totalLen);
+        const u8 = new Uint8Array(buf);
+        const dv = new DataView(buf);
+        u8[0] = 0x49; u8[1] = 0x49; dv.setUint16(2, 42, true); dv.setUint32(4, offset, true);
+        let writePos = 8;
+        for (const ch of chunks) { u8.set(ch, writePos); writePos += ch.length; }
+        pageMeta.forEach((pm, idx) => {
+          const ifdOff = offset + idx * ifdSize;
+          dv.setUint16(ifdOff, 10, true);
+          const tag = (ti, t, tp, cnt, val) => {
+            const o = ifdOff + 2 + ti * 12;
+            dv.setUint16(o, t, true); dv.setUint16(o + 2, tp, true); dv.setUint32(o + 4, cnt, true); dv.setUint32(o + 8, val, true);
+          };
+          tag(0, 256, 4, 1, pm.w);
+          tag(1, 257, 4, 1, pm.h);
+          tag(2, 258, 3, 1, 8);
+          tag(3, 259, 3, 1, compression);
+          tag(4, 262, 3, 1, 1); // BlackIsZero grayscale
+          tag(5, 273, 4, 1, pm.stripOffset);
+          tag(6, 274, 3, 1, pm.orientation);
+          tag(7, 277, 3, 1, 1);
+          tag(8, 278, 4, 1, pm.h);
+          tag(9, 279, 4, 1, pm.stripLen);
+          const nextIfd = idx + 1 < pageMeta.length ? offset + (idx + 1) * ifdSize : 0;
+          dv.setUint32(ifdOff + 2 + 10 * 12, nextIfd, true);
+        });
+        return u8;
+      };
+
+      const makePageCanvas = (lines) => {
+        const c = document.createElement("canvas");
+        c.width = 900; c.height = 380;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, c.width, c.height);
+        ctx.fillStyle = "#111111"; ctx.font = "22px Arial";
+        lines.forEach((ln, i) => ctx.fillText(ln, 40, 60 + i * 48));
+        return c;
+      };
+
+      // 6a. Multi-page PackBits TIFF OCR
+      const tPage1 = makePageCanvas([
+        "Supplier TIFF Tech",
+        "Invoice No: TIFF-MP-01",
+        "Sl.No Description Qty Rate Amount",
+        "1 Arduino Nano 2 220.00 440.00",
+      ]);
+      const tPage2 = makePageCanvas([
+        "Sl.No Description Qty Rate Amount",
+        "2 Jumper Wires 5 30.00 150.00",
+        "Grand Total: 590.00",
+      ]);
+      const mpTiffBytes = buildTiffFromCanvases([tPage1, tPage2], 32773, 1);
+      const mpInspect = inspectTiffStructure(mpTiffBytes);
+      const mpDecoded = await decodeTiffToCanvases(mpTiffBytes);
+      const t0Tiff = performance.now();
+      const mpTiffFile = new File([mpTiffBytes], "multipage_packbits.tif", { type: "image/tiff" });
+      const mpRes = await extractPurchaseBillLocally(mpTiffFile);
+      const tiffMs = Math.round(performance.now() - t0Tiff);
+
+      // 6b. Unsupported TIFF compression (LZW = 5) must fail clearly
+      const lzwTiffBytes = buildTiffFromCanvases([tPage1], 5, 1);
+      let lzwError = "";
+      try {
+        await extractPurchaseBillLocally(new File([lzwTiffBytes], "lzw.tif", { type: "image/tiff" }));
+      } catch (e) {
+        lzwError = e instanceof Error ? e.message : String(e);
+      }
+
+      // 6c. Shadowed + 2deg skewed photo PNG + progress callback
+      const photoCanvas = document.createElement("canvas");
+      photoCanvas.width = 1000; photoCanvas.height = 420;
+      const pCtx = photoCanvas.getContext("2d");
+      const grad = pCtx.createLinearGradient(0, 0, 1000, 420);
+      grad.addColorStop(0, "#ffffff");
+      grad.addColorStop(1, "#a8a8a8"); // diagonal shadow
+      pCtx.fillStyle = grad;
+      pCtx.fillRect(0, 0, 1000, 420);
+      pCtx.save();
+      pCtx.translate(500, 210);
+      pCtx.rotate((2 * Math.PI) / 180);
+      pCtx.translate(-500, -210);
+      pCtx.fillStyle = "#181818";
+      pCtx.font = "22px Arial";
+      pCtx.fillText("Photo Invoice Co", 50, 70);
+      pCtx.fillText("Invoice No: PHOTO-01", 50, 110);
+      pCtx.fillText("Sl.No Description Qty Rate Amount", 50, 165);
+      pCtx.fillText("1 Servo Motor SG90 3 90.00 270.00", 50, 220);
+      pCtx.fillText("Grand Total: 270.00", 50, 290);
+      pCtx.restore();
+      const photoBlob = await new Promise((r) => photoCanvas.toBlob(r, "image/png"));
+      const progressEvents = [];
+      const t0Photo = performance.now();
+      const photoRes = await extractPurchaseBillLocally(
+        new File([photoBlob], "photo_shadow_skew.png", { type: "image/png" }),
+        undefined,
+        (p) => progressEvents.push(p.percent),
+      );
+      const photoMs = Math.round(performance.now() - t0Photo);
+
+      // 6d. AbortController cancellation
+      const ac = new AbortController();
+      ac.abort();
+      let abortName = "";
+      try {
+        await extractPurchaseBillLocally(new File([photoBlob], "abort.png", { type: "image/png" }), ac.signal);
+      } catch (e) {
+        abortName = e?.name || "";
+      }
+
+      return {
+        mpPageCount: mpInspect.pageCount,
+        mpDecodedCount: mpDecoded.canvases.length,
+        mpItems: mpRes.line_items.length,
+        mpTotal: mpRes.metadata.calculated_grand_total,
+        tiffMs,
+        lzwError,
+        photoItems: photoRes.line_items.length,
+        photoTotal: photoRes.metadata.calculated_grand_total,
+        photoMs,
+        progressCount: progressEvents.length,
+        abortName,
+      };
+    });
+
+    console.log("PHASE6_TIFF_PHOTO_PERF:", JSON.stringify(phase6Results));
+    assert.equal(phase6Results.mpPageCount, 2, "Multi-page TIFF must report 2 pages");
+    assert.equal(phase6Results.mpDecodedCount, 2, "Multi-page PackBits TIFF must decode 2 canvases");
+    assert.equal(phase6Results.mpItems, 2, "Multi-page TIFF must extract items from both pages");
+    assert.equal(phase6Results.mpTotal, 590, "Multi-page TIFF grand total must be 590");
+    assert.ok(phase6Results.lzwError.includes("Unsupported TIFF"), "Unsupported LZW TIFF must throw explicit error");
+    assert.equal(phase6Results.photoItems, 1, "Shadowed + 2deg skewed photo must extract item");
+    assert.equal(phase6Results.photoTotal, 270, "Shadowed + 2deg skewed photo grand total must be 270");
+    assert.ok(phase6Results.progressCount >= 2, "Progress callback must report stages");
+    assert.equal(phase6Results.abortName, "AbortError", "Aborted OCR must throw AbortError");
+
     console.log("ALL REAL BROWSER PDFJS + TESSERACT OCR E2E TESTS PASSED");
   } finally {
     await browser.close();

@@ -599,7 +599,12 @@ export const PurchaseBillImport: React.FC = () => {
           warnings: unified.warnings,
         };
       } else {
-        result = await extractPurchaseBillLocally(selectedFile, controller.signal);
+        result = await extractPurchaseBillLocally(selectedFile, controller.signal, (p) => {
+          if (currentJobId === ocrJobIdRef.current) {
+            setExtractionProgress((prev) => Math.max(prev, p.percent));
+            setExtractionStage(p.stage);
+          }
+        });
         if (currentJobId !== ocrJobIdRef.current) return;
       }
 
