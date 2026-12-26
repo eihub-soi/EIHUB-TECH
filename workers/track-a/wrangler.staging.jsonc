@@ -1,0 +1,38 @@
+{
+  "$schema": "https://developers.cloudflare.com/workers/wrangler/config-schema.json",
+  "name": "eihub-track-a-worker-staging",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-06",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "ei-hub-soi-staging",
+      "database_id": "d3af8ad6-d030-4a47-ad4e-4a6b5b27b48a"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "FILES_KV",
+      "id": "55126d0aa23848e3a1a83c89c3bb4136"
+    }
+  ],
+  "vars": {
+    "ENVIRONMENT": "staging",
+    "FIREBASE_PROJECT_ID": "eihub-track-a-staging",
+    "ALLOWED_ORIGINS": "https://testcase-r6bxopb82-ei-hub.vercel.app,https://testcase-h45g7hdtp-ei-hub.vercel.app,http://localhost:5173,http://127.0.0.1:5173",
+    "BREVO_SENDER_EMAIL": "eihubsoi@gmail.com",
+    "EDGE_REQUIRE_SIGNATURE": "false",
+    "DISABLE_EMAIL_SENDING": "true",
+    "R2_ENABLED": "false",
+    "NOTIFICATION_RETENTION_DAYS": "90",
+    "EMAIL_LOG_RETENTION_DAYS": "90",
+    "OTP_RETENTION_DAYS": "90",
+    "AUDIT_LOG_RETENTION_DAYS": "90"
+  },
+  "triggers": {
+    "crons": [
+      "0 9 * * *",
+      "0 10 * * *"
+    ]
+  }
+}
