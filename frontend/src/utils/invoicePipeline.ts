@@ -273,8 +273,8 @@ function cleanTableLine(raw: string): string {
     .replace(/(\d(?:\.\d{1,2})?)\s+Total$/i, "$1")
     // Rejoin faint-dot OCR split decimals ending in '00' (e.g. '375 00' -> '375.00')
     .replace(/\b(\d{2,5})\s+(00)(?=\s|$)/g, "$1.$2")
-    // Strip isolated single-letter OCR '₹' artifacts ('Z', 'T') sitting immediately before a decimal price
-    .replace(/(?<=\s)[ZT]\s+(?=\d+(?:,\d{3})*\.\d{2}\b)/g, "")
+    // Strip isolated single-letter OCR '₹' artifacts ('Z', 'T') before or attached to a decimal price
+    .replace(/(?<=\s)[ZT]\s*(?=\d+(?:,\d{3})*\.\d{2}\b)/g, "")
     .replace(/\s+/g, " ")
     .trim()
     // Strip trailing isolated OCR currency/border artifacts ('%', 'X', '×') AFTER trimming
@@ -550,7 +550,7 @@ function tryParseItemCandidate(
       continue;
     }
     const lower = t.toLowerCase().replace(/[.,]/g, "");
-    if (!unitSeen && KNOWN_UNITS.has(lower) && numericCols.length >= 1 && numericCols.length <= 4) {
+    if (!unitSeen && KNOWN_UNITS.has(lower) && numericCols.length >= 1 && numericCols.length <= 6) {
       unit = UNIT_NORMALIZE[lower] || lower;
       unitSeen = true;
       firstNumericIdx = i;
@@ -736,6 +736,7 @@ function tryParseItemCandidate(
     explicitZeroRate = rate === 0 && nonPct[1].raw.includes("0");
 
     let gross = round2(qty * rate);
+    let expectedAfterDisc = gross;
     if (nonPct.length === 4) {
       const mid = nonPct[2].val;
       if (gross > 0 && Math.abs(gross - mid - printedLineTotal) <= 1.0) {
@@ -748,15 +749,30 @@ function tryParseItemCandidate(
       }
     }
 
-    // Contextual OCR '₹' -> '2' normalization: only when Qty * Rate disagrees with Amount AND stripping leading '2' reconciles exactly
-    let expectedAfterDisc = round2(gross * (1 - discount / 100));
+    // Handle 5-number OCR split where isolated '₹' digits ('2','3','5') sit before Rate and Amount (e.g. [1, 2, 375, 5, 375])
+    if (
+      nonPct.length === 5 &&
+      Number.isInteger(nonPct[1].val) && nonPct[1].raw.length === 1 &&
+      Number.isInteger(nonPct[3].val) && nonPct[3].raw.length === 1 &&
+      Math.abs(round2(nonPct[0].val * nonPct[2].val) - nonPct[4].val) <= 1.0
+    ) {
+      qty = nonPct[0].val;
+      rate = nonPct[2].val;
+      printedLineTotal = nonPct[4].val;
+      gross = round2(qty * rate);
+      expectedAfterDisc = gross;
+      ocrNormalized = true;
+    }
+
+    // Contextual OCR '₹' -> '2'/'3' normalization: only when Qty * Rate disagrees with Amount AND stripping leading '2'/'3' reconciles exactly
+    expectedAfterDisc = round2(gross * (1 - discount / 100));
     if (qty > 0 && printedLineTotal > 0 && Math.abs(expectedAfterDisc - printedLineTotal) > 1.5) {
       const rateRaw = nonPct[1].raw.replace(/,/g, "");
       const amtRaw = nonPct[nonPct.length - 1].raw.replace(/,/g, "");
-      const rateTwoMatch = rateRaw.match(/^[23](\d+(?:\.\d{1,2})?)$/);
-      const amtTwoMatch = amtRaw.match(/^[23](\d+(?:\.\d{1,2})?)$/);
+      const rateTwoMatch = rateRaw.match(/^([23])(\d+(?:\.\d{1,2})?)$/);
+      const amtTwoMatch = amtRaw.match(/^([23])(\d+(?:\.\d{1,2})?)$/);
       if (rateTwoMatch) {
-        const candRate = Number(rateTwoMatch[1]);
+        const candRate = Number(rateTwoMatch[2]);
         const candGross = round2(qty * candRate);
         const candAfterDisc = round2(candGross * (1 - discount / 100));
         if (Math.abs(candAfterDisc - printedLineTotal) <= 1.0) {
@@ -767,8 +783,22 @@ function tryParseItemCandidate(
         }
       }
       if (!ocrNormalized && amtTwoMatch) {
-        const candAmt = Number(amtTwoMatch[1]);
+        const candAmt = Number(amtTwoMatch[2]);
         if (Math.abs(expectedAfterDisc - candAmt) <= 1.0) {
+          printedLineTotal = candAmt;
+          ocrNormalized = true;
+        }
+      }
+      // If both Rate and Amount share the same leading '2'/'3' OCR currency prefix and Qty * strippedRate === strippedAmount
+      if (!ocrNormalized && rateTwoMatch && amtTwoMatch && rateTwoMatch[1] === amtTwoMatch[1]) {
+        const candRate = Number(rateTwoMatch[2]);
+        const candAmt = Number(amtTwoMatch[2]);
+        const candGross = round2(qty * candRate);
+        const candAfterDisc = round2(candGross * (1 - discount / 100));
+        if (Math.abs(candAfterDisc - candAmt) <= 1.0) {
+          rate = candRate;
+          gross = candGross;
+          expectedAfterDisc = candAfterDisc;
           printedLineTotal = candAmt;
           ocrNormalized = true;
         }
@@ -870,7 +900,7 @@ function findNumericTailStartX(words: SpatialWord[]): number | undefined {
       continue;
     }
     const lower = t.toLowerCase().replace(/[.,]/g, "");
-    if (!unitSeen && KNOWN_UNITS.has(lower) && numCount >= 1 && numCount <= 4) {
+    if (!unitSeen && KNOWN_UNITS.has(lower) && numCount >= 1 && numCount <= 6) {
       unitSeen = true;
       tailStartX = sorted[i].x0;
       continue;

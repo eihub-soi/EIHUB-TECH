@@ -369,6 +369,83 @@ try {
     assert.ok(mixedAndEdgeResults.rotItems >= 1, "Rotated 90deg image must extract >= 1 item");
     assert.equal(mixedAndEdgeResults.mimeRejected, true, "Invalid magic bytes .png must be rejected");
 
+    // 5. Phase 4: Sanitized 10-item MAJESTRONICZ layout + genuine 2xx/2375 prices in real-browser Tesseract OCR
+    const phase4Results = await page.evaluate(async () => {
+      const { jsPDF } = await import("/node_modules/jspdf/dist/jspdf.es.min.js");
+      const { extractPurchaseBillLocally } = await import("/src/utils/purchaseOcr.ts");
+      const c = document.createElement("canvas");
+      c.width = 1240; c.height = 1754;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.fillStyle = "#111111"; ctx.font = "bold 28px Arial";
+      ctx.fillText("MAJESTRONICZ COIMBATORE", 45, 210);
+      ctx.font = "22px Arial";
+      ctx.fillText("Tax Invoice", 530, 340);
+      ctx.fillText("Invoice No. : MZCBE26-27/3598", 850, 420);
+      ctx.fillText("Date : 03-08-2026", 850, 450);
+      ctx.fillStyle = "#95ba43"; ctx.fillRect(45, 510, 1150, 34);
+      ctx.fillStyle = "#ffffff"; ctx.font = "bold 20px Arial";
+      ctx.fillText("#    Item name                                HSN/ SAC    Quantity   Unit   Price/ Unit    Amount", 55, 534);
+      ctx.fillStyle = "#111111"; ctx.font = "20px Arial";
+      const rows = [
+        { s: "1", d: ["12V - 2AMP - ADAPTER"], q: "1", u: "Pcs", r: "₹ 149.00", a: "₹ 149.00", y: 580 },
+        { s: "2", d: ["M-F JUMPER"], q: "40", u: "Pcs", r: "₹ 1.50", a: "₹ 60.00", y: 625 },
+        { s: "3", d: ["NRF 24L01 MODULE WITH ANTENNA"], q: "2", u: "Pcs", r: "₹ 199.00", a: "₹ 398.00", y: 670 },
+        { s: "4", d: ["ESP32 WROOM - WIFI MODULE (38", "PIN) TYPE C"], q: "1", u: "Pcs", r: "₹ 425.00", a: "₹ 425.00", y: 715 },
+        { s: "5", d: ["ESP32 WROOM - WIFI MODULE (30", "PIN)"], q: "1", u: "Pcs", r: "₹ 375.00", a: "₹ 375.00", y: 785 },
+        { s: "6", d: ["PIR MOTION SENSOR"], q: "1", u: "Pcs", r: "₹ 79.00", a: "₹ 79.00", y: 855 },
+        { s: "7", d: ["DHT22 - TEMPERATURE & HUMIDITY", "SENSOR MODULE"], q: "1", u: "Pcs", r: "₹ 150.00", a: "₹ 150.00", y: 900 },
+        { s: "8", d: ["18650 - 1 CELL HOLDER BIG"], q: "1", u: "Pcs", r: "₹ 16.00", a: "₹ 16.00", y: 970 },
+        { s: "9", d: ["4 PIN TACTILE PUSH BUTTON", "SWITCH"], q: "3", u: "Pcs", r: "₹ 3.00", a: "₹ 9.00", y: 1015 },
+        { s: "10", d: ["RGB LED (4 TERMINAL)"], q: "3", u: "Pcs", r: "₹ 5.00", a: "₹ 15.00", y: 1085 },
+      ];
+      for (const row of rows) {
+        ctx.fillText(row.s, 55, row.y);
+        ctx.fillText(row.d[0], 100, row.y);
+        if (row.d[1]) ctx.fillText(row.d[1], 100, row.y + 28);
+        const cy = row.d[1] ? row.y + 14 : row.y;
+        ctx.fillText(row.q, 705, cy);
+        ctx.fillText(row.u, 795, cy);
+        ctx.fillText(row.r, 910, cy);
+        ctx.fillText(row.a, 1065, cy);
+      }
+      ctx.font = "bold 20px Arial";
+      ctx.fillText("Total                                                        54                        ₹ 1676.00", 100, 1135);
+      ctx.font = "20px Arial";
+      ctx.fillText("Sub Total: ₹ 1676.00", 900, 1195);
+      ctx.fillText("Total: ₹ 1676.00", 900, 1230);
+      const doc = new jsPDF({ unit: "px", format: [1240, 1754] });
+      doc.addImage(c.toDataURL("image/jpeg", 0.92), "JPEG", 0, 0, 1240, 1754);
+      const majRes = await extractPurchaseBillLocally(new File([doc.output("blob")], "majestronicz_sanitized.pdf", { type: "application/pdf" }));
+
+      const c2 = document.createElement("canvas");
+      c2.width = 1240; c2.height = 700;
+      const ctx2 = c2.getContext("2d");
+      ctx2.fillStyle = "#ffffff"; ctx2.fillRect(0, 0, c2.width, c2.height);
+      ctx2.fillStyle = "#111111"; ctx2.font = "bold 22px Arial";
+      ctx2.fillText("Supplier Co", 45, 70);
+      ctx2.fillText("Invoice No: GEN-2XX", 45, 110);
+      ctx2.fillText("#   Description                Qty   Unit   Rate       Amount", 45, 170);
+      ctx2.font = "20px Arial";
+      ctx2.fillText("1   Oscilloscope Probe          2    Pcs   ₹ 200.00   ₹ 400.00", 45, 220);
+      ctx2.fillText("2   Logic Analyzer              1    Pcs   ₹ 250.00   ₹ 250.00", 45, 270);
+      ctx2.fillText("3   Bench Power Supply          1    Pcs   ₹ 2,375.00 ₹ 2,375.00", 45, 320);
+      ctx2.fillText("Grand Total: ₹ 3025.00", 850, 400);
+      const b2 = await new Promise((r) => c2.toBlob(r, "image/png"));
+      const genRes = await extractPurchaseBillLocally(new File([b2], "genuine_2xx.png", { type: "image/png" }));
+
+      return { majRes, genRes };
+    });
+
+    assert.equal(phase4Results.majRes.line_items.length, 10, "10-item MAJESTRONICZ must extract all 10 items");
+    assert.equal(phase4Results.majRes.line_items.reduce((s, it) => s + (it.quantity || 0), 0), 54, "Total qty must be 54");
+    assert.equal(phase4Results.majRes.metadata.printed_grand_total, 1676);
+    assert.equal(phase4Results.majRes.metadata.calculated_grand_total, 1676);
+    assert.equal(phase4Results.majRes.metadata.discrepancy_amount, 0);
+    assert.equal(phase4Results.majRes.reconciliation_status, "reconciled");
+    assert.equal(phase4Results.genRes.metadata.calculated_grand_total, 3025);
+    assert.equal(phase4Results.genRes.reconciliation_status, "reconciled");
+
     console.log("ALL REAL BROWSER PDFJS + TESSERACT OCR E2E TESTS PASSED");
   } finally {
     await browser.close();
