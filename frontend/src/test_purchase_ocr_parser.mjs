@@ -1130,6 +1130,42 @@ assert.equal(r23.metadata.calculated_grand_total, 1676);
 assert.equal(r23.metadata.discrepancy_amount, 0);
 assert.equal(r23.reconciliation_status, "reconciled");
 
+// Test 24: Genuine price variations (₹1 through ₹10,000, leading 2/3/7, thousands separators, integer & decimal)
+const genuinePrices = [
+  { name: "Jumper Pin", qty: 10, rate: "1", amt: "10.00", expRate: 1, expAmt: 10 },
+  { name: "M-F Wire", qty: 40, rate: "1.50", amt: "60.00", expRate: 1.5, expAmt: 60 },
+  { name: "Tactile Switch", qty: 3, rate: "3", amt: "9.00", expRate: 3, expAmt: 9 },
+  { name: "RGB LED", qty: 3, rate: "5.00", amt: "15.00", expRate: 5, expAmt: 15 },
+  { name: "Battery Holder", qty: 1, rate: "16.00", amt: "16.00", expRate: 16, expAmt: 16 },
+  { name: "PIR Sensor", qty: 1, rate: "79.00", amt: "79.00", expRate: 79, expAmt: 79 },
+  { name: "Power Adapter", qty: 1, rate: "149.00", amt: "149.00", expRate: 149, expAmt: 149 },
+  { name: "RF Module", qty: 2, rate: "199.00", amt: "398.00", expRate: 199, expAmt: 398 },
+  { name: "Logic Probe", qty: 2, rate: "200.00", amt: "400.00", expRate: 200, expAmt: 400 },
+  { name: "Analyzer", qty: 1, rate: "250.00", amt: "250.00", expRate: 250, expAmt: 250 },
+  { name: "ESP32 30Pin", qty: 1, rate: "375.00", amt: "375.00", expRate: 375, expAmt: 375 },
+  { name: "ESP32 38Pin", qty: 1, rate: "425.00", amt: "425.00", expRate: 425, expAmt: 425 },
+  { name: "Dev Kit Pro", qty: 1, rate: "999.00", amt: "999.00", expRate: 999, expAmt: 999 },
+  { name: "Bench Meter", qty: 1, rate: "1,500.00", amt: "1,500.00", expRate: 1500, expAmt: 1500 },
+  { name: "Power Supply", qty: 1, rate: "2,375.00", amt: "2,375.00", expRate: 2375, expAmt: 2375 },
+  { name: "Oscilloscope", qty: 1, rate: "10,000.00", amt: "10,000.00", expRate: 10000, expAmt: 10000 },
+];
+const expectedGenTotal = genuinePrices.reduce((s, p) => s + p.expAmt, 0);
+const genInvoiceText = [
+  "Supplier Lab Instruments",
+  "Invoice No: INV-GEN-24",
+  "Sl.No Description Qty Unit Rate Amount",
+  ...genuinePrices.map((p, i) => `${i + 1} ${p.name} ${p.qty} Pcs ${p.rate} ${p.amt}`),
+  `Grand Total: ${expectedGenTotal.toFixed(2)}`,
+].join("\n");
+const r24 = parsePurchaseBillText(genInvoiceText, 95);
+assert.equal(r24.line_items.length, genuinePrices.length);
+genuinePrices.forEach((p, idx) => {
+  assert.equal(r24.line_items[idx].unit_price, p.expRate, `Genuine rate ${p.rate} must be preserved`);
+  assert.equal(r24.line_items[idx].line_total, p.expAmt, `Genuine amount ${p.amt} must be preserved`);
+});
+assert.equal(r24.metadata.calculated_grand_total, expectedGenTotal);
+assert.equal(r24.reconciliation_status, "reconciled");
+
 console.log("READABLE_105_AND_10PAGE_TRACE:", JSON.stringify({
   items105: { detected: r18.coverage.detected_table_rows, valid: r18.coverage.valid_items, unresolved: r18.coverage.unresolved_rows, row36: r18.line_items[35].item_name, row36Rate: r18.line_items[35].unit_price, total: r18.metadata.calculated_grand_total, status: r18.reconciliation_status },
   pages10: { pages: r18Ten.coverage.total_pages, items: r18Ten.line_items.length, status: r18Ten.reconciliation_status },

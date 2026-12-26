@@ -749,11 +749,13 @@ function tryParseItemCandidate(
       }
     }
 
-    // Handle 5-number OCR split where isolated '₹' digits ('2','3','5') sit before Rate and Amount (e.g. [1, 2, 375, 5, 375])
+    // Handle 5-number OCR split where isolated '₹' digits ('2','3','5','7') sit before decimal Rate and Amount (e.g. [1, 2, 375.00, 5, 375.00])
     if (
       nonPct.length === 5 &&
-      Number.isInteger(nonPct[1].val) && nonPct[1].raw.length === 1 &&
-      Number.isInteger(nonPct[3].val) && nonPct[3].raw.length === 1 &&
+      /^[2357]$/.test(nonPct[1].raw) &&
+      /^[2357]$/.test(nonPct[3].raw) &&
+      /\.\d{2}$/.test(nonPct[2].raw) &&
+      /\.\d{2}$/.test(nonPct[4].raw) &&
       Math.abs(round2(nonPct[0].val * nonPct[2].val) - nonPct[4].val) <= 1.0
     ) {
       qty = nonPct[0].val;
