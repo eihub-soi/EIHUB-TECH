@@ -1365,4 +1365,25 @@ assert.deepEqual(r29SerialArtifact.line_items.map((it) => it.serial_number), [7,
 assert.equal(r29SerialArtifact.line_items[1].item_name, "18650 - 1 CELL HOLDER BIG");
 assert.equal(r29SerialArtifact.reconciliation_status, "reconciled");
 
+// Test 30: Supplier city+PIN code ('Coimbatore - 641001 £2') must NOT become a table row, and centered next-row description must NOT shift into previous row
+const r30JpgRegression = parsePurchaseBillText(
+  [
+    "MAJESTRONICZ COIMBATORE",
+    "Coimbatore - 641001 £2",
+    "Phone no. : 7904401652",
+    "# Item name Quantity Unit Price/ Unit Amount",
+    "3 NRF 24L01 MODULE WITH ANTENNA 2 Pcs 199.00 398.00",
+    "ESP32 WROOM - WIFI MODULE (38",
+    "4 1 Pcs 425.00 425.00",
+    "PIN) TYPE C",
+    "Grand Total: 823.00",
+  ].join("\n"),
+  85,
+);
+assert.equal(r30JpgRegression.line_items.length, 2);
+assert.equal(r30JpgRegression.line_items[0].item_name, "NRF 24L01 MODULE WITH ANTENNA");
+assert.equal(r30JpgRegression.line_items[1].item_name, "ESP32 WROOM - WIFI MODULE (38 PIN) TYPE C");
+assert.equal(r30JpgRegression.metadata.calculated_grand_total, 823);
+assert.equal(r30JpgRegression.reconciliation_status, "reconciled");
+
 console.log("ALL PURCHASE OCR PARSER & RECONCILIATION TESTS PASSED");

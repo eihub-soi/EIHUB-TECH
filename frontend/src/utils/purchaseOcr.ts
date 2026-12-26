@@ -1029,6 +1029,7 @@ async function refinePriceColumnsWithTargetedCrops(
   try {
     const processColumn = async (cells: CellRef[], active: boolean) => {
       if (!active) return;
+      const explicitCurrencyHits = cells.filter((c) => c.hasArtifact).length;
       const colMaxX1 = Math.max(
         0,
         ...cells.flatMap((c) => c.words.map((w) => w.x1)),
@@ -1046,9 +1047,10 @@ async function refinePriceColumnsWithTargetedCrops(
           rowNums[rowNums.length - 3] > 0 &&
           Math.abs(rowNums[rowNums.length - 3] * rowNums[rowNums.length - 2] - rowNums[rowNums.length - 1]) > 1.5;
 
-        // Never re-crop cells that already have a clean decimal price with no artifact and no row math mismatch
+        // Never re-crop cells that already have a clean decimal price with no artifact, no currency-gap shift, and no row math mismatch
         const cellJoined = cell.words.map((w) => w.text).join(" ").trim();
-        if (!cell.hasArtifact && !rowHasMathMismatch && /^\d+(?:,\d{3})*\.\d{2}$/.test(cellJoined)) continue;
+        const hasCurrencyGapShift = explicitCurrencyHits >= 2 && cell.digitsStartX !== null && /^[237]\d{1,3}\.\d{2}$/.test(cellJoined);
+        if (!cell.hasArtifact && !hasCurrencyGapShift && !rowHasMathMismatch && /^\d+(?:,\d{3})*\.\d{2}$/.test(cellJoined)) continue;
 
         const cellMinX = Math.min(...cell.words.map((w) => w.x0));
         const cropStartX = cell.digitsStartX ?? (cell.hasArtifact || rowHasMathMismatch ? cellMinX : null);

@@ -460,6 +460,11 @@ function classifyPagesIntoRegions(pages: SpatialPage[]): void {
           line.region = "INVOICE_METADATA";
           continue;
         }
+        // Never enter TABLE_ROW on a supplier/city address line containing a 6-digit postal PIN code without unit/decimal price
+        if (/\b\d{6}\b/.test(cleaned) && !/\b(?:pcs|nos|units?|qty)\b/i.test(cleaned) && !/\.\d{2}\b/.test(cleaned)) {
+          line.region = "SUPPLIER_HEADER";
+          continue;
+        }
         // Check if an item row starts directly (or continues from a previous page without a repeated header)
         if (
           tryParseItemCandidate(line.text, 0) ||
@@ -664,7 +669,9 @@ function tryParseItemCandidate(
   if (nonPct.length === 2) {
     qty = nonPct[0].val;
     const second = nonPct[1].val;
+    const hasDecimalPrice = /\.\d{2}$/.test(nonPct[1].raw);
     if (qty <= 0 || second < 0) return null;
+    if (qty >= 10000 && !hasDecimalPrice && unit === "pcs") return null;
 
     if (qty === 1) {
       rate = second;
@@ -1049,12 +1056,20 @@ function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
         curCleaned.length <= 80 &&
         (page.isSynthetic || anchors.qtyX === undefined || cur.bbox.x1 < anchors.qtyX + 20);
 
-      const curIsCenteredSerialNumericOnly =
-        curHasSerial &&
-        /^\d{1,3}\s+\d+(?:\.\d+)?\s*(?:pcs|pc|pce|pces|pieces?|pes|pos|nos|no|units?|ea|set|sets|box|pack|pkts?|kit)?(?:\s+[^\s]+){1,4}$/i.test(curCleaned) &&
-        !/[A-Za-z]{4,}/.test(
-          curCleaned.replace(/\b(?:pcs|pc|pce|pces|pieces?|pes|pos|nos|no|units?|ea|set|sets|box|pack|pkts?|kit|total|inr|rs)\b/gi, ""),
+      const isCenteredSerialNumericLine = (ln: SpatialLine | undefined): boolean => {
+        if (!ln) return false;
+        const c = cleanTableLine(ln.text);
+        if (!c || extractSerialPrefix(c).serial === null) return false;
+        return (
+          /^\d{1,3}\s+\d+(?:\.\d+)?\s*(?:pcs|pc|pce|pces|pieces?|pes|pos|nos|no|units?|ea|set|sets|box|pack|pkts?|kit)?(?:\s+[^\s]+){1,4}$/i.test(c) &&
+          !/[A-Za-z]{4,}/.test(
+            c.replace(/\b(?:pcs|pc|pce|pces|pieces?|pes|pos|nos|no|units?|ea|set|sets|box|pack|pkts?|kit|total|inr|rs)\b/gi, ""),
+          )
         );
+      };
+      const curIsCenteredSerialNumericOnly = isCenteredSerialNumericLine(cur);
+      const nextTableLine = page.lines.slice(i + 1).find((l) => l.region === "TABLE_ROW" && l.text);
+      const nextIsCenteredSerialNumeric = isCenteredSerialNumericLine(nextTableLine);
 
       const hasOpenParenInPrev = /\([^)}]*$/.test(prevCleaned) || (activeRow.text.includes("(") && !activeRow.text.includes(")") && !activeRow.text.includes("}"));
       const shouldMerge =
@@ -1067,7 +1082,7 @@ function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
               (prevHasSerial && curIsCandidate) ||
               (isWrappedDescContinuation && prevHasNoPrice)
             )) ||
-            (isWrappedDescContinuation && (hasOpenParenInPrev || (!page.isSynthetic && anchors.qtyX !== undefined)))
+            (isWrappedDescContinuation && !nextIsCenteredSerialNumeric && (hasOpenParenInPrev || (!page.isSynthetic && anchors.qtyX !== undefined && curCleaned.split(/\s+/).length <= 3)))
           ))
         );
 
