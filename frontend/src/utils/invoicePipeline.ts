@@ -462,6 +462,7 @@ function classifyPagesIntoRegions(pages: SpatialPage[]): void {
         // Check if an item row starts directly (or continues from a previous page without a repeated header)
         if (
           tryParseItemCandidate(line.text, 0) ||
+          /^\d{1,3}[.)\s]+[A-Za-z0-9].*\b(?:pcs|pc|pce|pces|pieces?|pes|pos|nos|no|units?|ea|set|sets|box|pack|pkts?|kit)\b.*\d+/i.test(cleaned) ||
           (seenTableInDocument && /^\d{1,3}[.)\s]+[A-Za-z]/.test(cleaned))
         ) {
           inTable = true;
@@ -794,8 +795,8 @@ function tryParseItemCandidate(
     if (qty > 0 && printedLineTotal > 0 && Math.abs(expectedAfterDisc - printedLineTotal) > 1.5) {
       const rateRaw = nonPct[1].raw.replace(/,/g, "");
       const amtRaw = nonPct[nonPct.length - 1].raw.replace(/,/g, "");
-      const rateTwoMatch = rateRaw.match(/^([23])(\d+(?:\.\d{1,2})?)$/);
-      const amtTwoMatch = amtRaw.match(/^([23])(\d+(?:\.\d{1,2})?)$/);
+      const rateTwoMatch = rateRaw.match(/^([237])(\d+(?:\.\d{1,2})?)$/);
+      const amtTwoMatch = amtRaw.match(/^([237])(\d+(?:\.\d{1,2})?)$/);
       if (rateTwoMatch) {
         const candRate = Number(rateTwoMatch[2]);
         const candGross = round2(qty * candRate);
@@ -1047,27 +1048,52 @@ function mergeVerticallyAlignedTableRows(pages: SpatialPage[]): void {
         curCleaned.length <= 80 &&
         (page.isSynthetic || anchors.qtyX === undefined || cur.bbox.x1 < anchors.qtyX + 20);
 
+      const curIsCenteredSerialNumericOnly =
+        curHasSerial &&
+        /^\d{1,3}\s+\d+(?:\.\d+)?\s*(?:pcs|pc|pce|pces|pieces?|pes|pos|nos|no|units?|ea|set|sets|box|pack|pkts?|kit)?(?:\s+[^\s]+){1,4}$/i.test(curCleaned) &&
+        !/[A-Za-z]{4,}/.test(
+          curCleaned.replace(/\b(?:pcs|pc|pce|pces|pieces?|pes|pos|nos|no|units?|ea|set|sets|box|pack|pkts?|kit|total|inr|rs)\b/gi, ""),
+        );
+
+      const hasOpenParenInPrev = /\([^)]*$/.test(prevCleaned) || (activeRow.text.includes("(") && !activeRow.text.includes(")"));
       const shouldMerge =
         dy <= maxLineGap &&
-        !curHasSerial &&
         (
-          (!prevIsCandidate && (
-            ((curIsNumericTail || alignedInNumericCols) && prevHasNoPrice) ||
-            (prevHasSerial && curIsCandidate) ||
-            (isWrappedDescContinuation && prevHasNoPrice)
-          )) ||
-          (!page.isSynthetic && anchors.qtyX !== undefined && isWrappedDescContinuation)
+          (curIsCenteredSerialNumericOnly && !prevIsCandidate && prevHasNoPrice && !prevHasSerial) ||
+          (!curHasSerial && (
+            (!prevIsCandidate && (
+              ((curIsNumericTail || alignedInNumericCols) && prevHasNoPrice) ||
+              (prevHasSerial && curIsCandidate) ||
+              (isWrappedDescContinuation && prevHasNoPrice)
+            )) ||
+            (isWrappedDescContinuation && (hasOpenParenInPrev || (!page.isSynthetic && anchors.qtyX !== undefined)))
+          ))
         );
 
       if (shouldMerge) {
-        const fallback = `${activeRow.text} ${cur.text}`.trim();
-        if (page.isSynthetic) {
-          activeRow.text = fallback;
-          activeRow.words = [...activeRow.words, ...cur.words];
+        if (curIsCenteredSerialNumericOnly && cur.words.length >= 2) {
+          // Place centered serial first, then top description line, then numeric columns
+          const curSorted = [...cur.words].sort((a, b) => a.x0 - b.x0);
+          const serialWord = curSorted[0];
+          const numericWords = curSorted.slice(1);
+          const mergedWords = [serialWord, ...activeRow.words, ...numericWords];
+          activeRow.text = mergedWords.map((w) => w.text).join(" ").replace(/\s+/g, " ").trim();
+          activeRow.words = mergedWords;
         } else {
-          const merged = reconstructMergedRowText(activeRow.words, cur.words, anchors, fallback);
-          activeRow.text = merged.text;
-          activeRow.words = merged.words;
+          const fallback = `${activeRow.text} ${cur.text}`.trim();
+          if (page.isSynthetic) {
+            if (prevIsCandidate && isWrappedDescContinuation) {
+              const tailMatch = activeRow.text.match(/^(.*?)\s+(\d+(?:\.\d+)?\s*(?:pcs|pc|pce|pces|pieces?|pes|pos|nos|no|units?|ea|set|sets|box|pack|pkts?|kit)?\s+(?:[₹$£€¥ZTf]\s*)?\d+(?:,\d{3})*(?:\.\d{1,2})?.*)$/i);
+              activeRow.text = tailMatch ? `${tailMatch[1]} ${cur.text} ${tailMatch[2]}`.trim() : fallback;
+            } else {
+              activeRow.text = fallback;
+            }
+            activeRow.words = [...activeRow.words, ...cur.words];
+          } else {
+            const merged = reconstructMergedRowText(activeRow.words, cur.words, anchors, fallback);
+            activeRow.text = merged.text;
+            activeRow.words = merged.words;
+          }
         }
         activeRow.bbox = {
           ...activeRow.bbox,

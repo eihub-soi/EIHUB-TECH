@@ -1318,4 +1318,33 @@ const r27Charges = parsePurchaseBillText(
 assert.equal(r27Charges.metadata.calculated_grand_total, 1147);
 assert.equal(r27Charges.reconciliation_status, "reconciled");
 
+// Test 28: Missing/colored table header + vertically-centered 2-line wrapped description + '7' currency prefix
+const r28Centered = parsePurchaseBillText(
+  [
+    "MAJESTRONICZ COIMBATORE",
+    "Invoice No: MZCBE-CENTERED-28",
+    "1 12V - 2AMP - ADAPTER 1 Pcs 149.00 149.00",
+    "ESP32 WROOM - WIFI MODULE (38",
+    "4 1 Pcs 425.00 425.00",
+    "PIN) TYPE C",
+    "ESP32 WROOM - WIFI MODULE (30",
+    "5 1 Pes £375.00 7375.00",
+    "PIN)",
+    "Grand Total: 949.00",
+  ].join("\n"),
+  82,
+);
+assert.equal(r28Centered.line_items.length, 3);
+assert.equal(r28Centered.line_items[0].serial_number, 1);
+assert.equal(r28Centered.line_items[0].line_total, 149);
+assert.equal(r28Centered.line_items[1].serial_number, 4);
+assert.equal(r28Centered.line_items[1].item_name, "ESP32 WROOM - WIFI MODULE (38 PIN) TYPE C");
+assert.equal(r28Centered.line_items[1].line_total, 425);
+assert.equal(r28Centered.line_items[2].serial_number, 5);
+assert.equal(r28Centered.line_items[2].item_name, "ESP32 WROOM - WIFI MODULE (30 PIN)");
+assert.equal(r28Centered.line_items[2].unit_price, 375);
+assert.equal(r28Centered.line_items[2].line_total, 375);
+assert.equal(r28Centered.metadata.calculated_grand_total, 949);
+assert.equal(r28Centered.metadata.discrepancy_amount, 0);
+
 console.log("ALL PURCHASE OCR PARSER & RECONCILIATION TESTS PASSED");

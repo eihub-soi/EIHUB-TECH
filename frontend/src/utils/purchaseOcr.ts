@@ -718,10 +718,17 @@ function tesseractResultToSpatialPage(
       let target: { yCenter: number; words: SpatialWord[] } | null = null;
       let bestDist = Infinity;
       for (let i = Math.max(0, rowBuckets.length - 6); i < rowBuckets.length; i++) {
-        const dist = Math.abs(rowBuckets[i].yCenter - cy);
+        const bucket = rowBuckets[i];
+        const dist = Math.abs(bucket.yCenter - cy);
         if (dist <= yTol && dist < bestDist) {
-          bestDist = dist;
-          target = rowBuckets[i];
+          // Never merge vertically stacked words in the same horizontal column onto one line
+          const overlapsX =
+            dist > 4 &&
+            bucket.words.some((ex) => ex.x0 < w.x1 - 2 && w.x0 < ex.x1 - 2);
+          if (!overlapsX) {
+            bestDist = dist;
+            target = bucket;
+          }
         }
       }
       if (!target) {
