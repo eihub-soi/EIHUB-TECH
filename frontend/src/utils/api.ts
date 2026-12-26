@@ -48,17 +48,25 @@ export const getAuthHeaders = async (forceRefresh = false): Promise<Record<strin
  * Trailing slashes are stripped.
  */
 export const getApiBaseUrl = (): string => {
-  // In production or non-localhost origins (including eihub-tech-staging.eihubsoi.workers.dev),
-  // always use same-origin relative /api/* so requests route through the edge-signing proxy
-  // and cannot bypass edge signature verification.
-  const isProd = import.meta.env.PROD || import.meta.env.MODE === "production";
+  // On production domains, always use same-origin relative /api/* so requests route
+  // through the edge-signing proxy and cannot bypass edge signature verification.
+  const host = typeof window !== "undefined" ? window.location.hostname : "";
+  const url = import.meta.env?.VITE_API_BASE_URL;
+  const envName = import.meta.env?.VITE_ENVIRONMENT;
+  const isExplicitStaging =
+    typeof url === "string" &&
+    url.trim().length > 0 &&
+    (envName === "staging" || url.includes("-staging."));
+  if (isExplicitStaging && host !== "testcase-ei.vercel.app" && host !== "www.test-ei.com") {
+    return url.trim().replace(/\/+$/, "");
+  }
+  const isProd = import.meta.env?.PROD || import.meta.env?.MODE === "production";
   const isLocalHost =
     typeof window !== "undefined" &&
-    (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+    (host === "localhost" || host === "127.0.0.1");
   if (isProd || (typeof window !== "undefined" && !isLocalHost)) {
     return "";
   }
-  const url = import.meta.env.VITE_API_BASE_URL;
   return url && typeof url === "string" ? url.trim().replace(/\/+$/, "") : "";
 };
 
