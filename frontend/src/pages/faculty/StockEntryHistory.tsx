@@ -203,6 +203,7 @@ export const StockEntryHistory: React.FC = () => {
   const [deleteBlockers, setDeleteBlockers] = useState<Array<{ component_name: string; reason: string }> | null>(null);
   const [deleteErrorMsg, setDeleteErrorMsg] = useState<string | null>(null);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+  const [editIdempotencyKey, setEditIdempotencyKey] = useState<string>("");
 
   const fetchSeqRef = React.useRef(0);
   const abortRef = React.useRef<AbortController | null>(null);
@@ -458,6 +459,7 @@ export const StockEntryHistory: React.FC = () => {
 
   const openEditStockEntry = (entry: StockEntryTransaction) => {
     setEditingEntry(entry);
+    setEditIdempotencyKey(`se_upd_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`);
     setEditForm({
       quantity: Math.max(1, Number(entry.total_quantity || 1)),
       reference_number: entry.reference || entry.entry_code || "",
@@ -517,7 +519,9 @@ export const StockEntryHistory: React.FC = () => {
         }
         await apiRequest(`/api/purchase-orders/${encodeURIComponent(poId)}`, {
           method: "PUT",
+          timeout: 60000,
           body: JSON.stringify({
+            idempotency_key: editIdempotencyKey,
             po_number: editForm.reference_number.trim() || editingEntry.reference,
             supplier_name: editForm.supplier_name.trim(),
             invoice_number: editForm.invoice_number.trim(),
@@ -574,6 +578,7 @@ export const StockEntryHistory: React.FC = () => {
         for (const li of changedItems) {
           await apiRequest(`/api/imports/history/${encodeURIComponent(histId)}/items/${encodeURIComponent(li.id)}`, {
             method: "PUT",
+            timeout: 60000,
             body: JSON.stringify({
               component_name: li.component_name.trim(),
               sku: li.sku.trim(),
@@ -603,6 +608,7 @@ export const StockEntryHistory: React.FC = () => {
         }
         await apiRequest(`/api/stock-entries/${encodeURIComponent(editingEntry.id)}`, {
           method: "PUT",
+          timeout: 60000,
           body: JSON.stringify({
             quantity: qtyVal,
             reference_number: editForm.reference_number.trim(),
@@ -627,7 +633,7 @@ export const StockEntryHistory: React.FC = () => {
       }
       setEditingEntry(null);
       await mockEngine.syncWithD1(true);
-      if (!isFullyCached) void fetchEntries(false);
+      if (!isFullyCached) await fetchEntries(false);
     } catch (err: any) {
       toast.error(err?.message || "Failed to update stock entry.");
     } finally {

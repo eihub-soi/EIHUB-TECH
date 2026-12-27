@@ -2299,22 +2299,8 @@ export async function handleWorkflowRoute(
     await ensurePurchaseOrderItemsTable(db);
     await ensureAuditLogsColumns(db);
     const poId = sanitizeText(path.slice("/api/purchase-orders/".length), 80);
-    const po = await appDb.getById<{
-      id: string;
-      po_number?: string;
-      component_id?: string;
-      component_name?: string;
-      component_category?: string;
-      quantity?: number;
-      supplier_name?: string;
-      unit_cost?: number;
-      total_cost?: number;
-      status?: string;
-      purchased_at?: string;
-    }>("purchase_orders", poId);
-    if (!po) throw new HttpError(404, "Purchase order not found.");
-
     const body = (await parseJsonBody(request)) as {
+      idempotency_key?: string;
       po_number?: string;
       purchased_at?: string;
       status?: string;
@@ -2365,6 +2351,36 @@ export async function handleWorkflowRoute(
         image_url?: string;
       }>;
     };
+
+    const reqIdemKey = sanitizeText(body.idempotency_key || "", 80);
+    if (reqIdemKey) {
+      const existingUpd = await appDb
+        .first<{ id: string }>(
+          "SELECT id FROM audit_logs WHERE action = 'po.update' AND entity_id = ? AND details_json LIKE ? LIMIT 1",
+          [poId, `%"idempotency_key":"${reqIdemKey}"%`],
+        )
+        .catch(() => null);
+      if (existingUpd) {
+        const curPo = await appDb.getById<Record<string, unknown>>("purchase_orders", poId);
+        const enrichedCur = curPo ? (await enrichPurchaseOrdersWithItems(appDb, db, [curPo]))[0] : { id: poId };
+        return json({ ...enrichedCur, updated: true, already_applied: true }, 200);
+      }
+    }
+
+    const po = await appDb.getById<{
+      id: string;
+      po_number?: string;
+      component_id?: string;
+      component_name?: string;
+      component_category?: string;
+      quantity?: number;
+      supplier_name?: string;
+      unit_cost?: number;
+      total_cost?: number;
+      status?: string;
+      purchased_at?: string;
+    }>("purchase_orders", poId);
+    if (!po) throw new HttpError(404, "Purchase order not found.");
 
     const nextSupplier = body.supplier_name !== undefined ? sanitizeText(body.supplier_name, 120) : null;
     if (body.supplier_name !== undefined && !nextSupplier) throw new HttpError(400, "Supplier name cannot be empty.");
@@ -2421,8 +2437,9 @@ export async function handleWorkflowRoute(
       for (const reqItem of body.line_items) {
         nextLineIndex++;
         const rawLid = sanitizeText(reqItem.id || "", 80);
-        const curLine = rawLid && !rawLid.startsWith("new_") ? existingLineById.get(rawLid) : undefined;
-        if (rawLid && !rawLid.startsWith("new_") && !curLine) {
+        const isLegacyFallbackLine = existingLineItems.length === 0 && rawLid === poId;
+        const curLine = rawLid && !rawLid.startsWith("new_") && !isLegacyFallbackLine ? existingLineById.get(rawLid) : undefined;
+        if (rawLid && !rawLid.startsWith("new_") && !isLegacyFallbackLine && !curLine) {
           throw new HttpError(400, `Line item '${rawLid}' does not belong to purchase order '${poId}'.`);
         }
 
@@ -2465,15 +2482,29 @@ export async function handleWorkflowRoute(
 
         if (curLine) {
           seenIds.add(curLine.id);
-          const diff = newQty - Number(curLine.quantity);
-          if (curLine.component_id && diff !== 0) {
-            stockDeltaByComp.set(curLine.component_id, (stockDeltaByComp.get(curLine.component_id) || 0) + diff);
+          const requestedCompId = reqItem.component_id !== undefined ? sanitizeText(reqItem.component_id || "", 64) : "";
+          const targetCompId = requestedCompId || curLine.component_id || "";
+          if (requestedCompId && curLine.component_id && requestedCompId !== curLine.component_id) {
+            // Component changed from A -> B: reverse original contribution from A, add newQty to B
+            stockDeltaByComp.set(
+              curLine.component_id,
+              (stockDeltaByComp.get(curLine.component_id) || 0) - Number(curLine.quantity),
+            );
+            stockDeltaByComp.set(
+              requestedCompId,
+              (stockDeltaByComp.get(requestedCompId) || 0) + newQty,
+            );
+          } else {
+            const diff = newQty - Number(curLine.quantity);
+            if (targetCompId && diff !== 0) {
+              stockDeltaByComp.set(targetCompId, (stockDeltaByComp.get(targetCompId) || 0) + diff);
+            }
           }
           batchStmts.push({
-            sql: "UPDATE purchase_order_items SET po_number = COALESCE(?, po_number), line_index = ?, component_name = ?, description = ?, component_category = ?, hsn_code = ?, quantity = ?, unit = ?, unit_cost = ?, discount = ?, discount_amount = ?, tax_rate = ?, gst_amount = ?, additional_charges = ?, total_cost = ?, cabinet = ?, shelf = ?, location = ?, updated_at = ? WHERE id = ? AND purchase_order_id = ?",
-            params: [nextPoNumber, nextLineIndex, nextName, nextDesc, nextCat, nextHsn, newQty, nextUnit, newUnitCost, nextDisc, discAmt, nextTaxRate, gstAmt, nextAddl, lineTotal, nextCab, nextShelf, nextLoc, nowIso, curLine.id, poId],
+            sql: "UPDATE purchase_order_items SET po_number = COALESCE(?, po_number), line_index = ?, component_id = COALESCE(NULLIF(?, ''), component_id), component_name = ?, description = ?, component_category = ?, hsn_code = ?, quantity = ?, unit = ?, unit_cost = ?, discount = ?, discount_amount = ?, tax_rate = ?, gst_amount = ?, additional_charges = ?, total_cost = ?, cabinet = ?, shelf = ?, location = ?, updated_at = ? WHERE id = ? AND purchase_order_id = ?",
+            params: [nextPoNumber, nextLineIndex, requestedCompId, nextName, nextDesc, nextCat, nextHsn, newQty, nextUnit, newUnitCost, nextDisc, discAmt, nextTaxRate, gstAmt, nextAddl, lineTotal, nextCab, nextShelf, nextLoc, nowIso, curLine.id, poId],
           });
-          if (curLine.component_id) {
+          if (targetCompId) {
             const optSku = reqItem.sku !== undefined ? sanitizeText(reqItem.sku, 64) : null;
             const optMfg = reqItem.manufacturer !== undefined ? sanitizeText(reqItem.manufacturer, 120) : null;
             const optModel = reqItem.model_number !== undefined ? sanitizeText(reqItem.model_number, 80) : null;
@@ -2487,7 +2518,7 @@ export async function handleWorkflowRoute(
             }
             batchStmts.push(
               buildComponentMetadataUpdate(compCols, {
-                compId: curLine.component_id,
+                compId: targetCompId,
                 name: nextName,
                 sku: optSku,
                 category: nextCat,
@@ -2505,15 +2536,21 @@ export async function handleWorkflowRoute(
             );
           }
         } else {
-          // New line item added in Edit modal -> link/create component & increment stock once
+          // New line item (or legacy PO migration) -> link/create component & apply delta
           let compId = reqItem.component_id ? sanitizeText(reqItem.component_id, 64) : "";
+          const legacyDelta = isLegacyFallbackLine ? newQty - Number(po.quantity ?? 0) : newQty;
           if (compId) {
-            stockDeltaByComp.set(compId, (stockDeltaByComp.get(compId) || 0) + newQty);
+            if (isLegacyFallbackLine && po.component_id && compId !== po.component_id) {
+              stockDeltaByComp.set(po.component_id, (stockDeltaByComp.get(po.component_id) || 0) - Number(po.quantity ?? 0));
+              stockDeltaByComp.set(compId, (stockDeltaByComp.get(compId) || 0) + newQty);
+            } else if (legacyDelta !== 0) {
+              stockDeltaByComp.set(compId, (stockDeltaByComp.get(compId) || 0) + legacyDelta);
+            }
           } else {
             const byName = await appDb.first<{ id: string }>("SELECT id FROM components WHERE LOWER(name) = LOWER(?) LIMIT 1", [nextName]);
             if (byName) {
               compId = byName.id;
-              stockDeltaByComp.set(compId, (stockDeltaByComp.get(compId) || 0) + newQty);
+              if (legacyDelta !== 0) stockDeltaByComp.set(compId, (stockDeltaByComp.get(compId) || 0) + legacyDelta);
             } else {
               compId = `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
               batchStmts.push({
@@ -2693,6 +2730,7 @@ export async function handleWorkflowRoute(
     });
 
     const auditDetails = JSON.stringify({
+      idempotency_key: reqIdemKey || undefined,
       po_number: nextPoNumber || po.po_number,
       finalTotalQty,
       finalTotalCost,
@@ -2702,6 +2740,37 @@ export async function handleWorkflowRoute(
       sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'po.update', 'purchase_order', ?, ?, ?, ?)",
       params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, poId, auditDetails, auditDetails, nowIso],
     });
+
+    // Keep linked import/purchase audit_logs metadata synchronized
+    const linkedAudit = await appDb
+      .first<{ id: string; details_json: string | null }>(
+        "SELECT id, details_json FROM audit_logs WHERE action IN ('purchase.import.confirm', 'po.create') AND entity_id = ? LIMIT 1",
+        [poId],
+      )
+      .catch(() => null);
+    if (linkedAudit) {
+      let prevDet: Record<string, unknown> = {};
+      try {
+        prevDet = linkedAudit.details_json ? (JSON.parse(linkedAudit.details_json) as Record<string, unknown>) : {};
+      } catch { }
+      const nextInv = (body.invoice_number ?? body.invoice_ref) !== undefined
+        ? sanitizeText((body.invoice_number ?? body.invoice_ref) || "", 64)
+        : prevDet.invoice_number;
+      const nextLinkedDet = JSON.stringify({
+        ...prevDet,
+        po_number: nextPoNumber || po.po_number,
+        supplier_name: nextSupplier || po.supplier_name,
+        invoice_number: nextInv,
+        total_quantity: finalTotalQty,
+        stock_units_added: finalTotalQty,
+        grand_total: finalTotalCost,
+        items_count: Array.isArray(body.line_items) && body.replace_line_items ? body.line_items.length : prevDet.items_count,
+      });
+      batchStmts.push({
+        sql: "UPDATE audit_logs SET details = ?, details_json = ? WHERE id = ?",
+        params: [nextLinkedDet, nextLinkedDet, linkedAudit.id],
+      });
+    }
 
     await appDb.batch(batchStmts);
     const updated = await appDb.getById<Record<string, unknown>>("purchase_orders", poId);
@@ -5385,6 +5454,25 @@ export async function handleWorkflowRoute(
           sql: "UPDATE import_job_items SET component_name = ?, category = ?, description = ?, hsn_code = ?, quantity_added = ?, unit = ?, unit_cost = ?, new_stock = ?, location = ?, updated_at = ? WHERE id = ?",
           params: [nextName, nextCat, nextDesc, nextHsn, nextQty, nextUnit, nextCost, nextNewStock, nextLoc, nowIso, itemId],
         });
+        if (qtyDiff !== 0) {
+          stmts.push({
+            sql: "UPDATE import_jobs SET stock_units_added = MAX(0, COALESCE(stock_units_added, 0) + ?), updated_at = ? WHERE id = ?",
+            params: [qtyDiff, nowIso, jobId],
+          });
+          const nextBatchTotal = Math.max(
+            0,
+            Number(details.total_quantity ?? details.stockUnitsAdded ?? 0) + qtyDiff,
+          );
+          const nextBatchDetails = JSON.stringify({
+            ...details,
+            total_quantity: nextBatchTotal,
+            stockUnitsAdded: nextBatchTotal,
+          });
+          stmts.push({
+            sql: "UPDATE audit_logs SET details = ?, details_json = ? WHERE id = ?",
+            params: [nextBatchDetails, nextBatchDetails, auditRow.id],
+          });
+        }
         const updDetails = JSON.stringify({
           history_id: auditRow.id,
           item_id: itemId,

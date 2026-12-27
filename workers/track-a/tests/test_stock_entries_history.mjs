@@ -407,4 +407,137 @@ assert.equal(afterCrudList.status, 200);
 assert.equal(afterCrudList.json.items.some((e) => e.id === stxEntryId), false);
 assert.ok(afterCrudList.json.items.some((e) => e.reference === "PO-MULTI-99"));
 
+// 11. Purchase Order Edit (1->2, 2->1, 1->10, Component A->B, multiple items, two independent POs, idempotency)
+db.prepare("INSERT INTO components (id, name, category, total_stock, available_stock, location, image_url, created_at, updated_at) VALUES (?, ?, ?, 0, 0, 'Cab A', '', ?, ?)").run("comp_edit_alpha", "EditItem Alpha", "Passives", tsIso, tsIso);
+db.prepare("INSERT INTO components (id, name, category, total_stock, available_stock, location, image_url, created_at, updated_at) VALUES (?, ?, ?, 0, 0, 'Cab B', '', ?, ?)").run("comp_edit_beta", "EditItem Beta", "Sensors", tsIso, tsIso);
+db.prepare("INSERT INTO components (id, name, category, total_stock, available_stock, location, image_url, created_at, updated_at) VALUES (?, ?, ?, 0, 0, 'Cab C', '', ?, ?)").run("comp_edit_gamma", "EditItem Gamma", "Modules", tsIso, tsIso);
+
+const poEditARes = await callWorker("POST", "/api/purchases/import/confirm", admToken, {
+  idempotency_key: "po_edit_5689_idem",
+  metadata: {
+    supplier_name: "Majestronics",
+    po_number: "PO-5689",
+    invoice_number: "5689",
+    invoice_date: "2026-12-27",
+    calculated_grand_total: 150,
+  },
+  items: [
+    { component_id: "comp_edit_alpha", name: "EditItem Alpha", category: "Passives", quantity: 1, unit: "pcs", unit_price: 50, total: 50 },
+    { component_id: "comp_edit_beta", name: "EditItem Beta", category: "Sensors", quantity: 1, unit: "pcs", unit_price: 100, total: 100 },
+  ],
+});
+assert.equal(poEditARes.status, 200);
+const po5689Id = poEditARes.json.po_id;
+
+const poEditBRes = await callWorker("POST", "/api/purchases/import/confirm", admToken, {
+  idempotency_key: "po_edit_other_idem",
+  metadata: {
+    supplier_name: "OtherSupplier",
+    po_number: "PO-OTHER-10",
+    invoice_number: "OTHER-10",
+    invoice_date: "2026-12-27",
+    calculated_grand_total: 200,
+  },
+  items: [
+    { component_id: "comp_edit_gamma", name: "EditItem Gamma", category: "Modules", quantity: 2, unit: "pcs", unit_price: 100, total: 200 },
+  ],
+});
+assert.equal(poEditBRes.status, 200);
+const poOtherId = poEditBRes.json.po_id;
+
+const getPo5689 = await callWorker("GET", `/api/stock-entries/${encodeURIComponent("po:PO-5689")}`, admToken);
+assert.equal(getPo5689.status, 200);
+const alphaLine = getPo5689.json.items.find((i) => i.component_name === "EditItem Alpha");
+const betaLine = getPo5689.json.items.find((i) => i.component_name === "EditItem Beta");
+assert.ok(alphaLine && betaLine);
+const alphaCompId = alphaLine.component_id;
+const betaCompId = betaLine.component_id;
+const getPoOther = await callWorker("GET", `/api/stock-entries/${encodeURIComponent("po:PO-OTHER-10")}`, admToken);
+assert.equal(getPoOther.status, 200);
+const gammaLine = getPoOther.json.items.find((i) => i.component_name === "EditItem Gamma");
+assert.ok(gammaLine);
+const gammaCompRow = db.prepare("SELECT id, total_stock FROM components WHERE id = ?").get(gammaLine.component_id);
+assert.ok(gammaCompRow);
+
+// 11a. Quantity 1 -> 2 on Alpha (+1 delta), Beta stays 1
+const upd12 = await callWorker("PUT", `/api/purchase-orders/${encodeURIComponent(po5689Id)}`, admToken, {
+  idempotency_key: "upd_po5689_1_to_2",
+  po_number: "PO-5689",
+  supplier_name: "Majestronics",
+  invoice_number: "5689",
+  replace_line_items: true,
+  line_items: [
+    { id: alphaLine.id, component_id: alphaCompId, component_name: "EditItem Alpha", quantity: 2, unit_cost: 50 },
+    { id: betaLine.id, component_id: betaCompId, component_name: "EditItem Beta", quantity: 1, unit_cost: 100 },
+  ],
+});
+assert.equal(upd12.status, 200);
+assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = ?").get(alphaCompId).total_stock), 2);
+assert.equal(Number(db.prepare("SELECT quantity FROM purchase_orders WHERE id = ?").get(po5689Id).quantity), 3);
+assert.equal(Number(db.prepare("SELECT total_cost FROM purchase_orders WHERE id = ?").get(po5689Id).total_cost), 200);
+
+// Repeated identical PUT with same idempotency_key must not double-adjust stock
+const upd12Repeat = await callWorker("PUT", `/api/purchase-orders/${encodeURIComponent(po5689Id)}`, admToken, {
+  idempotency_key: "upd_po5689_1_to_2",
+  po_number: "PO-5689",
+  supplier_name: "Majestronics",
+  invoice_number: "5689",
+  replace_line_items: true,
+  line_items: [
+    { id: alphaLine.id, component_id: alphaCompId, component_name: "EditItem Alpha", quantity: 2, unit_cost: 50 },
+    { id: betaLine.id, component_id: betaCompId, component_name: "EditItem Beta", quantity: 1, unit_cost: 100 },
+  ],
+});
+assert.equal(upd12Repeat.status, 200);
+assert.equal(upd12Repeat.json.already_applied, true);
+assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = ?").get(alphaCompId).total_stock), 2);
+
+// Verify Stock Entry History and Import History reflect updated totals (qty=3, amount=200) and PO-OTHER-10 is untouched
+const seAfter12 = await callWorker("GET", "/api/stock-entries?limit=50", admToken);
+const se5689After12 = seAfter12.json.items.find((e) => e.reference === "PO-5689");
+const seOtherAfter12 = seAfter12.json.items.find((e) => e.reference === "PO-OTHER-10");
+assert.equal(se5689After12.total_quantity, 3);
+assert.equal(se5689After12.total_amount, 200);
+assert.equal(seOtherAfter12.total_quantity, 2);
+assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = ?").get(gammaCompRow.id).total_stock), 2);
+
+// 11b. Quantity 2 -> 1 on Alpha (-1 delta), and 1 -> 10 on Beta (+9 delta)
+const updMulti = await callWorker("PUT", `/api/purchase-orders/${encodeURIComponent(po5689Id)}`, admToken, {
+  idempotency_key: "upd_po5689_multi",
+  po_number: "PO-5689",
+  supplier_name: "Majestronics",
+  invoice_number: "5689",
+  replace_line_items: true,
+  line_items: [
+    { id: alphaLine.id, component_id: alphaCompId, component_name: "EditItem Alpha", quantity: 1, unit_cost: 50 },
+    { id: betaLine.id, component_id: betaCompId, component_name: "EditItem Beta", quantity: 10, unit_cost: 100 },
+  ],
+});
+assert.equal(updMulti.status, 200);
+assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = ?").get(alphaCompId).total_stock), 1);
+assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = ?").get(betaCompId).total_stock), 10);
+const seAfterMulti = (await callWorker("GET", "/api/stock-entries?limit=50", admToken)).json.items.find((e) => e.reference === "PO-5689");
+assert.equal(seAfterMulti.total_quantity, 11);
+assert.equal(seAfterMulti.total_amount, 1050);
+
+// 11c. Change component A (Alpha) -> component B (Gamma) on line 1 with qty 4: Alpha -1 -> 0, Gamma +4 -> 6
+const updCompSwap = await callWorker("PUT", `/api/purchase-orders/${encodeURIComponent(po5689Id)}`, admToken, {
+  idempotency_key: "upd_po5689_swap",
+  po_number: "PO-5689",
+  supplier_name: "Majestronics",
+  invoice_number: "5689",
+  replace_line_items: true,
+  line_items: [
+    { id: alphaLine.id, component_id: gammaCompRow.id, component_name: "EditItem Gamma", quantity: 4, unit_cost: 100 },
+    { id: betaLine.id, component_id: betaCompId, component_name: "EditItem Beta", quantity: 10, unit_cost: 100 },
+  ],
+});
+assert.equal(updCompSwap.status, 200);
+assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = ?").get(alphaCompId).total_stock), 0);
+assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = ?").get(gammaCompRow.id).total_stock), 6);
+assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = ?").get(betaCompId).total_stock), 10);
+const seAfterSwap = (await callWorker("GET", "/api/stock-entries?limit=50", admToken)).json.items.find((e) => e.reference === "PO-5689");
+assert.equal(seAfterSwap.total_quantity, 14);
+assert.equal(seAfterSwap.total_amount, 1400);
+
 console.log("PASS: unified stock entry history (purchase_orders + components without stock_entries table) verified");
