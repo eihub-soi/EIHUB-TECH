@@ -1185,6 +1185,18 @@ function sanitizeImageUrl(val: unknown): string {
         if (linkedPo) {
           throw new HttpError(400, "Cannot delete component: Component is referenced by purchase order history.");
         }
+        const linkedStx = await appDb
+          .first<{ id: string }>("SELECT id FROM stock_transactions WHERE component_id = ? AND transaction_type = 'manual_entry' LIMIT 1", [compId])
+          .catch(() => null);
+        if (linkedStx) {
+          throw new HttpError(400, "Cannot delete component: Component has active stock entry transactions. Deactivate it instead.");
+        }
+        const linkedImp = await appDb
+          .first<{ id: string }>("SELECT id FROM import_job_items WHERE component_id = ? AND COALESCE(status, 'active') != 'deleted' LIMIT 1", [compId])
+          .catch(() => null);
+        if (linkedImp) {
+          throw new HttpError(400, "Cannot delete component: Component is referenced by active import history. Deactivate it instead.");
+        }
         const changes = await appDb.deleteById("components", compId);
         if (changes === 0) throw new HttpError(404, "Component not found.");
         await writeAuditLog(appDb, user.id, "component.delete", "component", compId);
@@ -1856,8 +1868,11 @@ function sanitizeImageUrl(val: unknown): string {
         path,
         method: request.method,
         url,
+        request,
         appDb,
         db: env.DB,
+        user,
+        isAdmin,
         isFacultyOrAdmin,
         cors,
       });

@@ -1,8 +1,12 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 import { apiRequest } from "../../utils/api";
 import { mockEngine } from "../../services/mockEngine";
+import { useAuth } from "../../contexts/AuthContext";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { PaginationBar } from "../../components/common/PaginationBar";
+import { SearchableSelect } from "../../components/common/SearchableSelect";
+import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { hasValidImageUrl } from "../student/BrowseComponents";
 import {
   History,
@@ -15,6 +19,9 @@ import {
   ShoppingBag,
   UploadCloud,
   RefreshCw,
+  Plus,
+  Pencil,
+  Trash2,
 } from "lucide-react";
 
 export interface StockEntryComponentItem {
@@ -64,6 +71,8 @@ export interface StockEntryTransaction {
   legacy_details_unavailable?: boolean;
   remarks: string;
   created_at: string;
+  can_edit?: boolean;
+  can_delete?: boolean;
   items: StockEntryComponentItem[];
 }
 
@@ -100,6 +109,8 @@ function getEntryTypeMeta(entryType: string) {
 }
 
 export const StockEntryHistory: React.FC = () => {
+  const { user } = useAuth();
+  const isAdmin = String(user?.role || "").toLowerCase() === "admin";
   const cachedPreview = mockEngine.getStockEntriesPreview();
   const initialCachedItems: StockEntryTransaction[] = Array.isArray(cachedPreview?.items)
     ? (cachedPreview.items as StockEntryTransaction[]).slice(0, 10)
@@ -129,11 +140,60 @@ export const StockEntryHistory: React.FC = () => {
 
   const [selectedEntry, setSelectedEntry] = useState<StockEntryTransaction | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+
+  // Add / Edit / Delete Stock Entry state
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [addIdempotencyKey, setAddIdempotencyKey] = useState("");
+  const [addSaving, setAddSaving] = useState(false);
+  const [addForm, setAddForm] = useState({
+    component_id: "",
+    quantity: 1,
+    reference_number: "",
+    supplier_name: "",
+    invoice_number: "",
+    entry_date: new Date().toISOString().slice(0, 10),
+    remarks: "",
+  });
+
+  const [editingEntry, setEditingEntry] = useState<StockEntryTransaction | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editForm, setEditForm] = useState({
+    quantity: 1,
+    reference_number: "",
+    supplier_name: "",
+    invoice_number: "",
+    entry_date: "",
+    remarks: "",
+  });
+
+  const [deleteTarget, setDeleteTarget] = useState<StockEntryTransaction | null>(null);
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+
   const fetchSeqRef = React.useRef(0);
   const abortRef = React.useRef<AbortController | null>(null);
   const entriesCountRef = React.useRef(initialCachedItems.length);
 
   useEscapeKey(() => setSelectedEntry(null), !!selectedEntry);
+  useEscapeKey(() => { if (!addSaving) setShowAddModal(false); }, showAddModal);
+  useEscapeKey(() => { if (!editSaving) setEditingEntry(null); }, !!editingEntry);
+
+  const allComponents = useMemo(
+    () => mockEngine.getComponents().filter((c) => c.is_active !== false),
+    [cachedAllItems, entries],
+  );
+  const componentLabelMap = useMemo(() => {
+    const map = new Map<string, (typeof allComponents)[number]>();
+    for (const c of allComponents) {
+      const code = c.sku || `COMP-${String(c.id).slice(0, 4).toUpperCase()}`;
+      map.set(`${c.name} (${code})`, c);
+    }
+    return map;
+  }, [allComponents]);
+  const componentOptions = useMemo(() => Array.from(componentLabelMap.keys()).sort(), [componentLabelMap]);
+  const selectedAddComponent = useMemo(
+    () => allComponents.find((c) => c.id === addForm.component_id) || null,
+    [allComponents, addForm.component_id],
+  );
 
   const categories = Array.from(
     new Set(mockEngine.getComponents().map((c) => c.category).filter(Boolean)),
@@ -306,6 +366,127 @@ export const StockEntryHistory: React.FC = () => {
     searchQuery || entryTypeFilter !== "all" || categoryFilter !== "all" || fromDate || toDate,
   );
 
+  const openAddStockEntry = () => {
+    setAddIdempotencyKey(`se_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`);
+    setAddForm({
+      component_id: "",
+      quantity: 1,
+      reference_number: `MAN-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${Math.floor(100 + Math.random() * 900)}`,
+      supplier_name: "",
+      invoice_number: "",
+      entry_date: new Date().toISOString().slice(0, 10),
+      remarks: "",
+    });
+    setShowAddModal(true);
+  };
+
+  const handleSaveAddEntry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (addSaving) return;
+    if (!addForm.component_id) {
+      toast.error("Please select a component.");
+      return;
+    }
+    if (!Number.isInteger(Number(addForm.quantity)) || Number(addForm.quantity) <= 0) {
+      toast.error("Quantity to add must be a positive whole number.");
+      return;
+    }
+    if (!addForm.reference_number.trim()) {
+      toast.error("Reference number is required.");
+      return;
+    }
+    setAddSaving(true);
+    try {
+      await apiRequest("/api/stock-entries", {
+        method: "POST",
+        body: JSON.stringify({
+          component_id: addForm.component_id,
+          quantity: Number(addForm.quantity),
+          reference_number: addForm.reference_number.trim(),
+          supplier_name: addForm.supplier_name.trim(),
+          invoice_number: addForm.invoice_number.trim(),
+          entry_date: addForm.entry_date,
+          remarks: addForm.remarks.trim(),
+          idempotency_key: addIdempotencyKey,
+        }),
+      });
+      toast.success("Stock entry added and inventory updated.");
+      setShowAddModal(false);
+      await mockEngine.syncWithD1(true);
+      if (!isFullyCached) void fetchEntries(false);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to add stock entry.");
+    } finally {
+      setAddSaving(false);
+    }
+  };
+
+  const openEditStockEntry = (entry: StockEntryTransaction) => {
+    setEditingEntry(entry);
+    setEditForm({
+      quantity: Math.max(1, Number(entry.total_quantity || 1)),
+      reference_number: entry.reference || entry.entry_code || "",
+      supplier_name: entry.supplier_name || "",
+      invoice_number: entry.invoice_number || "",
+      entry_date: String(entry.created_at || "").slice(0, 10) || new Date().toISOString().slice(0, 10),
+      remarks: entry.remarks || "",
+    });
+  };
+
+  const handleSaveEditEntry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingEntry || editSaving) return;
+    if (!Number.isInteger(Number(editForm.quantity)) || Number(editForm.quantity) <= 0) {
+      toast.error("Quantity must be a positive whole number.");
+      return;
+    }
+    if (!editForm.reference_number.trim()) {
+      toast.error("Reference number is required.");
+      return;
+    }
+    setEditSaving(true);
+    try {
+      await apiRequest(`/api/stock-entries/${encodeURIComponent(editingEntry.id)}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          quantity: Number(editForm.quantity),
+          reference_number: editForm.reference_number.trim(),
+          supplier_name: editForm.supplier_name.trim(),
+          invoice_number: editForm.invoice_number.trim(),
+          entry_date: editForm.entry_date,
+          remarks: editForm.remarks.trim(),
+        }),
+      });
+      toast.success("Stock entry updated and inventory adjusted.");
+      setEditingEntry(null);
+      await mockEngine.syncWithD1(true);
+      if (!isFullyCached) void fetchEntries(false);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to update stock entry.");
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  const handleConfirmDeleteEntry = async () => {
+    if (!deleteTarget || deleteSubmitting) return;
+    setDeleteSubmitting(true);
+    try {
+      const res = await apiRequest(`/api/stock-entries/${encodeURIComponent(deleteTarget.id)}`, {
+        method: "DELETE",
+      });
+      toast.success(`Stock entry deleted (-${res?.stock_reversed ?? deleteTarget.total_quantity} units adjusted).`);
+      if (selectedEntry?.id === deleteTarget.id) setSelectedEntry(null);
+      setDeleteTarget(null);
+      await mockEngine.syncWithD1(true);
+      if (!isFullyCached) void fetchEntries(false);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to delete stock entry.");
+    } finally {
+      setDeleteSubmitting(false);
+    }
+  };
+
   return (
     <div className="space-y-6 min-w-0">
       {/* Header */}
@@ -319,27 +500,37 @@ export const StockEntryHistory: React.FC = () => {
             Transaction-level audit trail for stock purchases, manual inventory entries, and CSV/Excel imports.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setError(null);
-            if (isFullyCached) {
-              setLoading(true);
-              setRefreshing(true);
-              void mockEngine.syncWithD1(true).finally(() => {
-                setLoading(false);
-                setRefreshing(false);
-              });
-            } else {
-              void fetchEntries(false);
-            }
-          }}
-          disabled={loading || refreshing}
-          className="px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-[#E5E7EB] text-xs font-semibold text-[#111827] flex items-center gap-2 self-start sm:self-auto shrink-0 transition-colors disabled:opacity-50"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading || refreshing ? "animate-spin" : ""}`} />
-          <span>{loading || refreshing ? "Refreshing..." : "Refresh"}</span>
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+          <button
+            type="button"
+            onClick={openAddStockEntry}
+            className="px-4 py-2 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-sm"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Add Stock Entry</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              if (isFullyCached) {
+                setLoading(true);
+                setRefreshing(true);
+                void mockEngine.syncWithD1(true).finally(() => {
+                  setLoading(false);
+                  setRefreshing(false);
+                });
+              } else {
+                void fetchEntries(false);
+              }
+            }}
+            disabled={loading || refreshing}
+            className="px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-[#E5E7EB] text-xs font-semibold text-[#111827] flex items-center gap-2 transition-colors disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading || refreshing ? "animate-spin" : ""}`} />
+            <span>{loading || refreshing ? "Refreshing..." : "Refresh"}</span>
+          </button>
+        </div>
       </div>
 
       {/* Filters */}
@@ -546,16 +737,40 @@ export const StockEntryHistory: React.FC = () => {
                           ? new Date(entry.created_at).toLocaleString()
                           : "—"}
                       </td>
-                      <td className="py-3.5 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDetails(entry)}
-                          className="p-1.5 rounded-xl bg-slate-100 hover:bg-[#E6F0FF] text-[#0B1F4A] border border-slate-200 transition-colors"
-                          title="View Details"
-                          aria-label={`View details for ${entry.entry_code}`}
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                        </button>
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenDetails(entry)}
+                            className="p-1.5 rounded-xl bg-slate-100 hover:bg-[#E6F0FF] text-[#0B1F4A] border border-slate-200 transition-colors"
+                            title="View Details"
+                            aria-label={`View details for ${entry.entry_code}`}
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+                          {isAdmin && entry.entry_type === "manual" && entry.can_edit !== false && (
+                            <button
+                              type="button"
+                              onClick={() => openEditStockEntry(entry)}
+                              className="p-1.5 rounded-xl bg-slate-100 hover:bg-amber-50 text-amber-700 border border-slate-200 hover:border-amber-200 transition-colors"
+                              title="Edit Stock Entry"
+                              aria-label={`Edit ${entry.entry_code}`}
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {isAdmin && entry.entry_type === "manual" && entry.can_delete !== false && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(entry)}
+                              className="p-1.5 rounded-xl bg-slate-100 hover:bg-red-50 text-red-700 border border-slate-200 hover:border-red-200 transition-colors"
+                              title="Delete Stock Entry"
+                              aria-label={`Delete ${entry.entry_code}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -900,6 +1115,313 @@ export const StockEntryHistory: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Add Stock Entry Modal */}
+      {showAddModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm"
+          onClick={() => { if (!addSaving) setShowAddModal(false); }}
+        >
+          <div
+            className="relative w-full max-w-xl rounded-2xl bg-white border border-[#111827]/10 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5E7EB]">
+              <h2 className="text-base font-bold text-[#111827] flex items-center gap-2">
+                <PackagePlus className="w-4 h-4 text-[#1D4ED8]" />
+                <span>Add Stock Entry</span>
+              </h2>
+              <button
+                type="button"
+                disabled={addSaving}
+                onClick={() => setShowAddModal(false)}
+                className="p-1.5 rounded-lg text-gray-500 hover:text-[#111827] hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAddEntry} className="p-6 overflow-y-auto space-y-4 text-xs">
+              <div>
+                <SearchableSelect
+                  id="add-stock-component"
+                  label="Component Name *"
+                  value={
+                    selectedAddComponent
+                      ? `${selectedAddComponent.name} (${selectedAddComponent.sku || `COMP-${String(selectedAddComponent.id).slice(0, 4).toUpperCase()}`})`
+                      : ""
+                  }
+                  onChange={(label) => {
+                    const matched = componentLabelMap.get(label);
+                    setAddForm((prev) => ({ ...prev, component_id: matched?.id || "" }));
+                  }}
+                  options={componentOptions}
+                  placeholder="Search and select a component..."
+                  emptyMessage="No matching components found"
+                />
+              </div>
+
+              {selectedAddComponent && (
+                <div className="grid grid-cols-3 gap-2.5 p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-gray-500 block">Component Code</span>
+                    <span className="font-mono font-bold text-[#0B1F4A]">
+                      {selectedAddComponent.sku || `COMP-${String(selectedAddComponent.id).slice(0, 4).toUpperCase()}`}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-gray-500 block">Category</span>
+                    <span className="font-semibold text-[#111827]">{selectedAddComponent.category || "General"}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold uppercase text-gray-500 block">Available Stock</span>
+                    <span className="font-mono font-bold text-emerald-700">
+                      {selectedAddComponent.available_stock} {selectedAddComponent.unit || "pcs"}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-gray-700 mb-1">Entry Type</label>
+                  <input
+                    type="text"
+                    readOnly
+                    value="Manual Entry"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] bg-slate-50 text-gray-600 font-medium"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-gray-700 mb-1">Quantity to Add *</label>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    required
+                    value={addForm.quantity}
+                    onChange={(e) => setAddForm((prev) => ({ ...prev, quantity: Number(e.target.value) }))}
+                    className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8] font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-gray-700 mb-1">Reference Number *</label>
+                  <input
+                    type="text"
+                    required
+                    value={addForm.reference_number}
+                    onChange={(e) => setAddForm((prev) => ({ ...prev, reference_number: e.target.value }))}
+                    placeholder="e.g. MAN-2026-001"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8] font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-gray-700 mb-1">Entry Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={addForm.entry_date}
+                    onChange={(e) => setAddForm((prev) => ({ ...prev, entry_date: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-gray-700 mb-1">Supplier Name (optional)</label>
+                  <input
+                    type="text"
+                    value={addForm.supplier_name}
+                    onChange={(e) => setAddForm((prev) => ({ ...prev, supplier_name: e.target.value }))}
+                    placeholder="Optional supplier"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-gray-700 mb-1">Invoice Number (optional)</label>
+                  <input
+                    type="text"
+                    value={addForm.invoice_number}
+                    onChange={(e) => setAddForm((prev) => ({ ...prev, invoice_number: e.target.value }))}
+                    placeholder="Optional invoice #"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8] font-mono"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-gray-700 mb-1">Remarks</label>
+                <textarea
+                  rows={2}
+                  value={addForm.remarks}
+                  onChange={(e) => setAddForm((prev) => ({ ...prev, remarks: e.target.value }))}
+                  placeholder="Optional notes or reason for stock addition..."
+                  className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8]"
+                />
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] text-gray-500 pt-1">
+                <span>Entered By: <strong className="text-gray-800">{user?.full_name || user?.email || "Staff"}</strong></span>
+                {selectedAddComponent && Number(addForm.quantity) > 0 && (
+                  <span>
+                    New Stock:{" "}
+                    <strong className="text-emerald-700 font-mono">
+                      {Number(selectedAddComponent.total_stock ?? 0) + Number(addForm.quantity)} {selectedAddComponent.unit || "pcs"}
+                    </strong>
+                  </span>
+                )}
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E7EB]">
+                <button
+                  type="button"
+                  disabled={addSaving}
+                  onClick={() => setShowAddModal(false)}
+                  className="px-4 py-2 rounded-xl border border-[#E5E7EB] bg-white hover:bg-slate-50 text-xs font-semibold text-[#111827]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={addSaving}
+                  className="px-4 py-2 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] disabled:opacity-50 text-white text-xs font-semibold"
+                >
+                  {addSaving ? "Saving..." : "Save Stock Entry"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Stock Entry Modal */}
+      {editingEntry && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm"
+          onClick={() => { if (!editSaving) setEditingEntry(null); }}
+        >
+          <div
+            className="relative w-full max-w-lg rounded-2xl bg-white border border-[#111827]/10 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5E7EB]">
+              <h2 className="text-base font-bold text-[#111827] flex items-center gap-2">
+                <Pencil className="w-4 h-4 text-amber-600" />
+                <span>Edit Stock Entry {editingEntry.entry_code}</span>
+              </h2>
+              <button
+                type="button"
+                disabled={editSaving}
+                onClick={() => setEditingEntry(null)}
+                className="p-1.5 rounded-lg text-gray-500 hover:text-[#111827] hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditEntry} className="p-6 overflow-y-auto space-y-4 text-xs">
+              <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] flex items-center justify-between">
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-gray-500 block">Component</span>
+                  <span className="font-semibold text-[#111827]">
+                    {editingEntry.items[0]?.component_name || editingEntry.reference}
+                  </span>
+                </div>
+                <div className="text-right">
+                  <span className="text-[10px] font-bold uppercase text-gray-500 block">Stock Delta</span>
+                  <span className="font-mono font-bold text-[#0B1F4A]">
+                    {Number(editForm.quantity) - Number(editingEntry.total_quantity) >= 0 ? "+" : ""}
+                    {Number(editForm.quantity) - Number(editingEntry.total_quantity)} units
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-gray-700 mb-1">Quantity *</label>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    required
+                    value={editForm.quantity}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, quantity: Number(e.target.value) }))}
+                    className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8] font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-gray-700 mb-1">Reference Number *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editForm.reference_number}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, reference_number: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8] font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-gray-700 mb-1">Supplier Name</label>
+                  <input
+                    type="text"
+                    value={editForm.supplier_name}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, supplier_name: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-gray-700 mb-1">Entry Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={editForm.entry_date}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, entry_date: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-gray-700 mb-1">Remarks</label>
+                <textarea
+                  rows={2}
+                  value={editForm.remarks}
+                  onChange={(e) => setEditForm((prev) => ({ ...prev, remarks: e.target.value }))}
+                  className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8]"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E7EB]">
+                <button
+                  type="button"
+                  disabled={editSaving}
+                  onClick={() => setEditingEntry(null)}
+                  className="px-4 py-2 rounded-xl border border-[#E5E7EB] bg-white hover:bg-slate-50 text-xs font-semibold text-[#111827]"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={editSaving}
+                  className="px-4 py-2 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] disabled:opacity-50 text-white text-xs font-semibold"
+                >
+                  {editSaving ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Stock Entry Confirmation */}
+      <ConfirmDialog
+        isOpen={Boolean(deleteTarget)}
+        title="Delete Stock Entry"
+        description="Are you sure you want to delete this stock entry? The associated stock quantity will be adjusted."
+        confirmLabel="Delete Stock Entry"
+        cancelLabel="Cancel"
+        variant="danger"
+        isSubmitting={deleteSubmitting}
+        onCancel={() => { if (!deleteSubmitting) setDeleteTarget(null); }}
+        onConfirm={handleConfirmDeleteEntry}
+      />
     </div>
   );
 };

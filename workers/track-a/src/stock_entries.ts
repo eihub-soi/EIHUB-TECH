@@ -48,6 +48,8 @@ export interface UnifiedStockEntryTransaction {
   entry_date: string;
   created_at: string;
   remarks?: string;
+  can_edit?: boolean;
+  can_delete?: boolean;
   items: StockEntryItemDetail[];
 }
 
@@ -165,8 +167,56 @@ interface RawProfileRow {
   role?: string;
 }
 
+interface RawStockTxRow {
+  id: string;
+  component_id: string;
+  transaction_type: string;
+  quantity_delta: number;
+  balance_before: number;
+  balance_after: number;
+  unit_cost: number;
+  reference_type?: string;
+  reference_id?: string;
+  notes?: string;
+  actor_id: string;
+  actor_name?: string;
+  created_at: string;
+}
+
+function parseStockTxNotes(notes?: string): {
+  remarks: string;
+  supplier_name: string;
+  invoice_number: string;
+  entry_date: string;
+  entry_code: string;
+  idempotency_key: string;
+} {
+  const raw = String(notes || "").trim();
+  if (raw.startsWith("{")) {
+    try {
+      const obj = JSON.parse(raw) as Record<string, unknown>;
+      return {
+        remarks: String(obj.remarks || ""),
+        supplier_name: String(obj.supplier_name || ""),
+        invoice_number: String(obj.invoice_number || ""),
+        entry_date: String(obj.entry_date || ""),
+        entry_code: String(obj.entry_code || ""),
+        idempotency_key: String(obj.idempotency_key || ""),
+      };
+    } catch {}
+  }
+  return {
+    remarks: raw,
+    supplier_name: "",
+    invoice_number: "",
+    entry_date: "",
+    entry_code: "",
+    idempotency_key: "",
+  };
+}
+
 async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntryTransaction[]> {
-  const [poRows, poItemRows, compRows, importJobs, importJobItems, auditRows, profRows] = await Promise.all([
+  const [poRows, poItemRows, compRows, importJobs, importJobItems, auditRows, profRows, manualTxRows] = await Promise.all([
     appDb.all<RawPurchaseOrderRow>(
       "SELECT * FROM purchase_orders ORDER BY COALESCE(purchased_at, created_at) DESC, id DESC",
       [],
@@ -201,6 +251,12 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
       .catch(() => []),
     appDb
       .all<RawProfileRow>("SELECT id, full_name, role FROM profiles", [])
+      .catch(() => []),
+    appDb
+      .all<RawStockTxRow>(
+        "SELECT * FROM stock_transactions WHERE transaction_type = 'manual_entry' ORDER BY created_at DESC",
+        [],
+      )
       .catch(() => []),
   ]);
 
@@ -264,6 +320,14 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
     }
     const cid = String(iji.component_id || "");
     const qty = Math.max(0, Number(iji.quantity_added ?? 0));
+    if (cid && qty > 0) {
+      accountedQtyByComp.set(cid, (accountedQtyByComp.get(cid) ?? 0) + qty);
+    }
+  }
+
+  for (const mtx of manualTxRows) {
+    const cid = String(mtx.component_id || "");
+    const qty = Math.max(0, Number(mtx.quantity_delta ?? 0));
     if (cid && qty > 0) {
       accountedQtyByComp.set(cid, (accountedQtyByComp.get(cid) ?? 0) + qty);
     }
@@ -483,7 +547,68 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
       entry_date: entryDate,
       created_at: entryDate,
       remarks: `Bulk Import (${String(job.status || "completed")})`,
+      can_edit: false,
+      can_delete: false,
       items,
+    });
+  }
+
+  // 2b. Explicit manual stock entries recorded in stock_transactions
+  for (const mtx of manualTxRows) {
+    const cid = String(mtx.component_id || "");
+    const comp = compMap.get(cid);
+    const parsed = parseStockTxNotes(mtx.notes);
+    const prof = profMap.get(String(mtx.actor_id || ""));
+    const qty = Math.max(0, Number(mtx.quantity_delta ?? 0));
+    const compCode = String(comp?.sku || (cid ? `COMP-${cid.slice(0, 4).toUpperCase()}` : "—"));
+    const entryCode = parsed.entry_code || `MAN-${String(mtx.id).replace(/^stx_/, "").slice(0, 8).toUpperCase()}`;
+    const entryDate = parsed.entry_date || String(mtx.created_at || "");
+    const uCost = mtx.unit_cost !== null && mtx.unit_cost !== undefined ? Number(mtx.unit_cost) : (comp?.unit_cost ?? null);
+    const tCost = uCost !== null && Number.isFinite(Number(uCost)) ? Number((qty * Number(uCost)).toFixed(2)) : null;
+    const loc = splitLocationParts(String(comp?.location || ""), comp?.cabinet, comp?.shelf);
+    transactions.push({
+      id: `stx:${mtx.id}`,
+      entry_code: entryCode,
+      transaction_id: `stx:${mtx.id}`,
+      entry_type: "manual",
+      reference: String(mtx.reference_id || compCode),
+      supplier_name: parsed.supplier_name,
+      purchase_reference: "",
+      invoice_number: parsed.invoice_number,
+      purchase_date: "",
+      total_components: 1,
+      total_quantity: qty,
+      total_amount: tCost ?? 0,
+      total_cost: tCost ?? 0,
+      entered_by: String(mtx.actor_id || ""),
+      entered_by_name: String(mtx.actor_name || prof?.full_name || "Lab Staff"),
+      entered_by_role: String(prof?.role || "staff"),
+      entry_date: entryDate,
+      created_at: String(mtx.created_at || entryDate),
+      remarks: parsed.remarks || "Manual stock entry",
+      can_edit: true,
+      can_delete: true,
+      items: [
+        {
+          id: String(mtx.id),
+          component_id: cid,
+          component_name: String(comp?.name || "Component"),
+          component_code: compCode,
+          component_category: String(comp?.category || "General"),
+          component_image_url: String(comp?.image_url || ""),
+          hsn_code: String(comp?.hsn_code || ""),
+          unit: String(comp?.unit || "pcs"),
+          quantity_entered: qty,
+          previous_stock: Number(mtx.balance_before ?? 0),
+          updated_stock: Number(mtx.balance_after ?? comp?.total_stock ?? qty),
+          unit_cost: uCost !== null ? Number(uCost) : null,
+          total_cost: tCost,
+          location: loc.location,
+          cabinet: loc.cabinet,
+          shelf: loc.shelf,
+          remarks: parsed.remarks || "Manual stock entry",
+        },
+      ],
     });
   }
 
@@ -525,6 +650,8 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
       entry_date: entryDate,
       created_at: entryDate,
       remarks: "Manual inventory stock entry",
+      can_edit: true,
+      can_delete: true,
       items: [
         {
           id: cid,
@@ -562,12 +689,15 @@ export async function handleStockEntriesRoute(opts: {
   path: string;
   method: string;
   url: URL;
+  request: Request;
   appDb: AppDB;
   db: D1Database;
+  user: { id: string; full_name?: string; email?: string; role?: string };
+  isAdmin: boolean;
   isFacultyOrAdmin: boolean;
   cors: Record<string, string>;
 }): Promise<Response | null> {
-  const { path, method, url, appDb, isFacultyOrAdmin, cors } = opts;
+  const { path, method, url, request, appDb, user, isAdmin, isFacultyOrAdmin, cors } = opts;
   if (path !== "/api/stock-entries" && !path.startsWith("/api/stock-entries/")) {
     return null;
   }
@@ -581,6 +711,111 @@ export async function handleStockEntriesRoute(opts: {
       status,
       headers: { "Content-Type": "application/json", ...cors },
     });
+
+  if (path === "/api/stock-entries" && method === "POST") {
+    const body = (await request.json().catch(() => ({}))) as {
+      component_id?: string;
+      quantity?: number;
+      reference_number?: string;
+      supplier_name?: string;
+      invoice_number?: string;
+      entry_date?: string;
+      remarks?: string;
+      idempotency_key?: string;
+    };
+
+    const componentId = String(body.component_id || "").trim();
+    const qty = Number(body.quantity);
+    const referenceNumber = String(body.reference_number || "").trim();
+    const supplierName = String(body.supplier_name || "").trim().slice(0, 120);
+    const invoiceNumber = String(body.invoice_number || "").trim().slice(0, 64);
+    const entryDate = String(body.entry_date || "").trim().slice(0, 32) || new Date().toISOString().slice(0, 10);
+    const remarks = String(body.remarks || "").trim().slice(0, 400);
+    const idempotencyKey = String(body.idempotency_key || "").trim().slice(0, 100);
+
+    if (!componentId) throw new HttpError(400, "Component is required.");
+    if (!Number.isInteger(qty) || qty <= 0) throw new HttpError(400, "Quantity to add must be a positive integer.");
+    if (!referenceNumber) throw new HttpError(400, "Reference number is required.");
+
+    if (idempotencyKey) {
+      const existingAudit = await appDb
+        .first<{ entity_id: string }>(
+          "SELECT entity_id FROM audit_logs WHERE action = 'stock_entry.create' AND details_json LIKE ? LIMIT 1",
+          [`%"idempotency_key":"${idempotencyKey}"%`],
+        )
+        .catch(() => null);
+      if (existingAudit?.entity_id) {
+        const allTx = await buildUnifiedTransactions(appDb);
+        const match = allTx.find((tx) => tx.id === `stx:${existingAudit.entity_id}`);
+        if (match) return json({ ...match, already_committed: true }, 200);
+      }
+    }
+
+    const comp = await appDb.getById<{
+      id: string;
+      name: string;
+      total_stock: number;
+      available_stock: number;
+      unit_cost: number | null;
+      is_active: number;
+    }>("components", componentId);
+    if (!comp) throw new HttpError(404, "Selected component not found.");
+    if (Number(comp.is_active ?? 1) === 0) throw new HttpError(400, "Cannot add stock to a deactivated component.");
+
+    const nowIso = new Date().toISOString();
+    const stxId = `stx_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    const entryCode = `MAN-${stxId.replace(/^stx_/, "").slice(0, 8).toUpperCase()}`;
+    const balanceBefore = Number(comp.total_stock ?? 0);
+    const balanceAfter = balanceBefore + qty;
+    const unitCost = Number(comp.unit_cost ?? 0);
+    const actorName = String(user.full_name || user.email || "Lab Staff");
+
+    const notesPayload = JSON.stringify({
+      remarks,
+      supplier_name: supplierName,
+      invoice_number: invoiceNumber,
+      entry_date: entryDate,
+      entry_code: entryCode,
+      idempotency_key: idempotencyKey || undefined,
+    });
+
+    const auditDetails = JSON.stringify({
+      entry_id: `stx:${stxId}`,
+      entry_code: entryCode,
+      component_id: comp.id,
+      component_name: comp.name,
+      quantity_added: qty,
+      reference_number: referenceNumber,
+      supplier_name: supplierName,
+      invoice_number: invoiceNumber,
+      entry_date: entryDate,
+      remarks,
+      idempotency_key: idempotencyKey || undefined,
+      actor_name: actorName,
+    });
+
+    await appDb.batch([
+      {
+        sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ?",
+        params: [qty, qty, nowIso, comp.id],
+      },
+      {
+        sql: `INSERT INTO stock_transactions (
+          id, component_id, transaction_type, quantity_delta, balance_before, balance_after,
+          unit_cost, reference_type, reference_id, notes, actor_id, actor_name, created_at
+        ) VALUES (?, ?, 'manual_entry', ?, ?, ?, ?, 'manual_stock_entry', ?, ?, ?, ?, ?)`,
+        params: [stxId, comp.id, qty, balanceBefore, balanceAfter, unitCost, referenceNumber, notesPayload, user.id, actorName, nowIso],
+      },
+      {
+        sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'stock_entry.create', 'stock_transaction', ?, ?, ?, ?)",
+        params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, stxId, auditDetails, auditDetails, nowIso],
+      },
+    ]);
+
+    const allTx = await buildUnifiedTransactions(appDb);
+    const created = allTx.find((tx) => tx.id === `stx:${stxId}`);
+    return json(created ?? { id: `stx:${stxId}`, entry_code: entryCode }, 201);
+  }
 
   if (path === "/api/stock-entries" && method === "GET") {
     const search = (url.searchParams.get("search") || "").trim().toLowerCase();
@@ -648,6 +883,235 @@ export async function handleStockEntriesRoute(opts: {
       throw new HttpError(404, "Stock entry transaction not found.");
     }
     return json(match);
+  }
+
+  if (path.startsWith("/api/stock-entries/") && method === "PUT") {
+    if (!isAdmin) throw new HttpError(403, "Admin privileges required to edit stock entries.");
+    const rawId = decodeURIComponent(path.slice("/api/stock-entries/".length)).trim();
+    if (!rawId) throw new HttpError(400, "Stock entry transaction ID is required.");
+    if (rawId.startsWith("po:") || rawId.startsWith("imp:")) {
+      throw new HttpError(400, "Purchase and import entries must be edited from Stock Purchases or Import History to preserve source integrity.");
+    }
+
+    const body = (await request.json().catch(() => ({}))) as {
+      quantity?: number;
+      reference_number?: string;
+      supplier_name?: string;
+      invoice_number?: string;
+      entry_date?: string;
+      remarks?: string;
+    };
+
+    const newQty = Number(body.quantity);
+    if (!Number.isInteger(newQty) || newQty <= 0) {
+      throw new HttpError(400, "Quantity must be a positive integer.");
+    }
+    const referenceNumber = String(body.reference_number || "").trim();
+    if (!referenceNumber) {
+      throw new HttpError(400, "Reference number is required.");
+    }
+    const supplierName = String(body.supplier_name || "").trim().slice(0, 120);
+    const invoiceNumber = String(body.invoice_number || "").trim().slice(0, 64);
+    const entryDate = String(body.entry_date || "").trim().slice(0, 32);
+    const remarks = String(body.remarks || "").trim().slice(0, 400);
+    const nowIso = new Date().toISOString();
+    const actorName = String(user.full_name || user.email || "Admin");
+
+    if (rawId.startsWith("stx:")) {
+      const stxId = rawId.slice(4);
+      const mtx = await appDb.first<RawStockTxRow>(
+        "SELECT * FROM stock_transactions WHERE id = ? AND transaction_type = 'manual_entry' LIMIT 1",
+        [stxId],
+      );
+      if (!mtx) throw new HttpError(404, "Stock entry transaction not found.");
+      const comp = await appDb.getById<{ id: string; name: string; total_stock: number; available_stock: number }>(
+        "components",
+        mtx.component_id,
+      );
+      if (!comp) throw new HttpError(404, "Associated component not found.");
+
+      const oldQty = Number(mtx.quantity_delta ?? 0);
+      const delta = newQty - oldQty;
+      const borrowedUnits = Math.max(0, Number(comp.total_stock ?? 0) - Number(comp.available_stock ?? 0));
+      if (Number(comp.total_stock ?? 0) + delta < borrowedUnits || Number(comp.available_stock ?? 0) + delta < 0) {
+        throw new HttpError(400, "Cannot reduce quantity below currently borrowed or available stock.");
+      }
+
+      const parsed = parseStockTxNotes(mtx.notes);
+      const nextNotes = JSON.stringify({
+        remarks,
+        supplier_name: supplierName,
+        invoice_number: invoiceNumber,
+        entry_date: entryDate || parsed.entry_date,
+        entry_code: parsed.entry_code,
+        idempotency_key: parsed.idempotency_key || undefined,
+      });
+
+      const auditDetails = JSON.stringify({
+        entry_id: rawId,
+        component_id: comp.id,
+        component_name: comp.name,
+        old_quantity: oldQty,
+        new_quantity: newQty,
+        delta,
+        reference_number: referenceNumber,
+        supplier_name: supplierName,
+        remarks,
+        edited_by: actorName,
+      });
+
+      await appDb.batch([
+        {
+          sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ? AND total_stock + ? >= ? AND available_stock + ? >= 0",
+          params: [delta, delta, nowIso, comp.id, delta, borrowedUnits, delta],
+        },
+        {
+          sql: "UPDATE stock_transactions SET quantity_delta = ?, balance_after = balance_before + ?, reference_id = ?, notes = ? WHERE id = ?",
+          params: [newQty, newQty, referenceNumber, nextNotes, stxId],
+        },
+        {
+          sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'stock_entry.update', 'stock_transaction', ?, ?, ?, ?)",
+          params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, stxId, auditDetails, auditDetails, nowIso],
+        },
+      ]);
+
+      const allTx = await buildUnifiedTransactions(appDb);
+      const updated = allTx.find((tx) => tx.id === rawId);
+      return json(updated ?? { id: rawId, updated: true }, 200);
+    }
+
+    if (rawId.startsWith("manual:")) {
+      const compId = rawId.slice("manual:".length);
+      const allTx = await buildUnifiedTransactions(appDb);
+      const existing = allTx.find((tx) => tx.id === rawId);
+      if (!existing) throw new HttpError(404, "Manual stock entry not found.");
+      const comp = await appDb.getById<{ id: string; name: string; total_stock: number; available_stock: number }>(
+        "components",
+        compId,
+      );
+      if (!comp) throw new HttpError(404, "Component not found.");
+      const oldQty = Number(existing.total_quantity ?? 0);
+      const delta = newQty - oldQty;
+      const borrowedUnits = Math.max(0, Number(comp.total_stock ?? 0) - Number(comp.available_stock ?? 0));
+      if (Number(comp.total_stock ?? 0) + delta < borrowedUnits || Number(comp.available_stock ?? 0) + delta < 0) {
+        throw new HttpError(400, "Cannot reduce quantity below currently borrowed or available stock.");
+      }
+      const auditDetails = JSON.stringify({
+        entry_id: rawId,
+        component_id: comp.id,
+        component_name: comp.name,
+        old_quantity: oldQty,
+        new_quantity: newQty,
+        delta,
+        reference_number: referenceNumber,
+        remarks,
+        edited_by: actorName,
+      });
+      await appDb.batch([
+        {
+          sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, sku = COALESCE(NULLIF(?, ''), sku), updated_at = ? WHERE id = ? AND total_stock + ? >= ? AND available_stock + ? >= 0",
+          params: [delta, delta, referenceNumber, nowIso, comp.id, delta, borrowedUnits, delta],
+        },
+        {
+          sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'stock_entry.update', 'component', ?, ?, ?, ?)",
+          params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, comp.id, auditDetails, auditDetails, nowIso],
+        },
+      ]);
+      const refreshed = (await buildUnifiedTransactions(appDb)).find((tx) => tx.id === rawId);
+      return json(refreshed ?? { id: rawId, updated: true }, 200);
+    }
+
+    throw new HttpError(400, "Unsupported stock entry type for editing.");
+  }
+
+  if (path.startsWith("/api/stock-entries/") && method === "DELETE") {
+    if (!isAdmin) throw new HttpError(403, "Admin privileges required to delete stock entries.");
+    const rawId = decodeURIComponent(path.slice("/api/stock-entries/".length)).trim();
+    if (!rawId) throw new HttpError(400, "Stock entry transaction ID is required.");
+    if (rawId.startsWith("po:") || rawId.startsWith("imp:")) {
+      throw new HttpError(400, "Purchase and import entries must be deleted from Stock Purchases or Import History to preserve source reversal integrity.");
+    }
+
+    const nowIso = new Date().toISOString();
+    const actorName = String(user.full_name || user.email || "Admin");
+
+    if (rawId.startsWith("stx:")) {
+      const stxId = rawId.slice(4);
+      const mtx = await appDb.first<RawStockTxRow>(
+        "SELECT * FROM stock_transactions WHERE id = ? AND transaction_type = 'manual_entry' LIMIT 1",
+        [stxId],
+      );
+      if (!mtx) throw new HttpError(404, "Stock entry transaction not found.");
+      const comp = await appDb.getById<{ id: string; name: string; total_stock: number; available_stock: number }>(
+        "components",
+        mtx.component_id,
+      );
+      const qty = Math.max(0, Number(mtx.quantity_delta ?? 0));
+      const stmts: Array<{ sql: string; params: unknown[] }> = [];
+      if (comp && qty > 0) {
+        const borrowedUnits = Math.max(0, Number(comp.total_stock ?? 0) - Number(comp.available_stock ?? 0));
+        if (Number(comp.total_stock ?? 0) - qty < borrowedUnits || Number(comp.available_stock ?? 0) < qty) {
+          throw new HttpError(400, "Cannot delete stock entry: units from this entry are currently borrowed or unavailable.");
+        }
+        stmts.push({
+          sql: "UPDATE components SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND total_stock >= ? AND available_stock >= ?",
+          params: [qty, qty, nowIso, comp.id, qty, qty],
+        });
+      }
+      stmts.push({ sql: "DELETE FROM stock_transactions WHERE id = ?", params: [stxId] });
+      const delDetails = JSON.stringify({
+        entry_id: rawId,
+        component_id: mtx.component_id,
+        component_name: comp?.name || "",
+        stock_reversed: qty,
+        deleted_by: actorName,
+        deleted_at: nowIso,
+      });
+      stmts.push({
+        sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'stock_entry.delete', 'stock_transaction', ?, ?, ?, ?)",
+        params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, stxId, delDetails, delDetails, nowIso],
+      });
+      await appDb.batch(stmts);
+      return json({ deleted: true, id: rawId, stock_reversed: qty }, 200);
+    }
+
+    if (rawId.startsWith("manual:")) {
+      const compId = rawId.slice("manual:".length);
+      const allTx = await buildUnifiedTransactions(appDb);
+      const existing = allTx.find((tx) => tx.id === rawId);
+      if (!existing) throw new HttpError(404, "Manual stock entry not found.");
+      const comp = await appDb.getById<{ id: string; name: string; total_stock: number; available_stock: number }>(
+        "components",
+        compId,
+      );
+      if (!comp) throw new HttpError(404, "Component not found.");
+      const qty = Math.max(0, Number(existing.total_quantity ?? 0));
+      const borrowedUnits = Math.max(0, Number(comp.total_stock ?? 0) - Number(comp.available_stock ?? 0));
+      if (Number(comp.total_stock ?? 0) - qty < borrowedUnits || Number(comp.available_stock ?? 0) < qty) {
+        throw new HttpError(400, "Cannot delete stock entry: units are currently borrowed or unavailable.");
+      }
+      const delDetails = JSON.stringify({
+        entry_id: rawId,
+        component_id: comp.id,
+        component_name: comp.name,
+        stock_reversed: qty,
+        deleted_by: actorName,
+        deleted_at: nowIso,
+      });
+      await appDb.batch([
+        {
+          sql: "UPDATE components SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND total_stock >= ? AND available_stock >= ?",
+          params: [qty, qty, nowIso, comp.id, qty, qty],
+        },
+        {
+          sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'stock_entry.delete', 'component', ?, ?, ?, ?)",
+          params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, comp.id, delDetails, delDetails, nowIso],
+        },
+      ]);
+      return json({ deleted: true, id: rawId, stock_reversed: qty }, 200);
+    }
+
+    throw new HttpError(400, "Unsupported stock entry type for deletion.");
   }
 
   throw new HttpError(405, "Method not allowed.");

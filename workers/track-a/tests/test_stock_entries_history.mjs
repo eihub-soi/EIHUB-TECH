@@ -315,4 +315,72 @@ assert.equal(
   "Deleted Purchase Bill OCR entry must not appear in stock entry history",
 );
 
+// 10. Complete Stock Entry CRUD (Add -> Idempotency -> Edit Delta -> RBAC -> Source Guard -> Delete Reversal)
+const stmBefore = db.prepare("SELECT total_stock, available_stock FROM components WHERE id = ?").get(compId);
+const addEntryRes = await callWorker("POST", "/api/stock-entries", facToken, {
+  component_id: compId,
+  quantity: 50,
+  reference_number: "MAN-CRUD-50",
+  supplier_name: "Direct Lab Supply",
+  invoice_number: "INV-MAN-50",
+  entry_date: "2026-12-27",
+  remarks: "Initial manual restock",
+  idempotency_key: "stx_idem_test_50",
+});
+assert.equal(addEntryRes.status, 201);
+const stxEntryId = addEntryRes.json.id;
+assert.ok(stxEntryId.startsWith("stx:"));
+assert.equal(addEntryRes.json.total_quantity, 50);
+
+// Duplicate submission with same idempotency_key must not double-add stock
+const dupAddRes = await callWorker("POST", "/api/stock-entries", facToken, {
+  component_id: compId,
+  quantity: 50,
+  reference_number: "MAN-CRUD-50",
+  idempotency_key: "stx_idem_test_50",
+});
+assert.equal(dupAddRes.status, 200);
+assert.equal(dupAddRes.json.already_committed, true);
+const stmAfterAdd = db.prepare("SELECT total_stock, available_stock FROM components WHERE id = ?").get(compId);
+assert.equal(Number(stmAfterAdd.total_stock), Number(stmBefore.total_stock) + 50);
+
+// Component deletion must be blocked while active manual_entry transaction exists
+const delCompBlocked = await callWorker("DELETE", `/api/components/${compId}`, admToken);
+assert.equal(delCompBlocked.status, 400);
+
+// Faculty cannot edit or delete stock entries (403)
+assert.equal((await callWorker("PUT", `/api/stock-entries/${encodeURIComponent(stxEntryId)}`, facToken, { quantity: 70, reference_number: "MAN-CRUD-70" })).status, 403);
+assert.equal((await callWorker("DELETE", `/api/stock-entries/${encodeURIComponent(stxEntryId)}`, facToken)).status, 403);
+
+// Purchase and Import entries cannot be unsafely edited/deleted via /api/stock-entries/:id
+assert.equal((await callWorker("PUT", `/api/stock-entries/${encodeURIComponent(multiPo.id)}`, admToken, { quantity: 10, reference_number: "PO-X" })).status, 400);
+assert.equal((await callWorker("DELETE", `/api/stock-entries/${encodeURIComponent(multiPo.id)}`, admToken)).status, 400);
+
+// Admin edits quantity 50 -> 70: only +20 delta is applied, original transaction updated
+const editEntryRes = await callWorker("PUT", `/api/stock-entries/${encodeURIComponent(stxEntryId)}`, admToken, {
+  quantity: 70,
+  reference_number: "MAN-CRUD-70",
+  supplier_name: "Updated Lab Supply",
+  entry_date: "2026-12-27",
+  remarks: "Adjusted to 70 units",
+});
+assert.equal(editEntryRes.status, 200);
+assert.equal(editEntryRes.json.total_quantity, 70);
+const stmAfterEdit = db.prepare("SELECT total_stock, available_stock FROM components WHERE id = ?").get(compId);
+assert.equal(Number(stmAfterEdit.total_stock), Number(stmBefore.total_stock) + 70);
+assert.ok(db.prepare("SELECT id FROM audit_logs WHERE action = 'stock_entry.update' AND entity_id = ?").get(stxEntryId.slice(4)));
+
+// Admin deletes stock entry: 70 units reversed, entry removed, audit log preserved, PO-MULTI-99 untouched
+const delEntryRes = await callWorker("DELETE", `/api/stock-entries/${encodeURIComponent(stxEntryId)}`, admToken);
+assert.equal(delEntryRes.status, 200);
+assert.equal(delEntryRes.json.stock_reversed, 70);
+const stmAfterDel = db.prepare("SELECT total_stock, available_stock FROM components WHERE id = ?").get(compId);
+assert.equal(Number(stmAfterDel.total_stock), Number(stmBefore.total_stock));
+assert.ok(db.prepare("SELECT id FROM audit_logs WHERE action = 'stock_entry.delete' AND entity_id = ?").get(stxEntryId.slice(4)));
+
+const afterCrudList = await callWorker("GET", "/api/stock-entries?limit=50", admToken);
+assert.equal(afterCrudList.status, 200);
+assert.equal(afterCrudList.json.items.some((e) => e.id === stxEntryId), false);
+assert.ok(afterCrudList.json.items.some((e) => e.reference === "PO-MULTI-99"));
+
 console.log("PASS: unified stock entry history (purchase_orders + components without stock_entries table) verified");
