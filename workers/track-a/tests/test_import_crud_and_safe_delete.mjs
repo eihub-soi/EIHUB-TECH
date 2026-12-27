@@ -412,4 +412,83 @@ assert.equal(
   0,
 );
 
+// 11. Dependency-aware shared component preservation:
+//     A newly created component referenced by another PO, another import batch, or stock_transactions
+//     must NOT block batch deletion; it must be preserved with its other contributions intact while only
+//     the selected batch's stock contribution is reversed.
+clearRateLimitBucketsForTests();
+const sharedBatchCommit = await callApi("POST", "/api/imports/components/commit", admTok, {
+  filename: "shared_dep_batch.csv",
+  import_hash: "sha256_shared_dep_batch_001",
+  idempotency_key: "shared_dep_batch_idem_1",
+  rows: [
+    { row_number: 1, data: { name: "Cable For Arduino UNO/MEGA (USB A to B) - 50 cm", category: "Cables", total_stock: 10 } },
+    { row_number: 2, data: { name: "Shared Import Part Y", category: "Passives", total_stock: 8 } },
+    { row_number: 3, data: { name: "Shared Stx Part Z", category: "Passives", total_stock: 6 } },
+    { row_number: 4, data: { name: "Exclusive Temp Part W", category: "Passives", total_stock: 4 } },
+  ],
+});
+assert.equal(sharedBatchCommit.status, 200);
+
+const sharedHist = await (await callApi("GET", "/api/imports/history?search=shared_dep_batch", admTok)).json();
+const sharedBatchId = sharedHist.items[0]?.id;
+assert.ok(sharedBatchId);
+const sharedDetail = await (await callApi("GET", `/api/imports/history/${sharedBatchId}`, admTok)).json();
+const cableCompId = sharedDetail.items.find((i) => i.component_name.includes("Cable For Arduino"))?.component_id;
+const partYCompId = sharedDetail.items.find((i) => i.component_name === "Shared Import Part Y")?.component_id;
+const partZCompId = sharedDetail.items.find((i) => i.component_name === "Shared Stx Part Z")?.component_id;
+const partWCompId = sharedDetail.items.find((i) => i.component_name === "Exclusive Temp Part W")?.component_id;
+assert.ok(cableCompId && partYCompId && partZCompId && partWCompId);
+
+// 11a. Another Purchase Order references Cable (+5 units -> total 15)
+const otherPoRes = await callApi("POST", "/api/purchases/import/confirm", admTok, {
+  idempotency_key: "shared_cable_po_idem",
+  metadata: { supplier_name: "OtherVendor", po_number: "PO-SHARED-CABLE", invoice_number: "INV-SC-1", calculated_grand_total: 250 },
+  line_items: [{ component_id: cableCompId, name: "Cable For Arduino UNO/MEGA (USB A to B) - 50 cm", quantity: 5, unit_price: 50 }],
+});
+assert.equal(otherPoRes.status, 200);
+
+// 11b. Another Import Batch references Shared Import Part Y (+3 units -> total 11)
+const otherImpRes = await callApi("POST", "/api/imports/components/commit", admTok, {
+  filename: "other_shared_imp.csv",
+  import_hash: "sha256_other_shared_imp_001",
+  idempotency_key: "other_shared_imp_idem",
+  rows: [{ row_number: 1, existing_id: partYCompId, data: { name: "Shared Import Part Y", category: "Passives", total_stock: 3 } }],
+});
+assert.equal(otherImpRes.status, 200);
+
+// 11c. Manual stock_transaction references Shared Stx Part Z (+2 units -> total 8)
+const otherStxRes = await callApi("POST", "/api/stock-entries", admTok, {
+  component_id: partZCompId,
+  quantity: 2,
+  reference_number: "MAN-SHARED-Z",
+  idempotency_key: "man_shared_z_idem",
+});
+assert.equal(otherStxRes.status, 201);
+
+// Preview must report can_delete: true, 3 shared components retained, 1 exclusive component eligible for removal
+const previewRes = await callApi("GET", `/api/imports/history/${sharedBatchId}/delete-preview`, admTok);
+assert.equal(previewRes.status, 200);
+const previewJson = await previewRes.json();
+assert.equal(previewJson.can_delete, true);
+assert.equal(previewJson.total_components, 4);
+assert.equal(previewJson.stock_to_reverse, 28);
+assert.equal(previewJson.shared_components.length, 3);
+assert.equal(previewJson.exclusive_components_count, 1);
+
+// Batch deletion must SUCCEED (200), preserving all 3 shared components with their exact non-batch stock!
+const delSharedRes = await callApi("DELETE", `/api/imports/history/${sharedBatchId}`, admTok);
+assert.equal(delSharedRes.status, 200);
+const delSharedJson = await delSharedRes.json();
+assert.equal(delSharedJson.deleted, true);
+assert.equal(delSharedJson.stock_reversed, 28);
+assert.equal(delSharedJson.components_deleted, 1);
+assert.equal(delSharedJson.shared_components_preserved, 3);
+
+// Verify exact remaining stock on shared components and removal of exclusive component W
+assert.equal(Number(sqlite.prepare("SELECT total_stock FROM components WHERE id = ?").get(cableCompId).total_stock), 5);
+assert.equal(Number(sqlite.prepare("SELECT total_stock FROM components WHERE id = ?").get(partYCompId).total_stock), 3);
+assert.equal(Number(sqlite.prepare("SELECT total_stock FROM components WHERE id = ?").get(partZCompId).total_stock), 2);
+assert.equal(sqlite.prepare("SELECT * FROM components WHERE id = ?").get(partWCompId), undefined);
+
 console.log("ALL IMPORT CRUD, SAFE STOCK-REVERSAL DELETION, BLOCKER, ARCHIVE, IDEMPOTENCY & RBAC TESTS PASSED");

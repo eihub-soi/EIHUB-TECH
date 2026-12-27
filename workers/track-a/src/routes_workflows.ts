@@ -4985,7 +4985,7 @@ export async function handleWorkflowRoute(
       return compMap;
     };
 
-    const checkSafeReversal = async (
+    const analyzeSafeReversal = async (
       targetItems: Array<{
         id: string;
         component_id: string | null;
@@ -4999,10 +4999,16 @@ export async function handleWorkflowRoute(
       preloadedComps?: Map<string, SafeReversalComp>,
     ) => {
       const blockers: Array<{ component_id: string | null; component_name: string; reason: string }> = [];
+      const sharedComponents: Array<{ component_id: string; component_name: string; reasons: string[] }> = [];
+      const sharedCompIds = new Set<string>();
+      const exclusiveCompIds = new Set<string>();
       const aggByComp = new Map<string, { qty: number; name: string; minCreatedAt: string; createdHere: boolean }>();
+      let totalQty = 0;
+
       for (const item of targetItems) {
-        if (!item.component_id) continue;
         const qty = Number(item.quantity_added ?? 0);
+        totalQty += qty;
+        if (!item.component_id) continue;
         const createdAt = item.created_at || auditRow.created_at;
         const existing = aggByComp.get(item.component_id);
         if (existing) {
@@ -5020,7 +5026,9 @@ export async function handleWorkflowRoute(
       }
 
       const uniqueCompIds = Array.from(aggByComp.keys());
-      if (uniqueCompIds.length === 0) return blockers;
+      if (uniqueCompIds.length === 0) {
+        return { blockers, sharedComponents, sharedCompIds, exclusiveCompIds, totalQty };
+      }
 
       const compMap = preloadedComps ?? (await fetchComponentsMap(uniqueCompIds));
       if (preloadedComps) {
@@ -5033,13 +5041,10 @@ export async function handleWorkflowRoute(
 
       const existingCompIds = uniqueCompIds.filter((id) => compMap.has(id));
       const reqBlockedIds = new Set<string>();
-      const maxStxByComp = new Map<string, string>();
-      const otherPoBlockedIds = new Set<string>();
-      const otherJobBlockedIds = new Set<string>();
+      const stxCompIds = new Set<string>();
+      const otherPoRefIds = new Set<string>();
+      const otherJobRefIds = new Set<string>();
 
-      const createdCompIds = existingCompIds.filter((id) => aggByComp.get(id)?.createdHere);
-
-      // Run chunked IN(...) queries in parallel instead of N+1 sequential per-row queries
       const chunkPromises: Promise<void>[] = [];
       for (let i = 0; i < existingCompIds.length; i += 80) {
         const chunk = existingCompIds.slice(i, i + 80);
@@ -5058,23 +5063,10 @@ export async function handleWorkflowRoute(
         );
         chunkPromises.push(
           appDb
-            .all<{ component_id: string; max_created_at: string }>(
-              `SELECT component_id, MAX(created_at) as max_created_at FROM stock_transactions WHERE component_id IN (${placeholders}) GROUP BY component_id`,
-              chunk,
-            )
-            .then((rows) => {
-              for (const r of rows) {
-                const prev = maxStxByComp.get(r.component_id);
-                if (!prev || r.max_created_at > prev) maxStxByComp.set(r.component_id, r.max_created_at);
-              }
-            })
+            .all<{ component_id: string }>(`SELECT DISTINCT component_id FROM stock_transactions WHERE component_id IN (${placeholders})`, chunk)
+            .then((rows) => { for (const r of rows) stxCompIds.add(r.component_id); })
             .catch(() => {}),
         );
-      }
-
-      for (let i = 0; i < createdCompIds.length; i += 80) {
-        const chunk = createdCompIds.slice(i, i + 80);
-        const placeholders = chunk.map(() => "?").join(", ");
         chunkPromises.push(
           (excludePoId
             ? appDb.all<{ component_id: string }>(
@@ -5086,7 +5078,7 @@ export async function handleWorkflowRoute(
                 chunk,
               )
           )
-            .then((rows) => { for (const r of rows) otherPoBlockedIds.add(r.component_id); })
+            .then((rows) => { for (const r of rows) otherPoRefIds.add(r.component_id); })
             .catch(() => {}),
         );
         chunkPromises.push(
@@ -5100,7 +5092,7 @@ export async function handleWorkflowRoute(
                 chunk,
               )
           )
-            .then((rows) => { for (const r of rows) otherJobBlockedIds.add(r.component_id); })
+            .then((rows) => { for (const r of rows) otherJobRefIds.add(r.component_id); })
             .catch(() => {}),
         );
       }
@@ -5128,25 +5120,86 @@ export async function handleWorkflowRoute(
           });
           continue;
         }
-        const maxStx = maxStxByComp.get(comp.id);
-        if (maxStx && maxStx > info.minCreatedAt) {
-          blockers.push({
+
+        const reasons: string[] = [];
+        if (otherPoRefIds.has(comp.id)) reasons.push("Referenced by another purchase order");
+        if (otherJobRefIds.has(comp.id)) reasons.push("Referenced by another import batch");
+        if (stxCompIds.has(comp.id)) reasons.push("Has independent stock adjustment transactions");
+        if (!info.createdHere) reasons.push("Existed prior to this import");
+        if (info.createdHere && Number(comp.total_stock) > qty) reasons.push("Has additional stock from other entries");
+
+        if (reasons.length > 0) {
+          sharedCompIds.add(comp.id);
+          sharedComponents.push({
             component_id: comp.id,
             component_name: comp.name,
-            reason: "Component has subsequent stock adjustment transactions.",
+            reasons,
           });
-          continue;
-        }
-        if (info.createdHere && (otherPoBlockedIds.has(comp.id) || otherJobBlockedIds.has(comp.id))) {
-          blockers.push({
-            component_id: comp.id,
-            component_name: comp.name,
-            reason: "Newly created component is referenced by another purchase order or import batch.",
-          });
+        } else {
+          exclusiveCompIds.add(comp.id);
         }
       }
-      return blockers;
+      return { blockers, sharedComponents, sharedCompIds, exclusiveCompIds, totalQty };
     };
+
+    const checkSafeReversal = async (
+      targetItems: Array<{
+        id: string;
+        component_id: string | null;
+        component_name: string;
+        quantity_added: number;
+        action_type?: string;
+        created_at?: string;
+      }>,
+      excludeJobId?: string,
+      excludePoId?: string,
+      preloadedComps?: Map<string, SafeReversalComp>,
+    ) => {
+      const analysis = await analyzeSafeReversal(targetItems, excludeJobId, excludePoId, preloadedComps);
+      return analysis.blockers;
+    };
+
+    // GET /api/imports/history/:id/delete-preview
+    if (parts.length === 2 && parts[1] === "delete-preview" && method === "GET") {
+      if (!isPurchaseBatch && !isManualComp) {
+        const activeItems = await appDb.all<{
+          id: string;
+          component_id: string | null;
+          component_name: string;
+          quantity_added: number;
+          action_type: string;
+          created_at: string;
+        }>(
+          "SELECT id, component_id, component_name, quantity_added, action_type, created_at FROM import_job_items WHERE job_id = ? AND status != 'deleted'",
+          [jobId],
+        );
+        const compIds = Array.from(new Set(activeItems.map((it) => it.component_id).filter(Boolean) as string[]));
+        const compMap = await fetchComponentsMap(compIds);
+        const analysis = await analyzeSafeReversal(activeItems, jobId, undefined, compMap);
+        return json(
+          {
+            can_delete: analysis.blockers.length === 0,
+            total_components: activeItems.length,
+            stock_to_reverse: analysis.totalQty,
+            shared_components: analysis.sharedComponents,
+            exclusive_components_count: analysis.exclusiveCompIds.size,
+            blockers: analysis.blockers,
+          },
+          200,
+        );
+      }
+      return json(
+        {
+          can_delete: true,
+          total_components: Number(details.distinct_components ?? details.items_count ?? 1),
+          stock_to_reverse: Number(details.total_quantity ?? details.stockUnitsAdded ?? 0),
+          shared_components: [],
+          exclusive_components_count: 0,
+          blockers: [],
+        },
+        200,
+      );
+    }
 
     // GET /api/imports/history/:id
     if (parts.length === 1 && method === "GET") {
@@ -5516,13 +5569,13 @@ export async function handleWorkflowRoute(
         return json({ deleted: true, already_deleted: true, stock_reversed: 0 }, 200);
       }
 
-      const blockers = await checkSafeReversal([curItem], jobId, undefined);
-      if (blockers.length > 0) {
+      const analysis = await analyzeSafeReversal([curItem], jobId, undefined);
+      if (analysis.blockers.length > 0) {
         return json(
           {
-            detail: blockers[0].reason,
+            detail: analysis.blockers[0].reason,
             code: "UNSAFE_TO_DELETE_DEPENDENT_TRANSACTIONS",
-            blockers,
+            blockers: analysis.blockers,
             can_archive: true,
           },
           409,
@@ -5535,7 +5588,7 @@ export async function handleWorkflowRoute(
       if (curItem.component_id) {
         const comp = await appDb.getById<{ id: string; total_stock: number; available_stock: number }>("components", curItem.component_id);
         if (comp) {
-          if (curItem.action_type === "created" && Number(comp.total_stock) <= qty) {
+          if (curItem.action_type === "created" && !analysis.sharedCompIds.has(comp.id) && Number(comp.total_stock) <= qty) {
             stmts.push({ sql: "DELETE FROM components WHERE id = ?", params: [comp.id] });
             deletedComp = true;
           } else {
@@ -5557,6 +5610,7 @@ export async function handleWorkflowRoute(
         component_name: curItem.component_name,
         stock_reversed: qty,
         component_deleted: deletedComp,
+        shared_preserved: analysis.sharedCompIds.size > 0,
         deleted_by: user.full_name,
       });
       stmts.push({
@@ -5564,7 +5618,16 @@ export async function handleWorkflowRoute(
         params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, itemId, delDetails, delDetails, nowIso],
       });
       await appDb.batch(stmts);
-      return json({ deleted: true, item_id: itemId, stock_reversed: qty, component_deleted: deletedComp }, 200);
+      return json(
+        {
+          deleted: true,
+          item_id: itemId,
+          stock_reversed: qty,
+          component_deleted: deletedComp,
+          shared_components_preserved: analysis.sharedComponents.length,
+        },
+        200,
+      );
     }
 
     // POST /api/imports/history/:id/archive (safe non-destructive alternative)
@@ -5657,13 +5720,13 @@ export async function handleWorkflowRoute(
 
         const compIds = Array.from(new Set(activeItems.map((it) => it.component_id).filter(Boolean) as string[]));
         const compMap = await fetchComponentsMap(compIds);
-        const blockers = await checkSafeReversal(activeItems, jobId, undefined, compMap);
-        if (blockers.length > 0) {
+        const analysis = await analyzeSafeReversal(activeItems, jobId, undefined, compMap);
+        if (analysis.blockers.length > 0) {
           return json(
             {
-              detail: `Cannot safely delete batch: ${blockers[0].component_name} — ${blockers[0].reason}`,
+              detail: `Cannot safely delete batch: ${analysis.blockers[0].component_name} — ${analysis.blockers[0].reason}`,
               code: "UNSAFE_TO_DELETE_DEPENDENT_TRANSACTIONS",
-              blockers,
+              blockers: analysis.blockers,
               can_archive: true,
             },
             409,
@@ -5689,7 +5752,8 @@ export async function handleWorkflowRoute(
         for (const [compId, info] of reverseByComp.entries()) {
           const comp = compMap.get(compId);
           if (!comp) continue;
-          if (info.createdHere && Number(comp.total_stock) <= info.qty) {
+          // Only delete components that are exclusively owned by this batch; preserve shared components!
+          if (info.createdHere && !analysis.sharedCompIds.has(compId) && Number(comp.total_stock) <= info.qty) {
             compsToDelete.push(compId);
           } else {
             stmts.push({
@@ -5708,13 +5772,32 @@ export async function handleWorkflowRoute(
         stmts.push({ sql: "UPDATE import_jobs SET status = 'deleted', updated_at = ? WHERE id = ?", params: [nowIso, jobId] });
         const nextDetails = JSON.stringify({ ...details, status: "deleted", deleted_by: user.full_name, deleted_at: nowIso });
         stmts.push({ sql: "UPDATE audit_logs SET details = ?, details_json = ? WHERE id = ?", params: [nextDetails, nextDetails, auditRow.id] });
-        const delLog = JSON.stringify({ history_id: auditRow.id, job_id: jobId, items_affected: activeItems.length, stock_reversed: totalReversed, deleted_by: user.full_name });
+        const delLog = JSON.stringify({
+          history_id: auditRow.id,
+          job_id: jobId,
+          items_affected: activeItems.length,
+          stock_reversed: totalReversed,
+          components_deleted: compsToDelete.length,
+          shared_components_preserved: analysis.sharedComponents.length,
+          deleted_by: user.full_name,
+        });
         stmts.push({
           sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'import.batch.delete', 'import_batch', ?, ?, ?, ?)",
           params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, auditRow.id, delLog, delLog, nowIso],
         });
         await appDb.batch(stmts);
-        return json({ deleted: true, id: auditRow.id, items_affected: activeItems.length, stock_reversed: totalReversed }, 200);
+        return json(
+          {
+            deleted: true,
+            id: auditRow.id,
+            items_affected: activeItems.length,
+            stock_reversed: totalReversed,
+            components_deleted: compsToDelete.length,
+            shared_components_preserved: analysis.sharedComponents.length,
+            shared_components: analysis.sharedComponents,
+          },
+          200,
+        );
       }
 
       if (isManualComp && auditRow.entity_id) {

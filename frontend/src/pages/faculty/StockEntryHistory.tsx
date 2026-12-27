@@ -204,6 +204,15 @@ export const StockEntryHistory: React.FC = () => {
   const [deleteErrorMsg, setDeleteErrorMsg] = useState<string | null>(null);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
   const [editIdempotencyKey, setEditIdempotencyKey] = useState<string>("");
+  const [deletePreview, setDeletePreview] = useState<{
+    can_delete: boolean;
+    total_components: number;
+    stock_to_reverse: number;
+    shared_components: Array<{ component_id: string; component_name: string; reasons: string[] }>;
+    exclusive_components_count: number;
+    blockers: Array<{ component_id: string | null; component_name: string; reason: string }>;
+  } | null>(null);
+  const deletePreviewAbortRef = React.useRef<AbortController | null>(null);
 
   const fetchSeqRef = React.useRef(0);
   const abortRef = React.useRef<AbortController | null>(null);
@@ -642,11 +651,33 @@ export const StockEntryHistory: React.FC = () => {
   };
 
   const openDeleteStockEntry = (entry: StockEntryTransaction) => {
+    deletePreviewAbortRef.current?.abort();
     setDeleteTarget(entry);
     setDeleteScope("batch");
     setDeleteItemId(entry.items?.[0]?.id || "");
     setDeleteBlockers(null);
     setDeleteErrorMsg(null);
+    setDeletePreview(null);
+
+    if (entry.entry_type === "import") {
+      const histId = entry.import_history_id || entry.import_job_id || entry.id.replace(/^imp:/, "");
+      const controller = new AbortController();
+      deletePreviewAbortRef.current = controller;
+      void apiRequest(`/api/imports/history/${encodeURIComponent(histId)}/delete-preview`, {
+        signal: controller.signal,
+      })
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          setDeletePreview(res);
+          if (Array.isArray(res?.blockers) && res.blockers.length > 0) {
+            setDeleteBlockers(res.blockers);
+            setDeleteErrorMsg(`Cannot safely delete batch: ${res.blockers[0].component_name} — ${res.blockers[0].reason}`);
+          }
+        })
+        .catch(() => {
+          // Ignore preview failure; delete endpoint performs authoritative validation
+        });
+    }
   };
 
   const handleConfirmDeleteEntry = async () => {
@@ -1920,14 +1951,62 @@ export const StockEntryHistory: React.FC = () => {
                   <span className="font-semibold text-[#111827]">{getEntryTypeMeta(deleteTarget.entry_type).label}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-500">Components</span>
-                  <span className="font-mono font-semibold text-[#111827]">{deleteTarget.total_components}</span>
+                  <span className="text-gray-500">Components affected</span>
+                  <span className="font-mono font-semibold text-[#111827]">
+                    {deleteScope === "item" && deleteTarget.entry_type === "import"
+                      ? 1
+                      : (deletePreview?.total_components ?? deleteTarget.total_components)}
+                  </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-500">Total Quantity Affected</span>
-                  <span className="font-mono font-semibold text-red-700">-{deleteTarget.total_quantity} units</span>
+                  <span className="text-gray-500">Stock quantity to reverse</span>
+                  <span className="font-mono font-semibold text-[#111827]">
+                    {(() => {
+                      const selectedItem =
+                        deleteScope === "item"
+                          ? deleteTarget.items.find((it) => it.id === deleteItemId)
+                          : null;
+                      const qtyToReverse = selectedItem
+                        ? Number(selectedItem.quantity_entered || 0)
+                        : Number(deletePreview?.stock_to_reverse ?? deleteTarget.total_quantity ?? 0);
+                      return `${qtyToReverse.toLocaleString()} units`;
+                    })()}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-500">Actual signed stock adjustment</span>
+                  <span className="font-mono font-semibold text-red-700">
+                    {(() => {
+                      const selectedItem =
+                        deleteScope === "item"
+                          ? deleteTarget.items.find((it) => it.id === deleteItemId)
+                          : null;
+                      const qtyToReverse = selectedItem
+                        ? Number(selectedItem.quantity_entered || 0)
+                        : Number(deletePreview?.stock_to_reverse ?? deleteTarget.total_quantity ?? 0);
+                      return `-${qtyToReverse.toLocaleString()} units`;
+                    })()}
+                  </span>
                 </div>
               </div>
+
+              {deleteTarget.entry_type === "import" && deleteScope === "batch" && deletePreview && deletePreview.shared_components.length > 0 && (
+                <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-blue-900 space-y-1.5">
+                  <p className="font-semibold">
+                    Shared components detected. These components will be retained because other transactions reference them. Only stock contributed by this import batch will be reversed.
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
+                    <div>
+                      <span className="text-blue-700">Shared components retained: </span>
+                      <strong className="font-mono">{deletePreview.shared_components.length}</strong>
+                    </div>
+                    <div>
+                      <span className="text-blue-700">Exclusively owned eligible for removal: </span>
+                      <strong className="font-mono">{deletePreview.exclusive_components_count}</strong>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               {deleteTarget.entry_type === "import" && deleteTarget.items.length > 0 && (
                 <div className="space-y-2 pt-1">
