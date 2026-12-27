@@ -422,7 +422,7 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
             id: String(poi.id),
             component_id: cid,
             component_name: String(poi.component_name || comp?.name || "Component"),
-            component_code: String(comp?.sku || (cid ? `COMP-${cid.slice(0, 4).toUpperCase()}` : "—")),
+            component_code: String(comp?.sku || (cid ? `COMP-${cid.replace(/^comp_/, "").slice(0, 6).toUpperCase()}` : "—")),
             sku: String(comp?.sku || ""),
             barcode: String(comp?.barcode || ""),
             description: String((poi as any).description || comp?.description || ""),
@@ -609,7 +609,7 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
     const parsed = parseStockTxNotes(mtx.notes);
     const prof = profMap.get(String(mtx.actor_id || ""));
     const qty = Math.max(0, Number(mtx.quantity_delta ?? 0));
-    const compCode = String(comp?.sku || (cid ? `COMP-${cid.slice(0, 4).toUpperCase()}` : "—"));
+    const compCode = String(comp?.sku || (cid ? `COMP-${cid.replace(/^comp_/, "").slice(0, 6).toUpperCase()}` : "—"));
     const entryCode = parsed.entry_code || `MAN-${String(mtx.id).replace(/^stx_/, "").slice(0, 8).toUpperCase()}`;
     const entryDate = parsed.entry_date || String(mtx.created_at || "");
     const uCost = mtx.unit_cost !== null && mtx.unit_cost !== undefined ? Number(mtx.unit_cost) : (comp?.unit_cost ?? null);
@@ -674,15 +674,16 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
     const totalStock = Math.max(0, Number(comp.total_stock ?? 0));
     const accountedQty = accountedQtyByComp.get(cid) ?? 0;
     const manualQty = Math.max(0, totalStock - accountedQty);
-    if (accountedQty > 0 && manualQty === 0) continue;
+    const qty = accountedQty > 0 ? manualQty : totalStock;
+    // Never emit phantom +0 Manual Entry rows for zero-stock catalog components or fully accounted components
+    if (qty <= 0) continue;
 
     const actor = actorByComp.get(cid);
     const txId = `manual:${cid}`;
-    const compCode = String(comp.sku || `COMP-${cid.slice(0, 4).toUpperCase()}`);
+    const compCode = String(comp.sku || `COMP-${cid.replace(/^comp_/, "").slice(0, 6).toUpperCase()}`);
     const entryCode = `MAN-${cid.replace(/^comp_/, "").slice(0, 8).toUpperCase()}`;
     const entryDate = String(comp.created_at || comp.updated_at || "");
     const loc = splitLocationParts(String(comp.location || ""), comp.cabinet, comp.shelf);
-    const qty = accountedQty > 0 ? manualQty : totalStock;
     const uCost = comp.unit_cost !== null && comp.unit_cost !== undefined ? Number(comp.unit_cost) : null;
     const tCost = uCost !== null && Number.isFinite(uCost) ? Number((qty * uCost).toFixed(2)) : null;
 

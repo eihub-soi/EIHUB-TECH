@@ -540,4 +540,61 @@ const seAfterSwap = (await callWorker("GET", "/api/stock-entries?limit=50", admT
 assert.equal(seAfterSwap.total_quantity, 14);
 assert.equal(seAfterSwap.total_amount, 1400);
 
+// 12. Manual Entry +0 prevention & multi-entry CRUD (1, 10, 100 -> edit 1->2, 10->5 -> delete 100)
+db.prepare("INSERT INTO components (id, name, category, total_stock, available_stock, location, image_url, created_at, updated_at) VALUES (?, ?, ?, 0, 0, 'Cab Z', '', ?, ?)").run("comp_zero_manual_test", "Zero Stock Catalog Item", "Passives", tsIso, tsIso);
+const listWithZeroComp = await callWorker("GET", "/api/stock-entries?limit=100", admToken);
+assert.equal(listWithZeroComp.status, 200);
+assert.equal(
+  listWithZeroComp.json.items.some((e) => e.id === "manual:comp_zero_manual_test" || Number(e.total_quantity) === 0),
+  false,
+  "Zero-stock catalog component must NOT appear as a phantom +0 Manual Entry",
+);
+
+const m1 = await callWorker("POST", "/api/stock-entries", admToken, {
+  component_id: "comp_zero_manual_test",
+  quantity: 1,
+  reference_number: "MAN-QTY-1",
+  idempotency_key: "man_qty_1_idem",
+});
+const m10 = await callWorker("POST", "/api/stock-entries", admToken, {
+  component_id: "comp_zero_manual_test",
+  quantity: 10,
+  reference_number: "MAN-QTY-10",
+  idempotency_key: "man_qty_10_idem",
+});
+const m100 = await callWorker("POST", "/api/stock-entries", admToken, {
+  component_id: "comp_zero_manual_test",
+  quantity: 100,
+  reference_number: "MAN-QTY-100",
+  idempotency_key: "man_qty_100_idem",
+});
+assert.equal(m1.status, 201);
+assert.equal(m10.status, 201);
+assert.equal(m100.status, 201);
+assert.equal(m1.json.total_quantity, 1);
+assert.equal(m10.json.total_quantity, 10);
+assert.equal(m100.json.total_quantity, 100);
+assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = 'comp_zero_manual_test'").get().total_stock), 111);
+
+// Edit 1 -> 2 (+1) and 10 -> 5 (-5) => net 107
+const m1Edit = await callWorker("PUT", `/api/stock-entries/${encodeURIComponent(m1.json.id)}`, admToken, {
+  quantity: 2,
+  reference_number: "MAN-QTY-1",
+});
+const m10Edit = await callWorker("PUT", `/api/stock-entries/${encodeURIComponent(m10.json.id)}`, admToken, {
+  quantity: 5,
+  reference_number: "MAN-QTY-10",
+});
+assert.equal(m1Edit.status, 200);
+assert.equal(m10Edit.status, 200);
+assert.equal(m1Edit.json.total_quantity, 2);
+assert.equal(m10Edit.json.total_quantity, 5);
+assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = 'comp_zero_manual_test'").get().total_stock), 107);
+
+// Delete 100 -> reverses only 100 => 7 remaining
+const m100Del = await callWorker("DELETE", `/api/stock-entries/${encodeURIComponent(m100.json.id)}`, admToken);
+assert.equal(m100Del.status, 200);
+assert.equal(m100Del.json.stock_reversed, 100);
+assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = 'comp_zero_manual_test'").get().total_stock), 7);
+
 console.log("PASS: unified stock entry history (purchase_orders + components without stock_entries table) verified");
