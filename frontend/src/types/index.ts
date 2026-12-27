@@ -208,6 +208,27 @@ export interface BorrowRequest {
   return_items?: ReturnRequestItem[];
 }
 
+export interface PurchaseOrderLineItem {
+  id: string;
+  purchase_order_id?: string;
+  po_number?: string;
+  line_index?: number;
+  component_id?: string | null;
+  component_name: string;
+  component_category: string;
+  hsn_code?: string;
+  quantity: number;
+  unit?: string;
+  unit_cost: number;
+  discount?: number;
+  tax_rate?: number;
+  gst_amount?: number;
+  total_cost: number;
+  location?: string;
+  cabinet?: string;
+  shelf?: string;
+}
+
 export interface PurchaseOrder {
   id: string;
   po_number: string; // e.g. PO-2026-0891
@@ -226,6 +247,8 @@ export interface PurchaseOrder {
   status: "delivered" | "processing" | "cancelled";
   purchased_at: string;
   created_at: string;
+  line_items?: PurchaseOrderLineItem[];
+  legacy_line_items_unavailable?: boolean;
 }
 
 

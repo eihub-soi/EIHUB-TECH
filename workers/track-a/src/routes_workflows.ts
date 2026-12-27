@@ -1,5 +1,13 @@
 import type { AuthenticatedUser } from "./auth.ts";
-import { AppDB, HttpError, parseJsonBody, sanitizeText, timingSafeHexEqual } from "./db.ts";
+import {
+  AppDB,
+  enrichPurchaseOrdersWithItems,
+  ensurePurchaseOrderItemsTable,
+  HttpError,
+  parseJsonBody,
+  sanitizeText,
+  timingSafeHexEqual,
+} from "./db.ts";
 import { sendTrackAEmail, type EmailAttachment } from "./email.ts";
 import {
   createFirebaseAuthUser,
@@ -2085,31 +2093,164 @@ export async function handleWorkflowRoute(
     return json({ id: reqId, status: "returned" }, 200);
   }
 
-  if (path.startsWith("/api/purchase-orders/") && method === "PUT") {
+  if (path.startsWith("/api/purchase-orders/") && method === "GET") {
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
-    const poId = path.slice("/api/purchase-orders/".length);
-    const po = await appDb.getById<{ id: string; po_number?: string; component_id?: string; component_name?: string; component_category?: string; quantity?: number; supplier_name?: string; unit_cost?: number; status?: string; purchased_at?: string }>(
-      "purchase_orders",
-      poId,
-    );
+    const poId = sanitizeText(path.slice("/api/purchase-orders/".length), 80);
+    const po = await appDb.getById<Record<string, unknown>>("purchase_orders", poId);
+    if (!po) throw new HttpError(404, "Purchase order not found.");
+    const [enriched] = await enrichPurchaseOrdersWithItems(appDb, db, [po]);
+    return json(enriched, 200);
+  }
+
+  if (path.startsWith("/api/purchase-orders/") && method === "PUT") {
+    if (!isAdmin) throw new HttpError(403, "Admin privileges required to edit purchase orders.");
+    await ensurePurchaseOrderItemsTable(db);
+    await ensureAuditLogsColumns(db);
+    const poId = sanitizeText(path.slice("/api/purchase-orders/".length), 80);
+    const po = await appDb.getById<{
+      id: string;
+      po_number?: string;
+      component_id?: string;
+      component_name?: string;
+      component_category?: string;
+      quantity?: number;
+      supplier_name?: string;
+      unit_cost?: number;
+      total_cost?: number;
+      status?: string;
+      purchased_at?: string;
+    }>("purchase_orders", poId);
     if (!po) throw new HttpError(404, "Purchase order not found.");
 
-    const body = (await parseJsonBody(request)) as { po_number?: string; purchased_at?: string; status?: string; supplier_name?: string; quantity?: number; unit_cost?: number };
-    const newQty = body.quantity !== undefined ? Number(body.quantity) : Number(po.quantity ?? 1);
-    const newUnitCost = body.unit_cost !== undefined ? Number(body.unit_cost) : Number(po.unit_cost ?? 0);
-    if (!Number.isInteger(newQty) || newQty <= 0) throw new HttpError(400, "Quantity must be a positive integer.");
-    if (!Number.isFinite(newUnitCost) || newUnitCost < 0) throw new HttpError(400, "Unit cost cannot be negative.");
+    const body = (await parseJsonBody(request)) as {
+      po_number?: string;
+      purchased_at?: string;
+      status?: string;
+      supplier_name?: string;
+      invoice_ref?: string;
+      quantity?: number;
+      unit_cost?: number;
+      line_items?: Array<{
+        id?: string;
+        component_id?: string | null;
+        component_name?: string;
+        quantity?: number;
+        unit_cost?: number;
+        cabinet?: string;
+        shelf?: string;
+        location?: string;
+      }>;
+    };
+
     const nextSupplier = body.supplier_name !== undefined ? sanitizeText(body.supplier_name, 120) : null;
     if (body.supplier_name !== undefined && !nextSupplier) throw new HttpError(400, "Supplier name cannot be empty.");
     const nextPoNumber = body.po_number !== undefined ? sanitizeText(body.po_number, 64) : null;
     if (body.po_number !== undefined && !nextPoNumber) throw new HttpError(400, "PO number cannot be empty.");
-    const qtyDiff = newQty - Number(po.quantity ?? 0);
-    const newTotalCost = newQty * newUnitCost;
-    const nowIso = new Date().toISOString();
+    if (nextPoNumber && nextPoNumber !== String(po.po_number || "")) {
+      const dupPo = await appDb.first<{ id: string }>(
+        "SELECT id FROM purchase_orders WHERE po_number = ? AND id != ? LIMIT 1",
+        [nextPoNumber, poId],
+      );
+      if (dupPo) {
+        throw new HttpError(409, `Duplicate purchase order number '${nextPoNumber}'.`);
+      }
+    }
 
+    const nowIso = new Date().toISOString();
     const batchStmts: Array<{ sql: string; params: unknown[] }> = [];
-    if (po.component_id && qtyDiff !== 0) {
-      const comp = await appDb.getById<{ id: string; name?: string; category?: string; location?: string; image_url?: string; total_stock: number; available_stock: number }>("components", po.component_id);
+    const existingLineItems = await appDb.all<{
+      id: string;
+      component_id: string | null;
+      component_name: string;
+      quantity: number;
+      unit_cost: number;
+      total_cost: number;
+      location: string;
+    }>(
+      "SELECT id, component_id, component_name, quantity, unit_cost, total_cost, location FROM purchase_order_items WHERE purchase_order_id = ? ORDER BY line_index ASC",
+      [poId],
+    );
+
+    let finalTotalQty = 0;
+    let finalTotalCost = 0;
+    const stockDeltaByComp = new Map<string, number>();
+
+    if (Array.isArray(body.line_items) && body.line_items.length > 0 && existingLineItems.length > 0) {
+      const existingLineById = new Map(existingLineItems.map((li) => [li.id, li]));
+      for (const reqItem of body.line_items) {
+        const lid = sanitizeText(reqItem.id || "", 80);
+        const curLine = existingLineById.get(lid);
+        if (!curLine) {
+          throw new HttpError(400, `Line item '${lid || "unknown"}' does not belong to purchase order '${poId}'.`);
+        }
+        const newQty = reqItem.quantity !== undefined ? Number(reqItem.quantity) : Number(curLine.quantity);
+        const newUnitCost = reqItem.unit_cost !== undefined ? Number(reqItem.unit_cost) : Number(curLine.unit_cost);
+        if (!Number.isInteger(newQty) || newQty <= 0) {
+          throw new HttpError(400, `Quantity for '${curLine.component_name}' must be a positive integer.`);
+        }
+        if (!Number.isFinite(newUnitCost) || newUnitCost < 0) {
+          throw new HttpError(400, `Unit price for '${curLine.component_name}' cannot be negative.`);
+        }
+        const lineTotal = Number((newQty * newUnitCost).toFixed(2));
+        const nextLoc =
+          reqItem.location !== undefined
+            ? sanitizeText(reqItem.location, 120)
+            : reqItem.cabinet !== undefined || reqItem.shelf !== undefined
+              ? [reqItem.cabinet, reqItem.shelf].map((v) => sanitizeText(v || "", 40)).filter(Boolean).join(", ")
+              : curLine.location;
+        const diff = newQty - Number(curLine.quantity);
+        if (curLine.component_id && diff !== 0) {
+          stockDeltaByComp.set(curLine.component_id, (stockDeltaByComp.get(curLine.component_id) || 0) + diff);
+        }
+        finalTotalQty += newQty;
+        finalTotalCost += lineTotal;
+        batchStmts.push({
+          sql: "UPDATE purchase_order_items SET po_number = COALESCE(?, po_number), quantity = ?, unit_cost = ?, total_cost = ?, location = ?, updated_at = ? WHERE id = ? AND purchase_order_id = ?",
+          params: [nextPoNumber, newQty, newUnitCost, lineTotal, nextLoc, nowIso, lid, poId],
+        });
+      }
+      // Include any unmodified line items in totals
+      const touchedIds = new Set(body.line_items.map((r) => sanitizeText(r.id || "", 80)));
+      for (const curLine of existingLineItems) {
+        if (!touchedIds.has(curLine.id)) {
+          finalTotalQty += Number(curLine.quantity);
+          finalTotalCost += Number(curLine.total_cost);
+          if (nextPoNumber) {
+            batchStmts.push({
+              sql: "UPDATE purchase_order_items SET po_number = ?, updated_at = ? WHERE id = ?",
+              params: [nextPoNumber, nowIso, curLine.id],
+            });
+          }
+        }
+      }
+      finalTotalCost = Number(finalTotalCost.toFixed(2));
+    } else {
+      const newQty = body.quantity !== undefined ? Number(body.quantity) : Number(po.quantity ?? 1);
+      const newUnitCost = body.unit_cost !== undefined ? Number(body.unit_cost) : Number(po.unit_cost ?? 0);
+      if (!Number.isInteger(newQty) || newQty <= 0) throw new HttpError(400, "Quantity must be a positive integer.");
+      if (!Number.isFinite(newUnitCost) || newUnitCost < 0) throw new HttpError(400, "Unit cost cannot be negative.");
+      const qtyDiff = newQty - Number(po.quantity ?? 0);
+      finalTotalQty = newQty;
+      finalTotalCost = Number((newQty * newUnitCost).toFixed(2));
+      if (po.component_id && qtyDiff !== 0) {
+        stockDeltaByComp.set(po.component_id, qtyDiff);
+      }
+      if (existingLineItems.length === 1) {
+        batchStmts.push({
+          sql: "UPDATE purchase_order_items SET po_number = COALESCE(?, po_number), quantity = ?, unit_cost = ?, total_cost = ?, updated_at = ? WHERE id = ?",
+          params: [nextPoNumber, newQty, newUnitCost, finalTotalCost, nowIso, existingLineItems[0].id],
+        });
+      } else if (nextPoNumber && existingLineItems.length > 0) {
+        batchStmts.push({
+          sql: "UPDATE purchase_order_items SET po_number = ?, updated_at = ? WHERE purchase_order_id = ?",
+          params: [nextPoNumber, nowIso, poId],
+        });
+      }
+    }
+
+    for (const [compId, qtyDiff] of stockDeltaByComp.entries()) {
+      if (qtyDiff === 0) continue;
+      const comp = await appDb.getById<{ id: string; total_stock: number; available_stock: number }>("components", compId);
       if (comp) {
         const borrowedUnits = Number(comp.total_stock) - Number(comp.available_stock);
         if (Number(comp.total_stock) + qtyDiff < borrowedUnits || Number(comp.available_stock) + qtyDiff < 0) {
@@ -2117,7 +2258,7 @@ export async function handleWorkflowRoute(
         }
         batchStmts.push({
           sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ? AND total_stock + ? >= 0 AND available_stock + ? >= 0",
-          params: [qtyDiff, qtyDiff, nowIso, po.component_id, qtyDiff, qtyDiff],
+          params: [qtyDiff, qtyDiff, nowIso, compId, qtyDiff, qtyDiff],
         });
       }
     }
@@ -2129,51 +2270,77 @@ export async function handleWorkflowRoute(
         body.purchased_at ? sanitizeText(body.purchased_at, 64) : null,
         body.status ? sanitizeText(body.status, 32) : null,
         nextSupplier,
-        newQty,
-        newUnitCost,
-        newTotalCost,
+        finalTotalQty,
+        existingLineItems.length <= 1 ? (body.unit_cost !== undefined ? Number(body.unit_cost) : Number(po.unit_cost ?? 0)) : Number(po.unit_cost ?? 0),
+        finalTotalCost,
         poId,
       ],
     });
+
+    const auditDetails = JSON.stringify({
+      po_number: nextPoNumber || po.po_number,
+      finalTotalQty,
+      finalTotalCost,
+      stockDeltaByComp: Object.fromEntries(stockDeltaByComp),
+    });
+    batchStmts.push({
+      sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'po.update', 'purchase_order', ?, ?, ?, ?)",
+      params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, poId, auditDetails, auditDetails, nowIso],
+    });
+
     await appDb.batch(batchStmts);
-    await appDb.run(
-      "INSERT INTO audit_logs (id, actor_id, action, entity_type, entity_id, details_json, created_at) VALUES (?, ?, 'po.update', 'purchase_order', ?, ?, ?)",
-      [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, poId, JSON.stringify({ qtyDiff, newQty, newUnitCost }), nowIso],
-    );
     const updated = await appDb.getById<Record<string, unknown>>("purchase_orders", poId);
-    return json({ ...(updated ?? { id: poId }), updated: true }, 200);
+    const enrichedUpdated = updated ? (await enrichPurchaseOrdersWithItems(appDb, db, [updated]))[0] : { id: poId };
+    return json({ ...enrichedUpdated, updated: true }, 200);
   }
 
   if (path.startsWith("/api/purchase-orders/") && method === "DELETE") {
-    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
-    const poId = path.slice("/api/purchase-orders/".length);
+    if (!isAdmin) throw new HttpError(403, "Admin privileges required to delete purchase orders.");
+    await ensurePurchaseOrderItemsTable(db);
+    await ensureAuditLogsColumns(db);
+    const poId = sanitizeText(path.slice("/api/purchase-orders/".length), 80);
     const po = await appDb.getById<{ id: string; po_number?: string; component_id?: string; quantity?: number }>("purchase_orders", poId);
     if (!po) throw new HttpError(404, "Purchase order not found.");
-    const qty = Number(po.quantity ?? 0);
+    const poItems = await appDb.all<{ component_id: string | null; quantity: number }>(
+      "SELECT component_id, quantity FROM purchase_order_items WHERE purchase_order_id = ?",
+      [poId],
+    );
     const nowIso = new Date().toISOString();
     const batchStmts: Array<{ sql: string; params: unknown[] }> = [];
-    if (po.component_id && qty > 0) {
-      const comp = await appDb.getById<{ id: string; total_stock: number; available_stock: number }>("components", po.component_id);
+    const reverseByComp = new Map<string, number>();
+
+    if (poItems.length > 0) {
+      for (const li of poItems) {
+        if (li.component_id && Number(li.quantity) > 0) {
+          reverseByComp.set(li.component_id, (reverseByComp.get(li.component_id) || 0) + Number(li.quantity));
+        }
+      }
+    } else if (po.component_id && Number(po.quantity ?? 0) > 0) {
+      reverseByComp.set(po.component_id, Number(po.quantity));
+    }
+
+    for (const [compId, revQty] of reverseByComp.entries()) {
+      const comp = await appDb.getById<{ id: string; total_stock: number; available_stock: number }>("components", compId);
       if (comp) {
         const borrowedUnits = Number(comp.total_stock) - Number(comp.available_stock);
-        if (Number(comp.total_stock) - qty < borrowedUnits || Number(comp.available_stock) - qty < 0) {
+        if (Number(comp.total_stock) - revQty < borrowedUnits || Number(comp.available_stock) - revQty < 0) {
           throw new HttpError(400, "Cannot delete purchase order: components are currently borrowed or stock is insufficient.");
         }
         batchStmts.push({
           sql: "UPDATE components SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND total_stock >= ? AND available_stock >= ?",
-          params: [qty, qty, nowIso, po.component_id, qty, qty],
+          params: [revQty, revQty, nowIso, compId, revQty, revQty],
         });
       }
     }
+
+    batchStmts.push({ sql: "DELETE FROM purchase_order_items WHERE purchase_order_id = ?", params: [poId] });
+    batchStmts.push({ sql: "DELETE FROM purchase_orders WHERE id = ?", params: [poId] });
+    const delDetails = JSON.stringify({ po_number: po.po_number, reversed_by_component: Object.fromEntries(reverseByComp) });
     batchStmts.push({
-      sql: "DELETE FROM purchase_orders WHERE id = ?",
-      params: [poId],
+      sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'po.delete', 'purchase_order', ?, ?, ?, ?)",
+      params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, poId, delDetails, delDetails, nowIso],
     });
     await appDb.batch(batchStmts);
-    await appDb.run(
-      "INSERT INTO audit_logs (id, actor_id, action, entity_type, entity_id, details_json, created_at) VALUES (?, ?, 'po.delete', 'purchase_order', ?, ?, ?)",
-      [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, poId, JSON.stringify({ po_number: po.po_number, reversed_qty: qty }), nowIso],
-    );
     return json({ id: poId, deleted: true }, 200);
   }
 
@@ -3364,6 +3531,7 @@ export async function handleWorkflowRoute(
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required to commit imports.");
     await ensureAuditLogsColumns(db);
     await ensureImportJobsTable(db);
+    await ensurePurchaseOrderItemsTable(db);
 
     const body = (await request.json().catch(() => ({}))) as {
       filename?: string;
@@ -3862,6 +4030,7 @@ export async function handleWorkflowRoute(
 
     await ensureAuditLogsColumns(db);
     await ensureImportJobsTable(db);
+    await ensurePurchaseOrderItemsTable(db);
 
     const reqIdempotencyKey = sanitizeText(
       (body as any).idempotency_key || body.metadata?.idempotency_key || "",
@@ -3928,9 +4097,25 @@ export async function handleWorkflowRoute(
 
     let newCompsCreated = 0;
     let existingCompsUpdated = 0;
+    let lineIndex = 0;
 
     for (const it of items) {
+      lineIndex++;
       const qty = Number(it.quantity ?? 0);
+      const unitCostVal = Number((it as any).unit_price ?? 0);
+      const hsnVal = sanitizeText((it as any).hsn_code || "", 32);
+      const unitVal = sanitizeText(it.unit || "pcs", 30) || "pcs";
+      const discVal = Number((it as any).discount ?? 0) || 0;
+      const taxRateVal = Number((it as any).tax_rate ?? 0) || 0;
+      const gstAmtVal = Number((it as any).gst_amount ?? 0) || 0;
+      const lineTotalVal = Number((it as any).total ?? qty * unitCostVal) || Number((qty * unitCostVal).toFixed(2));
+      const catVal = sanitizeText(it.category || "General", 80) || "General";
+      const locVal = sanitizeText((it as any).location || "", 80);
+
+      let resolvedCompId: string | null = null;
+      let resolvedCompName = sanitizeText(it.name || "", 120);
+      let resolvedCompCat = catVal;
+
       if (it.component_id) {
         const cid = sanitizeText(it.component_id, 64);
         const comp = existingById.get(cid);
@@ -3944,6 +4129,8 @@ export async function handleWorkflowRoute(
           }
           throw new HttpError(404, `Component '${cid}' not found.`);
         }
+        resolvedCompId = cid;
+        resolvedCompName = resolvedCompName || comp.name;
         stmts.push({
           sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ?",
           params: [qty, qty, now, cid],
@@ -3953,6 +4140,8 @@ export async function handleWorkflowRoute(
         const cleanName = sanitizeText(it.name, 120);
         const matchedByName = existingByName.get(cleanName.toLowerCase());
         if (matchedByName) {
+          resolvedCompId = matchedByName.id;
+          resolvedCompName = matchedByName.name;
           stmts.push({
             sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ?",
             params: [qty, qty, now, matchedByName.id],
@@ -3960,17 +4149,43 @@ export async function handleWorkflowRoute(
           existingCompsUpdated++;
         } else {
           const newCompId = `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
-          const cat = sanitizeText(it.category || "General", 80) || "General";
           const desc = sanitizeText(it.description || "", 500);
-          const unit = sanitizeText(it.unit || "pcs", 30) || "pcs";
           existingByName.set(cleanName.toLowerCase(), { id: newCompId, name: cleanName });
           existingById.set(newCompId, { id: newCompId, name: cleanName });
+          resolvedCompId = newCompId;
+          resolvedCompName = cleanName;
           stmts.push({
             sql: "INSERT INTO components (id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, '', '', ?, ?, ?)",
-            params: [newCompId, cleanName, cat, desc, qty, qty, unit, now, now],
+            params: [newCompId, cleanName, catVal, desc, qty, qty, unitVal, now, now],
           });
           newCompsCreated++;
         }
+      }
+
+      if (resolvedCompName) {
+        stmts.push({
+          sql: "INSERT INTO purchase_order_items (id, purchase_order_id, po_number, line_index, component_id, component_name, component_category, hsn_code, quantity, unit, unit_cost, discount, tax_rate, gst_amount, total_cost, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          params: [
+            `poi_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
+            poId,
+            poNum,
+            lineIndex,
+            resolvedCompId,
+            resolvedCompName,
+            resolvedCompCat,
+            hsnVal,
+            qty,
+            unitVal,
+            unitCostVal,
+            discVal,
+            taxRateVal,
+            gstAmtVal,
+            lineTotalVal,
+            locVal,
+            now,
+            now,
+          ],
+        });
       }
     }
 

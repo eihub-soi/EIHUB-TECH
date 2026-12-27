@@ -1,6 +1,14 @@
 import { authenticateRequest } from "./auth.ts";
 import { runScheduledD1Cleanup } from "./cleanup.ts";
-import { AppDB, HttpError, parseJsonBody, sanitizeText, verifyEdgeSignature } from "./db.ts";
+import {
+  AppDB,
+  enrichPurchaseOrdersWithItems,
+  ensurePurchaseOrderItemsTable,
+  HttpError,
+  parseJsonBody,
+  sanitizeText,
+  verifyEdgeSignature,
+} from "./db.ts";
 import { sendTrackAEmail } from "./email.ts";
 import {
   enrichNotificationsWithMetadata,
@@ -1710,9 +1718,10 @@ function sanitizeImageUrl(val: unknown): string {
           ]);
           const total = Number(countRow?.total ?? pageRows.length);
           const totalPages = Math.max(1, Math.ceil(total / pageLimit));
+          const enrichedItems = await enrichPurchaseOrdersWithItems(appDb, env.DB, pageRows);
           return jsonResponse(
             {
-              items: pageRows,
+              items: enrichedItems,
               page: pageParam,
               limit: pageLimit,
               total,
@@ -1750,7 +1759,8 @@ function sanitizeImageUrl(val: unknown): string {
                 env,
               )
             : null;
-        return jsonResponse({ items: pageRows, next_cursor: nextCursor, nextCursor, has_more: hasMore, hasMore, limit }, 200, cors);
+        const enrichedItems = await enrichPurchaseOrdersWithItems(appDb, env.DB, pageRows);
+        return jsonResponse({ items: enrichedItems, next_cursor: nextCursor, nextCursor, has_more: hasMore, hasMore, limit }, 200, cors);
       }
 
       if (path === "/api/purchase-orders" && request.method === "POST") {
@@ -1813,6 +1823,8 @@ function sanitizeImageUrl(val: unknown): string {
         }
 
         const id = `po_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+        const poItemId = `poi_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+        await ensurePurchaseOrderItemsTable(env.DB);
         const compStmt = createComponent
           ? {
               sql: "INSERT INTO components (id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?, ?, '', 'pcs', ?, ?)",
@@ -1828,11 +1840,16 @@ function sanitizeImageUrl(val: unknown): string {
             sql: "INSERT INTO purchase_orders (id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, purchased_by, purchased_by_name, status, purchased_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?)",
             params: [id, poNum, supplier, targetCompId, compName, category, quantity, unitCost, totalCost, user.id, user.full_name, now, now],
           },
+          {
+            sql: "INSERT INTO purchase_order_items (id, purchase_order_id, po_number, line_index, component_id, component_name, component_category, hsn_code, quantity, unit, unit_cost, discount, tax_rate, gst_amount, total_cost, location, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?, '', ?, 'pcs', ?, 0, 0, 0, ?, ?, ?, ?)",
+            params: [poItemId, id, poNum, targetCompId, compName, compResolvedCat, quantity, unitCost, totalCost, compResolvedLoc, now, now],
+          },
           compStmt,
         ]);
         await writeAuditLog(appDb, user.id, "po.create", "purchase_order", id);
         const created = await appDb.getById<Record<string, unknown>>("purchase_orders", id);
-        return jsonResponse(created ?? { id, po_number: poNum, component_id: targetCompId, status: "delivered" }, 201, cors);
+        const enriched = created ? (await enrichPurchaseOrdersWithItems(appDb, env.DB, [created]))[0] : null;
+        return jsonResponse(enriched ?? { id, po_number: poNum, component_id: targetCompId, status: "delivered" }, 201, cors);
       }
 
       const stockEntriesRes = await handleStockEntriesRoute({
@@ -2043,7 +2060,8 @@ function sanitizeImageUrl(val: unknown): string {
                 env,
               )
             : null;
-        return jsonResponse({ items: pageRows, next_cursor: nextCursor, nextCursor, has_more: hasMore, hasMore, limit }, 200, cors);
+        const enrichedItems = await enrichPurchaseOrdersWithItems(appDb, env.DB, pageRows);
+        return jsonResponse({ items: enrichedItems, next_cursor: nextCursor, nextCursor, has_more: hasMore, hasMore, limit }, 200, cors);
       }
 
       // Admin Overview & CSV Export & Email

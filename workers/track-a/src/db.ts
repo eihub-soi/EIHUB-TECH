@@ -156,3 +156,149 @@ export class AppDB {
     return this.run(`DELETE FROM ${table} WHERE id = ?`, [id]);
   }
 }
+
+const poItemsEnsuredDbs = new WeakSet<object>();
+
+export async function ensurePurchaseOrderItemsTable(db: D1Database): Promise<void> {
+  if (poItemsEnsuredDbs.has(db)) return;
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS purchase_order_items (
+        id TEXT PRIMARY KEY,
+        purchase_order_id TEXT NOT NULL,
+        po_number TEXT NOT NULL,
+        line_index INTEGER NOT NULL DEFAULT 1,
+        component_id TEXT,
+        component_name TEXT NOT NULL,
+        component_category TEXT DEFAULT 'General',
+        hsn_code TEXT DEFAULT '',
+        quantity INTEGER NOT NULL DEFAULT 1,
+        unit TEXT DEFAULT 'pcs',
+        unit_cost REAL NOT NULL DEFAULT 0,
+        discount REAL DEFAULT 0,
+        tax_rate REAL DEFAULT 0,
+        gst_amount REAL DEFAULT 0,
+        total_cost REAL NOT NULL DEFAULT 0,
+        location TEXT DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+    )
+    .run();
+  await db
+    .prepare("CREATE INDEX IF NOT EXISTS idx_po_items_po_id ON purchase_order_items (purchase_order_id)")
+    .run()
+    .catch(() => {});
+  await db
+    .prepare("CREATE INDEX IF NOT EXISTS idx_po_items_po_num ON purchase_order_items (po_number)")
+    .run()
+    .catch(() => {});
+  poItemsEnsuredDbs.add(db);
+}
+
+/**
+ * Batch-enriches purchase_orders rows with their line_items from purchase_order_items
+ * (plus component metadata fallback for legacy single-row POs) in 1-2 queries total (zero N+1).
+ */
+export async function enrichPurchaseOrdersWithItems(
+  appDb: AppDB,
+  db: D1Database,
+  poRows: Array<Record<string, unknown>>,
+): Promise<Array<Record<string, unknown>>> {
+  if (poRows.length === 0) return [];
+  await ensurePurchaseOrderItemsTable(db);
+  const poIds = poRows.map((r) => String(r.id || "")).filter(Boolean);
+  const itemsByPoId = new Map<string, Array<Record<string, unknown>>>();
+
+  // Chunk IN(...) queries safely for large pages
+  for (let i = 0; i < poIds.length; i += 80) {
+    const chunk = poIds.slice(i, i + 80);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const itemRows = await appDb.all<Record<string, unknown>>(
+      `SELECT * FROM purchase_order_items WHERE purchase_order_id IN (${placeholders}) ORDER BY line_index ASC, created_at ASC`,
+      chunk,
+    );
+    for (const item of itemRows) {
+      const pid = String(item.purchase_order_id || "");
+      const arr = itemsByPoId.get(pid);
+      if (arr) arr.push(item);
+      else itemsByPoId.set(pid, [item]);
+    }
+  }
+
+  // Fallback component lookup for legacy single-row POs without purchase_order_items
+  const missingCompIds = Array.from(
+    new Set(
+      poRows
+        .filter((r) => !itemsByPoId.has(String(r.id || "")) && r.component_id)
+        .map((r) => String(r.component_id)),
+    ),
+  );
+  const compById = new Map<string, Record<string, unknown>>();
+  for (let i = 0; i < missingCompIds.length; i += 80) {
+    const chunk = missingCompIds.slice(i, i + 80);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const compRows = await appDb.all<Record<string, unknown>>(
+      `SELECT id, name, category, unit, location FROM components WHERE id IN (${placeholders})`,
+      chunk,
+    );
+    for (const c of compRows) compById.set(String(c.id), c);
+  }
+
+  return poRows.map((po) => {
+    const poId = String(po.id || "");
+    const storedItems = itemsByPoId.get(poId) || [];
+    if (storedItems.length > 0) {
+      const first = storedItems[0];
+      return {
+        ...po,
+        component_name: po.component_name || first.component_name || "",
+        component_category: po.component_category || first.component_category || "General",
+        unit_cost: po.unit_cost ?? first.unit_cost ?? 0,
+        line_items: storedItems,
+      };
+    }
+    const legacyComp = po.component_id ? compById.get(String(po.component_id)) : undefined;
+    const resolvedName = String(po.component_name || legacyComp?.name || "").trim();
+    const resolvedCat = String(po.component_category || legacyComp?.category || "").trim();
+    const qty = Number(po.quantity ?? 0);
+    const total = Number(po.total_cost ?? 0);
+    const resolvedUnitCost =
+      po.unit_cost !== null && po.unit_cost !== undefined
+        ? Number(po.unit_cost)
+        : qty > 0 && total > 0
+          ? Number((total / qty).toFixed(2))
+          : 0;
+    const legacyFallbackItem = resolvedName
+      ? [
+          {
+            id: `${poId}_legacy_1`,
+            purchase_order_id: poId,
+            po_number: po.po_number,
+            line_index: 1,
+            component_id: po.component_id || null,
+            component_name: resolvedName,
+            component_category: resolvedCat || "General",
+            hsn_code: "",
+            quantity: qty,
+            unit: String(legacyComp?.unit || "pcs"),
+            unit_cost: resolvedUnitCost,
+            discount: 0,
+            tax_rate: 0,
+            gst_amount: 0,
+            total_cost: total,
+            location: String(legacyComp?.location || ""),
+            legacy_summary_only: !po.component_id,
+          },
+        ]
+      : [];
+    return {
+      ...po,
+      component_name: resolvedName || null,
+      component_category: resolvedCat || null,
+      unit_cost: resolvedUnitCost,
+      line_items: legacyFallbackItem,
+      legacy_line_items_unavailable: legacyFallbackItem.length === 0,
+    };
+  });
+}

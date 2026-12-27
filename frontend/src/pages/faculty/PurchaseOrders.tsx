@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { mockEngine } from "../../services/mockEngine";
 import { useAuth } from "../../contexts/AuthContext";
 import { formatDateOnly, parseUTCDate } from "../../utils/timestamp";
-import { PurchaseOrder, ComponentCategory } from "../../types";
+import { PurchaseOrder, PurchaseOrderLineItem, ComponentCategory } from "../../types";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { PaginationBar } from "../../components/common/PaginationBar";
 import { toast } from "sonner";
@@ -29,6 +29,7 @@ type PurchaseStatusFilter = "all" | "delivered" | "processing" | "cancelled";
 
 interface GroupedPurchaseOrder {
   groupKey: string;
+  parentPoIds: string[];
   po_number: string;
   supplier_name: string;
   invoice_ref?: string;
@@ -36,21 +37,25 @@ interface GroupedPurchaseOrder {
   purchased_by_name: string;
   purchased_at: string;
   status: PurchaseOrder["status"];
-  items: PurchaseOrder[];
+  items: Array<PurchaseOrderLineItem & { parent_po_id: string }>;
   totalComponents: number;
   totalQuantity: number;
   totalAmount: number;
   storageSummary: string;
+  legacyLineItemsUnavailable: boolean;
 }
 
 interface EditablePOLine {
   id: string;
+  parent_po_id: string;
+  component_id?: string | null;
   component_name: string;
   component_category: string;
   quantity: number;
   unit_cost: number;
   cabinet: string;
   shelf: string;
+  location: string;
 }
 
 const getOrderStatus = (items: PurchaseOrder[]): PurchaseOrder["status"] => {
@@ -131,29 +136,69 @@ export const PurchaseOrders: React.FC = () => {
     }
 
     const result: GroupedPurchaseOrder[] = [];
-    for (const [groupKey, items] of groups.entries()) {
-      const first = items[0];
-      const totalComponents = items.length;
-      const totalQuantity = items.reduce(
-        (sum, item) => sum + Number(item.quantity || 0),
-        0,
-      );
-      const totalAmount = items.reduce(
-        (sum, item) =>
-          sum +
-          Number(
-            item.total_cost ??
-              Number(item.quantity || 0) * Number(item.unit_cost || 0),
-          ),
-        0,
-      );
+    for (const [groupKey, poRows] of groups.entries()) {
+      const first = poRows[0];
+      const expandedItems: Array<PurchaseOrderLineItem & { parent_po_id: string }> = [];
+      let legacyUnavailable = false;
 
-      const latestTimestamp = items.reduce((latest, item) => {
+      for (const row of poRows) {
+        if (row.legacy_line_items_unavailable) legacyUnavailable = true;
+        if (Array.isArray(row.line_items) && row.line_items.length > 0) {
+          for (const li of row.line_items) {
+            expandedItems.push({
+              ...li,
+              parent_po_id: row.id,
+              component_name: li.component_name || row.component_name || "Component",
+              component_category: li.component_category || row.component_category || "General",
+              unit: li.unit || "pcs",
+              cabinet: li.cabinet || row.cabinet || "",
+              shelf: li.shelf || row.shelf || "",
+              location: li.location || [li.cabinet || row.cabinet, li.shelf || row.shelf].filter(Boolean).join(", "),
+            });
+          }
+        } else if (row.component_name) {
+          expandedItems.push({
+            id: row.id,
+            parent_po_id: row.id,
+            component_id: row.component_id,
+            component_name: row.component_name,
+            component_category: row.component_category || "General",
+            hsn_code: "",
+            quantity: Number(row.quantity || 0),
+            unit: "pcs",
+            unit_cost: Number(row.unit_cost || 0),
+            total_cost: Number(row.total_cost ?? Number(row.quantity || 0) * Number(row.unit_cost || 0)),
+            cabinet: row.cabinet || "",
+            shelf: row.shelf || "",
+            location: [row.cabinet, row.shelf].filter(Boolean).join(", "),
+          });
+        }
+      }
+
+      const totalComponents = expandedItems.length > 0 ? expandedItems.length : poRows.length;
+      const totalQuantity =
+        expandedItems.length > 0
+          ? expandedItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0)
+          : poRows.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+      const totalAmount =
+        expandedItems.length > 0
+          ? expandedItems.reduce(
+              (sum, item) =>
+                sum + Number(item.total_cost ?? Number(item.quantity || 0) * Number(item.unit_cost || 0)),
+              0,
+            )
+          : poRows.reduce(
+              (sum, item) =>
+                sum + Number(item.total_cost ?? Number(item.quantity || 0) * Number(item.unit_cost || 0)),
+              0,
+            );
+
+      const latestTimestamp = poRows.reduce((latest, item) => {
         const ts = parseUTCDate(item.purchased_at || item.created_at).getTime();
         return ts > latest ? ts : latest;
       }, 0);
       const latestItem =
-        items.find(
+        poRows.find(
           (i) =>
             parseUTCDate(i.purchased_at || i.created_at).getTime() ===
             latestTimestamp,
@@ -161,27 +206,29 @@ export const PurchaseOrders: React.FC = () => {
 
       const uniqueLocations = Array.from(
         new Set(
-          items
-            .map((i) => [i.cabinet, i.shelf].filter(Boolean).join(", "))
+          expandedItems
+            .map((i) => i.location || [i.cabinet, i.shelf].filter(Boolean).join(", "))
             .filter(Boolean),
         ),
       );
 
       result.push({
         groupKey,
+        parentPoIds: poRows.map((r) => r.id),
         po_number: first.po_number || groupKey,
         supplier_name: first.supplier_name || "Unknown Supplier",
-        invoice_ref: items.find((i) => i.invoice_ref)?.invoice_ref,
+        invoice_ref: poRows.find((i) => i.invoice_ref)?.invoice_ref,
         purchased_by: first.purchased_by,
         purchased_by_name: first.purchased_by_name || "Staff",
         purchased_at: latestItem.purchased_at || latestItem.created_at,
-        status: getOrderStatus(items),
-        items,
+        status: getOrderStatus(poRows),
+        items: expandedItems,
         totalComponents,
         totalQuantity,
         totalAmount,
         storageSummary:
           uniqueLocations.length > 0 ? uniqueLocations.join(" · ") : "N/A",
+        legacyLineItemsUnavailable: legacyUnavailable && expandedItems.length === 0,
       });
     }
 
@@ -261,12 +308,15 @@ export const PurchaseOrders: React.FC = () => {
     setEditLines(
       group.items.map((item) => ({
         id: item.id,
+        parent_po_id: item.parent_po_id,
+        component_id: item.component_id,
         component_name: item.component_name,
         component_category: item.component_category,
         quantity: Number(item.quantity || 1),
         unit_cost: Number(item.unit_cost || 0),
         cabinet: item.cabinet || "",
         shelf: item.shelf || "",
+        location: item.location || [item.cabinet, item.shelf].filter(Boolean).join(", "),
       })),
     );
     setShowEditModal(true);
@@ -307,20 +357,52 @@ export const PurchaseOrders: React.FC = () => {
     }
     setIsSubmittingPO(true);
     try {
-      for (const line of editLines) {
-        await mockEngine.updatePurchaseOrder(line.id, {
+      const hasSingleAtomicParent =
+        editingGroup.parentPoIds.length === 1 &&
+        editLines.length > 0 &&
+        !editLines.some((l) => l.id.endsWith("_legacy_1"));
+      if (hasSingleAtomicParent) {
+        await mockEngine.updatePurchaseOrder(editingGroup.parentPoIds[0], {
           po_number: editPoNumber.trim(),
           purchased_at: editPurchaseDate
             ? `${editPurchaseDate}T00:00:00.000Z`
             : undefined,
           supplier_name: supplierName.trim(),
           invoice_ref: invoiceRef.trim(),
-          quantity: line.quantity,
-          unit_cost: line.unit_cost,
-          total_cost: line.quantity * line.unit_cost,
-          cabinet: line.cabinet,
-          shelf: line.shelf,
-        });
+          line_items: editLines.map((l) => ({
+            id: l.id,
+            component_id: l.component_id,
+            component_name: l.component_name,
+            component_category: l.component_category,
+            quantity: l.quantity,
+            unit_cost: l.unit_cost,
+            total_cost: Number((l.quantity * l.unit_cost).toFixed(2)),
+            cabinet: l.cabinet,
+            shelf: l.shelf,
+            location: [l.cabinet, l.shelf].filter(Boolean).join(", ") || l.location,
+          })),
+        } as any);
+      } else {
+        for (const poId of editingGroup.parentPoIds) {
+          const matchedLine = editLines.find((l) => l.parent_po_id === poId) || editLines[0];
+          await mockEngine.updatePurchaseOrder(poId, {
+            po_number: editPoNumber.trim(),
+            purchased_at: editPurchaseDate
+              ? `${editPurchaseDate}T00:00:00.000Z`
+              : undefined,
+            supplier_name: supplierName.trim(),
+            invoice_ref: invoiceRef.trim(),
+            ...(matchedLine
+              ? {
+                  quantity: matchedLine.quantity,
+                  unit_cost: matchedLine.unit_cost,
+                  total_cost: matchedLine.quantity * matchedLine.unit_cost,
+                  cabinet: matchedLine.cabinet,
+                  shelf: matchedLine.shelf,
+                }
+              : {}),
+          });
+        }
       }
       toast.success(
         `Purchase order ${editPoNumber.trim()} updated successfully!`,
@@ -347,8 +429,8 @@ export const PurchaseOrders: React.FC = () => {
     if (!deletePOGroup || isDeletingPO) return;
     setIsDeletingPO(true);
     try {
-      for (const item of deletePOGroup.items) {
-        await mockEngine.deletePurchaseOrder(item.id);
+      for (const poId of deletePOGroup.parentPoIds) {
+        await mockEngine.deletePurchaseOrder(poId);
       }
       toast.success(
         `Purchase order ${deletePOGroup.po_number} (${deletePOGroup.totalComponents} component ${deletePOGroup.totalComponents === 1 ? "record" : "records"}) deleted!`,
@@ -992,64 +1074,85 @@ export const PurchaseOrders: React.FC = () => {
               <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
                 Component Details ({selectedDetailsGroup.items.length})
               </p>
-              <div className="rounded-xl border border-[#111827]/10 overflow-hidden">
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse">
-                    <thead>
-                      <tr className="bg-[#F6F7F9] border-b border-[#111827]/10 text-[10px] font-bold uppercase tracking-wider text-[#6B7280]">
-                        <th className="py-2.5 px-3">Component Name</th>
-                        <th className="py-2.5 px-3">Category</th>
-                        <th className="py-2.5 px-3 text-right">Quantity</th>
-                        <th className="py-2.5 px-3 text-right">Unit Price</th>
-                        <th className="py-2.5 px-3 text-right">Total Price</th>
-                        <th className="py-2.5 px-3">Storage Rack</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#111827]/8">
-                      {selectedDetailsGroup.items.map((item) => {
-                        const lineTotal = Number(
-                          item.total_cost ??
-                            Number(item.quantity || 0) *
-                              Number(item.unit_cost || 0),
-                        );
-                        const rack =
-                          [item.cabinet, item.shelf]
-                            .filter(Boolean)
-                            .join(", ") || "N/A";
-                        return (
-                          <tr key={item.id} className="hover:bg-[#F9FAFB]">
-                            <td className="py-2.5 px-3 font-semibold text-[#111827]">
-                              {item.component_name}
-                            </td>
-                            <td className="py-2.5 px-3 text-[#4B5565]">
-                              {item.component_category}
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-mono font-bold text-[#16A34A]">
-                              +{item.quantity}
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-mono text-[#111827]">
-                              ₹
-                              {Number(item.unit_cost || 0).toLocaleString(
-                                "en-IN",
-                                { minimumFractionDigits: 2 },
-                              )}
-                            </td>
-                            <td className="py-2.5 px-3 text-right font-mono font-semibold text-[#111827]">
-                              ₹
-                              {lineTotal.toLocaleString("en-IN", {
-                                minimumFractionDigits: 2,
-                              })}
-                            </td>
-                            <td className="py-2.5 px-3 text-[#4B5565]">
-                              {rack}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+              {selectedDetailsGroup.legacyLineItemsUnavailable ? (
+                <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-2">
+                  <p className="font-semibold text-xs">
+                    Historical Line Items Not Stored
+                  </p>
+                  <p className="text-[11px] text-amber-800">
+                    This purchase order was recorded before multi-item line storage was enabled, so only the summary total ({selectedDetailsGroup.totalQuantity} units, ₹{selectedDetailsGroup.totalAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}) exists in the database. Re-import the original invoice in Smart Purchase Bill (OCR) to recover individual line items without altering existing stock.
+                  </p>
                 </div>
-              </div>
+              ) : (
+                <div className="rounded-xl border border-[#111827]/10 overflow-hidden">
+                  <div className="max-h-[340px] overflow-y-auto overflow-x-auto">
+                    <table className="w-full text-left border-collapse">
+                      <thead className="sticky top-0 z-10">
+                        <tr className="bg-[#F6F7F9] border-b border-[#111827]/10 text-[10px] font-bold uppercase tracking-wider text-[#6B7280]">
+                          <th className="py-2.5 px-3">Component Name</th>
+                          <th className="py-2.5 px-3">Category</th>
+                          <th className="py-2.5 px-3">HSN</th>
+                          <th className="py-2.5 px-3 text-right">Quantity</th>
+                          <th className="py-2.5 px-3">Unit</th>
+                          <th className="py-2.5 px-3 text-right">Unit Price</th>
+                          <th className="py-2.5 px-3 text-right">Total Price</th>
+                          <th className="py-2.5 px-3">Storage</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#111827]/8">
+                        {selectedDetailsGroup.items.map((item) => {
+                          const lineTotal = Number(
+                            item.total_cost ??
+                              Number(item.quantity || 0) *
+                                Number(item.unit_cost || 0),
+                          );
+                          const rack =
+                            item.location ||
+                            [item.cabinet, item.shelf]
+                              .filter(Boolean)
+                              .join(", ") ||
+                            "N/A";
+                          return (
+                            <tr key={item.id} className="hover:bg-[#F9FAFB]">
+                              <td className="py-2.5 px-3 font-semibold text-[#111827]">
+                                {item.component_name}
+                              </td>
+                              <td className="py-2.5 px-3 text-[#4B5565]">
+                                {item.component_category}
+                              </td>
+                              <td className="py-2.5 px-3 font-mono text-[#6B7280]">
+                                {item.hsn_code || "—"}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono font-bold text-[#16A34A] tabular-nums">
+                                +{item.quantity}
+                              </td>
+                              <td className="py-2.5 px-3 text-[#4B5565]">
+                                {item.unit || "pcs"}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono text-[#111827] tabular-nums">
+                                ₹
+                                {Number(item.unit_cost || 0).toLocaleString(
+                                  "en-IN",
+                                  { minimumFractionDigits: 2 },
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono font-semibold text-[#111827] tabular-nums">
+                                ₹
+                                {lineTotal.toLocaleString("en-IN", {
+                                  minimumFractionDigits: 2,
+                                })}
+                              </td>
+                              <td className="py-2.5 px-3 text-[#4B5565]">
+                                {rack}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* PURCHASE SUMMARY */}
@@ -1177,9 +1280,18 @@ export const PurchaseOrders: React.FC = () => {
               </div>
 
               <div className="space-y-3">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-                  Components in this Purchase Order ({editLines.length})
-                </p>
+                <div className="flex items-center justify-between">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                    Components in this Purchase Order ({editLines.length})
+                  </p>
+                  <span className="text-xs font-mono font-bold text-[#0B1F4A] tabular-nums">
+                    Recalculated Total: ₹
+                    {editLines
+                      .reduce((sum, l) => sum + Number(l.quantity || 0) * Number(l.unit_cost || 0), 0)
+                      .toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <div className="max-h-[340px] overflow-y-auto space-y-3 pr-1">
                 {editLines.map((line) => (
                   <div
                     key={line.id}
@@ -1279,6 +1391,7 @@ export const PurchaseOrders: React.FC = () => {
                     </div>
                   </div>
                 ))}
+                </div>
               </div>
 
               <div className="p-3 rounded-2xl bg-[#EFF6FF] border border-blue-200 text-[#0B1F4A] flex items-center justify-between text-[11px]">
