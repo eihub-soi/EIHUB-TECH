@@ -247,7 +247,8 @@ assert.equal((await callApi("GET", "/api/admin/reports/preview-pdf", { token: fa
 assert.equal((await callApi("GET", "/api/admin/reports/download-csv", { token: facJwt })).status, 200);
 assert.equal((await callApi("GET", "/api/admin/reports/download-sql", { token: facJwt })).status, 200);
 assert.equal((await callApi("GET", "/api/admin/system-overview", { token: facJwt })).status, 403, "Faculty blocked from Admin system-overview");
-assert.equal((await callApi("PUT", "/api/system-settings", { token: facJwt, body: { max_borrow_days: 7 } })).status, 403, "Faculty blocked from PUT system-settings");
+assert.equal((await callApi("PUT", "/api/system-settings", { token: stuJwt, body: { max_borrow_days: 7 } })).status, 403, "Student blocked from PUT system-settings");
+assert.equal((await callApi("PUT", "/api/system-settings", { token: facJwt, body: { max_borrow_days: 7 } })).status, 200, "Faculty permitted for PUT system-settings per Admin parity");
 const facDeptCreate = await callApi("POST", "/api/departments", { token: facJwt, body: { name: "MECH-TEST" } });
 assert.ok(facDeptCreate.status === 200 || facDeptCreate.status === 201, "Faculty permitted for POST departments per settings RBAC");
 assert.equal((await callApi("DELETE", `/api/departments/${facDeptCreate.json.id}`, { token: admJwt })).status, 200);
