@@ -278,8 +278,8 @@ function cleanTableLine(raw: string): string {
     .replace(/(?<=\s)[ZT]\s*(?=\d+(?:,\d{3})*\.\d{2}\b)/g, "")
     .replace(/\s+/g, " ")
     .trim()
-    // Strip trailing isolated OCR currency/border artifacts ('%', 'X', '×') AFTER trimming
-    .replace(/(?:\s+[%Xx×])+$/g, "")
+    // Strip trailing isolated OCR currency/border artifacts ('%', 'X', '×', '=', '~') AFTER trimming
+    .replace(/(?:\s+[%Xx×=~])+$/g, "")
     .trim();
 }
 
@@ -1234,7 +1234,7 @@ export function runInvoicePipeline(pages: SpatialPage[]): PipelineResult {
   const supplierGst = gstMatches[0] || "";
   const recipientGst = gstMatches[1] || "";
 
-  const invMatch = fullText.match(/(?:tax\s*invoice|invoice|bill|inv)[ \t]*(?:no\.?|number|#|:)?[ \t]*[:.\-]?[ \t]*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{3,32})/i);
+  const invMatch = fullText.match(/(?:tax\s*invoice|invoice|bill|inv)[ \t]*(?:[nm][eo0]\.?|number|num\.?|#|:)?[ \t]*[:.\-=|]?[ \t]*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{3,32})/i);
   const dateMatch = fullText.match(/(?:invoice\s*date|bill\s*date|dated|date|dt)[ \t]*[:.\-]?[ \t]*(\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}|\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i);
   const dueMatch = fullText.match(/(?:due\s*date|payment\s*due)[ \t]*[:.\-]?[ \t]*(\d{4}[-\/.]\d{1,2}[-\/.]\d{1,2}|\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4})/i);
   const poMatch = fullText.match(/(?:p\.?o\.?|purchase\s*order)[ \t]*(?:no\.?|number|#|:)?[ \t]*[:.\-]?[ \t]*((?=[A-Z0-9\-\/]*\d)[A-Z0-9\-\/]{3,32})/i);
