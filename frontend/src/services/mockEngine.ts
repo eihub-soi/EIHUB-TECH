@@ -58,6 +58,7 @@ class MockEngine {
   private systemOverviewCache: any | null = null;
   private systemSettingsCache: any | null = null;
   private stockEntriesPreviewCache: any | null = null;
+  private importHistoryCache: any | null = null;
   private metadataLastFetchedAt: number = 0;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private visibilityListener: (() => void) | null = null;
@@ -105,6 +106,57 @@ class MockEngine {
 
   public getStockEntriesPreview() {
     return this.stockEntriesPreviewCache;
+  }
+
+  public getImportHistoryCache() {
+    return this.importHistoryCache;
+  }
+
+  private async fetchAllStockEntriesBounded(limit = 50, maxConcurrency = 2): Promise<any> {
+    const firstPage = await apiRequest(`/api/stock-entries?page=1&limit=${limit}`);
+    const firstItems: any[] = Array.isArray(firstPage?.items) ? firstPage.items : [];
+    const totalPages = Math.min(40, Math.max(1, Number(firstPage?.total_pages ?? 1)));
+    if (totalPages <= 1) {
+      return {
+        items: firstItems,
+        page: 1,
+        limit,
+        total: firstItems.length,
+        total_pages: totalPages,
+        fullyLoaded: true,
+      };
+    }
+
+    const seen = new Set<string>(firstItems.map((it) => String(it.id || "")).filter(Boolean));
+    const merged = [...firstItems];
+    const remainingPages = Array.from({ length: totalPages - 1 }, (_, idx) => idx + 2);
+
+    for (let i = 0; i < remainingPages.length; i += maxConcurrency) {
+      const batch = remainingPages.slice(i, i + maxConcurrency);
+      const results = await Promise.allSettled(
+        batch.map((pg) => apiRequest(`/api/stock-entries?page=${pg}&limit=${limit}`)),
+      );
+      for (const r of results) {
+        if (r.status === "fulfilled" && Array.isArray(r.value?.items)) {
+          for (const item of r.value.items) {
+            const key = String(item?.id || "");
+            if (!key || !seen.has(key)) {
+              if (key) seen.add(key);
+              merged.push(item);
+            }
+          }
+        }
+      }
+    }
+
+    return {
+      items: merged,
+      page: 1,
+      limit,
+      total: merged.length,
+      total_pages: totalPages,
+      fullyLoaded: true,
+    };
   }
 
   public startAutoSync(
@@ -205,6 +257,7 @@ class MockEngine {
     this.systemOverviewCache = null;
     this.systemSettingsCache = null;
     this.stockEntriesPreviewCache = null;
+    this.importHistoryCache = null;
     this.metadataLastFetchedAt = 0;
     this.syncGeneration += 1;
     this.notify();
@@ -321,6 +374,7 @@ class MockEngine {
           overviewRes,
           settingsRes,
           stockRes,
+          importHistRes,
         ] = await Promise.allSettled([
           shouldRefreshStaticMetadata || this.categoriesCache.length === 0
             ? apiRequest("/api/categories")
@@ -334,7 +388,8 @@ class MockEngine {
           isFacultyOrAdminRole && (shouldRefreshStaticMetadata || !this.systemSettingsCache)
             ? apiRequest("/api/system-settings")
             : Promise.resolve(null),
-          isFacultyOrAdminRole ? apiRequest("/api/stock-entries?page=1&limit=25") : Promise.resolve(null),
+          isFacultyOrAdminRole ? this.fetchAllStockEntriesBounded(50, 2) : Promise.resolve(null),
+          isFacultyOrAdminRole ? apiRequest("/api/imports/history?page=1&limit=50") : Promise.resolve(null),
         ]);
         if (shouldRefreshStaticMetadata) {
           this.metadataLastFetchedAt = Date.now();
@@ -384,6 +439,10 @@ class MockEngine {
 
           if (stockRes.status === "fulfilled" && stockRes.value) {
             this.stockEntriesPreviewCache = stockRes.value;
+          }
+
+          if (importHistRes.status === "fulfilled" && importHistRes.value) {
+            this.importHistoryCache = importHistRes.value;
           }
 
           if (isAdminRole) {

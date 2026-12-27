@@ -59,15 +59,18 @@ export const ImportManager: React.FC = () => {
   const initialTab: 'ocr' | 'csv' | 'history' =
     initialParam === 'csv' ? 'csv' : initialParam === 'history' ? 'history' : 'ocr';
   const [activeTab, setActiveTab] = useState<'ocr' | 'csv' | 'history'>(initialTab);
-  const [historyItems, setHistoryItems] = useState<ImportHistoryEntry[]>([]);
+  const cachedHist = mockEngine.getImportHistoryCache();
+  const [historyItems, setHistoryItems] = useState<ImportHistoryEntry[]>(
+    Array.isArray(cachedHist?.items) ? cachedHist.items : [],
+  );
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historySearch, setHistorySearch] = useState('');
   const [historyTypeFilter, setHistoryTypeFilter] = useState('all');
   const [historyStatusFilter, setHistoryStatusFilter] = useState('all');
   const [historySort, setHistorySort] = useState('date_desc');
   const [historyPage, setHistoryPage] = useState(1);
-  const [historyTotalPages, setHistoryTotalPages] = useState(1);
-  const [historyTotal, setHistoryTotal] = useState(0);
+  const [historyTotalPages, setHistoryTotalPages] = useState(Math.max(1, Number(cachedHist?.total_pages ?? 1)));
+  const [historyTotal, setHistoryTotal] = useState(Number(cachedHist?.total ?? (Array.isArray(cachedHist?.items) ? cachedHist.items.length : 0)));
 
   const [selectedBatch, setSelectedBatch] = useState<{
     batch: ImportHistoryEntry;

@@ -104,8 +104,13 @@ export const StockEntryHistory: React.FC = () => {
   const initialCachedItems: StockEntryTransaction[] = Array.isArray(cachedPreview?.items)
     ? (cachedPreview.items as StockEntryTransaction[]).slice(0, 10)
     : [];
+  const [cachedAllItems, setCachedAllItems] = useState<StockEntryTransaction[]>(
+    Array.isArray(cachedPreview?.items) ? (cachedPreview.items as StockEntryTransaction[]) : [],
+  );
+  const [isFullyCached, setIsFullyCached] = useState<boolean>(Boolean(cachedPreview?.fullyLoaded));
   const [entries, setEntries] = useState<StockEntryTransaction[]>(initialCachedItems);
-  const [loading, setLoading] = useState(initialCachedItems.length === 0);
+  const [loading, setLoading] = useState(!cachedPreview?.fullyLoaded && initialCachedItems.length === 0);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -133,6 +138,52 @@ export const StockEntryHistory: React.FC = () => {
     new Set(mockEngine.getComponents().map((c) => c.category).filter(Boolean)),
   ).sort();
 
+  const applyLocalFilterAndPaginate = useCallback(
+    (source: StockEntryTransaction[]) => {
+      const q = searchQuery.trim().toLowerCase();
+      const filtered = source.filter((tx) => {
+        if (entryTypeFilter !== "all" && String(tx.entry_type || "").toLowerCase() !== entryTypeFilter) {
+          return false;
+        }
+        if (categoryFilter !== "all") {
+          const catLower = categoryFilter.toLowerCase();
+          if (!(tx.items || []).some((it) => String(it.component_category || "").toLowerCase() === catLower)) {
+            return false;
+          }
+        }
+        const dateStr = String(tx.created_at || "").slice(0, 10);
+        if (fromDate && (!dateStr || dateStr < fromDate)) return false;
+        if (toDate && (!dateStr || dateStr > toDate)) return false;
+        if (q) {
+          const hay = [
+            tx.entry_code,
+            tx.reference,
+            tx.supplier_name,
+            tx.purchase_reference,
+            tx.invoice_number,
+            tx.import_filename,
+            tx.import_job_id,
+            tx.entered_by_name,
+            ...(tx.items || []).flatMap((it) => [it.component_name, it.component_code, it.component_category, it.hsn_code]),
+          ]
+            .map((v) => String(v || "").toLowerCase())
+            .join(" ");
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+      const nextTotal = filtered.length;
+      const nextTotalPages = Math.max(1, Math.ceil(nextTotal / pageSize));
+      const safePage = Math.min(page, nextTotalPages);
+      const slice = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+      entriesCountRef.current = slice.length;
+      setEntries(slice);
+      setTotalItems(nextTotal);
+      setTotalPages(nextTotalPages);
+    },
+    [page, searchQuery, entryTypeFilter, categoryFilter, fromDate, toDate],
+  );
+
   const fetchEntries = useCallback(async (isBackground = false) => {
     const seq = ++fetchSeqRef.current;
     if (abortRef.current) {
@@ -141,8 +192,10 @@ export const StockEntryHistory: React.FC = () => {
     const controller = new AbortController();
     abortRef.current = controller;
 
-    if (!isBackground || entriesCountRef.current === 0) {
+    if (!isBackground && entriesCountRef.current === 0) {
       setLoading(true);
+    } else if (!isBackground) {
+      setRefreshing(true);
     }
     setError(null);
     try {
@@ -174,11 +227,17 @@ export const StockEntryHistory: React.FC = () => {
     } finally {
       if (seq === fetchSeqRef.current) {
         setLoading(false);
+        setRefreshing(false);
       }
     }
   }, [page, searchQuery, entryTypeFilter, categoryFilter, fromDate, toDate]);
 
   useEffect(() => {
+    if (isFullyCached) {
+      applyLocalFilterAndPaginate(cachedAllItems);
+      setLoading(false);
+      return;
+    }
     const isUnfilteredFirstPage =
       page === 1 &&
       !searchQuery.trim() &&
@@ -190,11 +249,15 @@ export const StockEntryHistory: React.FC = () => {
     return () => {
       abortRef.current?.abort();
     };
-  }, [fetchEntries, page, searchQuery, entryTypeFilter, categoryFilter, fromDate, toDate]);
+  }, [isFullyCached, cachedAllItems, applyLocalFilterAndPaginate, fetchEntries, page, searchQuery, entryTypeFilter, categoryFilter, fromDate, toDate]);
 
   useEffect(() => {
     return mockEngine.subscribe(() => {
-      if (!mockEngine.getSyncState().isSyncing) {
+      const latest = mockEngine.getStockEntriesPreview();
+      if (latest?.fullyLoaded && Array.isArray(latest.items)) {
+        setCachedAllItems(latest.items as StockEntryTransaction[]);
+        setIsFullyCached(true);
+      } else if (!mockEngine.getSyncState().isSyncing) {
         void fetchEntries(true);
       }
     });
@@ -247,12 +310,19 @@ export const StockEntryHistory: React.FC = () => {
         </div>
         <button
           type="button"
-          onClick={() => fetchEntries(false)}
-          disabled={loading}
+          onClick={() => {
+            if (isFullyCached) {
+              setRefreshing(true);
+              void mockEngine.syncWithD1(true).finally(() => setRefreshing(false));
+            } else {
+              void fetchEntries(false);
+            }
+          }}
+          disabled={loading || refreshing}
           className="px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-[#E5E7EB] text-xs font-semibold text-[#111827] flex items-center gap-2 self-start sm:self-auto shrink-0 transition-colors disabled:opacity-50"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
-          <span>Refresh</span>
+          <RefreshCw className={`w-3.5 h-3.5 ${loading || refreshing ? "animate-spin" : ""}`} />
+          <span>{refreshing ? "Refreshing..." : "Refresh"}</span>
         </button>
       </div>
 
