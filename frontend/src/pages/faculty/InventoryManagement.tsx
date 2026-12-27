@@ -68,6 +68,15 @@ export const InventoryManagement: React.FC = () => {
   useEscapeKey(() => setRestockComp(null), !!restockComp);
   useEscapeKey(() => setViewingComp(null), !!viewingComp && !statusConfirmTarget);
 
+  React.useEffect(() => {
+    if (!viewingComp) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [viewingComp]);
+
   const handleOpenViewModal = (comp: ComponentItem) => {
     setDetailImgBroken(false);
     setViewingComp(comp);
@@ -526,201 +535,241 @@ export const InventoryManagement: React.FC = () => {
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-sm"
           onClick={() => setViewingComp(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Component Details"
         >
           <div
-            className="relative w-full max-w-2xl rounded-2xl bg-white border border-[#111827]/10 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+            className="relative w-full max-w-3xl rounded-2xl bg-white border border-gray-200 shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5E7EB]">
+            {/* Header */}
+            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-200 bg-white shrink-0">
               <div className="flex items-center gap-3 min-w-0">
-                <h2 className="text-lg font-bold text-[#111827] truncate">
-                  {viewingComp.name}
-                </h2>
-                <span
-                  className={`px-2.5 py-0.5 rounded-full text-xs font-bold border shrink-0 ${
-                    viewingComp.is_active !== false
-                      ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                      : "bg-amber-50 text-amber-800 border-amber-200"
-                  }`}
-                >
-                  {viewingComp.is_active !== false ? "Enabled" : "Disabled"}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setViewingComp(null)}
-                aria-label="Close component details"
-                className="p-1.5 rounded-lg text-gray-500 hover:text-[#111827] hover:bg-slate-100 transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="p-6 overflow-y-auto space-y-5 text-sm">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 items-start">
-                <div className="relative h-40 rounded-xl bg-[#F6F7F9] border border-[#111827]/8 flex items-center justify-center p-4 overflow-hidden">
+                <div className="w-10 h-10 rounded-xl bg-[#EFF6FF] border border-blue-200 flex items-center justify-center overflow-hidden shrink-0">
                   {hasValidImageUrl(viewingComp.image_url) && !detailImgBroken ? (
                     <img
                       src={viewingComp.image_url}
                       alt={viewingComp.name}
                       onError={() => setDetailImgBroken(true)}
-                      className="h-full object-contain"
+                      className="w-full h-full object-contain p-1"
                     />
                   ) : (
-                    <span className="text-sm font-bold text-[#0B1F4A] text-center break-words leading-snug">
-                      {viewingComp.name}
-                    </span>
+                    <Boxes className="w-5 h-5 text-[#1D4ED8]" />
                   )}
-                  <span className="absolute top-2 left-2 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-white border border-[#E5E7EB] text-[#111827]">
-                    {viewingComp.category}
-                  </span>
                 </div>
-
-                <div className="sm:col-span-2 grid grid-cols-2 gap-3 text-xs">
-                  <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                      Component Code / SKU
-                    </p>
-                    <p className="font-mono font-bold text-[#111827] mt-1 break-all">
-                      {viewingComp.sku}
-                    </p>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base sm:text-lg font-bold text-[#0B1F4A] truncate">
+                      {viewingComp.name}
+                    </h2>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold border shrink-0 ${
+                        viewingComp.is_active !== false
+                          ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                          : "bg-amber-50 text-amber-800 border-amber-200"
+                      }`}
+                    >
+                      {viewingComp.is_active !== false ? "Enabled" : "Disabled"}
+                    </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                      Component ID
-                    </p>
-                    <p className="font-mono font-bold text-[#111827] mt-1 break-all">
-                      {viewingComp.id}
-                    </p>
-                  </div>
-                  <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                      Category
-                    </p>
-                    <p className="font-semibold text-[#111827] mt-1">
-                      {viewingComp.category}
-                    </p>
-                  </div>
-                  <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                      Student Visibility
-                    </p>
-                    <p className="font-semibold text-[#111827] mt-1">
-                      {viewingComp.is_active !== false
-                        ? "Enabled (Visible & Requestable)"
-                        : "Disabled (Hidden & Blocked)"}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <p className="text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">
-                  Description
-                </p>
-                <p className="text-xs text-gray-700 leading-relaxed bg-[#F6F7F9] p-3 rounded-xl border border-[#E5E7EB]">
-                  {viewingComp.description?.trim() || "No description provided."}
-                </p>
-              </div>
-
-              <div className="grid grid-cols-3 gap-3 text-center">
-                <div className="p-3 rounded-xl bg-slate-50 border border-[#E5E7EB]">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                    Total Stock
-                  </p>
-                  <p className="text-lg font-bold text-[#111827] mt-0.5">
-                    {viewingComp.total_stock}
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
-                    Available Stock
-                  </p>
-                  <p className="text-lg font-bold text-emerald-900 mt-0.5">
-                    {viewingComp.available_stock}
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-800">
-                    Outstanding
-                  </p>
-                  <p className="text-lg font-bold text-indigo-900 mt-0.5">
-                    {viewingComp.borrowed_stock}
+                  <p className="text-xs text-gray-500 font-mono truncate">
+                    {viewingComp.sku || viewingComp.id}
                   </p>
                 </div>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                    Location
-                  </p>
-                  <p className="font-semibold text-[#111827] mt-1">
-                    {viewingComp.location || `${viewingComp.cabinet}, ${viewingComp.shelf}`}
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                    Cabinet
-                  </p>
-                  <p className="font-semibold text-[#111827] mt-1">
-                    {viewingComp.cabinet || "—"}
-                  </p>
-                </div>
-                <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
-                    Shelf / Box
-                  </p>
-                  <p className="font-semibold text-[#111827] mt-1">
-                    {viewingComp.shelf || "—"}
-                  </p>
-                </div>
-              </div>
-
-              {(viewingComp.created_at || viewingComp.updated_at) && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-gray-600 pt-1">
-                  <div>
-                    <span className="font-semibold text-gray-700">Created: </span>
-                    {viewingComp.created_at
-                      ? new Date(viewingComp.created_at).toLocaleString()
-                      : "—"}
-                  </div>
-                  <div>
-                    <span className="font-semibold text-gray-700">Last Updated: </span>
-                    {viewingComp.updated_at
-                      ? new Date(viewingComp.updated_at).toLocaleString()
-                      : "—"}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-t border-[#E5E7EB] bg-[#F9FAFB]">
-              <button
-                type="button"
-                onClick={() =>
-                  setStatusConfirmTarget({
-                    comp: viewingComp,
-                    nextActive: viewingComp.is_active === false,
-                  })
-                }
-                className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-colors ${
-                  viewingComp.is_active !== false
-                    ? "bg-amber-600 hover:bg-amber-700 text-white"
-                    : "bg-emerald-600 hover:bg-emerald-700 text-white"
-                }`}
-              >
-                <Power className="w-3.5 h-3.5" />
-                <span>
-                  {viewingComp.is_active !== false
-                    ? "Disable Component"
-                    : "Enable Component"}
-                </span>
-              </button>
               <button
                 type="button"
                 onClick={() => setViewingComp(null)}
-                className="px-4 py-2 rounded-xl border border-[#E5E7EB] bg-white hover:bg-slate-50 text-xs font-semibold text-[#111827] transition-colors"
+                aria-label="Close component details"
+                className="p-1.5 rounded-lg text-gray-500 hover:text-[#111827] hover:bg-gray-100 transition-colors shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Scrollable Body */}
+            <div className="p-6 overflow-y-auto space-y-5 text-sm flex-1">
+              {/* Top Section: Image + Basic Information */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-start">
+                {/* Component Image */}
+                <div className="rounded-xl bg-[#F8FAFC] border border-gray-200 flex flex-col items-center justify-center p-4 min-h-[180px]">
+                  {hasValidImageUrl(viewingComp.image_url) && !detailImgBroken ? (
+                    <img
+                      src={viewingComp.image_url}
+                      alt={viewingComp.name}
+                      onError={() => setDetailImgBroken(true)}
+                      className="max-h-40 w-full object-contain rounded-lg"
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center justify-center text-center gap-2 py-4">
+                      <div className="w-12 h-12 rounded-xl bg-[#EFF6FF] border border-blue-200 flex items-center justify-center text-[#1D4ED8]">
+                        <Boxes className="w-6 h-6" />
+                      </div>
+                      <span className="text-xs text-gray-500">No component image</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Basic Information */}
+                <div className="md:col-span-2 rounded-xl border border-gray-200 overflow-hidden">
+                  <div className="px-4 py-2 bg-[#EFF6FF] border-b border-blue-100">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-[#0B1F4A]">
+                      Basic Information
+                    </h3>
+                  </div>
+                  <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-white">
+                    <div>
+                      <span className="text-[11px] text-gray-500 block">Component Name</span>
+                      <span className="font-semibold text-[#111827] break-words">{viewingComp.name}</span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-gray-500 block">Component ID</span>
+                      <span className="font-mono font-medium text-[#111827] break-all">{viewingComp.id}</span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-gray-500 block">Component Code / SKU</span>
+                      <span className="font-mono font-medium text-[#111827] break-all">{viewingComp.sku || "—"}</span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-gray-500 block">Category</span>
+                      <span className="font-medium text-[#111827]">{viewingComp.category || "—"}</span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-gray-500 block">HSN / SAC</span>
+                      <span className="font-mono text-[#111827]">{(viewingComp as any).hsn_code || "—"}</span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-gray-500 block">Student Visibility</span>
+                      <span className="font-medium text-[#111827]">
+                        {viewingComp.is_active !== false
+                          ? "Enabled (Visible & Requestable)"
+                          : "Disabled (Hidden & Blocked)"}
+                      </span>
+                    </div>
+                    <div className="sm:col-span-2 pt-1 border-t border-gray-100">
+                      <span className="text-[11px] text-gray-500 block mb-0.5">Description</span>
+                      <p className="text-xs text-gray-700 leading-relaxed break-words">
+                        {viewingComp.description?.trim() || "No description provided."}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Inventory Details */}
+              <div className="rounded-xl border border-gray-200 overflow-hidden">
+                <div className="px-4 py-2 bg-[#EFF6FF] border-b border-blue-100">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[#0B1F4A]">
+                    Inventory Details
+                  </h3>
+                </div>
+                <div className="p-4 space-y-4 bg-white">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
+                    <div className="p-3 rounded-xl bg-gray-50 border border-gray-200">
+                      <p className="text-[11px] font-medium text-gray-500">Total Stock</p>
+                      <p className="text-lg font-bold font-mono text-[#111827] tabular-nums mt-0.5">
+                        {viewingComp.total_stock}
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200">
+                      <p className="text-[11px] font-medium text-emerald-800">Available Stock</p>
+                      <p className="text-lg font-bold font-mono text-emerald-700 tabular-nums mt-0.5">
+                        {viewingComp.available_stock}
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200">
+                      <p className="text-[11px] font-medium text-[#1D4ED8]">Outstanding Stock</p>
+                      <p className="text-lg font-bold font-mono text-[#0B1F4A] tabular-nums mt-0.5">
+                        {viewingComp.borrowed_stock}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-2 border-t border-gray-100">
+                    <div>
+                      <span className="text-[11px] text-gray-500 block">Location</span>
+                      <span className="font-medium text-[#111827] break-words">
+                        {viewingComp.location || [viewingComp.cabinet, viewingComp.shelf].filter(Boolean).join(", ") || "—"}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-gray-500 block">Cabinet</span>
+                      <span className="font-medium text-[#111827]">{viewingComp.cabinet || "—"}</span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-gray-500 block">Shelf / Box</span>
+                      <span className="font-medium text-[#111827]">{viewingComp.shelf || "—"}</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Timestamps */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs text-gray-600 px-1">
+                <div>
+                  <span className="font-semibold text-gray-700">Created At: </span>
+                  <span className="font-mono">
+                    {viewingComp.created_at ? new Date(viewingComp.created_at).toLocaleString() : "—"}
+                  </span>
+                </div>
+                <div>
+                  <span className="font-semibold text-gray-700">Last Updated: </span>
+                  <span className="font-mono">
+                    {viewingComp.updated_at ? new Date(viewingComp.updated_at).toLocaleString() : "—"}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Footer Actions */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-3.5 border-t border-gray-200 bg-[#F9FAFB] shrink-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery(viewingComp.sku || viewingComp.name);
+                    setViewingComp(null);
+                  }}
+                  className="px-3.5 py-2 rounded-xl border border-blue-200 bg-[#EFF6FF] hover:bg-blue-100 text-[#1D4ED8] text-xs font-semibold transition-colors"
+                >
+                  View in Inventory
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = viewingComp;
+                    setViewingComp(null);
+                    setEditingComp(target);
+                    setShowAddModal(true);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Edit Component</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setStatusConfirmTarget({
+                      comp: viewingComp,
+                      nextActive: viewingComp.is_active === false,
+                    })
+                  }
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                    viewingComp.is_active !== false
+                      ? "bg-amber-600 hover:bg-amber-700 text-white"
+                      : "bg-emerald-600 hover:bg-emerald-700 text-white"
+                  }`}
+                >
+                  <Power className="w-3.5 h-3.5" />
+                  <span>{viewingComp.is_active !== false ? "Disable" : "Enable"}</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingComp(null)}
+                className="px-4 py-2 rounded-xl border border-gray-300 bg-white hover:bg-gray-100 text-xs font-semibold text-[#111827] transition-colors"
               >
                 Close
               </button>

@@ -180,11 +180,44 @@ export async function ensurePurchaseOrderItemsTable(db: D1Database): Promise<voi
         gst_amount REAL DEFAULT 0,
         total_cost REAL NOT NULL DEFAULT 0,
         location TEXT DEFAULT '',
+        description TEXT DEFAULT '',
+        discount_amount REAL DEFAULT 0,
+        additional_charges REAL DEFAULT 0,
+        cabinet TEXT DEFAULT '',
+        shelf TEXT DEFAULT '',
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
       )`,
     )
     .run();
+  for (const colSql of [
+    "ALTER TABLE purchase_order_items ADD COLUMN description TEXT DEFAULT ''",
+    "ALTER TABLE purchase_order_items ADD COLUMN discount_amount REAL DEFAULT 0",
+    "ALTER TABLE purchase_order_items ADD COLUMN additional_charges REAL DEFAULT 0",
+    "ALTER TABLE purchase_order_items ADD COLUMN cabinet TEXT DEFAULT ''",
+    "ALTER TABLE purchase_order_items ADD COLUMN shelf TEXT DEFAULT ''",
+    "ALTER TABLE purchase_orders ADD COLUMN supplier_contact TEXT DEFAULT ''",
+    "ALTER TABLE purchase_orders ADD COLUMN supplier_address TEXT DEFAULT ''",
+    "ALTER TABLE purchase_orders ADD COLUMN supplier_gst TEXT DEFAULT ''",
+    "ALTER TABLE purchase_orders ADD COLUMN invoice_number TEXT DEFAULT ''",
+    "ALTER TABLE purchase_orders ADD COLUMN invoice_date TEXT DEFAULT ''",
+    "ALTER TABLE purchase_orders ADD COLUMN due_date TEXT DEFAULT ''",
+    "ALTER TABLE purchase_orders ADD COLUMN storage_location TEXT DEFAULT ''",
+    "ALTER TABLE purchase_orders ADD COLUMN subtotal REAL",
+    "ALTER TABLE purchase_orders ADD COLUMN discount REAL",
+    "ALTER TABLE purchase_orders ADD COLUMN cgst REAL",
+    "ALTER TABLE purchase_orders ADD COLUMN sgst REAL",
+    "ALTER TABLE purchase_orders ADD COLUMN igst REAL",
+    "ALTER TABLE purchase_orders ADD COLUMN cess REAL",
+    "ALTER TABLE purchase_orders ADD COLUMN freight_charges REAL",
+    "ALTER TABLE purchase_orders ADD COLUMN packing_charges REAL",
+    "ALTER TABLE purchase_orders ADD COLUMN other_charges REAL",
+    "ALTER TABLE purchase_orders ADD COLUMN round_off REAL",
+  ]) {
+    try {
+      await db.prepare(colSql).run();
+    } catch {}
+  }
   await db
     .prepare("CREATE INDEX IF NOT EXISTS idx_po_items_po_id ON purchase_order_items (purchase_order_id)")
     .run()
@@ -225,10 +258,16 @@ export async function ensureImportJobItemsTable(db: D1Database): Promise<void> {
       )`,
     )
     .run();
-  await db.prepare("ALTER TABLE import_job_items ADD COLUMN description TEXT DEFAULT ''").run().catch(() => {});
-  await db.prepare("ALTER TABLE import_job_items ADD COLUMN location TEXT DEFAULT ''").run().catch(() => {});
-  await db.prepare("ALTER TABLE import_job_items ADD COLUMN status TEXT DEFAULT 'active'").run().catch(() => {});
-  await db.prepare("ALTER TABLE import_job_items ADD COLUMN updated_at TEXT DEFAULT ''").run().catch(() => {});
+  for (const colSql of [
+    "ALTER TABLE import_job_items ADD COLUMN description TEXT DEFAULT ''",
+    "ALTER TABLE import_job_items ADD COLUMN location TEXT DEFAULT ''",
+    "ALTER TABLE import_job_items ADD COLUMN status TEXT DEFAULT 'active'",
+    "ALTER TABLE import_job_items ADD COLUMN updated_at TEXT DEFAULT ''",
+  ]) {
+    try {
+      await db.prepare(colSql).run();
+    } catch {}
+  }
   await db
     .prepare("CREATE INDEX IF NOT EXISTS idx_import_job_items_job_id ON import_job_items (job_id)")
     .run()
@@ -285,13 +324,56 @@ export async function enrichPurchaseOrdersWithItems(
     for (const c of compRows) compById.set(String(c.id), c);
   }
 
+  // Recover invoice/tax metadata from audit_logs for historical POs missing extended columns
+  const auditByPoId = new Map<string, Record<string, unknown>>();
+  const needAuditIds = poRows
+    .filter((r) => !r.invoice_number && !r.invoice_date && r.subtotal === undefined)
+    .map((r) => String(r.id || ""))
+    .filter(Boolean);
+  for (let i = 0; i < needAuditIds.length; i += 80) {
+    const chunk = needAuditIds.slice(i, i + 80);
+    const placeholders = chunk.map(() => "?").join(", ");
+    const auds = await appDb
+      .all<{ entity_id: string; details_json: string | null }>(
+        `SELECT entity_id, details_json FROM audit_logs WHERE action = 'purchase.import.confirm' AND entity_id IN (${placeholders})`,
+        chunk,
+      )
+      .catch(() => []);
+    for (const a of auds) {
+      try {
+        if (a.details_json) auditByPoId.set(String(a.entity_id), JSON.parse(a.details_json) as Record<string, unknown>);
+      } catch {}
+    }
+  }
+
   return poRows.map((po) => {
     const poId = String(po.id || "");
     const storedItems = itemsByPoId.get(poId) || [];
+    const aud = auditByPoId.get(poId) || {};
+    const mergedMeta = {
+      supplier_contact: po.supplier_contact || aud.supplier_phone || aud.supplier_contact || "",
+      supplier_address: po.supplier_address || aud.supplier_address || "",
+      supplier_gst: po.supplier_gst || aud.supplier_gst || "",
+      invoice_number: po.invoice_number || aud.invoice_number || "",
+      invoice_date: po.invoice_date || aud.invoice_date || "",
+      due_date: po.due_date || aud.due_date || "",
+      storage_location: po.storage_location || "",
+      subtotal: po.subtotal ?? aud.taxable_amount ?? null,
+      discount: po.discount ?? aud.discount ?? null,
+      cgst: po.cgst ?? aud.cgst ?? null,
+      sgst: po.sgst ?? aud.sgst ?? null,
+      igst: po.igst ?? aud.igst ?? null,
+      cess: po.cess ?? aud.cess ?? null,
+      freight_charges: po.freight_charges ?? aud.freight_charges ?? null,
+      packing_charges: po.packing_charges ?? aud.packing_charges ?? null,
+      other_charges: po.other_charges ?? aud.other_charges ?? null,
+      round_off: po.round_off ?? aud.round_off ?? null,
+    };
     if (storedItems.length > 0) {
       const first = storedItems[0];
       return {
         ...po,
+        ...mergedMeta,
         component_name: po.component_name || first.component_name || "",
         component_category: po.component_category || first.component_category || "General",
         unit_cost: po.unit_cost ?? first.unit_cost ?? 0,
@@ -334,6 +416,7 @@ export async function enrichPurchaseOrdersWithItems(
       : [];
     return {
       ...po,
+      ...mergedMeta,
       component_name: resolvedName || null,
       component_category: resolvedCat || null,
       unit_cost: resolvedUnitCost,

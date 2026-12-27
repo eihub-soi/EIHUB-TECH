@@ -32,7 +32,24 @@ interface GroupedPurchaseOrder {
   parentPoIds: string[];
   po_number: string;
   supplier_name: string;
+  supplier_contact?: string;
+  supplier_address?: string;
+  supplier_gst?: string;
   invoice_ref?: string;
+  invoice_number?: string;
+  invoice_date?: string;
+  due_date?: string;
+  storage_location?: string;
+  subtotal?: number | null;
+  discount?: number | null;
+  cgst?: number | null;
+  sgst?: number | null;
+  igst?: number | null;
+  cess?: number | null;
+  freight_charges?: number | null;
+  packing_charges?: number | null;
+  other_charges?: number | null;
+  round_off?: number | null;
   purchased_by: string;
   purchased_by_name: string;
   purchased_at: string;
@@ -50,9 +67,14 @@ interface EditablePOLine {
   parent_po_id: string;
   component_id?: string | null;
   component_name: string;
+  description: string;
   component_category: string;
+  hsn_code: string;
   quantity: number;
+  unit: string;
   unit_cost: number;
+  discount: number;
+  tax_rate: number;
   cabinet: string;
   shelf: string;
   location: string;
@@ -97,6 +119,20 @@ export const PurchaseOrders: React.FC = () => {
     useState<GroupedPurchaseOrder | null>(null);
   const [editPoNumber, setEditPoNumber] = useState("");
   const [editPurchaseDate, setEditPurchaseDate] = useState("");
+  const [editSupplierContact, setEditSupplierContact] = useState("");
+  const [editSupplierAddress, setEditSupplierAddress] = useState("");
+  const [editSupplierGst, setEditSupplierGst] = useState("");
+  const [editInvoiceDate, setEditInvoiceDate] = useState("");
+  const [editDueDate, setEditDueDate] = useState("");
+  const [editStorageLocation, setEditStorageLocation] = useState("");
+  const [editDiscount, setEditDiscount] = useState(0);
+  const [editCgst, setEditCgst] = useState(0);
+  const [editSgst, setEditSgst] = useState(0);
+  const [editIgst, setEditIgst] = useState(0);
+  const [editFreight, setEditFreight] = useState(0);
+  const [editPacking, setEditPacking] = useState(0);
+  const [editOtherCharges, setEditOtherCharges] = useState(0);
+  const [editRoundOff, setEditRoundOff] = useState(0);
   const [editLines, setEditLines] = useState<EditablePOLine[]>([]);
 
   useEscapeKey(() => setShowCreateModal(false), showCreateModal);
@@ -217,7 +253,24 @@ export const PurchaseOrders: React.FC = () => {
         parentPoIds: poRows.map((r) => r.id),
         po_number: first.po_number || groupKey,
         supplier_name: first.supplier_name || "Unknown Supplier",
-        invoice_ref: poRows.find((i) => i.invoice_ref)?.invoice_ref,
+        supplier_contact: first.supplier_contact || "",
+        supplier_address: first.supplier_address || "",
+        supplier_gst: first.supplier_gst || "",
+        invoice_ref: first.invoice_number || poRows.find((i) => i.invoice_ref)?.invoice_ref || "",
+        invoice_number: first.invoice_number || poRows.find((i) => i.invoice_ref)?.invoice_ref || "",
+        invoice_date: first.invoice_date || "",
+        due_date: first.due_date || "",
+        storage_location: first.storage_location || "",
+        subtotal: first.subtotal ?? null,
+        discount: first.discount ?? null,
+        cgst: first.cgst ?? null,
+        sgst: first.sgst ?? null,
+        igst: first.igst ?? null,
+        cess: first.cess ?? null,
+        freight_charges: first.freight_charges ?? null,
+        packing_charges: first.packing_charges ?? null,
+        other_charges: first.other_charges ?? null,
+        round_off: first.round_off ?? null,
         purchased_by: first.purchased_by,
         purchased_by_name: first.purchased_by_name || "Staff",
         purchased_at: latestItem.purchased_at || latestItem.created_at,
@@ -225,9 +278,10 @@ export const PurchaseOrders: React.FC = () => {
         items: expandedItems,
         totalComponents,
         totalQuantity,
-        totalAmount,
+        totalAmount: first.total_cost ? Number(first.total_cost) : totalAmount,
         storageSummary:
-          uniqueLocations.length > 0 ? uniqueLocations.join(" · ") : "N/A",
+          first.storage_location ||
+          (uniqueLocations.length > 0 ? uniqueLocations.join(" · ") : "N/A"),
         legacyLineItemsUnavailable: legacyUnavailable && expandedItems.length === 0,
       });
     }
@@ -304,16 +358,35 @@ export const PurchaseOrders: React.FC = () => {
       group.purchased_at ? String(group.purchased_at).slice(0, 10) : "",
     );
     setSupplierName(group.supplier_name);
-    setInvoiceRef(group.invoice_ref || "");
+    setEditSupplierContact(group.supplier_contact || "");
+    setEditSupplierAddress(group.supplier_address || "");
+    setEditSupplierGst(group.supplier_gst || "");
+    setInvoiceRef(group.invoice_number || group.invoice_ref || "");
+    setEditInvoiceDate(group.invoice_date ? String(group.invoice_date).slice(0, 10) : "");
+    setEditDueDate(group.due_date ? String(group.due_date).slice(0, 10) : "");
+    setEditStorageLocation(group.storage_location || "");
+    setEditDiscount(Number(group.discount ?? 0));
+    setEditCgst(Number(group.cgst ?? 0));
+    setEditSgst(Number(group.sgst ?? 0));
+    setEditIgst(Number(group.igst ?? 0));
+    setEditFreight(Number(group.freight_charges ?? 0));
+    setEditPacking(Number(group.packing_charges ?? 0));
+    setEditOtherCharges(Number(group.other_charges ?? 0));
+    setEditRoundOff(Number(group.round_off ?? 0));
     setEditLines(
       group.items.map((item) => ({
         id: item.id,
         parent_po_id: item.parent_po_id,
         component_id: item.component_id,
         component_name: item.component_name,
+        description: item.description || "",
         component_category: item.component_category,
+        hsn_code: item.hsn_code || "",
         quantity: Number(item.quantity || 1),
+        unit: item.unit || "pcs",
         unit_cost: Number(item.unit_cost || 0),
+        discount: Number(item.discount || 0),
+        tax_rate: Number(item.tax_rate || 0),
         cabinet: item.cabinet || "",
         shelf: item.shelf || "",
         location: item.location || [item.cabinet, item.shelf].filter(Boolean).join(", "),
@@ -324,7 +397,7 @@ export const PurchaseOrders: React.FC = () => {
 
   const handleEditLineChange = (
     lineId: string,
-    field: keyof Omit<EditablePOLine, "id" | "component_name" | "component_category">,
+    field: keyof Omit<EditablePOLine, "id" | "parent_po_id">,
     value: string | number,
   ) => {
     setEditLines((prev) =>
@@ -332,6 +405,45 @@ export const PurchaseOrders: React.FC = () => {
         line.id === lineId ? { ...line, [field]: value } : line,
       ),
     );
+  };
+
+  const handleAddEditLine = () => {
+    setEditLines((prev) => [
+      ...prev,
+      {
+        id: `new_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        parent_po_id: editingGroup?.parentPoIds[0] || "",
+        component_id: null,
+        component_name: "",
+        description: "",
+        component_category: "General",
+        hsn_code: "",
+        quantity: 1,
+        unit: "pcs",
+        unit_cost: 0,
+        discount: 0,
+        tax_rate: 0,
+        cabinet: "",
+        shelf: "",
+        location: "",
+      },
+    ]);
+  };
+
+  const handleRemoveEditLine = (lineId: string) => {
+    if (editLines.length <= 1) {
+      toast.error("A purchase order must keep at least one component row.");
+      return;
+    }
+    setEditLines((prev) => prev.filter((l) => l.id !== lineId));
+  };
+
+  const computeEditLineTotal = (l: EditablePOLine) => {
+    const gross = Number(l.quantity || 0) * Number(l.unit_cost || 0);
+    const discAmt = (gross * Math.max(0, Math.min(100, Number(l.discount || 0)))) / 100;
+    const taxable = Math.max(0, gross - discAmt);
+    const gstAmt = (taxable * Math.max(0, Math.min(100, Number(l.tax_rate || 0)))) / 100;
+    return Number((taxable + gstAmt).toFixed(2));
   };
 
   const handleEditPurchaseSubmit = async (e: React.FormEvent) => {
@@ -346,6 +458,10 @@ export const PurchaseOrders: React.FC = () => {
       return;
     }
     for (const line of editLines) {
+      if (!line.component_name.trim()) {
+        toast.error("Every line item must have a component name.");
+        return;
+      }
       if (!Number.isInteger(line.quantity) || line.quantity < 1) {
         toast.error(`Quantity for ${line.component_name} must be at least 1.`);
         return;
@@ -368,18 +484,39 @@ export const PurchaseOrders: React.FC = () => {
             ? `${editPurchaseDate}T00:00:00.000Z`
             : undefined,
           supplier_name: supplierName.trim(),
+          supplier_contact: editSupplierContact.trim(),
+          supplier_address: editSupplierAddress.trim(),
+          supplier_gst: editSupplierGst.trim(),
+          invoice_number: invoiceRef.trim(),
           invoice_ref: invoiceRef.trim(),
+          invoice_date: editInvoiceDate,
+          due_date: editDueDate,
+          storage_location: editStorageLocation.trim(),
+          discount: editDiscount,
+          cgst: editCgst,
+          sgst: editSgst,
+          igst: editIgst,
+          freight_charges: editFreight,
+          packing_charges: editPacking,
+          other_charges: editOtherCharges,
+          round_off: editRoundOff,
+          replace_line_items: true,
           line_items: editLines.map((l) => ({
             id: l.id,
             component_id: l.component_id,
-            component_name: l.component_name,
-            component_category: l.component_category,
+            component_name: l.component_name.trim(),
+            description: l.description.trim(),
+            component_category: l.component_category.trim() || "General",
+            hsn_code: l.hsn_code.trim(),
             quantity: l.quantity,
+            unit: l.unit || "pcs",
             unit_cost: l.unit_cost,
-            total_cost: Number((l.quantity * l.unit_cost).toFixed(2)),
-            cabinet: l.cabinet,
-            shelf: l.shelf,
-            location: [l.cabinet, l.shelf].filter(Boolean).join(", ") || l.location,
+            discount: l.discount,
+            tax_rate: l.tax_rate,
+            total_cost: computeEditLineTotal(l),
+            cabinet: l.cabinet.trim(),
+            shelf: l.shelf.trim(),
+            location: l.location.trim() || [l.cabinet.trim(), l.shelf.trim()].filter(Boolean).join(", "),
           })),
         } as any);
       } else {
@@ -980,8 +1117,8 @@ export const PurchaseOrders: React.FC = () => {
             if (e.target === e.currentTarget) setSelectedDetailsGroupKey(null);
           }}
         >
-          <div className="w-full max-w-3xl bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto text-xs">
-            <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
+          <div className="w-full max-w-6xl bg-white border border-[#111827]/10 shadow-dialog rounded-2xl max-h-[90vh] flex flex-col overflow-hidden text-xs">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5E7EB] shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-[#EFF6FF] text-[#1D4ED8] flex items-center justify-center border border-blue-200 font-mono font-bold">
                   PO
@@ -1009,189 +1146,232 @@ export const PurchaseOrders: React.FC = () => {
               </button>
             </div>
 
-            {/* PURCHASE INFORMATION */}
-            <div className="space-y-2">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-                Purchase Information
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-xl bg-[#F6F7F9] border border-[#111827]/8">
-                <div>
-                  <span className="text-[10px] text-[#6B7280] block">
-                    Purchase Order Number
-                  </span>
-                  <span className="font-mono font-bold text-[#0B1F4A]">
-                    {selectedDetailsGroup.po_number}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-[#6B7280] block">
-                    Supplier Name
-                  </span>
-                  <span className="font-semibold text-[#111827]">
-                    {selectedDetailsGroup.supplier_name}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-[#6B7280] block">
-                    Purchase Date
-                  </span>
-                  <span className="font-mono font-semibold text-[#111827]">
-                    {selectedDetailsGroup.purchased_at
-                      ? formatDateOnly(selectedDetailsGroup.purchased_at)
-                      : "N/A"}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-[#6B7280] block">
-                    Purchased By
-                  </span>
-                  <span className="font-semibold text-[#111827]">
-                    {selectedDetailsGroup.purchased_by_name}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-[#6B7280] block mb-0.5">
-                    Purchase Status
-                  </span>
-                  {renderStatusBadge(selectedDetailsGroup.status)}
-                </div>
-                <div>
-                  <span className="text-[10px] text-[#6B7280] block">
-                    Storage / Invoice Info
-                  </span>
-                  <span className="font-medium text-[#111827]">
-                    {selectedDetailsGroup.storageSummary}
-                    {selectedDetailsGroup.invoice_ref
-                      ? ` · Inv: ${selectedDetailsGroup.invoice_ref}`
-                      : ""}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* COMPONENT DETAILS TABLE */}
-            <div className="space-y-2">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-                Component Details ({selectedDetailsGroup.items.length})
-              </p>
-              {selectedDetailsGroup.legacyLineItemsUnavailable ? (
-                <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-2">
-                  <p className="font-semibold text-xs">
-                    Historical Line Items Not Stored
-                  </p>
-                  <p className="text-[11px] text-amber-800">
-                    This purchase order was recorded before multi-item line storage was enabled, so only the summary total ({selectedDetailsGroup.totalQuantity} units, ₹{selectedDetailsGroup.totalAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}) exists in the database. Re-import the original invoice in Smart Purchase Bill (OCR) to recover individual line items without altering existing stock.
-                  </p>
-                </div>
-              ) : (
-                <div className="rounded-xl border border-[#111827]/10 overflow-hidden">
-                  <div className="max-h-[340px] overflow-y-auto overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                      <thead className="sticky top-0 z-10">
-                        <tr className="bg-[#F6F7F9] border-b border-[#111827]/10 text-[10px] font-bold uppercase tracking-wider text-[#6B7280]">
-                          <th className="py-2.5 px-3">Component Name</th>
-                          <th className="py-2.5 px-3">Category</th>
-                          <th className="py-2.5 px-3">HSN</th>
-                          <th className="py-2.5 px-3 text-right">Quantity</th>
-                          <th className="py-2.5 px-3">Unit</th>
-                          <th className="py-2.5 px-3 text-right">Unit Price</th>
-                          <th className="py-2.5 px-3 text-right">Total Price</th>
-                          <th className="py-2.5 px-3">Storage</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[#111827]/8">
-                        {selectedDetailsGroup.items.map((item) => {
-                          const lineTotal = Number(
-                            item.total_cost ??
-                              Number(item.quantity || 0) *
-                                Number(item.unit_cost || 0),
-                          );
-                          const rack =
-                            item.location ||
-                            [item.cabinet, item.shelf]
-                              .filter(Boolean)
-                              .join(", ") ||
-                            "N/A";
-                          return (
-                            <tr key={item.id} className="hover:bg-[#F9FAFB]">
-                              <td className="py-2.5 px-3 font-semibold text-[#111827]">
-                                {item.component_name}
-                              </td>
-                              <td className="py-2.5 px-3 text-[#4B5565]">
-                                {item.component_category}
-                              </td>
-                              <td className="py-2.5 px-3 font-mono text-[#6B7280]">
-                                {item.hsn_code || "—"}
-                              </td>
-                              <td className="py-2.5 px-3 text-right font-mono font-bold text-[#16A34A] tabular-nums">
-                                +{item.quantity}
-                              </td>
-                              <td className="py-2.5 px-3 text-[#4B5565]">
-                                {item.unit || "pcs"}
-                              </td>
-                              <td className="py-2.5 px-3 text-right font-mono text-[#111827] tabular-nums">
-                                ₹
-                                {Number(item.unit_cost || 0).toLocaleString(
-                                  "en-IN",
-                                  { minimumFractionDigits: 2 },
-                                )}
-                              </td>
-                              <td className="py-2.5 px-3 text-right font-mono font-semibold text-[#111827] tabular-nums">
-                                ₹
-                                {lineTotal.toLocaleString("en-IN", {
-                                  minimumFractionDigits: 2,
-                                })}
-                              </td>
-                              <td className="py-2.5 px-3 text-[#4B5565]">
-                                {rack}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
+            <div className="p-6 overflow-y-auto space-y-5 flex-1">
+              {/* PURCHASE INFORMATION */}
+              <div className="space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                  Purchase Information
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 p-4 rounded-xl bg-[#F6F7F9] border border-[#111827]/8">
+                  <div>
+                    <span className="text-[10px] text-[#6B7280] block">Purchase Order Number</span>
+                    <span className="font-mono font-bold text-[#0B1F4A]">{selectedDetailsGroup.po_number}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#6B7280] block">Supplier Name</span>
+                    <span className="font-semibold text-[#111827]">{selectedDetailsGroup.supplier_name}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#6B7280] block">Supplier Contact</span>
+                    <span className="font-mono text-[#111827]">{selectedDetailsGroup.supplier_contact || "—"}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#6B7280] block">Supplier GSTIN</span>
+                    <span className="font-mono text-[#111827]">{selectedDetailsGroup.supplier_gst || "—"}</span>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <span className="text-[10px] text-[#6B7280] block">Supplier Address</span>
+                    <span className="text-[#111827]">{selectedDetailsGroup.supplier_address || "—"}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#6B7280] block">Invoice Number / Ref</span>
+                    <span className="font-mono text-[#111827]">{selectedDetailsGroup.invoice_number || selectedDetailsGroup.invoice_ref || "—"}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#6B7280] block">Invoice Date</span>
+                    <span className="font-mono text-[#111827]">{selectedDetailsGroup.invoice_date || "—"}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#6B7280] block">Purchase Date</span>
+                    <span className="font-mono font-semibold text-[#111827]">
+                      {selectedDetailsGroup.purchased_at ? formatDateOnly(selectedDetailsGroup.purchased_at) : "N/A"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#6B7280] block">Due Date</span>
+                    <span className="font-mono text-[#111827]">{selectedDetailsGroup.due_date || "—"}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#6B7280] block">Purchased By</span>
+                    <span className="font-semibold text-[#111827]">{selectedDetailsGroup.purchased_by_name}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#6B7280] block mb-0.5">Purchase Status</span>
+                    {renderStatusBadge(selectedDetailsGroup.status)}
+                  </div>
+                  <div className="sm:col-span-2">
+                    <span className="text-[10px] text-[#6B7280] block">Storage Information</span>
+                    <span className="font-medium text-[#111827]">{selectedDetailsGroup.storageSummary}</span>
                   </div>
                 </div>
-              )}
-            </div>
+              </div>
 
-            {/* PURCHASE SUMMARY */}
-            <div className="space-y-2">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-                Purchase Summary
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-4 rounded-xl bg-[#EFF6FF] border border-blue-200">
-                <div>
-                  <span className="text-[10px] text-[#4B5565] block">
-                    Total Number of Components
-                  </span>
-                  <span className="text-sm font-bold text-[#0B1F4A] tabular-nums">
-                    {selectedDetailsGroup.totalComponents}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-[#4B5565] block">
-                    Total Quantity
-                  </span>
-                  <span className="text-sm font-bold text-[#16A34A] font-mono tabular-nums">
-                    +{selectedDetailsGroup.totalQuantity} units
-                  </span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-[#4B5565] block">
-                    Grand Total Purchase Amount
-                  </span>
-                  <span className="text-sm font-semibold text-[#0B1F4A] font-mono tabular-nums">
-                    ₹
-                    {selectedDetailsGroup.totalAmount.toLocaleString("en-IN", {
-                      minimumFractionDigits: 2,
-                    })}
-                  </span>
+              {/* COMPONENT DETAILS TABLE */}
+              <div className="space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                  Component Details ({selectedDetailsGroup.items.length})
+                </p>
+                {selectedDetailsGroup.legacyLineItemsUnavailable ? (
+                  <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-2">
+                    <p className="font-semibold text-xs">Historical Line Items Not Stored</p>
+                    <p className="text-[11px] text-amber-800">
+                      This purchase order was recorded before multi-item line storage was enabled, so only the summary total ({selectedDetailsGroup.totalQuantity} units, ₹{selectedDetailsGroup.totalAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}) exists in the database.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-[#111827]/10 overflow-hidden">
+                    <div className="max-h-[340px] overflow-y-auto overflow-x-auto">
+                      <table className="min-w-[1180px] w-full text-left border-collapse">
+                        <thead className="sticky top-0 z-10">
+                          <tr className="bg-[#F6F7F9] border-b border-[#111827]/10 text-[10px] font-bold uppercase tracking-wider text-[#6B7280]">
+                            <th className="py-2.5 px-3">Component Name</th>
+                            <th className="py-2.5 px-3">Description / Specs</th>
+                            <th className="py-2.5 px-3">Category</th>
+                            <th className="py-2.5 px-3">HSN / SAC</th>
+                            <th className="py-2.5 px-3 text-right">Qty</th>
+                            <th className="py-2.5 px-3">Unit</th>
+                            <th className="py-2.5 px-3 text-right">Unit Price</th>
+                            <th className="py-2.5 px-3 text-right">Discount</th>
+                            <th className="py-2.5 px-3 text-right">Tax / GST</th>
+                            <th className="py-2.5 px-3 text-right">Addl Charges</th>
+                            <th className="py-2.5 px-3 text-right">Line Total</th>
+                            <th className="py-2.5 px-3">Cabinet</th>
+                            <th className="py-2.5 px-3">Shelf</th>
+                            <th className="py-2.5 px-3">Storage</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#111827]/8">
+                          {selectedDetailsGroup.items.map((item) => {
+                            const lineTotal = Number(
+                              item.total_cost ??
+                                Number(item.quantity || 0) * Number(item.unit_cost || 0),
+                            );
+                            const discPct = Number(item.discount ?? 0);
+                            const discAmt = Number(item.discount_amount ?? 0);
+                            const taxPct = Number(item.tax_rate ?? 0);
+                            const gstAmt = Number(item.gst_amount ?? 0);
+                            const addl = Number(item.additional_charges ?? 0);
+                            return (
+                              <tr key={item.id} className="hover:bg-[#F9FAFB]">
+                                <td className="py-2.5 px-3 font-semibold text-[#111827]">{item.component_name}</td>
+                                <td className="py-2.5 px-3 text-[#4B5565] max-w-[200px] break-words">{item.description || "—"}</td>
+                                <td className="py-2.5 px-3 text-[#4B5565]">{item.component_category}</td>
+                                <td className="py-2.5 px-3 font-mono text-[#6B7280]">{item.hsn_code || "—"}</td>
+                                <td className="py-2.5 px-3 text-right font-mono font-bold text-[#16A34A] tabular-nums">+{item.quantity}</td>
+                                <td className="py-2.5 px-3 text-[#4B5565]">{item.unit || "pcs"}</td>
+                                <td className="py-2.5 px-3 text-right font-mono text-[#111827] tabular-nums">
+                                  ₹{Number(item.unit_cost || 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-mono text-[#4B5565] tabular-nums">
+                                  {discPct > 0 || discAmt > 0 ? `${discPct}% (₹${discAmt.toFixed(2)})` : "0%"}
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-mono text-[#4B5565] tabular-nums">
+                                  {taxPct > 0 || gstAmt > 0 ? `${taxPct}% (₹${gstAmt.toFixed(2)})` : "0%"}
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-mono text-[#4B5565] tabular-nums">
+                                  {addl !== 0 ? `₹${addl.toFixed(2)}` : "—"}
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-mono font-semibold text-[#111827] tabular-nums">
+                                  ₹{lineTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                                </td>
+                                <td className="py-2.5 px-3 text-[#4B5565]">{item.cabinet || "—"}</td>
+                                <td className="py-2.5 px-3 text-[#4B5565]">{item.shelf || "—"}</td>
+                                <td className="py-2.5 px-3 text-[#4B5565]">{item.location || "—"}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* PURCHASE FINANCIAL SUMMARY */}
+              <div className="space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                  Purchase Financial Summary
+                </p>
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 p-4 rounded-xl bg-[#EFF6FF] border border-blue-200">
+                  <div>
+                    <span className="text-[10px] text-[#4B5565] block">Components / Qty</span>
+                    <span className="text-sm font-bold text-[#0B1F4A] tabular-nums">
+                      {selectedDetailsGroup.totalComponents} (+{selectedDetailsGroup.totalQuantity} units)
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] text-[#4B5565] block">Subtotal</span>
+                    <span className="text-sm font-semibold text-[#111827] font-mono tabular-nums">
+                      {selectedDetailsGroup.subtotal !== null && selectedDetailsGroup.subtotal !== undefined
+                        ? `₹${Number(selectedDetailsGroup.subtotal).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`
+                        : `₹${selectedDetailsGroup.items.reduce((s, i) => s + Number(i.total_cost ?? 0), 0).toLocaleString("en-IN", { minimumFractionDigits: 2 })}`}
+                    </span>
+                  </div>
+                  {selectedDetailsGroup.discount !== null && selectedDetailsGroup.discount !== undefined && (
+                    <div>
+                      <span className="text-[10px] text-[#4B5565] block">Discount</span>
+                      <span className="text-sm font-mono text-[#111827] tabular-nums">₹{Number(selectedDetailsGroup.discount).toFixed(2)}</span>
+                    </div>
+                  )}
+                  {(Number(selectedDetailsGroup.cgst ?? 0) > 0 || Number(selectedDetailsGroup.sgst ?? 0) > 0) && (
+                    <>
+                      <div>
+                        <span className="text-[10px] text-[#4B5565] block">CGST</span>
+                        <span className="text-sm font-mono text-[#111827] tabular-nums">₹{Number(selectedDetailsGroup.cgst ?? 0).toFixed(2)}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-[#4B5565] block">SGST</span>
+                        <span className="text-sm font-mono text-[#111827] tabular-nums">₹{Number(selectedDetailsGroup.sgst ?? 0).toFixed(2)}</span>
+                      </div>
+                    </>
+                  )}
+                  {Number(selectedDetailsGroup.igst ?? 0) > 0 && (
+                    <div>
+                      <span className="text-[10px] text-[#4B5565] block">IGST</span>
+                      <span className="text-sm font-mono text-[#111827] tabular-nums">₹{Number(selectedDetailsGroup.igst).toFixed(2)}</span>
+                    </div>
+                  )}
+                  {Number(selectedDetailsGroup.cess ?? 0) > 0 && (
+                    <div>
+                      <span className="text-[10px] text-[#4B5565] block">Cess</span>
+                      <span className="text-sm font-mono text-[#111827] tabular-nums">₹{Number(selectedDetailsGroup.cess).toFixed(2)}</span>
+                    </div>
+                  )}
+                  {Number(selectedDetailsGroup.freight_charges ?? 0) > 0 && (
+                    <div>
+                      <span className="text-[10px] text-[#4B5565] block">Freight</span>
+                      <span className="text-sm font-mono text-[#111827] tabular-nums">₹{Number(selectedDetailsGroup.freight_charges).toFixed(2)}</span>
+                    </div>
+                  )}
+                  {Number(selectedDetailsGroup.packing_charges ?? 0) > 0 && (
+                    <div>
+                      <span className="text-[10px] text-[#4B5565] block">Packing</span>
+                      <span className="text-sm font-mono text-[#111827] tabular-nums">₹{Number(selectedDetailsGroup.packing_charges).toFixed(2)}</span>
+                    </div>
+                  )}
+                  {Number(selectedDetailsGroup.other_charges ?? 0) > 0 && (
+                    <div>
+                      <span className="text-[10px] text-[#4B5565] block">Other Charges</span>
+                      <span className="text-sm font-mono text-[#111827] tabular-nums">₹{Number(selectedDetailsGroup.other_charges).toFixed(2)}</span>
+                    </div>
+                  )}
+                  {selectedDetailsGroup.round_off !== null && selectedDetailsGroup.round_off !== undefined && Number(selectedDetailsGroup.round_off) !== 0 && (
+                    <div>
+                      <span className="text-[10px] text-[#4B5565] block">Round-off</span>
+                      <span className="text-sm font-mono text-[#111827] tabular-nums">₹{Number(selectedDetailsGroup.round_off).toFixed(2)}</span>
+                    </div>
+                  )}
+                  <div>
+                    <span className="text-[10px] text-[#4B5565] block">Grand Total</span>
+                    <span className="text-sm font-bold text-[#0B1F4A] font-mono tabular-nums">
+                      ₹{selectedDetailsGroup.totalAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
 
-            <div className="flex justify-end pt-2 border-t border-[#E5E7EB]">
+            <div className="flex justify-end px-6 py-3.5 border-t border-[#E5E7EB] bg-[#F9FAFB] shrink-0">
               <button
                 type="button"
                 onClick={() => setSelectedDetailsGroupKey(null)}
@@ -1207,11 +1387,10 @@ export const PurchaseOrders: React.FC = () => {
       {/* Edit Grouped Purchase Order Modal */}
       {showEditModal && editingGroup && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
-          <div className="w-full max-w-2xl bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
+          <div className="w-full max-w-5xl bg-white border border-[#111827]/10 shadow-dialog rounded-2xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5E7EB] shrink-0">
               <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
-                <ShoppingBag className="w-4 h-4 text-blue-900" /> Edit Purchase
-                Order ({editingGroup.po_number})
+                <ShoppingBag className="w-4 h-4 text-blue-900" /> Edit Purchase Order ({editingGroup.po_number})
               </h3>
               <button
                 type="button"
@@ -1224,189 +1403,209 @@ export const PurchaseOrders: React.FC = () => {
 
             <form
               onSubmit={handleEditPurchaseSubmit}
-              className="space-y-4 text-xs"
+              className="flex flex-col flex-1 overflow-hidden text-xs"
             >
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[#111827] font-semibold mb-1">
-                    PO Number
-                  </label>
-                  <input
-                    type="text"
-                    value={editPoNumber}
-                    onChange={(e) => setEditPoNumber(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-mono"
-                    required
-                  />
+              <div className="p-6 overflow-y-auto space-y-5 flex-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[#111827] font-semibold mb-1">PO Number *</label>
+                    <input type="text" value={editPoNumber} onChange={(e) => setEditPoNumber(e.target.value)} className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-mono" required />
+                  </div>
+                  <div>
+                    <label className="block text-[#111827] font-semibold mb-1">Supplier Name *</label>
+                    <input type="text" value={supplierName} onChange={(e) => setSupplierName(e.target.value)} className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]" required />
+                  </div>
+                  <div>
+                    <label className="block text-[#111827] font-semibold mb-1">Supplier Contact</label>
+                    <input type="text" value={editSupplierContact} onChange={(e) => setEditSupplierContact(e.target.value)} className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]" />
+                  </div>
+                  <div>
+                    <label className="block text-[#111827] font-semibold mb-1">Supplier GSTIN</label>
+                    <input type="text" value={editSupplierGst} onChange={(e) => setEditSupplierGst(e.target.value)} className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-mono" />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[#111827] font-semibold mb-1">Supplier Address</label>
+                    <input type="text" value={editSupplierAddress} onChange={(e) => setEditSupplierAddress(e.target.value)} className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]" />
+                  </div>
+                  <div>
+                    <label className="block text-[#111827] font-semibold mb-1">Invoice Ref / #</label>
+                    <input type="text" value={invoiceRef} onChange={(e) => setInvoiceRef(e.target.value)} className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-mono" />
+                  </div>
+                  <div>
+                    <label className="block text-[#111827] font-semibold mb-1">Purchase Date</label>
+                    <input type="date" value={editPurchaseDate} onChange={(e) => setEditPurchaseDate(e.target.value)} className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]" />
+                  </div>
+                  <div>
+                    <label className="block text-[#111827] font-semibold mb-1">Invoice Date</label>
+                    <input type="date" value={editInvoiceDate} onChange={(e) => setEditInvoiceDate(e.target.value)} className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]" />
+                  </div>
+                  <div>
+                    <label className="block text-[#111827] font-semibold mb-1">Due Date</label>
+                    <input type="date" value={editDueDate} onChange={(e) => setEditDueDate(e.target.value)} className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]" />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[#111827] font-semibold mb-1">Storage Location</label>
+                    <input type="text" value={editStorageLocation} onChange={(e) => setEditStorageLocation(e.target.value)} className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]" />
+                  </div>
                 </div>
 
-                <div>
-                  <label className="block text-[#111827] font-semibold mb-1">
-                    Purchase Date
-                  </label>
-                  <input
-                    type="date"
-                    value={editPurchaseDate}
-                    onChange={(e) => setEditPurchaseDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[#111827] font-semibold mb-1">
-                    Supplier Name
-                  </label>
-                  <input
-                    type="text"
-                    value={supplierName}
-                    onChange={(e) => setSupplierName(e.target.value)}
-                    placeholder="Element14 / Mouser / RS"
-                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[#111827] font-semibold mb-1">
-                    Invoice Ref / Code
-                  </label>
-                  <input
-                    type="text"
-                    value={invoiceRef}
-                    onChange={(e) => setInvoiceRef(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-mono"
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
-                    Components in this Purchase Order ({editLines.length})
-                  </p>
-                  <span className="text-xs font-mono font-bold text-[#0B1F4A] tabular-nums">
-                    Recalculated Total: ₹
-                    {editLines
-                      .reduce((sum, l) => sum + Number(l.quantity || 0) * Number(l.unit_cost || 0), 0)
-                      .toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-                <div className="max-h-[340px] overflow-y-auto space-y-3 pr-1">
-                {editLines.map((line) => (
-                  <div
-                    key={line.id}
-                    className="p-3.5 rounded-xl bg-[#F6F7F9] border border-[#111827]/8 space-y-3"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <p className="font-semibold text-[#111827]">
-                          {line.component_name}
-                        </p>
-                        <p className="text-[10px] text-[#6B7280]">
-                          {line.component_category}
-                        </p>
-                      </div>
-                      <span className="font-mono font-bold text-[#0B1F4A]">
-                        ₹
-                        {(line.quantity * line.unit_cost).toLocaleString(
-                          "en-IN",
-                          { minimumFractionDigits: 2 },
-                        )}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                      Components in this Purchase Order ({editLines.length})
+                    </p>
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs font-mono font-bold text-[#0B1F4A] tabular-nums">
+                        Line Items Total: ₹
+                        {editLines
+                          .reduce((sum, l) => sum + computeEditLineTotal(l), 0)
+                          .toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                       </span>
-                    </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                      <div>
-                        <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">
-                          Quantity
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          value={line.quantity}
-                          onChange={(e) =>
-                            handleEditLineChange(
-                              line.id,
-                              "quantity",
-                              parseInt(e.target.value) || 1,
-                            )
-                          }
-                          className="w-full px-2.5 py-1.5 rounded-lg glass-input text-[#111827] font-bold"
-                          required
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">
-                          Unit Cost (₹)
-                        </label>
-                        <input
-                          type="number"
-                          step="0.01"
-                          value={line.unit_cost}
-                          onChange={(e) =>
-                            handleEditLineChange(
-                              line.id,
-                              "unit_cost",
-                              parseFloat(e.target.value) || 0,
-                            )
-                          }
-                          className="w-full px-2.5 py-1.5 rounded-lg glass-input text-[#111827] font-bold"
-                          required
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">
-                          Cabinet
-                        </label>
-                        <input
-                          type="text"
-                          value={line.cabinet}
-                          onChange={(e) =>
-                            handleEditLineChange(
-                              line.id,
-                              "cabinet",
-                              e.target.value,
-                            )
-                          }
-                          className="w-full px-2.5 py-1.5 rounded-lg glass-input text-[#111827]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">
-                          Shelf
-                        </label>
-                        <input
-                          type="text"
-                          value={line.shelf}
-                          onChange={(e) =>
-                            handleEditLineChange(
-                              line.id,
-                              "shelf",
-                              e.target.value,
-                            )
-                          }
-                          className="w-full px-2.5 py-1.5 rounded-lg glass-input text-[#111827]"
-                        />
-                      </div>
+                      <button
+                        type="button"
+                        onClick={handleAddEditLine}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#EFF6FF] border border-blue-200 text-[#1D4ED8] font-semibold text-xs hover:bg-blue-100"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Add Component
+                      </button>
                     </div>
                   </div>
-                ))}
+                  <div className="max-h-[340px] overflow-y-auto space-y-3 pr-1">
+                    {editLines.map((line, idx) => (
+                      <div
+                        key={line.id}
+                        className="p-3.5 rounded-xl bg-[#F6F7F9] border border-[#111827]/8 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-mono font-semibold text-[#6B7280]">
+                            Item #{idx + 1}
+                          </span>
+                          <div className="flex items-center gap-3">
+                            <span className="font-mono font-bold text-[#0B1F4A]">
+                              ₹{computeEditLineTotal(line).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                            </span>
+                            {editLines.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveEditLine(line.id)}
+                                className="text-red-600 hover:text-red-800 p-1 rounded hover:bg-red-50"
+                                title="Remove line item"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">Component Name *</label>
+                            <input type="text" required value={line.component_name} onChange={(e) => handleEditLineChange(line.id, "component_name", e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg glass-input text-[#111827] font-semibold" />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">Category</label>
+                            <input type="text" value={line.component_category} onChange={(e) => handleEditLineChange(line.id, "component_category", e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg glass-input text-[#111827]" />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">HSN / SAC</label>
+                            <input type="text" value={line.hsn_code} onChange={(e) => handleEditLineChange(line.id, "hsn_code", e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg glass-input text-[#111827] font-mono" />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">Description / Specs</label>
+                            <input type="text" value={line.description} onChange={(e) => handleEditLineChange(line.id, "description", e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg glass-input text-[#111827]" />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">Quantity *</label>
+                            <input type="number" min={1} value={line.quantity} onChange={(e) => handleEditLineChange(line.id, "quantity", parseInt(e.target.value) || 1)} className="w-full px-2.5 py-1.5 rounded-lg glass-input text-[#111827] font-bold font-mono" required />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">Unit</label>
+                            <input type="text" value={line.unit} onChange={(e) => handleEditLineChange(line.id, "unit", e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg glass-input text-[#111827]" />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">Unit Cost (₹)</label>
+                            <input type="number" step="0.01" min={0} value={line.unit_cost} onChange={(e) => handleEditLineChange(line.id, "unit_cost", parseFloat(e.target.value) || 0)} className="w-full px-2.5 py-1.5 rounded-lg glass-input text-[#111827] font-bold font-mono" required />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">Discount (%)</label>
+                            <input type="number" step="0.1" min={0} max={100} value={line.discount} onChange={(e) => handleEditLineChange(line.id, "discount", parseFloat(e.target.value) || 0)} className="w-full px-2.5 py-1.5 rounded-lg glass-input text-[#111827] font-mono" />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">GST / Tax (%)</label>
+                            <input type="number" step="0.1" min={0} max={100} value={line.tax_rate} onChange={(e) => handleEditLineChange(line.id, "tax_rate", parseFloat(e.target.value) || 0)} className="w-full px-2.5 py-1.5 rounded-lg glass-input text-[#111827] font-mono" />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">Cabinet</label>
+                            <input type="text" value={line.cabinet} onChange={(e) => handleEditLineChange(line.id, "cabinet", e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg glass-input text-[#111827]" />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">Shelf</label>
+                            <input type="text" value={line.shelf} onChange={(e) => handleEditLineChange(line.id, "shelf", e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg glass-input text-[#111827]" />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">Storage Location</label>
+                            <input type="text" value={line.location} onChange={(e) => handleEditLineChange(line.id, "location", e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg glass-input text-[#111827]" />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Invoice-level financial adjustments */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 rounded-xl bg-[#F6F7F9] border border-[#111827]/8">
+                  <div>
+                    <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">Addl Discount (₹)</label>
+                    <input type="number" step="0.01" min={0} value={editDiscount} onChange={(e) => setEditDiscount(parseFloat(e.target.value) || 0)} className="w-full px-2.5 py-1.5 rounded-lg glass-input font-mono" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">CGST (₹)</label>
+                    <input type="number" step="0.01" min={0} value={editCgst} onChange={(e) => setEditCgst(parseFloat(e.target.value) || 0)} className="w-full px-2.5 py-1.5 rounded-lg glass-input font-mono" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">SGST (₹)</label>
+                    <input type="number" step="0.01" min={0} value={editSgst} onChange={(e) => setEditSgst(parseFloat(e.target.value) || 0)} className="w-full px-2.5 py-1.5 rounded-lg glass-input font-mono" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">IGST (₹)</label>
+                    <input type="number" step="0.01" min={0} value={editIgst} onChange={(e) => setEditIgst(parseFloat(e.target.value) || 0)} className="w-full px-2.5 py-1.5 rounded-lg glass-input font-mono" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">Freight (₹)</label>
+                    <input type="number" step="0.01" min={0} value={editFreight} onChange={(e) => setEditFreight(parseFloat(e.target.value) || 0)} className="w-full px-2.5 py-1.5 rounded-lg glass-input font-mono" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">Packing (₹)</label>
+                    <input type="number" step="0.01" min={0} value={editPacking} onChange={(e) => setEditPacking(parseFloat(e.target.value) || 0)} className="w-full px-2.5 py-1.5 rounded-lg glass-input font-mono" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">Other Charges (₹)</label>
+                    <input type="number" step="0.01" min={0} value={editOtherCharges} onChange={(e) => setEditOtherCharges(parseFloat(e.target.value) || 0)} className="w-full px-2.5 py-1.5 rounded-lg glass-input font-mono" />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] text-[#4B5565] font-semibold mb-1">Round-off (₹)</label>
+                    <input type="number" step="0.01" value={editRoundOff} onChange={(e) => setEditRoundOff(parseFloat(e.target.value) || 0)} className="w-full px-2.5 py-1.5 rounded-lg glass-input font-mono" />
+                  </div>
+                </div>
+
+                <div className="p-3 rounded-2xl bg-[#EFF6FF] border border-blue-200 text-[#0B1F4A] flex items-center justify-between text-[11px]">
+                  <span className="font-semibold">Grand Total Purchase Order Cost:</span>
+                  <span className="font-semibold text-sm font-mono tabular-nums">
+                    ₹
+                    {Math.max(
+                      0,
+                      editLines.reduce((sum, l) => sum + computeEditLineTotal(l), 0) +
+                        editFreight +
+                        editPacking +
+                        editOtherCharges +
+                        editRoundOff -
+                        editDiscount,
+                    ).toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                  </span>
                 </div>
               </div>
 
-              <div className="p-3 rounded-2xl bg-[#EFF6FF] border border-blue-200 text-[#0B1F4A] flex items-center justify-between text-[11px]">
-                <span className="font-semibold">
-                  Grand Total Purchase Order Cost:
-                </span>
-                <span className="font-semibold text-sm font-mono">
-                  ₹
-                  {editGrandTotal.toLocaleString("en-IN", {
-                    minimumFractionDigits: 2,
-                  })}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-2 border-t border-[#E5E7EB]">
+              <div className="flex items-center justify-end gap-3 px-6 py-3.5 border-t border-[#E5E7EB] bg-[#F9FAFB] shrink-0">
                 <button
                   type="button"
                   onClick={() => setShowEditModal(false)}

@@ -215,14 +215,17 @@ export interface PurchaseOrderLineItem {
   line_index?: number;
   component_id?: string | null;
   component_name: string;
+  description?: string;
   component_category: string;
   hsn_code?: string;
   quantity: number;
   unit?: string;
   unit_cost: number;
   discount?: number;
+  discount_amount?: number;
   tax_rate?: number;
   gst_amount?: number;
+  additional_charges?: number;
   total_cost: number;
   location?: string;
   cabinet?: string;
@@ -233,6 +236,23 @@ export interface PurchaseOrder {
   id: string;
   po_number: string; // e.g. PO-2026-0891
   supplier_name: string; // e.g. Element14, Mouser, Robocraze
+  supplier_contact?: string;
+  supplier_address?: string;
+  supplier_gst?: string;
+  invoice_number?: string;
+  invoice_date?: string;
+  due_date?: string;
+  storage_location?: string;
+  subtotal?: number | null;
+  discount?: number | null;
+  cgst?: number | null;
+  sgst?: number | null;
+  igst?: number | null;
+  cess?: number | null;
+  freight_charges?: number | null;
+  packing_charges?: number | null;
+  other_charges?: number | null;
+  round_off?: number | null;
   component_id: string;
   component_name: string;
   component_category: ComponentCategory;

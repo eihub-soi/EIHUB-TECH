@@ -2128,15 +2128,42 @@ export async function handleWorkflowRoute(
       purchased_at?: string;
       status?: string;
       supplier_name?: string;
+      supplier_contact?: string;
+      supplier_address?: string;
+      supplier_gst?: string;
       invoice_ref?: string;
+      invoice_number?: string;
+      invoice_date?: string;
+      due_date?: string;
+      storage_location?: string;
+      subtotal?: number | null;
+      discount?: number | null;
+      cgst?: number | null;
+      sgst?: number | null;
+      igst?: number | null;
+      cess?: number | null;
+      freight_charges?: number | null;
+      packing_charges?: number | null;
+      other_charges?: number | null;
+      round_off?: number | null;
       quantity?: number;
       unit_cost?: number;
+      replace_line_items?: boolean;
       line_items?: Array<{
         id?: string;
         component_id?: string | null;
         component_name?: string;
+        description?: string;
+        component_category?: string;
+        hsn_code?: string;
         quantity?: number;
+        unit?: string;
         unit_cost?: number;
+        discount?: number;
+        discount_amount?: number;
+        tax_rate?: number;
+        gst_amount?: number;
+        additional_charges?: number;
         cabinet?: string;
         shelf?: string;
         location?: string;
@@ -2161,70 +2188,187 @@ export async function handleWorkflowRoute(
     const batchStmts: Array<{ sql: string; params: unknown[] }> = [];
     const existingLineItems = await appDb.all<{
       id: string;
+      line_index: number;
       component_id: string | null;
       component_name: string;
+      description: string;
+      component_category: string;
+      hsn_code: string;
       quantity: number;
+      unit: string;
       unit_cost: number;
+      discount: number;
+      discount_amount: number;
+      tax_rate: number;
+      gst_amount: number;
+      additional_charges: number;
       total_cost: number;
+      cabinet: string;
+      shelf: string;
       location: string;
     }>(
-      "SELECT id, component_id, component_name, quantity, unit_cost, total_cost, location FROM purchase_order_items WHERE purchase_order_id = ? ORDER BY line_index ASC",
+      "SELECT id, line_index, component_id, component_name, description, component_category, hsn_code, quantity, unit, unit_cost, discount, discount_amount, tax_rate, gst_amount, additional_charges, total_cost, cabinet, shelf, location FROM purchase_order_items WHERE purchase_order_id = ? ORDER BY line_index ASC",
       [poId],
     );
 
     let finalTotalQty = 0;
+    let finalSubtotal = 0;
     let finalTotalCost = 0;
     const stockDeltaByComp = new Map<string, number>();
 
-    if (Array.isArray(body.line_items) && body.line_items.length > 0 && existingLineItems.length > 0) {
+    if (Array.isArray(body.line_items) && body.line_items.length > 0 && (existingLineItems.length > 0 || body.replace_line_items)) {
       const existingLineById = new Map(existingLineItems.map((li) => [li.id, li]));
+      const seenIds = new Set<string>();
+      let nextLineIndex = 0;
+
       for (const reqItem of body.line_items) {
-        const lid = sanitizeText(reqItem.id || "", 80);
-        const curLine = existingLineById.get(lid);
-        if (!curLine) {
-          throw new HttpError(400, `Line item '${lid || "unknown"}' does not belong to purchase order '${poId}'.`);
+        nextLineIndex++;
+        const rawLid = sanitizeText(reqItem.id || "", 80);
+        const curLine = rawLid && !rawLid.startsWith("new_") ? existingLineById.get(rawLid) : undefined;
+        if (rawLid && !rawLid.startsWith("new_") && !curLine) {
+          throw new HttpError(400, `Line item '${rawLid}' does not belong to purchase order '${poId}'.`);
         }
-        const newQty = reqItem.quantity !== undefined ? Number(reqItem.quantity) : Number(curLine.quantity);
-        const newUnitCost = reqItem.unit_cost !== undefined ? Number(reqItem.unit_cost) : Number(curLine.unit_cost);
-        if (!Number.isInteger(newQty) || newQty <= 0) {
-          throw new HttpError(400, `Quantity for '${curLine.component_name}' must be a positive integer.`);
-        }
-        if (!Number.isFinite(newUnitCost) || newUnitCost < 0) {
-          throw new HttpError(400, `Unit price for '${curLine.component_name}' cannot be negative.`);
-        }
-        const lineTotal = Number((newQty * newUnitCost).toFixed(2));
+
+        const nextName = reqItem.component_name !== undefined ? sanitizeText(reqItem.component_name, 120) : (curLine?.component_name || "");
+        if (!nextName) throw new HttpError(400, "Component name is required for every line item.");
+        const nextDesc = reqItem.description !== undefined ? sanitizeText(reqItem.description, 500) : (curLine?.description || "");
+        const nextCat = reqItem.component_category !== undefined ? sanitizeText(reqItem.component_category, 80) || "General" : (curLine?.component_category || "General");
+        const nextHsn = reqItem.hsn_code !== undefined ? sanitizeText(reqItem.hsn_code, 32) : (curLine?.hsn_code || "");
+        const nextUnit = reqItem.unit !== undefined ? sanitizeText(reqItem.unit, 30) || "pcs" : (curLine?.unit || "pcs");
+        const newQty = reqItem.quantity !== undefined ? Number(reqItem.quantity) : Number(curLine?.quantity ?? 1);
+        const newUnitCost = reqItem.unit_cost !== undefined ? Number(reqItem.unit_cost) : Number(curLine?.unit_cost ?? 0);
+        const nextDisc = reqItem.discount !== undefined ? Math.max(0, Math.min(100, Number(reqItem.discount) || 0)) : Number(curLine?.discount ?? 0);
+        const nextTaxRate = reqItem.tax_rate !== undefined ? Math.max(0, Math.min(100, Number(reqItem.tax_rate) || 0)) : Number(curLine?.tax_rate ?? 0);
+        const nextAddl = reqItem.additional_charges !== undefined ? Number(reqItem.additional_charges) || 0 : Number(curLine?.additional_charges ?? 0);
+        const nextCab = reqItem.cabinet !== undefined ? sanitizeText(reqItem.cabinet, 40) : (curLine?.cabinet || "");
+        const nextShelf = reqItem.shelf !== undefined ? sanitizeText(reqItem.shelf, 40) : (curLine?.shelf || "");
         const nextLoc =
           reqItem.location !== undefined
             ? sanitizeText(reqItem.location, 120)
-            : reqItem.cabinet !== undefined || reqItem.shelf !== undefined
-              ? [reqItem.cabinet, reqItem.shelf].map((v) => sanitizeText(v || "", 40)).filter(Boolean).join(", ")
-              : curLine.location;
-        const diff = newQty - Number(curLine.quantity);
-        if (curLine.component_id && diff !== 0) {
-          stockDeltaByComp.set(curLine.component_id, (stockDeltaByComp.get(curLine.component_id) || 0) + diff);
+            : (nextCab || nextShelf)
+              ? [nextCab, nextShelf].filter(Boolean).join(", ")
+              : (curLine?.location || "");
+
+        if (!Number.isInteger(newQty) || newQty <= 0) {
+          throw new HttpError(400, `Quantity for '${nextName}' must be a positive integer.`);
         }
+        if (!Number.isFinite(newUnitCost) || newUnitCost < 0) {
+          throw new HttpError(400, `Unit price for '${nextName}' cannot be negative.`);
+        }
+
+        const gross = newQty * newUnitCost;
+        const discAmt = reqItem.discount_amount !== undefined ? Number(reqItem.discount_amount) || 0 : Number(((gross * nextDisc) / 100).toFixed(2));
+        const taxable = Math.max(0, gross - discAmt);
+        const gstAmt = reqItem.gst_amount !== undefined ? Number(reqItem.gst_amount) || 0 : Number(((taxable * nextTaxRate) / 100).toFixed(2));
+        const lineTotal = Number((taxable + gstAmt + nextAddl).toFixed(2));
+
         finalTotalQty += newQty;
+        finalSubtotal += Number(taxable.toFixed(2));
         finalTotalCost += lineTotal;
-        batchStmts.push({
-          sql: "UPDATE purchase_order_items SET po_number = COALESCE(?, po_number), quantity = ?, unit_cost = ?, total_cost = ?, location = ?, updated_at = ? WHERE id = ? AND purchase_order_id = ?",
-          params: [nextPoNumber, newQty, newUnitCost, lineTotal, nextLoc, nowIso, lid, poId],
-        });
+
+        if (curLine) {
+          seenIds.add(curLine.id);
+          const diff = newQty - Number(curLine.quantity);
+          if (curLine.component_id && diff !== 0) {
+            stockDeltaByComp.set(curLine.component_id, (stockDeltaByComp.get(curLine.component_id) || 0) + diff);
+          }
+          batchStmts.push({
+            sql: "UPDATE purchase_order_items SET po_number = COALESCE(?, po_number), line_index = ?, component_name = ?, description = ?, component_category = ?, hsn_code = ?, quantity = ?, unit = ?, unit_cost = ?, discount = ?, discount_amount = ?, tax_rate = ?, gst_amount = ?, additional_charges = ?, total_cost = ?, cabinet = ?, shelf = ?, location = ?, updated_at = ? WHERE id = ? AND purchase_order_id = ?",
+            params: [nextPoNumber, nextLineIndex, nextName, nextDesc, nextCat, nextHsn, newQty, nextUnit, newUnitCost, nextDisc, discAmt, nextTaxRate, gstAmt, nextAddl, lineTotal, nextCab, nextShelf, nextLoc, nowIso, curLine.id, poId],
+          });
+        } else {
+          // New line item added in Edit modal -> link/create component & increment stock once
+          let compId = reqItem.component_id ? sanitizeText(reqItem.component_id, 64) : "";
+          if (compId) {
+            stockDeltaByComp.set(compId, (stockDeltaByComp.get(compId) || 0) + newQty);
+          } else {
+            const byName = await appDb.first<{ id: string }>("SELECT id FROM components WHERE LOWER(name) = LOWER(?) LIMIT 1", [nextName]);
+            if (byName) {
+              compId = byName.id;
+              stockDeltaByComp.set(compId, (stockDeltaByComp.get(compId) || 0) + newQty);
+            } else {
+              compId = `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+              batchStmts.push({
+                sql: "INSERT INTO components (id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)",
+                params: [compId, nextName, nextCat, nextDesc, newQty, newQty, nextLoc, nextUnit, nowIso, nowIso],
+              });
+            }
+          }
+          batchStmts.push({
+            sql: "INSERT INTO purchase_order_items (id, purchase_order_id, po_number, line_index, component_id, component_name, description, component_category, hsn_code, quantity, unit, unit_cost, discount, discount_amount, tax_rate, gst_amount, additional_charges, total_cost, cabinet, shelf, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            params: [
+              `poi_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
+              poId,
+              nextPoNumber || String(po.po_number || ""),
+              nextLineIndex,
+              compId,
+              nextName,
+              nextDesc,
+              nextCat,
+              nextHsn,
+              newQty,
+              nextUnit,
+              newUnitCost,
+              nextDisc,
+              discAmt,
+              nextTaxRate,
+              gstAmt,
+              nextAddl,
+              lineTotal,
+              nextCab,
+              nextShelf,
+              nextLoc,
+              nowIso,
+              nowIso,
+            ],
+          });
+        }
       }
-      // Include any unmodified line items in totals
-      const touchedIds = new Set(body.line_items.map((r) => sanitizeText(r.id || "", 80)));
-      for (const curLine of existingLineItems) {
-        if (!touchedIds.has(curLine.id)) {
-          finalTotalQty += Number(curLine.quantity);
-          finalTotalCost += Number(curLine.total_cost);
-          if (nextPoNumber) {
+
+      if (body.replace_line_items) {
+        // Remove omitted line items safely (reverse their stock, check dependent transactions)
+        for (const curLine of existingLineItems) {
+          if (!seenIds.has(curLine.id)) {
+            if (curLine.component_id) {
+              const reqRef = await appDb.first<{ id: string }>("SELECT id FROM requests WHERE component_id = ? LIMIT 1", [curLine.component_id]).catch(() => null);
+              const reqItemRef = await appDb.first<{ id: string }>("SELECT id FROM request_items WHERE component_id = ? LIMIT 1", [curLine.component_id]).catch(() => null);
+              if (reqRef || reqItemRef) {
+                throw new HttpError(409, `Cannot remove '${curLine.component_name}': component has borrow/return transaction history.`);
+              }
+              stockDeltaByComp.set(curLine.component_id, (stockDeltaByComp.get(curLine.component_id) || 0) - Number(curLine.quantity));
+            }
             batchStmts.push({
-              sql: "UPDATE purchase_order_items SET po_number = ?, updated_at = ? WHERE id = ?",
-              params: [nextPoNumber, nowIso, curLine.id],
+              sql: "DELETE FROM purchase_order_items WHERE id = ? AND purchase_order_id = ?",
+              params: [curLine.id, poId],
             });
           }
         }
+      } else {
+        // Partial update mode: preserve unmodified line items in totals
+        for (const curLine of existingLineItems) {
+          if (!seenIds.has(curLine.id)) {
+            finalTotalQty += Number(curLine.quantity);
+            finalSubtotal += Number(curLine.total_cost);
+            finalTotalCost += Number(curLine.total_cost);
+            if (nextPoNumber) {
+              batchStmts.push({
+                sql: "UPDATE purchase_order_items SET po_number = ?, updated_at = ? WHERE id = ?",
+                params: [nextPoNumber, nowIso, curLine.id],
+              });
+            }
+          }
+        }
       }
-      finalTotalCost = Number(finalTotalCost.toFixed(2));
+
+      const poExtraAdjustments =
+        (Number(body.freight_charges ?? 0) || 0) +
+        (Number(body.packing_charges ?? 0) || 0) +
+        (Number(body.other_charges ?? 0) || 0) +
+        (Number(body.cess ?? 0) || 0) +
+        (Number(body.round_off ?? 0) || 0) -
+        (Number(body.discount ?? 0) || 0);
+      finalSubtotal = Number(finalSubtotal.toFixed(2));
+      finalTotalCost = Number(Math.max(0, finalTotalCost + poExtraAdjustments).toFixed(2));
     } else {
       const newQty = body.quantity !== undefined ? Number(body.quantity) : Number(po.quantity ?? 1);
       const newUnitCost = body.unit_cost !== undefined ? Number(body.unit_cost) : Number(po.unit_cost ?? 0);
@@ -2265,12 +2409,54 @@ export async function handleWorkflowRoute(
     }
 
     batchStmts.push({
-      sql: "UPDATE purchase_orders SET po_number = COALESCE(?, po_number), purchased_at = COALESCE(?, purchased_at), status = COALESCE(?, status), supplier_name = COALESCE(?, supplier_name), quantity = ?, unit_cost = ?, total_cost = ? WHERE id = ?",
+      sql: `UPDATE purchase_orders SET
+        po_number = COALESCE(?, po_number),
+        purchased_at = COALESCE(?, purchased_at),
+        status = COALESCE(?, status),
+        supplier_name = COALESCE(?, supplier_name),
+        supplier_contact = COALESCE(?, supplier_contact),
+        supplier_address = COALESCE(?, supplier_address),
+        supplier_gst = COALESCE(?, supplier_gst),
+        invoice_number = COALESCE(?, invoice_number),
+        invoice_date = COALESCE(?, invoice_date),
+        due_date = COALESCE(?, due_date),
+        storage_location = COALESCE(?, storage_location),
+        subtotal = COALESCE(?, subtotal),
+        discount = COALESCE(?, discount),
+        cgst = COALESCE(?, cgst),
+        sgst = COALESCE(?, sgst),
+        igst = COALESCE(?, igst),
+        cess = COALESCE(?, cess),
+        freight_charges = COALESCE(?, freight_charges),
+        packing_charges = COALESCE(?, packing_charges),
+        other_charges = COALESCE(?, other_charges),
+        round_off = COALESCE(?, round_off),
+        quantity = ?,
+        unit_cost = ?,
+        total_cost = ?
+      WHERE id = ?`,
       params: [
         nextPoNumber,
         body.purchased_at ? sanitizeText(body.purchased_at, 64) : null,
         body.status ? sanitizeText(body.status, 32) : null,
         nextSupplier,
+        body.supplier_contact !== undefined ? sanitizeText(body.supplier_contact, 64) : null,
+        body.supplier_address !== undefined ? sanitizeText(body.supplier_address, 250) : null,
+        body.supplier_gst !== undefined ? sanitizeText(body.supplier_gst, 32) : null,
+        (body.invoice_number ?? body.invoice_ref) !== undefined ? sanitizeText((body.invoice_number ?? body.invoice_ref) || "", 64) : null,
+        body.invoice_date !== undefined ? sanitizeText(body.invoice_date, 32) : null,
+        body.due_date !== undefined ? sanitizeText(body.due_date, 32) : null,
+        body.storage_location !== undefined ? sanitizeText(body.storage_location, 120) : null,
+        finalSubtotal > 0 ? finalSubtotal : (body.subtotal !== undefined ? body.subtotal : null),
+        body.discount !== undefined ? body.discount : null,
+        body.cgst !== undefined ? body.cgst : null,
+        body.sgst !== undefined ? body.sgst : null,
+        body.igst !== undefined ? body.igst : null,
+        body.cess !== undefined ? body.cess : null,
+        body.freight_charges !== undefined ? body.freight_charges : null,
+        body.packing_charges !== undefined ? body.packing_charges : null,
+        body.other_charges !== undefined ? body.other_charges : null,
+        body.round_off !== undefined ? body.round_off : null,
         finalTotalQty,
         existingLineItems.length <= 1 ? (body.unit_cost !== undefined ? Number(body.unit_cost) : Number(po.unit_cost ?? 0)) : Number(po.unit_cost ?? 0),
         finalTotalCost,
@@ -4926,11 +5112,44 @@ export async function handleWorkflowRoute(
     const firstCompId = items[0]?.component_id ? sanitizeText(items[0].component_id, 64) : null;
     const totalQty = items.reduce((sum, it) => sum + Math.max(0, Number(it.quantity ?? 0)), 0);
     const grandTotalForPo = Number(body.metadata?.calculated_grand_total ?? totalCost) || totalCost;
+    const poMeta = body.metadata as Record<string, any> | undefined;
 
     const stmts: Array<{ sql: string; params: unknown[] }> = [
       {
-        sql: "INSERT INTO purchase_orders (id, po_number, supplier_name, component_id, quantity, total_cost, purchased_by, purchased_by_name, status, purchased_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?)",
-        params: [poId, poNum, supplier, firstCompId, totalQty, grandTotalForPo, user.id, user.full_name, now, now],
+        sql: `INSERT INTO purchase_orders (
+          id, po_number, supplier_name, supplier_contact, supplier_address, supplier_gst,
+          invoice_number, invoice_date, due_date, subtotal, discount, cgst, sgst, igst, cess,
+          freight_charges, packing_charges, other_charges, round_off,
+          component_id, quantity, total_cost, purchased_by, purchased_by_name, status, purchased_at, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'received', ?, ?)`,
+        params: [
+          poId,
+          poNum,
+          supplier,
+          sanitizeText(poMeta?.supplier_phone || poMeta?.supplier_contact || "", 64),
+          sanitizeText(poMeta?.supplier_address || "", 250),
+          sanitizeText(poMeta?.supplier_gst || "", 32),
+          sanitizeText(poMeta?.invoice_number || poNum, 64),
+          sanitizeText(poMeta?.invoice_date || "", 32),
+          sanitizeText(poMeta?.due_date || "", 32),
+          Number(poMeta?.taxable_amount ?? totalCost),
+          Number(poMeta?.discount ?? 0),
+          metaCgst,
+          metaSgst,
+          metaIgst,
+          Number(poMeta?.cess ?? 0),
+          Number(poMeta?.freight_charges ?? 0),
+          Number(poMeta?.packing_charges ?? 0),
+          Number(poMeta?.other_charges ?? 0),
+          Number(poMeta?.round_off ?? 0),
+          firstCompId,
+          totalQty,
+          grandTotalForPo,
+          user.id,
+          user.full_name,
+          now,
+          now,
+        ],
       },
     ];
 
@@ -5004,8 +5223,12 @@ export async function handleWorkflowRoute(
       }
 
       if (resolvedCompName) {
+        const itemDesc = sanitizeText(it.description || "", 500);
+        const itemDiscAmt = Number(((qty * unitCostVal * Math.max(0, Math.min(100, discVal))) / 100).toFixed(2));
+        const itemCab = sanitizeText((it as any).cabinet || "", 40);
+        const itemShelf = sanitizeText((it as any).shelf || "", 40);
         stmts.push({
-          sql: "INSERT INTO purchase_order_items (id, purchase_order_id, po_number, line_index, component_id, component_name, component_category, hsn_code, quantity, unit, unit_cost, discount, tax_rate, gst_amount, total_cost, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          sql: "INSERT INTO purchase_order_items (id, purchase_order_id, po_number, line_index, component_id, component_name, description, component_category, hsn_code, quantity, unit, unit_cost, discount, discount_amount, tax_rate, gst_amount, additional_charges, total_cost, cabinet, shelf, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?)",
           params: [
             `poi_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
             poId,
@@ -5013,15 +5236,19 @@ export async function handleWorkflowRoute(
             lineIndex,
             resolvedCompId,
             resolvedCompName,
+            itemDesc,
             resolvedCompCat,
             hsnVal,
             qty,
             unitVal,
             unitCostVal,
             discVal,
+            itemDiscAmt,
             taxRateVal,
             gstAmtVal,
             lineTotalVal,
+            itemCab,
+            itemShelf,
             locVal,
             now,
             now,
