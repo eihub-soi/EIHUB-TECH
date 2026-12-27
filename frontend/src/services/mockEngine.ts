@@ -306,6 +306,10 @@ class MockEngine {
           isAuthedNotif ? fetchAllPaginated("/api/notifications") : Promise.resolve(null),
         ]);
 
+        if (startGeneration !== this.syncGeneration || !this.hasAuthSession()) {
+          return;
+        }
+
         let currentRole = "";
         if (profileRes.status === "fulfilled" && profileRes.value && profileRes.value.id) {
           const profile = profileRes.value;
@@ -393,6 +397,10 @@ class MockEngine {
         ]);
         if (shouldRefreshStaticMetadata) {
           this.metadataLastFetchedAt = Date.now();
+        }
+
+        if (startGeneration !== this.syncGeneration || !this.hasAuthSession()) {
+          return;
         }
 
         if (categoriesRes.status === "fulfilled" && categoriesRes.value) {
@@ -546,6 +554,25 @@ class MockEngine {
     });
   }
 
+  private upsertStoredItem<T extends { id: string }>(key: string, item: T, prepend = false): void {
+    const list = this.readStoredList<T>(key);
+    const idx = list.findIndex((x) => x.id === item.id);
+    if (idx !== -1) {
+      list[idx] = { ...list[idx], ...item };
+    } else if (prepend) {
+      list.unshift(item);
+    } else {
+      list.push(item);
+    }
+    localStorage.setItem(key, JSON.stringify(list));
+  }
+
+  private removeStoredItem<T extends { id: string }>(key: string, id: string): T[] {
+    const prev = this.readStoredList<T>(key);
+    localStorage.setItem(key, JSON.stringify(prev.filter((x) => x.id !== id)));
+    return prev;
+  }
+
   public async addComponent(
     comp: Omit<
       ComponentItem,
@@ -562,11 +589,13 @@ class MockEngine {
       throw new Error("Database did not confirm component creation.");
     }
 
-    await this.syncWithD1(true);
+    this.upsertStoredItem<ComponentItem>(STORAGE_KEYS.COMPONENTS, created as ComponentItem, true);
+    this.systemOverviewCache = null;
+    this.syncGeneration += 1;
     this.notify();
+    void this.syncWithD1(true).catch(() => {});
 
-    const found = this.getComponents().find((c) => c.id === created.id);
-    return found || (created as ComponentItem);
+    return created as ComponentItem;
   }
 
   public async updateComponent(
@@ -575,14 +604,20 @@ class MockEngine {
   ): Promise<void> {
     this.requireAuthSession();
 
-    await apiRequest(`/api/components/${id}`, {
+    const updated = await apiRequest(`/api/components/${encodeURIComponent(id)}`, {
       method: "PUT",
       body: JSON.stringify(formData),
     });
 
-    await this.syncWithD1(true);
+    if (updated && updated.id) {
+      this.upsertStoredItem<ComponentItem>(STORAGE_KEYS.COMPONENTS, updated as ComponentItem);
+    } else {
+      const list = this.getComponents().map((c) => (c.id === id ? { ...c, ...formData } : c));
+      localStorage.setItem(STORAGE_KEYS.COMPONENTS, JSON.stringify(list));
+    }
     this.syncGeneration += 1;
     this.notify();
+    void this.syncWithD1(true).catch(() => {});
   }
 
   public async setComponentStatus(
@@ -591,27 +626,51 @@ class MockEngine {
   ): Promise<ComponentItem | null> {
     this.requireAuthSession();
 
-    await apiRequest(`/api/components/${id}/status`, {
-      method: "PATCH",
-      body: JSON.stringify({ is_active: isActive }),
-    });
-
-    await this.syncWithD1(true);
+    const prev = this.getComponents();
+    const optimistic = prev.map((c) => (c.id === id ? { ...c, is_active: isActive } : c));
+    localStorage.setItem(STORAGE_KEYS.COMPONENTS, JSON.stringify(optimistic));
+    this.syncGeneration += 1;
     this.notify();
 
-    return this.getComponents().find((c) => c.id === id) || null;
+    try {
+      const updated = await apiRequest(`/api/components/${encodeURIComponent(id)}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ is_active: isActive }),
+      });
+      if (updated && updated.id) {
+        this.upsertStoredItem<ComponentItem>(STORAGE_KEYS.COMPONENTS, updated as ComponentItem);
+        this.notify();
+      }
+      return this.getComponents().find((c) => c.id === id) || null;
+    } catch (err) {
+      localStorage.setItem(STORAGE_KEYS.COMPONENTS, JSON.stringify(prev));
+      this.syncGeneration += 1;
+      this.notify();
+      throw err;
+    }
   }
 
   public async deleteComponent(id: string): Promise<void> {
     this.requireAuthSession();
 
-    await apiRequest(`/api/components/${id}`, {
-      method: "DELETE",
-    });
-
-    await this.syncWithD1(true);
+    const previousComponents = this.getComponents();
+    const nextComponents = previousComponents.filter((c) => c.id !== id);
+    localStorage.setItem(STORAGE_KEYS.COMPONENTS, JSON.stringify(nextComponents));
     this.syncGeneration += 1;
     this.notify();
+
+    try {
+      await apiRequest(`/api/components/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      this.systemOverviewCache = null;
+    } catch (err) {
+      // Roll back optimistic removal if backend deletion fails
+      localStorage.setItem(STORAGE_KEYS.COMPONENTS, JSON.stringify(previousComponents));
+      this.syncGeneration += 1;
+      this.notify();
+      throw err;
+    }
   }
 
   public async restockComponent(
@@ -622,7 +681,7 @@ class MockEngine {
     this.requireAuthSession();
     const comp = this.getComponents().find((c) => c.id === componentId);
 
-    await apiRequest(`/api/components/${componentId}`, {
+    const updated = await apiRequest(`/api/components/${encodeURIComponent(componentId)}`, {
       method: "PUT",
       body: JSON.stringify({
         ...(comp
@@ -641,9 +700,12 @@ class MockEngine {
       }),
     });
 
-    await this.syncWithD1(true);
+    if (updated && updated.id) {
+      this.upsertStoredItem<ComponentItem>(STORAGE_KEYS.COMPONENTS, updated as ComponentItem);
+    }
     this.syncGeneration += 1;
     this.notify();
+    void this.syncWithD1(true).catch(() => {});
   }
 
   // --- BORROW REQUESTS ---
@@ -674,24 +736,18 @@ class MockEngine {
       throw new Error("Database did not confirm borrow request creation.");
     }
 
-    await this.syncWithD1(true);
-    this.notify();
-
-    const createdReq = this.getRequests().find((r) => r.id === serverRes.id);
-    if (createdReq) return createdReq;
-
-    return {
+    const createdReq: BorrowRequest = {
       ...(serverRes as Partial<BorrowRequest>),
       id: serverRes.id,
       request_code: serverRes.request_code || serverRes.code || serverRes.id,
       verification_token: serverRes.verification_token,
       student_id: studentId,
-      student_name: "",
-      student_register_no: "",
-      student_email: "",
+      student_name: serverRes.student_name || "",
+      student_register_no: serverRes.student_register_no || "",
+      student_email: serverRes.student_email || "",
       component_id: componentId,
-      component_name: "",
-      component_category: "",
+      component_name: serverRes.component_name || "",
+      component_category: serverRes.component_category || "",
       quantity,
       purpose,
       status: serverRes.status || "pending",
@@ -701,6 +757,12 @@ class MockEngine {
         new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),
       created_at: serverRes.created_at || new Date().toISOString(),
     };
+    this.upsertStoredItem<BorrowRequest>(STORAGE_KEYS.REQUESTS, createdReq, true);
+    this.syncGeneration += 1;
+    this.notify();
+    void this.syncWithD1(true).catch(() => {});
+
+    return createdReq;
   }
 
   public async submitMultiBorrowRequest(
@@ -723,13 +785,7 @@ class MockEngine {
       throw new Error("Database did not confirm borrow request creation.");
     }
 
-    await this.syncWithD1(true);
-    this.notify();
-
-    const createdReq = this.getRequests().find((r) => r.id === serverRes.id);
-    if (createdReq) return createdReq;
-
-    return {
+    const createdReq: BorrowRequest = {
       ...(serverRes as Partial<BorrowRequest>),
       id: serverRes.id,
       request_code: serverRes.request_code || serverRes.code || serverRes.id,
@@ -745,6 +801,12 @@ class MockEngine {
         new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),
       created_at: serverRes.created_at || new Date().toISOString(),
     };
+    this.upsertStoredItem<BorrowRequest>(STORAGE_KEYS.REQUESTS, createdReq, true);
+    this.syncGeneration += 1;
+    this.notify();
+    void this.syncWithD1(true).catch(() => {});
+
+    return createdReq;
   }
 
   public async fetchRequestDetail(requestId: string): Promise<BorrowRequest> {
@@ -789,7 +851,7 @@ class MockEngine {
       }
     }
 
-    await apiRequest(`/api/requests/${requestId}/approve`, {
+    const serverRes = await apiRequest(`/api/requests/${encodeURIComponent(requestId)}/approve`, {
       method: "POST",
       body: JSON.stringify({
         reviewed_by: facultyId,
@@ -799,14 +861,20 @@ class MockEngine {
       }),
     });
 
-    await this.syncWithD1(true);
+    const nextReq: BorrowRequest = {
+      ...(req || ({ id: requestId } as BorrowRequest)),
+      ...(serverRes && typeof serverRes === "object" ? serverRes : {}),
+      id: requestId,
+      status: (serverRes?.status || "approved") as BorrowRequest["status"],
+      approved_at: serverRes?.approved_at || new Date().toISOString(),
+      approval_remarks: remark ?? req?.approval_remarks,
+    };
+    this.upsertStoredItem<BorrowRequest>(STORAGE_KEYS.REQUESTS, nextReq);
+    this.syncGeneration += 1;
     this.notify();
+    void this.syncWithD1(true).catch(() => {});
 
-    const updated = this.getRequests().find((r) => r.id === requestId);
-    if (!updated) {
-      throw new Error("Approved request could not be reloaded from database.");
-    }
-    return updated;
+    return nextReq;
   }
 
   public async rejectBorrowRequest(
@@ -815,8 +883,9 @@ class MockEngine {
     reason: string,
   ): Promise<BorrowRequest> {
     this.requireAuthSession();
+    const req = this.getRequests().find((r) => r.id === requestId);
 
-    await apiRequest(`/api/requests/${requestId}/reject`, {
+    const serverRes = await apiRequest(`/api/requests/${encodeURIComponent(requestId)}/reject`, {
       method: "POST",
       body: JSON.stringify({
         reviewed_by: facultyId,
@@ -825,14 +894,19 @@ class MockEngine {
       }),
     });
 
-    await this.syncWithD1(true);
+    const nextReq: BorrowRequest = {
+      ...(req || ({ id: requestId } as BorrowRequest)),
+      ...(serverRes && typeof serverRes === "object" ? serverRes : {}),
+      id: requestId,
+      status: "rejected",
+      rejection_reason: reason,
+    };
+    this.upsertStoredItem<BorrowRequest>(STORAGE_KEYS.REQUESTS, nextReq);
+    this.syncGeneration += 1;
     this.notify();
+    void this.syncWithD1(true).catch(() => {});
 
-    const updated = this.getRequests().find((r) => r.id === requestId);
-    if (!updated) {
-      throw new Error("Rejected request could not be reloaded from database.");
-    }
-    return updated;
+    return nextReq;
   }
 
   public async requestReturnComponent(
@@ -845,7 +919,7 @@ class MockEngine {
     this.requireAuthSession();
 
     try {
-      const res = await apiRequest(`/api/requests/${requestId}/return-request`, {
+      const res = await apiRequest(`/api/requests/${encodeURIComponent(requestId)}/return-request`, {
         method: "POST",
         body: JSON.stringify({
           student_id: studentId,
@@ -856,8 +930,16 @@ class MockEngine {
         }),
       });
 
-      await this.syncWithD1(true);
+      const existingReq = this.getRequests().find((r) => r.id === requestId);
+      if (existingReq) {
+        this.upsertStoredItem<BorrowRequest>(STORAGE_KEYS.REQUESTS, {
+          ...existingReq,
+          status: (res?.status || "return-pending") as BorrowRequest["status"],
+        });
+      }
+      this.syncGeneration += 1;
       this.notify();
+      void this.syncWithD1(true).catch(() => {});
       return res;
     } catch (err: any) {
       const msg = String(err?.message || "").toLowerCase();
@@ -890,7 +972,7 @@ class MockEngine {
     options?: { restock?: boolean; condition?: string },
   ): Promise<void> {
     this.requireAuthSession();
-    await apiRequest(`/api/return-requests/${returnId}/approve`, {
+    await apiRequest(`/api/return-requests/${encodeURIComponent(returnId)}/approve`, {
       method: "POST",
       body: JSON.stringify({
         remarks,
@@ -898,20 +980,20 @@ class MockEngine {
         condition: options?.condition,
       }),
     });
-    await this.syncWithD1(true);
     this.syncGeneration += 1;
     this.notify();
+    void this.syncWithD1(true).catch(() => {});
   }
 
   public async rejectPartialReturn(returnId: string, remarks: string): Promise<void> {
     this.requireAuthSession();
-    await apiRequest(`/api/return-requests/${returnId}/reject`, {
+    await apiRequest(`/api/return-requests/${encodeURIComponent(returnId)}/reject`, {
       method: "POST",
       body: JSON.stringify({ remarks }),
     });
-    await this.syncWithD1(true);
     this.syncGeneration += 1;
     this.notify();
+    void this.syncWithD1(true).catch(() => {});
   }
 
   public async approveReturnRequest(
@@ -921,13 +1003,21 @@ class MockEngine {
   ): Promise<void> {
     this.requireAuthSession();
 
-    await apiRequest(`/api/requests/${requestId}/return-approve`, {
+    await apiRequest(`/api/requests/${encodeURIComponent(requestId)}/return-approve`, {
       method: "POST",
       body: JSON.stringify({ reviewed_by: facultyId, remarks }),
     });
-    await this.syncWithD1(true);
+    const existingReq = this.getRequests().find((r) => r.id === requestId);
+    if (existingReq) {
+      this.upsertStoredItem<BorrowRequest>(STORAGE_KEYS.REQUESTS, {
+        ...existingReq,
+        status: "returned",
+        returned_at: new Date().toISOString(),
+      });
+    }
     this.syncGeneration += 1;
     this.notify();
+    void this.syncWithD1(true).catch(() => {});
   }
 
   public async rejectReturnRequest(
@@ -937,13 +1027,21 @@ class MockEngine {
   ): Promise<void> {
     this.requireAuthSession();
 
-    await apiRequest(`/api/requests/${requestId}/return-reject`, {
+    await apiRequest(`/api/requests/${encodeURIComponent(requestId)}/return-reject`, {
       method: "POST",
       body: JSON.stringify({ reviewed_by: facultyId, remarks }),
     });
-    await this.syncWithD1(true);
+    const existingReq = this.getRequests().find((r) => r.id === requestId);
+    if (existingReq) {
+      this.upsertStoredItem<BorrowRequest>(STORAGE_KEYS.REQUESTS, {
+        ...existingReq,
+        status: "approved",
+        rejection_reason: remarks,
+      });
+    }
     this.syncGeneration += 1;
     this.notify();
+    void this.syncWithD1(true).catch(() => {});
   }
 
   public async processReturnComponent(
@@ -956,7 +1054,7 @@ class MockEngine {
   ): Promise<void> {
     this.requireAuthSession();
 
-    await apiRequest(`/api/requests/${requestId}/return-process`, {
+    await apiRequest(`/api/requests/${encodeURIComponent(requestId)}/return-process`, {
       method: "POST",
       body: JSON.stringify({
         reviewed_by: facultyId,
@@ -968,9 +1066,17 @@ class MockEngine {
       }),
     });
 
-    await this.syncWithD1(true);
+    const existingReq = this.getRequests().find((r) => r.id === requestId);
+    if (existingReq) {
+      this.upsertStoredItem<BorrowRequest>(STORAGE_KEYS.REQUESTS, {
+        ...existingReq,
+        status: "returned",
+        returned_at: new Date().toISOString(),
+      });
+    }
     this.syncGeneration += 1;
     this.notify();
+    void this.syncWithD1(true).catch(() => {});
   }
 
   // --- PROFILES ---
@@ -1000,11 +1106,10 @@ class MockEngine {
       throw new Error("Database did not confirm profile creation.");
     }
 
-    await this.syncWithD1(true);
+    this.upsertStoredItem<Profile>(STORAGE_KEYS.PROFILES, createdRes as Profile, true);
+    this.syncGeneration += 1;
     this.notify();
-
-    const found = this.getProfiles().find((p) => p.id === createdRes.id || p.email === profile.email);
-    return found || (createdRes as Profile);
+    return createdRes as Profile;
   }
 
   public async updateProfile(
@@ -1013,24 +1118,36 @@ class MockEngine {
   ): Promise<void> {
     this.requireAuthSession();
 
-    await apiRequest(`/api/profiles/${id}`, {
+    const updated = await apiRequest(`/api/profiles/${encodeURIComponent(id)}`, {
       method: "PUT",
       body: JSON.stringify(formData),
     });
-    await this.syncWithD1(true);
+    if (updated && updated.id) {
+      this.upsertStoredItem<Profile>(STORAGE_KEYS.PROFILES, updated as Profile);
+    } else {
+      const list = this.getProfiles().map((p) => (p.id === id ? { ...p, ...formData } : p));
+      localStorage.setItem(STORAGE_KEYS.PROFILES, JSON.stringify(list));
+    }
     this.syncGeneration += 1;
     this.notify();
   }
 
   public async deleteProfile(id: string): Promise<void> {
     this.requireAuthSession();
-
-    await apiRequest(`/api/profiles/${id}`, {
-      method: "DELETE",
-    });
-    await this.syncWithD1(true);
+    const prev = this.removeStoredItem<Profile>(STORAGE_KEYS.PROFILES, id);
     this.syncGeneration += 1;
     this.notify();
+
+    try {
+      await apiRequest(`/api/profiles/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+    } catch (err) {
+      localStorage.setItem(STORAGE_KEYS.PROFILES, JSON.stringify(prev));
+      this.syncGeneration += 1;
+      this.notify();
+      throw err;
+    }
   }
 
   // --- PROCUREMENT ---
@@ -1054,11 +1171,12 @@ class MockEngine {
       throw new Error("Database did not confirm purchase order creation.");
     }
 
-    await this.syncWithD1(true);
+    this.upsertStoredItem<PurchaseOrder>(STORAGE_KEYS.PURCHASES, res as PurchaseOrder, true);
+    this.syncGeneration += 1;
     this.notify();
+    void this.syncWithD1(true).catch(() => {});
 
-    const createdPO = this.getPurchases().find((p) => p.id === res.id);
-    return createdPO || (res as PurchaseOrder);
+    return res as PurchaseOrder;
   }
 
   public async updatePurchaseOrder(
@@ -1067,24 +1185,36 @@ class MockEngine {
   ): Promise<void> {
     this.requireAuthSession();
 
-    await apiRequest(`/api/purchase-orders/${id}`, {
+    const updated = await apiRequest(`/api/purchase-orders/${encodeURIComponent(id)}`, {
       method: "PUT",
       body: JSON.stringify(poData),
     });
-    await this.syncWithD1(true);
+    if (updated && updated.id) {
+      this.upsertStoredItem<PurchaseOrder>(STORAGE_KEYS.PURCHASES, updated as PurchaseOrder);
+    }
     this.syncGeneration += 1;
     this.notify();
+    void this.syncWithD1(true).catch(() => {});
   }
 
   public async deletePurchaseOrder(id: string): Promise<void> {
     this.requireAuthSession();
-
-    await apiRequest(`/api/purchase-orders/${id}`, {
-      method: "DELETE",
-    });
-    await this.syncWithD1(true);
+    const prev = this.removeStoredItem<PurchaseOrder>(STORAGE_KEYS.PURCHASES, id);
     this.syncGeneration += 1;
     this.notify();
+
+    try {
+      await apiRequest(`/api/purchase-orders/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        timeout: 60000,
+      });
+      void this.syncWithD1(true).catch(() => {});
+    } catch (err) {
+      localStorage.setItem(STORAGE_KEYS.PURCHASES, JSON.stringify(prev));
+      this.syncGeneration += 1;
+      this.notify();
+      throw err;
+    }
   }
 
   // --- SYSTEM LOGS ---
@@ -1142,22 +1272,46 @@ class MockEngine {
 
   public async markNotificationAsRead(id: string): Promise<void> {
     this.requireAuthSession();
-    await apiRequest(`/api/notifications/${id}/read`, {
-      method: "PUT",
-    });
-    await this.syncWithD1(true);
+    const prev = this.readStoredList<NotificationItem>(STORAGE_KEYS.NOTIFS);
+    localStorage.setItem(
+      STORAGE_KEYS.NOTIFS,
+      JSON.stringify(prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))),
+    );
     this.syncGeneration += 1;
     this.notify();
+
+    try {
+      await apiRequest(`/api/notifications/${encodeURIComponent(id)}/read`, {
+        method: "PUT",
+      });
+    } catch (err) {
+      localStorage.setItem(STORAGE_KEYS.NOTIFS, JSON.stringify(prev));
+      this.syncGeneration += 1;
+      this.notify();
+      throw err;
+    }
   }
 
   public async markAllNotificationsAsRead(): Promise<void> {
     this.requireAuthSession();
-    await apiRequest(`/api/notifications/read-all`, {
-      method: "PUT",
-    });
-    await this.syncWithD1(true);
+    const prev = this.readStoredList<NotificationItem>(STORAGE_KEYS.NOTIFS);
+    localStorage.setItem(
+      STORAGE_KEYS.NOTIFS,
+      JSON.stringify(prev.map((n) => ({ ...n, is_read: true }))),
+    );
     this.syncGeneration += 1;
     this.notify();
+
+    try {
+      await apiRequest(`/api/notifications/read-all`, {
+        method: "PUT",
+      });
+    } catch (err) {
+      localStorage.setItem(STORAGE_KEYS.NOTIFS, JSON.stringify(prev));
+      this.syncGeneration += 1;
+      this.notify();
+      throw err;
+    }
   }
 
   // --- STATS OVERVIEW ---

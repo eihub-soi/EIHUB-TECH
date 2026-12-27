@@ -1173,51 +1173,55 @@ function sanitizeImageUrl(val: unknown): string {
 
       if (path.startsWith("/api/components/") && request.method === "DELETE") {
         if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
-        const compId = path.slice("/api/components/".length);
-        const activeReq = await appDb.first<{ id: string }>(
-          "SELECT id FROM requests WHERE component_id = ? AND status NOT IN ('returned', 'rejected') LIMIT 1",
-          [compId],
-        );
-        if (activeReq) {
+        const compId = decodeURIComponent(path.slice("/api/components/".length)).trim();
+        if (!compId) throw new HttpError(400, "Component ID is required.");
+
+        const [compRow, linkedReq, linkedItem, linkedRet, linkedPo, linkedPoItem, linkedStx, linkedImp] =
+          await Promise.all([
+            appDb.first<{ id: string }>("SELECT id FROM components WHERE id = ? LIMIT 1", [compId]),
+            appDb.first<{ status: string }>(
+              "SELECT status FROM requests WHERE component_id = ? ORDER BY CASE WHEN status NOT IN ('returned', 'rejected') THEN 0 ELSE 1 END LIMIT 1",
+              [compId],
+            ),
+            appDb.first<{ id: string }>("SELECT id FROM request_items WHERE component_id = ? LIMIT 1", [compId]),
+            appDb.first<{ id: string }>("SELECT id FROM return_request_items WHERE component_id = ? LIMIT 1", [compId]),
+            appDb.first<{ id: string }>("SELECT id FROM purchase_orders WHERE component_id = ? LIMIT 1", [compId]),
+            appDb.first<{ id: string }>("SELECT id FROM purchase_order_items WHERE component_id = ? LIMIT 1", [compId]).catch(() => null),
+            appDb
+              .first<{ id: string }>("SELECT id FROM stock_transactions WHERE component_id = ? AND transaction_type = 'manual_entry' LIMIT 1", [compId])
+              .catch(() => null),
+            appDb
+              .first<{ id: string }>("SELECT id FROM import_job_items WHERE component_id = ? AND COALESCE(status, 'active') != 'deleted' LIMIT 1", [compId])
+              .catch(() => null),
+          ]);
+
+        if (!compRow) throw new HttpError(404, "Component not found.");
+        if (linkedReq && linkedReq.status !== "returned" && linkedReq.status !== "rejected") {
           throw new HttpError(400, "Cannot delete component: Component is referenced by active or pending borrow requests.");
         }
-        const linkedItem = await appDb.first<{ id: string }>(
-          "SELECT id FROM request_items WHERE component_id = ? LIMIT 1",
-          [compId],
-        );
-        const linkedReq = await appDb.first<{ id: string }>(
-          "SELECT id FROM requests WHERE component_id = ? LIMIT 1",
-          [compId],
-        );
-        const linkedRet = await appDb.first<{ id: string }>(
-          "SELECT id FROM return_request_items WHERE component_id = ? LIMIT 1",
-          [compId],
-        );
         if (linkedItem || linkedReq || linkedRet) {
           throw new HttpError(400, "Cannot delete component: Component has historical borrow or return transaction records.");
         }
-        const linkedPo = await appDb.first<{ id: string }>(
-          "SELECT id FROM purchase_orders WHERE component_id = ? LIMIT 1",
-          [compId],
-        );
-        if (linkedPo) {
+        if (linkedPo || linkedPoItem) {
           throw new HttpError(400, "Cannot delete component: Component is referenced by purchase order history.");
         }
-        const linkedStx = await appDb
-          .first<{ id: string }>("SELECT id FROM stock_transactions WHERE component_id = ? AND transaction_type = 'manual_entry' LIMIT 1", [compId])
-          .catch(() => null);
         if (linkedStx) {
           throw new HttpError(400, "Cannot delete component: Component has active stock entry transactions. Deactivate it instead.");
         }
-        const linkedImp = await appDb
-          .first<{ id: string }>("SELECT id FROM import_job_items WHERE component_id = ? AND COALESCE(status, 'active') != 'deleted' LIMIT 1", [compId])
-          .catch(() => null);
         if (linkedImp) {
           throw new HttpError(400, "Cannot delete component: Component is referenced by active import history. Deactivate it instead.");
         }
-        const changes = await appDb.deleteById("components", compId);
-        if (changes === 0) throw new HttpError(404, "Component not found.");
-        await writeAuditLog(appDb, user.id, "component.delete", "component", compId);
+
+        const audId = `aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
+        const nowIso = new Date().toISOString();
+        const details = JSON.stringify({ entity_type: "component", entity_id: compId });
+        await appDb.batch([
+          { sql: "DELETE FROM components WHERE id = ?", params: [compId] },
+          {
+            sql: "INSERT INTO audit_logs (id, user_id, action, details, created_at) VALUES (?, ?, 'component.delete', ?, ?)",
+            params: [audId, user.id, details, nowIso],
+          },
+        ]);
         return jsonResponse({ id: compId, deleted: true }, 200, cors);
       }
 
@@ -1564,6 +1568,7 @@ function sanitizeImageUrl(val: unknown): string {
                 defaultLink: "/faculty/inventory",
                 componentName: comp.name || cid,
                 dedupKey: `stock_alert:${cid}:${isOut ? "out" : "low"}:${todayIst}`,
+                waitUntil: ctx?.waitUntil ? (p) => ctx.waitUntil(p) : undefined,
               });
             }
           }
@@ -1630,6 +1635,7 @@ function sanitizeImageUrl(val: unknown): string {
             defaultLink: `/student/requests?requestId=${encodeURIComponent(reqId)}`,
             requestId: reqId,
             dedupKey: `req_approve:${reqId}`,
+            waitUntil: ctx?.waitUntil ? (p) => ctx.waitUntil(p) : undefined,
           });
         }
         return jsonResponse(
@@ -2242,12 +2248,12 @@ async function computeOutstandingByComponent(
 ): Promise<Map<string, number>> {
   const [reqRows, itemRows] = await Promise.all([
     appDb.all<{ id: string; component_id?: string; quantity?: number; status?: string; returned_at?: string | null }>(
-      "SELECT id, component_id, quantity, status, returned_at FROM requests",
+      "SELECT id, component_id, quantity, status, returned_at FROM requests WHERE LOWER(COALESCE(status, '')) NOT IN ('pending', 'rejected', 'cancelled')",
       [],
     ),
     appDb
       .all<{ request_id: string; component_id?: string; approved_qty?: number; returned_qty?: number; status?: string }>(
-        "SELECT request_id, component_id, approved_qty, returned_qty, status FROM request_items",
+        "SELECT ri.request_id, ri.component_id, ri.approved_qty, ri.returned_qty, ri.status FROM request_items ri INNER JOIN requests r ON r.id = ri.request_id WHERE LOWER(COALESCE(r.status, '')) NOT IN ('pending', 'rejected', 'cancelled')",
         [],
       )
       .catch(() => []),

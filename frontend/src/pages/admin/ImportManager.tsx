@@ -313,7 +313,7 @@ export const ImportManager: React.FC = () => {
       setEditingItem(null);
       await handleViewBatch(selectedBatch.batch);
       await loadHistory();
-      await mockEngine.syncWithD1(true);
+      void mockEngine.syncWithD1(true).catch(() => {});
     } catch (err: any) {
       toast.error(err?.message || 'Failed to update imported item');
     } finally {
@@ -366,7 +366,7 @@ export const ImportManager: React.FC = () => {
         await handleViewBatch(selectedBatch.batch);
       }
       await loadHistory();
-      await mockEngine.syncWithD1(true);
+      void mockEngine.syncWithD1(true).catch(() => {});
     } catch (err: any) {
       if (err?.status === 409 && Array.isArray(err?.data?.blockers)) {
         setDeleteBlockers(err.data.blockers);
@@ -388,7 +388,7 @@ export const ImportManager: React.FC = () => {
       setDeleteTarget(null);
       closeBatchModal();
       await loadHistory();
-      await mockEngine.syncWithD1(true);
+      void mockEngine.syncWithD1(true).catch(() => {});
     } catch (err: any) {
       toast.error(err?.message || 'Failed to archive batch');
     } finally {

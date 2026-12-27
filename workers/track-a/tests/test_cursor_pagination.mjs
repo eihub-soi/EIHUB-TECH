@@ -38,7 +38,7 @@ db.prepare("INSERT INTO components (id, tenant_id, name, category, total_stock, 
   "comp_1", "tenant_kgisl_eihub", "ESP32", "MCU", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z",
 );
 
-// Seed 5 requests, 5 return_requests, 5 notifications, 5 tenant_files
+// Seed 5 requests, 5 return_requests, 5 notifications, 5 purchase_orders, 5 audit_logs
 for (let i = 1; i <= 5; i++) {
   const ts = `${tsBase}0${i}Z`;
   db.prepare("INSERT INTO requests (id, tenant_id, request_code, student_id, component_id, quantity, status, notes, created_at) VALUES (?, ?, ?, ?, ?, 1, 'approved', 'Note', ?)").run(
@@ -50,8 +50,11 @@ for (let i = 1; i <= 5; i++) {
   db.prepare("INSERT INTO notifications (id, tenant_id, user_id, title, message, is_read, created_at) VALUES (?, ?, ?, ?, ?, 0, ?)").run(
     `notif_${i}`, "tenant_kgisl_eihub", "prof_stu", `Title ${i}`, `Msg ${i}`, ts,
   );
-  db.prepare("INSERT INTO tenant_files (id, tenant_id, uploaded_by_uid, storage_path, original_filename, stored_filename, mime_type, size_bytes, purpose, created_at) VALUES (?, ?, ?, ?, ?, ?, 'image/png', 100, 'component_image', ?)").run(
-    `file_${i}`, "tenant_kgisl_eihub", "uid_stu", `tenants/tenant_kgisl_eihub/file_${i}.png`, `file_${i}.png`, `file_${i}.png`, ts,
+  db.prepare("INSERT INTO purchase_orders (id, tenant_id, po_number, supplier_name, status, total_amount, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 'completed', 100, 'prof_adm', ?, ?)").run(
+    `po_${i}`, "tenant_kgisl_eihub", `PO-00${i}`, `Supplier ${i}`, ts, ts,
+  );
+  db.prepare("INSERT INTO audit_logs (id, tenant_id, user_id, actor_id, action, entity_type, entity_id, details, created_at) VALUES (?, 'tenant_kgisl_eihub', 'prof_adm', 'prof_adm', 'test.action', 'test', ?, '{}', ?)").run(
+    `aud_${i}`, `ent_${i}`, ts,
   );
 }
 
@@ -135,17 +138,11 @@ assert.deepEqual(rets.map((r) => r.id), ["ret_5", "ret_4", "ret_3", "ret_2", "re
 const notifs = await collectAllPages("/api/notifications", stuTok);
 assert.deepEqual(notifs.map((n) => n.id), ["notif_5", "notif_4", "notif_3", "notif_2", "notif_1"]);
 
-const files = await collectAllPages("/api/storage/files", stuTok);
-assert.deepEqual(files.map((f) => f.id), ["file_5", "file_4", "file_3", "file_2", "file_1"]);
+const pos = await collectAllPages("/api/purchase-orders", admTok);
+assert.deepEqual(pos.map((p) => p.id), ["po_5", "po_4", "po_3", "po_2", "po_1"]);
 
-// Verify total_bytes reflects all 5 files (500) even when limit=2
-const rFilesPage = await worker.fetch(
-  new Request(`https://${HOST}/api/storage/files?limit=2`, {
-    headers: { ...edgeHeaders("GET", "/api/storage/files"), authorization: `Bearer ${stuTok}` },
-  }),
-  env,
-);
-assert.equal((await rFilesPage.json()).total_bytes, 500);
+const logs = await collectAllPages("/api/activity-logs", admTok);
+assert.deepEqual(logs.map((l) => l.id), ["aud_5", "aud_4", "aud_3", "aud_2", "aud_1"]);
 
 // Verify tampered cursor is rejected with 400
 const rBadCursor = await worker.fetch(
@@ -156,4 +153,4 @@ const rBadCursor = await worker.fetch(
 );
 assert.equal(rBadCursor.status, 400);
 
-console.log("PASS: Cursor pagination verified for /api/requests, /api/return-requests, /api/notifications, /api/storage/files");
+console.log("PASS: Cursor pagination verified for /api/requests, /api/return-requests, /api/notifications, /api/purchase-orders, /api/activity-logs");

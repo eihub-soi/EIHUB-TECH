@@ -457,8 +457,8 @@ export const StockEntryHistory: React.FC = () => {
       });
       toast.success("Stock entry added and inventory updated.");
       setShowAddModal(false);
-      await mockEngine.syncWithD1(true);
-      if (!isFullyCached) void fetchEntries(false);
+      void mockEngine.syncWithD1(true).catch(() => {});
+      await fetchEntries(false);
     } catch (err: any) {
       toast.error(err?.message || "Failed to add stock entry.");
     } finally {
@@ -641,8 +641,8 @@ export const StockEntryHistory: React.FC = () => {
         toast.success("Stock entry updated and inventory adjusted.");
       }
       setEditingEntry(null);
-      await mockEngine.syncWithD1(true);
-      if (!isFullyCached) await fetchEntries(false);
+      void mockEngine.syncWithD1(true).catch(() => {});
+      await fetchEntries(false);
     } catch (err: any) {
       toast.error(err?.message || "Failed to update stock entry.");
     } finally {
@@ -713,8 +713,8 @@ export const StockEntryHistory: React.FC = () => {
       toast.success(`Stock entry deleted (-${reversedUnits} units adjusted).`);
       if (selectedEntry?.id === deleteTarget.id) setSelectedEntry(null);
       setDeleteTarget(null);
-      await mockEngine.syncWithD1(true);
-      if (!isFullyCached) void fetchEntries(false);
+      void mockEngine.syncWithD1(true).catch(() => {});
+      await fetchEntries(false);
     } catch (err: any) {
       if (err?.status === 409 && Array.isArray(err?.data?.blockers)) {
         setDeleteBlockers(err.data.blockers);
@@ -736,8 +736,8 @@ export const StockEntryHistory: React.FC = () => {
       await apiRequest(`/api/imports/history/${encodeURIComponent(histId)}/archive`, { method: "POST" });
       toast.success("Import batch archived safely without altering dependent history.");
       setDeleteTarget(null);
-      await mockEngine.syncWithD1(true);
-      if (!isFullyCached) void fetchEntries(false);
+      void mockEngine.syncWithD1(true).catch(() => {});
+      await fetchEntries(false);
     } catch (err: any) {
       toast.error(err?.message || "Failed to archive import batch.");
     } finally {

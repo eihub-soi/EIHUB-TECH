@@ -253,7 +253,7 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
     ),
     appDb
       .all<RawImportJobRow>(
-        "SELECT * FROM import_jobs WHERE status IN ('completed', 'archived') AND id NOT LIKE 'pojob_%' AND COALESCE(idempotency_key, '') NOT LIKE 'po_key_%' ORDER BY created_at DESC",
+        "SELECT id, actor_id, status, total_rows, imported_count, updated_count, skipped_count, stock_units_added, created_at, updated_at FROM import_jobs WHERE status IN ('completed', 'archived') AND id NOT LIKE 'pojob_%' AND COALESCE(idempotency_key, '') NOT LIKE 'po_key_%' ORDER BY created_at DESC",
         [],
       )
       .catch(() => []),

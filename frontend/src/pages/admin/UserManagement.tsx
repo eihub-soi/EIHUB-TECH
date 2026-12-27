@@ -604,7 +604,7 @@ export const UserManagement: React.FC = () => {
       } else {
         setProfiles(mockEngine.getProfiles());
       }
-      await mockEngine.syncWithD1(true);
+      void mockEngine.syncWithD1(true).catch(() => {});
       setActivateTargetUser(null);
     } catch (err: any) {
       toast.error(err?.message || "Failed to activate user");
@@ -637,7 +637,7 @@ export const UserManagement: React.FC = () => {
       } else {
         setProfiles(mockEngine.getProfiles());
       }
-      await mockEngine.syncWithD1(true);
+      void mockEngine.syncWithD1(true).catch(() => {});
       setSuspendTargetUser(null);
     } catch (err: any) {
       toast.error(err?.message || "Failed to suspend user");
@@ -664,7 +664,7 @@ export const UserManagement: React.FC = () => {
       } else {
         setProfiles(mockEngine.getProfiles());
       }
-      await mockEngine.syncWithD1(true);
+      void mockEngine.syncWithD1(true).catch(() => {});
       setDeleteTargetUser(null);
     } catch (err: any) {
       toast.error(err?.message || "Failed to permanently delete user");

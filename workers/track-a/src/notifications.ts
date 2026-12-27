@@ -545,6 +545,7 @@ export async function notifyUsers(params: {
   returnId?: string;
   componentName?: string;
   dedupKey?: string;
+  waitUntil?: (p: Promise<unknown>) => void;
 }): Promise<{ inserted: number; pushed: number }> {
   const {
     appDb,
@@ -560,6 +561,7 @@ export async function notifyUsers(params: {
     returnId,
     componentName,
     dedupKey,
+    waitUntil,
   } = params;
 
   const seenUsers = new Set<string>();
@@ -611,46 +613,53 @@ export async function notifyUsers(params: {
         }
 
         if (prefs.pushEnabled && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) {
-          const subs = await listUserPushSubscriptions(env, uid);
-          if (subs.length > 0) {
-            let pruned = false;
-            const activeSubs: PushSubscriptionRecord[] = [];
-            for (const sub of subs) {
-              try {
-                const res = await sendWebPushNotification(
-                  sub,
-                  {
-                    title,
-                    body: message,
-                    url: link,
-                    tag: dedupKey || eventType,
-                    data: {
-                      notificationId: notifId,
-                      eventType,
+          const runPushDelivery = async () => {
+            const subs = await listUserPushSubscriptions(env, uid);
+            if (subs.length > 0) {
+              let pruned = false;
+              const activeSubs: PushSubscriptionRecord[] = [];
+              for (const sub of subs) {
+                try {
+                  const res = await sendWebPushNotification(
+                    sub,
+                    {
+                      title,
+                      body: message,
                       url: link,
-                      requestId: requestId || null,
-                      returnId: returnId || null,
+                      tag: dedupKey || eventType,
+                      data: {
+                        notificationId: notifId,
+                        eventType,
+                        url: link,
+                        requestId: requestId || null,
+                        returnId: returnId || null,
+                      },
                     },
-                  },
-                  env,
-                );
-                if (res.expired) {
-                  pruned = true;
-                } else {
+                    env,
+                  );
+                  if (res.expired) {
+                    pruned = true;
+                  } else {
+                    activeSubs.push(sub);
+                    if (res.ok) pushed++;
+                  }
+                } catch {
                   activeSubs.push(sub);
-                  if (res.ok) pushed++;
                 }
-              } catch {
-                activeSubs.push(sub);
+              }
+              if (pruned && env.FILES_KV) {
+                if (activeSubs.length === 0) {
+                  await env.FILES_KV.delete(subsKey(uid));
+                } else {
+                  await env.FILES_KV.put(subsKey(uid), JSON.stringify(activeSubs));
+                }
               }
             }
-            if (pruned && env.FILES_KV) {
-              if (activeSubs.length === 0) {
-                await env.FILES_KV.delete(subsKey(uid));
-              } else {
-                await env.FILES_KV.put(subsKey(uid), JSON.stringify(activeSubs));
-              }
-            }
+          };
+          if (waitUntil) {
+            waitUntil(runPushDelivery().catch(() => {}));
+          } else {
+            await runPushDelivery();
           }
         }
       } catch (err) {

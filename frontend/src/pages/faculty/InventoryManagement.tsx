@@ -188,13 +188,15 @@ export const InventoryManagement: React.FC = () => {
 
   const handleConfirmDeleteComponent = async () => {
     if (!deleteTarget || deletingCompId) return;
-    setDeletingCompId(deleteTarget.id);
+    const target = deleteTarget;
+    setDeletingCompId(target.id);
+    setDeleteTarget(null);
     try {
-      await mockEngine.deleteComponent(deleteTarget.id);
-      toast.success(`Deleted ${deleteTarget.name}`);
+      await mockEngine.deleteComponent(target.id);
+      toast.success(`Deleted ${target.name}`);
       setComponents(mockEngine.getComponents());
-      setDeleteTarget(null);
     } catch (err: any) {
+      setComponents(mockEngine.getComponents());
       toast.error(err.message || "Failed to delete component");
     } finally {
       setDeletingCompId(null);
