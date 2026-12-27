@@ -168,7 +168,8 @@ const statusJson = await statusRes.json();
 assert.equal(statusJson.job_status, "completed");
 assert.equal(statusJson.stock_units_added, 11724);
 
-// 5. Same import_hash in a new session -> 409 Conflict
+// 5. Same import_hash in a new session -> 409 Conflict with previous_import details & zero stock change
+const countBeforeDup = Number(sqlite.prepare("SELECT COUNT(*) as c FROM components").get().c);
 const dupFileRes = await callApi("POST", "/api/imports/components/commit", facTok, {
   rows: facRows,
   filename: "faculty_99.csv",
@@ -176,6 +177,52 @@ const dupFileRes = await callApi("POST", "/api/imports/components/commit", facTo
   idempotency_key: "sess_fac_99_new",
 });
 assert.equal(dupFileRes.status, 409);
+const dupFileJson = await dupFileRes.json();
+assert.equal(dupFileJson.code, "DUPLICATE_COMPLETED_IMPORT");
+assert.equal(dupFileJson.already_imported, true);
+assert.equal(dupFileJson.previous_import.imported, 99);
+assert.equal(dupFileJson.previous_import.stock_units_added, 11724);
+assert.ok(dupFileJson.previous_import.job_id);
+assert.ok(dupFileJson.previous_import.imported_at);
+assert.equal(Number(sqlite.prepare("SELECT COUNT(*) as c FROM components").get().c), countBeforeDup);
+
+// 5b. Status recovery after simulated timeout (GET /api/imports/components/status/:key)
+const statusRecRes = await callApi("GET", "/api/imports/components/status/sess_fac_99", facTok);
+assert.equal(statusRecRes.status, 200);
+const statusRecJson = await statusRecRes.json();
+assert.equal(statusRecJson.job_status, "completed");
+assert.equal(statusRecJson.imported, 99);
+assert.equal(statusRecJson.stock_units_added, 11724);
+
+// 5c. Case B: Duplicate request during 'processing' returns 202 and does not start a second job
+sqlite.prepare(
+  "INSERT INTO import_jobs (id, idempotency_key, import_hash, actor_id, status, total_rows, created_at, updated_at) VALUES ('imp_proc_1', 'sess_proc_1', 'hash_proc_test', 'p_fac', 'processing', 2, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+).run();
+const procDupRes = await callApi("POST", "/api/imports/components/commit", facTok, {
+  rows: [{ selected: true, status: "valid", data: { name: "Proc Part", category: "Sensors", total_stock: 1 } }],
+  filename: "proc.csv",
+  import_hash: "hash_proc_test",
+  idempotency_key: "sess_proc_2",
+});
+assert.equal(procDupRes.status, 202);
+const procDupJson = await procDupRes.json();
+assert.equal(procDupJson.job_status, "processing");
+assert.equal(procDupJson.job_id, "imp_proc_1");
+
+// 5d. Case C: Failed import job can safely recover on retry without duplicating records
+sqlite.prepare(
+  "INSERT INTO import_jobs (id, idempotency_key, import_hash, actor_id, status, total_rows, error_message, created_at, updated_at) VALUES ('imp_fail_1', 'sess_failed_rec', 'hash_failed_rec', 'p_fac', 'failed', 1, 'Transient D1 error', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+).run();
+const recRetryRes = await callApi("POST", "/api/imports/components/commit", facTok, {
+  rows: [{ selected: true, status: "valid", data: { name: "Recovered Part X", category: "Sensors", total_stock: 5 } }],
+  filename: "recovered.csv",
+  import_hash: "hash_failed_rec",
+  idempotency_key: "sess_failed_rec",
+});
+assert.equal(recRetryRes.status, 200);
+const recRetryJson = await recRetryRes.json();
+assert.equal(recRetryJson.imported, 1);
+assert.equal(recRetryJson.metrics.stock_units_added, 5);
 
 // 6. Admin imports 99 new components (11,724 units)
 const admCommitRes = await callApi("POST", "/api/imports/components/commit", admTok, {

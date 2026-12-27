@@ -30,6 +30,17 @@ import {
   parseImportFileUnified,
 } from '../../utils/importEngine';
 
+interface DuplicateImportInfo {
+  job_id?: string;
+  audit_id?: string;
+  filename?: string;
+  imported_at?: string;
+  imported?: number;
+  updated?: number;
+  skipped?: number;
+  stock_units_added?: number;
+}
+
 interface ComponentRow {
   __row_index: number;
   status: 'valid' | 'warning' | 'error';
@@ -116,6 +127,8 @@ export const ComponentImport: React.FC = () => {
   const [importHash, setImportHash] = useState<string>('');
   const [commitIdempotencyKey, setCommitIdempotencyKey] = useState<string>('');
   const [commitError, setCommitError] = useState<string | null>(null);
+  const [commitRecoverable, setCommitRecoverable] = useState<boolean>(false);
+  const [duplicateImportInfo, setDuplicateImportInfo] = useState<DuplicateImportInfo | null>(null);
   
   // Cleaned and filtered rows currently shown in step 4
   const [rows, setRows] = useState<ComponentRow[]>([]);
@@ -398,6 +411,8 @@ export const ComponentImport: React.FC = () => {
   const handleVerify = async () => {
     setIsVerifying(true);
     setCommitError(null);
+    setCommitRecoverable(false);
+    setDuplicateImportInfo(null);
     try {
       const response = await apiRequest(`/api/imports/components/verify`, {
         method: 'POST',
@@ -441,9 +456,11 @@ export const ComponentImport: React.FC = () => {
   };
 
   const handleCommit = async () => {
-    if (isCommitting) return;
+    if (isCommitting || duplicateImportInfo) return;
     setShowConfirmModal(false);
     setCommitError(null);
+    setCommitRecoverable(false);
+    setDuplicateImportInfo(null);
     setIsCommitting(true);
     const sessionKey =
       commitIdempotencyKey ||
@@ -465,7 +482,8 @@ export const ComponentImport: React.FC = () => {
       if (response?.job_status === 'processing') {
         const recovered = await pollImportJobStatus(response.job_id || sessionKey);
         if (!recovered) {
-          throw new Error('Import is still processing on the server. Click Retry to check completion safely.');
+          setCommitRecoverable(true);
+          throw new Error('Import is still processing on the server. Click Retry Import to check completion safely.');
         }
         response = recovered;
       }
@@ -484,6 +502,28 @@ export const ComponentImport: React.FC = () => {
       );
     } catch (error: any) {
       const msg = String(error?.message || 'Unknown error');
+      const isDuplicateCompleted =
+        (error?.status === 409 && error?.data?.code === 'DUPLICATE_COMPLETED_IMPORT') ||
+        (error?.status === 409 && /already been imported/i.test(msg));
+
+      if (isDuplicateCompleted) {
+        const prev = error?.data?.previous_import || {};
+        setDuplicateImportInfo({
+          job_id: prev.job_id || undefined,
+          audit_id: prev.audit_id || undefined,
+          filename: prev.filename || file?.name || undefined,
+          imported_at: prev.imported_at || undefined,
+          imported: typeof prev.imported === 'number' ? prev.imported : undefined,
+          updated: typeof prev.updated === 'number' ? prev.updated : undefined,
+          skipped: typeof prev.skipped === 'number' ? prev.skipped : undefined,
+          stock_units_added: typeof prev.stock_units_added === 'number' ? prev.stock_units_added : undefined,
+        });
+        setCommitError(null);
+        setCommitRecoverable(false);
+        toast.info('This exact file has already been imported.');
+        return;
+      }
+
       const mayHaveCommitted = /timed out|network|failed to fetch|abort/i.test(msg);
       if (mayHaveCommitted) {
         try {
@@ -503,11 +543,14 @@ export const ComponentImport: React.FC = () => {
         } catch (recoverErr: any) {
           const recMsg = recoverErr?.message || msg;
           setCommitError(recMsg);
+          setCommitRecoverable(true);
           toast.error(`Import failed: ${recMsg}`);
           return;
         }
       }
+      const isNonRetryable = error?.status === 400 || error?.status === 403 || error?.status === 409;
       setCommitError(msg);
+      setCommitRecoverable(!isNonRetryable);
       toast.error(`Import failed: ${msg}`);
     } finally {
       setIsCommitting(false);
@@ -530,6 +573,8 @@ export const ComponentImport: React.FC = () => {
     setImportHash('');
     setCommitIdempotencyKey('');
     setCommitError(null);
+    setCommitRecoverable(false);
+    setDuplicateImportInfo(null);
     setShowCancelModal(false);
   };
 
@@ -1381,60 +1426,169 @@ export const ComponentImport: React.FC = () => {
                 <p className="text-xs text-gray-500 mt-0.5">Please review these details before updating database records.</p>
               </div>
 
-              <div className="p-6 space-y-4 text-sm">
-                <div className="flex justify-between py-2 border-b border-gray-100">
-                  <span className="text-gray-500">Total uploaded rows:</span>
-                  <span className="font-bold text-gray-900">{analysisResult?.stats.total_rows}</span>
+              <div className="p-6 space-y-3 text-sm">
+                <div className="flex justify-between py-1.5 border-b border-gray-100">
+                  <span className="text-gray-500">Total uploaded rows</span>
+                  <span className="font-mono font-semibold text-gray-900 tabular-nums">{analysisResult?.stats.total_rows ?? rows.length}</span>
                 </div>
-                <div className="flex justify-between py-2 border-b border-gray-100">
-                  <span className="text-gray-500">Valid records selected:</span>
-                  <span className="font-bold text-green-600">{rows.filter(r => r.selected).length}</span>
+                <div className="flex justify-between py-1.5 border-b border-gray-100">
+                  <span className="text-gray-500">Valid records selected</span>
+                  <span className="font-mono font-semibold text-emerald-700 tabular-nums">{rows.filter(r => r.selected).length}</span>
                 </div>
-                <div className="flex justify-between py-2 border-b border-gray-100 bg-blue-50/20 px-3 -mx-3 rounded-xl">
-                  <span className="text-blue-900 font-bold">New components:</span>
-                  <span className="font-bold text-blue-600">+{rows.filter(r => r.selected && r.is_new).length}</span>
+                <div className="flex justify-between py-1.5 border-b border-gray-100">
+                  <span className="text-gray-700 font-medium">New components</span>
+                  <span className="font-mono font-semibold text-sky-700 tabular-nums">+{rows.filter(r => r.selected && r.is_new).length}</span>
                 </div>
-                <div className="flex justify-between py-2 border-b border-gray-100 bg-purple-50/20 px-3 -mx-3 rounded-xl">
-                  <span className="text-purple-900 font-bold">Existing components:</span>
-                  <span className="font-bold text-purple-600">{rows.filter(r => r.selected && r.is_existing).length}</span>
+                <div className="flex justify-between py-1.5 border-b border-gray-100">
+                  <span className="text-gray-700 font-medium">Existing components</span>
+                  <span className="font-mono font-semibold text-gray-900 tabular-nums">{rows.filter(r => r.selected && r.is_existing).length}</span>
                 </div>
-                <div className="flex justify-between py-2 border-b border-gray-100 bg-green-50/20 px-3 -mx-3 rounded-xl">
-                  <span className="text-green-950 font-bold">Stock units addition:</span>
-                  <span className="font-semibold text-green-600">
+                <div className="flex justify-between py-1.5 border-b border-gray-100">
+                  <span className="text-gray-700 font-medium">Stock units to be added</span>
+                  <span className="font-mono font-semibold text-emerald-700 tabular-nums">
                     +{rows.filter(r => r.selected).reduce((acc, row) => acc + row.data.total_stock, 0)} units
+                  </span>
+                </div>
+                <div className="flex justify-between py-1.5 border-b border-gray-100">
+                  <span className="text-gray-500">Duplicate rows</span>
+                  <span className="font-mono font-semibold text-gray-700 tabular-nums">{analysisResult?.stats.duplicates_merged ?? 0}</span>
+                </div>
+                <div className="flex justify-between py-1.5 border-b border-gray-100">
+                  <span className="text-gray-500">Excluded rows</span>
+                  <span className="font-mono font-semibold text-gray-700 tabular-nums">
+                    {rows.filter(r => !r.selected).length + (analysisResult?.stats.invalid_rows ?? 0)}
+                  </span>
+                </div>
+                <div className="flex justify-between py-1.5">
+                  <span className="text-gray-500">Import status</span>
+                  <span className={`font-semibold text-xs px-2 py-0.5 rounded-full border ${
+                    duplicateImportInfo
+                      ? 'bg-amber-50 text-amber-800 border-amber-200'
+                      : commitError
+                        ? 'bg-red-50 text-red-700 border-red-200'
+                        : isCommitting
+                          ? 'bg-sky-50 text-sky-700 border-sky-200'
+                          : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  }`}>
+                    {duplicateImportInfo
+                      ? 'Already Imported'
+                      : commitError
+                        ? 'Failed'
+                        : isCommitting
+                          ? 'Processing'
+                          : 'Ready to Commit'}
                   </span>
                 </div>
               </div>
 
               <div className="p-6 bg-gray-50 border-t border-gray-100 space-y-3">
-                {commitError && (
-                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs space-y-2">
-                    <div className="font-bold flex items-center gap-1.5">
-                      <AlertCircle className="w-4 h-4 shrink-0" />
-                      <span>Import failed</span>
+                {duplicateImportInfo ? (
+                  <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 text-amber-950 text-xs space-y-3" data-testid="duplicate-import-card">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                      <div>
+                        <h4 className="font-semibold text-sm text-gray-900">This file has already been imported</h4>
+                        <p className="text-gray-600 mt-0.5 leading-relaxed">
+                          This exact file was previously processed successfully. Importing it again could add duplicate stock.
+                        </p>
+                      </div>
                     </div>
-                    <p className="break-words">{commitError}</p>
+
+                    <div className="bg-white rounded-lg border border-amber-200/80 p-3 space-y-1.5 text-[11px]">
+                      {duplicateImportInfo.imported_at && (
+                        <div className="flex justify-between">
+                          <span className="text-gray-500">Previous import date</span>
+                          <span className="font-mono text-gray-900">{new Date(duplicateImportInfo.imported_at).toLocaleString()}</span>
+                        </div>
+                      )}
+                      {duplicateImportInfo.job_id && (
+                        <div className="flex justify-between">
+                          <span className="text-gray-500">Import job ID</span>
+                          <span className="font-mono text-gray-900">{duplicateImportInfo.job_id}</span>
+                        </div>
+                      )}
+                      {duplicateImportInfo.imported !== undefined && (
+                        <div className="flex justify-between">
+                          <span className="text-gray-500">Components imported</span>
+                          <span className="font-mono font-semibold text-gray-900 tabular-nums">
+                            {duplicateImportInfo.imported} new · {duplicateImportInfo.updated ?? 0} updated
+                          </span>
+                        </div>
+                      )}
+                      {duplicateImportInfo.stock_units_added !== undefined && (
+                        <div className="flex justify-between">
+                          <span className="text-gray-500">Total quantity added</span>
+                          <span className="font-mono font-semibold text-emerald-700 tabular-nums">
+                            +{duplicateImportInfo.stock_units_added} units
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => navigate(user?.role === 'admin' ? '/admin/imports?tab=history' : '/faculty/imports?tab=history')}
+                        className="w-full py-2 px-3 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-xs transition"
+                      >
+                        View Previous Import
+                      </button>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={resetWizard}
+                          className="py-2 px-3 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 font-medium text-xs transition"
+                        >
+                          Upload Another File
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            resetWizard();
+                            navigate(user?.role === 'admin' ? '/admin/imports' : '/faculty/imports');
+                          }}
+                          className="py-2 px-3 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-medium text-xs transition"
+                        >
+                          Back to Imports
+                        </button>
+                      </div>
+                    </div>
                   </div>
+                ) : (
+                  <>
+                    {commitError && (
+                      <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-900 text-xs space-y-1.5" data-testid="import-error-card">
+                        <div className="font-semibold flex items-center gap-1.5">
+                          <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                          <span>Import failed</span>
+                        </div>
+                        <p className="break-words text-red-800">{commitError}</p>
+                        <p className="text-[11px] text-red-700">
+                          No inventory changes were committed for this attempt.
+                        </p>
+                      </div>
+                    )}
+                    <button
+                      onClick={() => (commitError && commitRecoverable ? handleCommit() : setShowConfirmModal(true))}
+                      disabled={isCommitting || (Boolean(commitError) && !commitRecoverable)}
+                      className="w-full py-3 bg-[#0B1F4A] hover:bg-[#163570] disabled:opacity-50 text-white font-semibold text-sm rounded-xl transition flex items-center justify-center gap-2"
+                    >
+                      {isCommitting ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" /> Importing...
+                        </>
+                      ) : commitError && commitRecoverable ? (
+                        <>
+                          <CheckCircle2 className="w-4 h-4" /> Retry Import
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle2 className="w-4 h-4" /> Confirm Import
+                        </>
+                      )}
+                    </button>
+                  </>
                 )}
-                <button
-                  onClick={() => (commitError ? handleCommit() : setShowConfirmModal(true))}
-                  disabled={isCommitting}
-                  className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-sm rounded-2xl shadow-md hover:shadow-lg transition flex items-center justify-center gap-2"
-                >
-                  {isCommitting ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" /> Importing...
-                    </>
-                  ) : commitError ? (
-                    <>
-                      <CheckCircle2 className="w-4 h-4" /> Retry Import
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircle2 className="w-4 h-4" /> Confirm Import
-                    </>
-                  )}
-                </button>
               </div>
             </div>
           </div>

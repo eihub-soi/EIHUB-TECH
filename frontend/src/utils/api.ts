@@ -171,8 +171,9 @@ export const apiRequest = async (
           case 500: friendlyMessage = `Server Error: ${detail}`; break;
         }
 
-        const apiErr = new Error(friendlyMessage) as Error & { status?: number; retryAfter?: number };
+        const apiErr = new Error(friendlyMessage) as Error & { status?: number; retryAfter?: number; data?: any };
         apiErr.status = response.status;
+        apiErr.data = parsedError;
         if (retryAfterHeader && Number.isFinite(Number(retryAfterHeader))) {
           apiErr.retryAfter = Number(retryAfterHeader);
         }

@@ -47,7 +47,7 @@ async function ensureAuditLogsColumns(db: D1Database): Promise<void> {
     ];
     for (const [col, def] of missingCols) {
       if (!cols.has(col)) {
-        await db.prepare(`ALTER TABLE audit_logs ADD COLUMN ${col} ${def}`).run().catch(() => {});
+        await db.prepare(`ALTER TABLE audit_logs ADD COLUMN ${col} ${def}`).run().catch(() => { });
       }
     }
     auditLogsEnsuredDbs.add(db);
@@ -1094,7 +1094,7 @@ export async function handleWorkflowRoute(
         );
       } catch (dbErr) {
         if (createdFbUid && saForCreate && env.FIREBASE_PROJECT_ID) {
-          await deleteFirebaseUser(env.FIREBASE_PROJECT_ID, createdFbUid, saForCreate).catch(() => {});
+          await deleteFirebaseUser(env.FIREBASE_PROJECT_ID, createdFbUid, saForCreate).catch(() => { });
         }
         throw dbErr;
       }
@@ -1291,7 +1291,7 @@ export async function handleWorkflowRoute(
       );
     } catch (dbErr) {
       if (syncedFirebaseDisabled && saForDisable && env.FIREBASE_PROJECT_ID) {
-        await setFirebaseUserDisabled(env.FIREBASE_PROJECT_ID, fbUid, prevActive === 0, saForDisable).catch(() => {});
+        await setFirebaseUserDisabled(env.FIREBASE_PROJECT_ID, fbUid, prevActive === 0, saForDisable).catch(() => { });
       }
       throw dbErr;
     }
@@ -1397,11 +1397,11 @@ export async function handleWorkflowRoute(
     const nextCursor =
       hasMore && lastRow
         ? await buildTimestampCursor(
-            "account_deletion_jobs",
-            String(lastRow.created_at ?? ""),
-            String(lastRow.op_id ?? ""),
-            env,
-          )
+          "account_deletion_jobs",
+          String(lastRow.created_at ?? ""),
+          String(lastRow.op_id ?? ""),
+          env,
+        )
         : null;
     return json({ items: pageRows, jobs: pageRows, next_cursor: nextCursor, nextCursor, has_more: hasMore, hasMore, limit }, 200);
   }
@@ -1433,12 +1433,12 @@ export async function handleWorkflowRoute(
     const { limit, cursor } = usePagePagination
       ? { limit: pageLimit, cursor: null }
       : await parseTimestampPagination(
-          reqUrl,
-          scope,
-          env,
-          200,
-          500,
-        );
+        reqUrl,
+        scope,
+        env,
+        200,
+        500,
+      );
     const whereParts: string[] = isFacultyOrAdmin ? [] : ["student_id = ?"];
     const baseParams: unknown[] = isFacultyOrAdmin ? [] : [user.id];
     if (statusFilter === "completed") {
@@ -1457,9 +1457,9 @@ export async function handleWorkflowRoute(
     const [countRow, fetched] = await Promise.all([
       usePagePagination
         ? appDb.first<{ total: number }>(
-            `SELECT COUNT(*) AS total FROM return_requests ${whereClause}`,
-            baseParams,
-          ).catch(() => null)
+          `SELECT COUNT(*) AS total FROM return_requests ${whereClause}`,
+          baseParams,
+        ).catch(() => null)
         : Promise.resolve(null),
       appDb.all<Record<string, unknown>>(
         `SELECT * FROM return_requests ${whereClause} ORDER BY submitted_at DESC, id DESC LIMIT ?${usePagePagination ? " OFFSET ?" : ""}`,
@@ -1474,11 +1474,11 @@ export async function handleWorkflowRoute(
     const nextCursor =
       hasMore && lastRow
         ? await buildTimestampCursor(
-            scope,
-            String(lastRow.submitted_at ?? ""),
-            String(lastRow.id ?? ""),
-            env,
-          )
+          scope,
+          String(lastRow.submitted_at ?? ""),
+          String(lastRow.id ?? ""),
+          env,
+        )
         : null;
 
     // Enrich with original requests, student/reviewer profiles, request_items, return_request_items, and components
@@ -1986,22 +1986,22 @@ export async function handleWorkflowRoute(
             }),
             staffRecs.length > 0
               ? notifyUsers({
-                  appDb,
-                  env,
-                  recipients: staffRecs.map((s) => ({
-                    userId: s.id,
-                    link: s.role === "admin" ? "/admin/return-approvals" : "/faculty/return-approvals",
-                  })),
-                  title: "Return Awaiting Inspection",
-                  message: `${stuProf?.full_name || "A student"} submitted return ${retCode} for ${row.request_code || reqId}.`,
-                  type: "info",
-                  eventType: "return_awaiting_inspection",
-                  category: "return",
-                  defaultLink: "/faculty/return-approvals",
-                  requestId: reqId,
-                  returnId: retId,
-                  dedupKey: `ret_staff:${retId}`,
-                })
+                appDb,
+                env,
+                recipients: staffRecs.map((s) => ({
+                  userId: s.id,
+                  link: s.role === "admin" ? "/admin/return-approvals" : "/faculty/return-approvals",
+                })),
+                title: "Return Awaiting Inspection",
+                message: `${stuProf?.full_name || "A student"} submitted return ${retCode} for ${row.request_code || reqId}.`,
+                type: "info",
+                eventType: "return_awaiting_inspection",
+                category: "return",
+                defaultLink: "/faculty/return-approvals",
+                requestId: reqId,
+                returnId: retId,
+                dedupKey: `ret_staff:${retId}`,
+              })
               : Promise.resolve(),
           ]);
         } catch (notifyErr) {
@@ -3510,7 +3510,7 @@ export async function handleWorkflowRoute(
     let parsedResult: Record<string, unknown> = {};
     try {
       parsedResult = job.result_json ? (JSON.parse(job.result_json) as Record<string, unknown>) : {};
-    } catch {}
+    } catch { }
     return json(
       {
         job_id: job.id,
@@ -3561,7 +3561,7 @@ export async function handleWorkflowRoute(
             let parsedResult: Record<string, unknown> = {};
             try {
               parsedResult = existingJob.result_json ? (JSON.parse(existingJob.result_json) as Record<string, unknown>) : {};
-            } catch {}
+            } catch { }
             return json({ ...parsedResult, already_committed: true, job_id: existingJob.id, job_status: "completed" }, 200);
           }
           if (existingJob.status === "processing") {
@@ -3580,17 +3580,70 @@ export async function handleWorkflowRoute(
 
       if (importHash) {
         const [prevAudit, prevHashJob] = await Promise.all([
-          appDb.first<{ id: string }>(
-            "SELECT id FROM audit_logs WHERE action = 'component.import.commit' AND entity_id = ? LIMIT 1",
+          appDb.first<{ id: string; details_json: string | null; created_at: string }>(
+            "SELECT id, details_json, created_at FROM audit_logs WHERE action = 'component.import.commit' AND entity_id = ? ORDER BY created_at DESC LIMIT 1",
             [importHash],
           ),
-          appDb.first<{ id: string }>(
-            "SELECT id FROM import_jobs WHERE import_hash = ? AND status = 'completed' LIMIT 1",
+          appDb.first<{
+            id: string;
+            status: string;
+            imported_count: number;
+            updated_count: number;
+            skipped_count: number;
+            stock_units_added: number;
+            result_json: string;
+            created_at: string;
+            updated_at: string;
+          }>(
+            "SELECT id, status, imported_count, updated_count, skipped_count, stock_units_added, result_json, created_at, updated_at FROM import_jobs WHERE import_hash = ? ORDER BY updated_at DESC LIMIT 1",
             [importHash],
           ),
         ]);
-        if (prevAudit || prevHashJob) {
-          throw new HttpError(409, "This exact file has already been imported. Upload a modified file to avoid duplicate stock additions.");
+
+        // Case B: Another commit for this exact file hash is currently processing
+        if (prevHashJob && prevHashJob.status === "processing") {
+          return json(
+            {
+              status: "processing",
+              job_status: "processing",
+              job_id: prevHashJob.id,
+              detail: "Import commit for this exact file is currently in progress.",
+            },
+            202,
+          );
+        }
+
+        // Case A / E: Exact file was already imported and completed (never silently bypass)
+        if ((prevHashJob && prevHashJob.status === "completed") || prevAudit) {
+          let auditDetails: Record<string, unknown> = {};
+          let jobResult: Record<string, unknown> = {};
+          try {
+            auditDetails = prevAudit?.details_json ? (JSON.parse(prevAudit.details_json) as Record<string, unknown>) : {};
+          } catch {}
+          try {
+            jobResult = prevHashJob?.result_json ? (JSON.parse(prevHashJob.result_json) as Record<string, unknown>) : {};
+          } catch {}
+
+          return json(
+            {
+              detail: "This exact file has already been imported. Upload a modified file to avoid duplicate stock additions.",
+              code: "DUPLICATE_COMPLETED_IMPORT",
+              already_imported: true,
+              previous_import: {
+                job_id: prevHashJob?.id || String(auditDetails.job_id || ""),
+                audit_id: prevAudit?.id || "",
+                filename: String(auditDetails.filename || body.filename || "import.csv"),
+                imported_at: prevHashJob?.updated_at || prevHashJob?.created_at || prevAudit?.created_at || "",
+                imported: Number(prevHashJob?.imported_count ?? auditDetails.imported ?? jobResult.imported ?? 0),
+                updated: Number(prevHashJob?.updated_count ?? auditDetails.updated ?? jobResult.updated ?? 0),
+                skipped: Number(prevHashJob?.skipped_count ?? auditDetails.skipped ?? jobResult.skipped ?? 0),
+                stock_units_added: Number(
+                  prevHashJob?.stock_units_added ?? auditDetails.stockUnitsAdded ?? jobResult.stock_units_added ?? 0,
+                ),
+              },
+            },
+            409,
+          );
         }
       }
 
@@ -3797,7 +3850,7 @@ export async function handleWorkflowRoute(
             new Date().toISOString(),
             jobId,
           ])
-          .catch(() => {});
+          .catch(() => { });
         if (err instanceof HttpError) throw err;
         throw new HttpError(500, `Import commit failed: ${msg}`);
       }
@@ -3878,13 +3931,13 @@ export async function handleWorkflowRoute(
       let details: Record<string, unknown> = {};
       try {
         details = r.details_json ? (JSON.parse(r.details_json) as Record<string, unknown>) : {};
-      } catch {}
+      } catch { }
       const importType = r.action === "purchase.import.confirm" ? "purchase_ocr" : "components";
       const distinctComponents = Number(
         details.distinct_components ??
-          details.items_count ??
-          (Number(details.imported ?? 0) + Number(details.updated ?? 0) ||
-            Number(details.new_components ?? 0) + Number(details.updated_components ?? 0)),
+        details.items_count ??
+        (Number(details.imported ?? 0) + Number(details.updated ?? 0) ||
+          Number(details.new_components ?? 0) + Number(details.updated_components ?? 0)),
       );
       const totalQuantity = Number(details.total_quantity ?? details.stockUnitsAdded ?? details.total_qty ?? 0);
       return {
@@ -3927,7 +3980,7 @@ export async function handleWorkflowRoute(
     let details: Record<string, unknown> = {};
     try {
       details = auditRow.details_json ? (JSON.parse(auditRow.details_json) as Record<string, unknown>) : {};
-    } catch {}
+    } catch { }
     const actorProf = auditRow.actor_id
       ? await appDb.first<{ full_name: string }>("SELECT full_name FROM profiles WHERE id = ? LIMIT 1", [auditRow.actor_id])
       : null;
@@ -3964,14 +4017,14 @@ export async function handleWorkflowRoute(
       const poNum = String(details.po_number || "");
       const poItems = poId
         ? await appDb.all<Record<string, unknown>>(
-            "SELECT id, line_index as row_number, component_id, component_name, component_category as category, hsn_code, quantity as quantity_added, unit, unit_cost, total_cost, location, created_at FROM purchase_order_items WHERE purchase_order_id = ? ORDER BY line_index ASC, created_at ASC",
-            [poId],
-          )
+          "SELECT id, line_index as row_number, component_id, component_name, component_category as category, hsn_code, quantity as quantity_added, unit, unit_cost, total_cost, location, created_at FROM purchase_order_items WHERE purchase_order_id = ? ORDER BY line_index ASC, created_at ASC",
+          [poId],
+        )
         : poNum
           ? await appDb.all<Record<string, unknown>>(
-              "SELECT id, line_index as row_number, component_id, component_name, component_category as category, hsn_code, quantity as quantity_added, unit, unit_cost, total_cost, location, created_at FROM purchase_order_items WHERE po_number = ? ORDER BY line_index ASC, created_at ASC",
-              [poNum],
-            )
+            "SELECT id, line_index as row_number, component_id, component_name, component_category as category, hsn_code, quantity as quantity_added, unit, unit_cost, total_cost, location, created_at FROM purchase_order_items WHERE po_number = ? ORDER BY line_index ASC, created_at ASC",
+            [poNum],
+          )
           : [];
       return json(
         {
@@ -4087,25 +4140,25 @@ export async function handleWorkflowRoute(
       const invOrPo = sanitizeText(body.metadata?.invoice_number || body.metadata?.po_number || body.po_number || "", 64);
       const dupPo = invOrPo
         ? await appDb.first<{ id: string; po_number: string; supplier_name: string; created_at: string }>(
-            "SELECT id, po_number, supplier_name, created_at FROM purchase_orders WHERE po_number = ? LIMIT 1",
-            [invOrPo],
-          )
+          "SELECT id, po_number, supplier_name, created_at FROM purchase_orders WHERE po_number = ? LIMIT 1",
+          [invOrPo],
+        )
         : null;
 
       const supName = sanitizeText(body.metadata?.supplier_name || body.supplier_name || "", 120);
       const supMatch = supName
         ? await appDb.first<{ supplier_name: string }>(
-            "SELECT supplier_name FROM purchase_orders WHERE LOWER(supplier_name) = ? LIMIT 1",
-            [supName.toLowerCase()],
-          )
+          "SELECT supplier_name FROM purchase_orders WHERE LOWER(supplier_name) = ? LIMIT 1",
+          [supName.toLowerCase()],
+        )
         : null;
 
       const poRef = sanitizeText(body.metadata?.po_number || body.po_number || "", 64);
       const poMatch = poRef
         ? await appDb.first<{ id: string; po_number: string; quantity: number; status: string }>(
-            "SELECT id, po_number, quantity, status FROM purchase_orders WHERE po_number = ? LIMIT 1",
-            [poRef],
-          )
+          "SELECT id, po_number, quantity, status FROM purchase_orders WHERE po_number = ? LIMIT 1",
+          [poRef],
+        )
         : null;
 
       const tokenize = (s: string) =>
@@ -4118,53 +4171,53 @@ export async function handleWorkflowRoute(
 
       const verifiedLineItems = Array.isArray(body.line_items)
         ? body.line_items.map((li) => {
-            const explicitId = li.matched_component_id || li.component_id || null;
-            const nm = String(li.item_name ?? li.name ?? "").trim().toLowerCase();
-            const matched = (explicitId ? byId.get(explicitId) : undefined) || (nm ? byName.get(nm) : undefined) || null;
-            const matchedId = matched?.id || explicitId || null;
-            const qty = Math.max(0, Number(li.quantity ?? 0));
+          const explicitId = li.matched_component_id || li.component_id || null;
+          const nm = String(li.item_name ?? li.name ?? "").trim().toLowerCase();
+          const matched = (explicitId ? byId.get(explicitId) : undefined) || (nm ? byName.get(nm) : undefined) || null;
+          const matchedId = matched?.id || explicitId || null;
+          const qty = Math.max(0, Number(li.quantity ?? 0));
 
-            let possibleMatch: { id: string; name: string; similarity: number } | null = null;
-            if (!matchedId && nm) {
-              const liTokens = new Set(tokenize(nm));
-              if (liTokens.size > 0) {
-                let bestScore = 0;
-                let bestComp: { id: string; name: string } | null = null;
-                for (const c of existing) {
-                  const cTokens = new Set(tokenize(c.name));
-                  if (cTokens.size === 0) continue;
-                  let overlap = 0;
-                  for (const t of liTokens) {
-                    if (cTokens.has(t)) overlap++;
-                  }
-                  const unionSize = new Set([...liTokens, ...cTokens]).size;
-                  const score = Math.round((overlap / Math.max(1, unionSize)) * 100);
-                  if (score > bestScore) {
-                    bestScore = score;
-                    bestComp = c;
-                  }
+          let possibleMatch: { id: string; name: string; similarity: number } | null = null;
+          if (!matchedId && nm) {
+            const liTokens = new Set(tokenize(nm));
+            if (liTokens.size > 0) {
+              let bestScore = 0;
+              let bestComp: { id: string; name: string } | null = null;
+              for (const c of existing) {
+                const cTokens = new Set(tokenize(c.name));
+                if (cTokens.size === 0) continue;
+                let overlap = 0;
+                for (const t of liTokens) {
+                  if (cTokens.has(t)) overlap++;
                 }
-                if (bestComp && bestScore >= 60) {
-                  possibleMatch = { id: bestComp.id, name: bestComp.name, similarity: bestScore };
+                const unionSize = new Set([...liTokens, ...cTokens]).size;
+                const score = Math.round((overlap / Math.max(1, unionSize)) * 100);
+                if (score > bestScore) {
+                  bestScore = score;
+                  bestComp = c;
                 }
               }
+              if (bestComp && bestScore >= 60) {
+                possibleMatch = { id: bestComp.id, name: bestComp.name, similarity: bestScore };
+              }
             }
+          }
 
-            return {
-              ...li,
-              matched_component_id: matchedId,
-              is_existing: Boolean(matchedId),
-              is_new: !matchedId,
-              possible_match: possibleMatch,
-              status: matchedId
-                ? "✓ VERIFIED EXISTING"
-                : possibleMatch
-                  ? "⚠ POSSIBLE MATCH"
-                  : "✓ VERIFIED NEW",
-              old_stock: matched ? Number(matched.total_stock ?? 0) : 0,
-              new_stock: (matched ? Number(matched.total_stock ?? 0) : 0) + Math.round(qty),
-            };
-          })
+          return {
+            ...li,
+            matched_component_id: matchedId,
+            is_existing: Boolean(matchedId),
+            is_new: !matchedId,
+            possible_match: possibleMatch,
+            status: matchedId
+              ? "✓ VERIFIED EXISTING"
+              : possibleMatch
+                ? "⚠ POSSIBLE MATCH"
+                : "✓ VERIFIED NEW",
+            old_stock: matched ? Number(matched.total_stock ?? 0) : 0,
+            new_stock: (matched ? Number(matched.total_stock ?? 0) : 0) + Math.round(qty),
+          };
+        })
         : items;
       return json(
         {
@@ -4175,11 +4228,11 @@ export async function handleWorkflowRoute(
           is_duplicate: Boolean(dupPo),
           duplicate_info: dupPo
             ? {
-                invoice_number: dupPo.po_number,
-                supplier_name: dupPo.supplier_name,
-                existing_id: dupPo.id,
-                created_at: dupPo.created_at,
-              }
+              invoice_number: dupPo.po_number,
+              supplier_name: dupPo.supplier_name,
+              existing_id: dupPo.id,
+              created_at: dupPo.created_at,
+            }
             : null,
           supplier_match: supMatch
             ? { id: supMatch.supplier_name, name: supMatch.supplier_name, gstin: "", is_existing: true }
@@ -4236,7 +4289,7 @@ export async function handleWorkflowRoute(
           let parsedRes: Record<string, unknown> = {};
           try {
             parsedRes = prevJob.result_json ? (JSON.parse(prevJob.result_json) as Record<string, unknown>) : {};
-          } catch {}
+          } catch { }
           return json({ ...parsedRes, already_committed: true, job_id: prevJob.id, job_status: "completed" }, 200);
         }
         if (prevJob.status === "processing") {
@@ -4314,7 +4367,7 @@ export async function handleWorkflowRoute(
               `Component '${cid}' not found.`,
               new Date().toISOString(),
               purchaseJobId,
-            ]).catch(() => {});
+            ]).catch(() => { });
           }
           throw new HttpError(404, `Component '${cid}' not found.`);
         }
@@ -4396,23 +4449,23 @@ export async function handleWorkflowRoute(
       confirmed_at: now,
       correction_audit: Array.isArray(body.metadata?.correction_audit)
         ? body.metadata.correction_audit.slice(0, 100).map((c: any) => ({
-            field: sanitizeText(c?.field || "", 40),
-            item_name: sanitizeText(c?.item_name || "", 120),
-            row_id: sanitizeText(c?.row_id || "", 64),
-            original_value: c?.original_value ?? null,
-            corrected_value: c?.corrected_value ?? null,
-            corrected_by: sanitizeText(c?.corrected_by || user.email || user.id, 120),
-            corrected_at: sanitizeText(c?.corrected_at || now, 40),
-            source_mode: c?.source_mode === "manual_verified" ? "manual_verified" : "ocr",
-          }))
+          field: sanitizeText(c?.field || "", 40),
+          item_name: sanitizeText(c?.item_name || "", 120),
+          row_id: sanitizeText(c?.row_id || "", 64),
+          original_value: c?.original_value ?? null,
+          corrected_value: c?.corrected_value ?? null,
+          corrected_by: sanitizeText(c?.corrected_by || user.email || user.id, 120),
+          corrected_at: sanitizeText(c?.corrected_at || now, 40),
+          source_mode: c?.source_mode === "manual_verified" ? "manual_verified" : "ocr",
+        }))
         : [],
       item_provenance: Array.isArray(body.metadata?.item_provenance)
         ? body.metadata.item_provenance.slice(0, 100).map((p: any) => ({
-            id: sanitizeText(p?.id || "", 64),
-            item_name: sanitizeText(p?.item_name || "", 120),
-            original_item_name: sanitizeText(p?.original_item_name || "", 160),
-            source_mode: p?.source_mode === "manual_verified" ? "manual_verified" : "ocr",
-          }))
+          id: sanitizeText(p?.id || "", 64),
+          item_name: sanitizeText(p?.item_name || "", 120),
+          original_item_name: sanitizeText(p?.original_item_name || "", 160),
+          source_mode: p?.source_mode === "manual_verified" ? "manual_verified" : "ocr",
+        }))
         : [],
       items_count: items.length,
       new_components: newCompsCreated,
@@ -4475,7 +4528,7 @@ export async function handleWorkflowRoute(
             new Date().toISOString(),
             purchaseJobId,
           ])
-          .catch(() => {});
+          .catch(() => { });
       }
       if (/unique/i.test(msg) && /po_number|purchase_orders/i.test(msg)) {
         throw new HttpError(409, `Duplicate purchase order / invoice number '${poNum}'.`);
