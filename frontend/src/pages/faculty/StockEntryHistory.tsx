@@ -204,6 +204,28 @@ export const StockEntryHistory: React.FC = () => {
   const [deleteErrorMsg, setDeleteErrorMsg] = useState<string | null>(null);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
   const [editIdempotencyKey, setEditIdempotencyKey] = useState<string>("");
+  const [manualDeletePreview, setManualDeletePreview] = useState<{
+    component_id: string;
+    component_name: string;
+    entry_quantity: number;
+    total_stock: number;
+    available_stock: number;
+    borrowed_quantity: number;
+    unavailable_quantity: number;
+    reversible_quantity: number;
+    shortfall_quantity: number;
+    can_delete: boolean;
+    can_correct_stock: boolean;
+    scenario: "all_available" | "borrowed" | "unavailable" | "partial";
+    reason: string | null;
+    required_action: string | null;
+  } | null>(null);
+  const [manualPreviewLoading, setManualPreviewLoading] = useState(false);
+  const [showCorrectionPanel, setShowCorrectionPanel] = useState(false);
+  const [correctionType, setCorrectionType] = useState<"reverse_available" | "reconcile_unavailable">("reverse_available");
+  const [correctionQty, setCorrectionQty] = useState<number>(0);
+  const [correctionReason, setCorrectionReason] = useState<string>("");
+  const [correctionSubmitting, setCorrectionSubmitting] = useState(false);
   const [deletePreview, setDeletePreview] = useState<{
     can_delete: boolean;
     total_components: number;
@@ -658,6 +680,11 @@ export const StockEntryHistory: React.FC = () => {
     setDeleteBlockers(null);
     setDeleteErrorMsg(null);
     setDeletePreview(null);
+    setManualDeletePreview(null);
+    setManualPreviewLoading(false);
+    setShowCorrectionPanel(false);
+    setCorrectionReason("");
+    setCorrectionSubmitting(false);
 
     if (entry.entry_type === "import") {
       const histId = entry.import_history_id || entry.import_job_id || entry.id.replace(/^imp:/, "");
@@ -677,11 +704,39 @@ export const StockEntryHistory: React.FC = () => {
         .catch(() => {
           // Ignore preview failure; delete endpoint performs authoritative validation
         });
+    } else if (entry.entry_type === "manual" && (entry.id.startsWith("stx:") || entry.id.startsWith("manual:"))) {
+      const controller = new AbortController();
+      deletePreviewAbortRef.current = controller;
+      setManualPreviewLoading(true);
+      void apiRequest(`/api/stock-entries/${encodeURIComponent(entry.id)}/delete-preview`, {
+        signal: controller.signal,
+      })
+        .then((res) => {
+          if (controller.signal.aborted) return;
+          setManualDeletePreview(res);
+          if (!res.can_delete) {
+            setDeleteErrorMsg(res.reason || "Cannot delete stock entry: units are borrowed or unavailable.");
+            const defaultType = res.reversible_quantity > 0 ? "reverse_available" : "reconcile_unavailable";
+            setCorrectionType(defaultType);
+            setCorrectionQty(defaultType === "reverse_available" ? res.reversible_quantity : res.unavailable_quantity);
+          }
+        })
+        .catch(() => {
+          // Authoritative validation still runs on submit
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setManualPreviewLoading(false);
+        });
     }
   };
 
+  const isDeleteBlocked =
+    Boolean(deleteErrorMsg) ||
+    Boolean(deleteBlockers && deleteBlockers.length > 0) ||
+    (deleteTarget?.entry_type === "manual" && manualDeletePreview !== null && !manualDeletePreview.can_delete);
+
   const handleConfirmDeleteEntry = async () => {
-    if (!deleteTarget || deleteSubmitting) return;
+    if (!deleteTarget || deleteSubmitting || isDeleteBlocked || manualPreviewLoading) return;
     setDeleteSubmitting(true);
     setDeleteBlockers(null);
     setDeleteErrorMsg(null);
@@ -719,12 +774,61 @@ export const StockEntryHistory: React.FC = () => {
       if (err?.status === 409 && Array.isArray(err?.data?.blockers)) {
         setDeleteBlockers(err.data.blockers);
         setDeleteErrorMsg(err?.data?.detail || err?.message);
+      } else if (err?.data?.availability) {
+        setManualDeletePreview(err.data.availability);
+        setDeleteErrorMsg(err?.data?.detail || err?.message);
+        const avail = err.data.availability;
+        const defaultType = avail.reversible_quantity > 0 ? "reverse_available" : "reconcile_unavailable";
+        setCorrectionType(defaultType);
+        setCorrectionQty(defaultType === "reverse_available" ? avail.reversible_quantity : avail.unavailable_quantity);
       } else {
         setDeleteErrorMsg(err?.message || "Failed to delete stock entry.");
         toast.error(err?.message || "Failed to delete stock entry.");
       }
     } finally {
       setDeleteSubmitting(false);
+    }
+  };
+
+  const handleSafeStockCorrection = async () => {
+    if (!deleteTarget || correctionSubmitting || !manualDeletePreview) return;
+    const trimmedReason = correctionReason.trim();
+    if (!trimmedReason) {
+      toast.error("Please enter a reason for the stock correction.");
+      return;
+    }
+    const maxQty =
+      correctionType === "reverse_available"
+        ? manualDeletePreview.reversible_quantity
+        : manualDeletePreview.unavailable_quantity;
+    if (!Number.isInteger(correctionQty) || correctionQty <= 0 || correctionQty > maxQty) {
+      toast.error(`Correction quantity must be between 1 and ${maxQty}.`);
+      return;
+    }
+    setCorrectionSubmitting(true);
+    try {
+      const res = await apiRequest(`/api/stock-entries/${encodeURIComponent(deleteTarget.id)}/correct`, {
+        method: "POST",
+        body: JSON.stringify({
+          correction_type: correctionType,
+          quantity: correctionQty,
+          reason: trimmedReason,
+        }),
+        timeout: 60000,
+      });
+      toast.success(`Safe stock correction applied (-${res.adjusted_quantity ?? correctionQty} units).`);
+      if (selectedEntry?.id === deleteTarget.id) setSelectedEntry(null);
+      setDeleteTarget(null);
+      void mockEngine.syncWithD1(true).catch(() => {});
+      await fetchEntries(false);
+    } catch (err: any) {
+      if (err?.data?.availability) {
+        setManualDeletePreview(err.data.availability);
+        setDeleteErrorMsg(err?.data?.detail || err?.message);
+      }
+      toast.error(err?.message || "Failed to apply stock correction.");
+    } finally {
+      setCorrectionSubmitting(false);
     }
   };
 
@@ -2051,17 +2155,135 @@ export const StockEntryHistory: React.FC = () => {
                 </div>
               )}
 
+              {deleteTarget.entry_type === "manual" && (manualPreviewLoading || manualDeletePreview) && (
+                <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[#0B1F4A]">Live Stock Breakdown</span>
+                    {manualPreviewLoading && <span className="text-[11px] text-gray-500">Checking availability...</span>}
+                  </div>
+                  {manualDeletePreview && (
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div className="p-2 rounded-lg bg-white border border-[#E5E7EB]">
+                        <div className="text-[10px] text-gray-500 uppercase">Available</div>
+                        <div className="font-mono font-bold text-emerald-700">{manualDeletePreview.available_stock}</div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-white border border-[#E5E7EB]">
+                        <div className="text-[10px] text-gray-500 uppercase">Borrowed</div>
+                        <div className="font-mono font-bold text-amber-700">{manualDeletePreview.borrowed_quantity}</div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-white border border-[#E5E7EB]">
+                        <div className="text-[10px] text-gray-500 uppercase">Unavailable</div>
+                        <div className="font-mono font-bold text-red-700">{manualDeletePreview.unavailable_quantity}</div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {deleteErrorMsg && (
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1">
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1.5">
                   <p className="font-semibold">Deletion blocked</p>
                   <p>{deleteErrorMsg}</p>
+                  {manualDeletePreview?.required_action && (
+                    <p className="text-[11px] text-amber-800 border-t border-amber-200 pt-1.5">
+                      <strong>Required action:</strong> {manualDeletePreview.required_action}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {deleteTarget.entry_type === "manual" && manualDeletePreview?.can_correct_stock && (
+                <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-blue-950">Safe Stock Correction</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowCorrectionPanel((v) => !v)}
+                      className="text-[11px] font-semibold text-blue-700 hover:underline"
+                    >
+                      {showCorrectionPanel ? "Hide" : "Adjust Safely"}
+                    </button>
+                  </div>
+                  {showCorrectionPanel && (
+                    <div className="space-y-2 pt-1 border-t border-blue-200">
+                      <div className="grid grid-cols-2 gap-2">
+                        {manualDeletePreview.reversible_quantity > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCorrectionType("reverse_available");
+                              setCorrectionQty(manualDeletePreview.reversible_quantity);
+                            }}
+                            className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold ${
+                              correctionType === "reverse_available"
+                                ? "bg-[#0B1F4A] text-white border-[#0B1F4A]"
+                                : "bg-white text-gray-700 border-[#E5E7EB]"
+                            }`}
+                          >
+                            Reverse Available ({manualDeletePreview.reversible_quantity})
+                          </button>
+                        )}
+                        {manualDeletePreview.unavailable_quantity > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCorrectionType("reconcile_unavailable");
+                              setCorrectionQty(manualDeletePreview.unavailable_quantity);
+                            }}
+                            className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold ${
+                              correctionType === "reconcile_unavailable"
+                                ? "bg-[#0B1F4A] text-white border-[#0B1F4A]"
+                                : "bg-white text-gray-700 border-[#E5E7EB]"
+                            }`}
+                          >
+                            Reconcile Unavailable ({manualDeletePreview.unavailable_quantity})
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 items-center">
+                        <label className="text-[11px] font-medium text-gray-700">Units to adjust</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={
+                            correctionType === "reverse_available"
+                              ? manualDeletePreview.reversible_quantity
+                              : manualDeletePreview.unavailable_quantity
+                          }
+                          value={correctionQty}
+                          onChange={(e) => setCorrectionQty(Math.max(1, Math.floor(Number(e.target.value) || 0)))}
+                          className="col-span-2 px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-gray-700 mb-1">
+                          Audit Reason <span className="text-red-600">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={correctionReason}
+                          onChange={(e) => setCorrectionReason(e.target.value)}
+                          placeholder="e.g., Reverse unborrowed units / reconcile consumed stock"
+                          className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={correctionSubmitting || !correctionReason.trim()}
+                        onClick={handleSafeStockCorrection}
+                        className="w-full py-2 rounded-xl bg-[#0B1F4A] hover:bg-[#0B1F4A]/90 text-white text-xs font-semibold disabled:opacity-50"
+                      >
+                        {correctionSubmitting ? "Applying Correction..." : "Apply Safe Correction"}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
             <div className="px-5 py-3 bg-[#F9FAFB] border-t border-[#E5E7EB] flex justify-end gap-2">
               <button
                 type="button"
-                disabled={deleteSubmitting}
+                disabled={deleteSubmitting || correctionSubmitting}
                 onClick={() => setDeleteTarget(null)}
                 className="px-4 py-2 rounded-xl border border-[#E5E7EB] bg-white text-xs font-semibold text-[#111827]"
               >
@@ -2079,11 +2301,11 @@ export const StockEntryHistory: React.FC = () => {
               ) : (
                 <button
                   type="button"
-                  disabled={deleteSubmitting}
+                  disabled={deleteSubmitting || manualPreviewLoading || correctionSubmitting || isDeleteBlocked}
                   onClick={handleConfirmDeleteEntry}
-                  className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold disabled:opacity-50"
+                  className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {deleteSubmitting ? "Deleting..." : "Confirm Delete"}
+                  {deleteSubmitting ? "Deleting..." : isDeleteBlocked ? "Deletion Blocked" : "Confirm Delete"}
                 </button>
               )}
             </div>

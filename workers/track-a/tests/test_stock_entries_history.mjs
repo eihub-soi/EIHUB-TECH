@@ -94,9 +94,15 @@ const env = {
   FILES_KV: { async get() { return null; }, async put() {}, async delete() {} },
 };
 
+let reqSeq = 0;
 async function callWorker(method, path, token, body) {
+  reqSeq++;
   const pathname = path.split("?")[0];
-  const headers = { ...edgeHeaders(method, pathname), Authorization: `Bearer ${token}` };
+  const headers = {
+    ...edgeHeaders(method, pathname),
+    Authorization: `Bearer ${token}`,
+    "cf-connecting-ip": `10.0.${Math.floor(reqSeq / 250)}.${(reqSeq % 250) + 1}`,
+  };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   const req = new Request(`https://${HOST}${path}`, {
     method,
@@ -606,3 +612,183 @@ assert.equal(alPage2.status, 200);
 assert.ok(Array.isArray(alPage2.json.items) && alPage2.json.items.length > 0);
 
 console.log("PASS: unified stock entry history (purchase_orders + components without stock_entries table) verified");
+
+// 14. Stock entry deletion & safe stock correction scenarios (3-unit manual entry regression)
+db.prepare("INSERT INTO profiles (id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, 'admin', 1, ?, ?)").run(
+  "prof_adm2", "uid_adm2", "adm2@kgkite.ac.in", "Admin Two", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z",
+);
+const adm2Token = makeJwt("uid_adm2", "adm2@kgkite.ac.in");
+db.prepare(
+  "INSERT INTO components (id, name, category, total_stock, available_stock, location, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+).run("comp_del_3u", "3-Unit Test Sensor", "Sensors", 0, 0, "Lab C, Rack 1", "2026-12-01T10:00:00Z", "2026-12-01T10:00:00Z");
+
+// Scenario A: All 3 units available -> delete succeeds, reverses 3, writes audit log, duplicate delete returns 404
+const eAllAvail = await callWorker("POST", "/api/stock-entries", adm2Token, {
+  component_id: "comp_del_3u",
+  quantity: 3,
+  reference_number: "MAN-3U-A",
+  idempotency_key: "man_3u_a",
+});
+assert.equal(eAllAvail.status, 201);
+const prevA = await callWorker("GET", `/api/stock-entries/${encodeURIComponent(eAllAvail.json.id)}/delete-preview`, adm2Token);
+assert.equal(prevA.status, 200);
+assert.equal(prevA.json.can_delete, true);
+assert.equal(prevA.json.scenario, "all_available");
+assert.equal(prevA.json.available_stock, 3);
+
+const delA = await callWorker("DELETE", `/api/stock-entries/${encodeURIComponent(eAllAvail.json.id)}`, adm2Token);
+assert.equal(delA.status, 200);
+assert.equal(delA.json.stock_reversed, 3);
+assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = 'comp_del_3u'").get().total_stock), 0);
+assert.equal(Number(db.prepare("SELECT available_stock FROM components WHERE id = 'comp_del_3u'").get().available_stock), 0);
+
+// Duplicate delete click -> 404, no negative stock
+const delADup = await callWorker("DELETE", `/api/stock-entries/${encodeURIComponent(eAllAvail.json.id)}`, adm2Token);
+assert.equal(delADup.status, 404);
+assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = 'comp_del_3u'").get().total_stock), 0);
+
+// Scenario B: All 3 units borrowed -> blocked with exact borrowed count; succeeds after return
+const eBorrowed = await callWorker("POST", "/api/stock-entries", adm2Token, {
+  component_id: "comp_del_3u",
+  quantity: 3,
+  reference_number: "MAN-3U-B",
+  idempotency_key: "man_3u_b",
+});
+assert.equal(eBorrowed.status, 201);
+db.prepare("UPDATE components SET available_stock = 0 WHERE id = 'comp_del_3u'").run();
+db.prepare(
+  "INSERT INTO requests (id, request_code, student_id, component_id, quantity, status, notes, created_at) VALUES (?, ?, ?, ?, ?, 'approved', 'Borrow all 3', ?)",
+).run("req_3u_b", "REQ-3U-B", "prof_stu", "comp_del_3u", 3, "2026-12-02T10:00:00Z");
+
+const prevB = await callWorker("GET", `/api/stock-entries/${encodeURIComponent(eBorrowed.json.id)}/delete-preview`, adm2Token);
+assert.equal(prevB.status, 200);
+assert.equal(prevB.json.can_delete, false);
+assert.equal(prevB.json.scenario, "borrowed");
+assert.equal(prevB.json.borrowed_quantity, 3);
+assert.equal(prevB.json.available_stock, 0);
+assert.equal(prevB.json.unavailable_quantity, 0);
+
+const delBBlocked = await callWorker("DELETE", `/api/stock-entries/${encodeURIComponent(eBorrowed.json.id)}`, adm2Token);
+assert.equal(delBBlocked.status, 400);
+assert.equal(delBBlocked.json.code, "STOCK_ENTRY_DELETE_BLOCKED");
+assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = 'comp_del_3u'").get().total_stock), 3);
+
+// Return all 3 units -> deletion now succeeds
+db.prepare("UPDATE requests SET status = 'returned', returned_at = ? WHERE id = 'req_3u_b'").run("2026-12-03T10:00:00Z");
+db.prepare("UPDATE components SET available_stock = 3 WHERE id = 'comp_del_3u'").run();
+const delBAfterReturn = await callWorker("DELETE", `/api/stock-entries/${encodeURIComponent(eBorrowed.json.id)}`, adm2Token);
+assert.equal(delBAfterReturn.status, 200);
+assert.equal(delBAfterReturn.json.stock_reversed, 3);
+
+// Scenario D: Partial availability (3 units: 1 borrowed, 2 available) -> delete blocked, safe correction reverses 2 available units
+const ePartial = await callWorker("POST", "/api/stock-entries", adm2Token, {
+  component_id: "comp_del_3u",
+  quantity: 3,
+  reference_number: "MAN-3U-D",
+  idempotency_key: "man_3u_d",
+});
+assert.equal(ePartial.status, 201);
+db.prepare("UPDATE components SET available_stock = 2 WHERE id = 'comp_del_3u'").run();
+db.prepare(
+  "INSERT INTO requests (id, request_code, student_id, component_id, quantity, status, notes, created_at) VALUES (?, ?, ?, ?, ?, 'approved', 'Borrow 1', ?)",
+).run("req_3u_d", "REQ-3U-D", "prof_stu", "comp_del_3u", 1, "2026-12-04T10:00:00Z");
+
+const prevD = await callWorker("GET", `/api/stock-entries/${encodeURIComponent(ePartial.json.id)}/delete-preview`, adm2Token);
+assert.equal(prevD.status, 200);
+assert.equal(prevD.json.can_delete, false);
+assert.equal(prevD.json.scenario, "partial");
+assert.equal(prevD.json.borrowed_quantity, 1);
+assert.equal(prevD.json.available_stock, 2);
+assert.equal(prevD.json.reversible_quantity, 2);
+assert.equal(prevD.json.can_correct_stock, true);
+
+// Correction without reason must fail
+const corrNoReason = await callWorker("POST", `/api/stock-entries/${encodeURIComponent(ePartial.json.id)}/correct`, adm2Token, {
+  correction_type: "reverse_available",
+  quantity: 2,
+  reason: "   ",
+});
+assert.equal(corrNoReason.status, 400);
+
+// Apply safe correction for the 2 available units
+const corrD = await callWorker("POST", `/api/stock-entries/${encodeURIComponent(ePartial.json.id)}/correct`, adm2Token, {
+  correction_type: "reverse_available",
+  quantity: 2,
+  reason: "Reverse 2 unborrowed units while 1 remains borrowed",
+});
+assert.equal(corrD.status, 200);
+assert.equal(corrD.json.adjusted_quantity, 2);
+assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = 'comp_del_3u'").get().total_stock), 1);
+assert.equal(Number(db.prepare("SELECT available_stock FROM components WHERE id = 'comp_del_3u'").get().available_stock), 0);
+
+// Return the last borrowed unit and delete the remaining 1-unit entry
+db.prepare("UPDATE requests SET status = 'returned', returned_at = ? WHERE id = 'req_3u_d'").run("2026-12-05T10:00:00Z");
+db.prepare("UPDATE components SET available_stock = 1 WHERE id = 'comp_del_3u'").run();
+const delDAfterReturn = await callWorker("DELETE", `/api/stock-entries/${encodeURIComponent(ePartial.json.id)}`, adm2Token);
+assert.equal(delDAfterReturn.status, 200);
+assert.equal(delDAfterReturn.json.stock_reversed, 1);
+assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = 'comp_del_3u'").get().total_stock), 0);
+
+// Scenario C: Issued/otherwise unavailable (no active borrow request, available_stock < total_stock) -> reconcile_unavailable
+const eUnavail = await callWorker("POST", "/api/stock-entries", adm2Token, {
+  component_id: "comp_del_3u",
+  quantity: 3,
+  reference_number: "MAN-3U-C",
+  idempotency_key: "man_3u_c",
+});
+assert.equal(eUnavail.status, 201);
+db.prepare("UPDATE components SET available_stock = 0 WHERE id = 'comp_del_3u'").run();
+const prevC = await callWorker("GET", `/api/stock-entries/${encodeURIComponent(eUnavail.json.id)}/delete-preview`, adm2Token);
+assert.equal(prevC.status, 200);
+assert.equal(prevC.json.can_delete, false);
+assert.equal(prevC.json.scenario, "unavailable");
+assert.equal(prevC.json.unavailable_quantity, 3);
+assert.equal(prevC.json.can_correct_stock, true);
+
+const corrC = await callWorker("POST", `/api/stock-entries/${encodeURIComponent(eUnavail.json.id)}/correct`, adm2Token, {
+  correction_type: "reconcile_unavailable",
+  quantity: 3,
+  reason: "Units consumed in lab workshop",
+});
+assert.equal(corrC.status, 200);
+assert.equal(corrC.json.adjusted_quantity, 3);
+assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = 'comp_del_3u'").get().total_stock), 0);
+
+// Concurrent delete test: firing two DELETE requests concurrently must reverse stock only once
+const eConc = await callWorker("POST", "/api/stock-entries", adm2Token, {
+  component_id: "comp_del_3u",
+  quantity: 3,
+  reference_number: "MAN-3U-CONC",
+  idempotency_key: "man_3u_conc",
+});
+assert.equal(eConc.status, 201);
+const [conc1, conc2] = await Promise.all([
+  callWorker("DELETE", `/api/stock-entries/${encodeURIComponent(eConc.json.id)}`, adm2Token),
+  callWorker("DELETE", `/api/stock-entries/${encodeURIComponent(eConc.json.id)}`, adm2Token),
+]);
+const concStatuses = [conc1.status, conc2.status].sort((a, b) => a - b);
+assert.deepEqual(concStatuses, [200, 404]);
+assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = 'comp_del_3u'").get().total_stock), 0);
+
+// Audit log & stock_correction preservation check
+const corrLogs = db.prepare("SELECT COUNT(*) AS cnt FROM audit_logs WHERE action = 'stock_entry.correct'").get().cnt;
+const delLogs = db.prepare("SELECT COUNT(*) AS cnt FROM audit_logs WHERE action = 'stock_entry.delete'").get().cnt;
+const corrTx = db.prepare("SELECT COUNT(*) AS cnt FROM stock_transactions WHERE transaction_type = 'stock_correction'").get().cnt;
+assert.ok(corrLogs >= 2, "Expected stock_entry.correct audit logs");
+assert.ok(delLogs >= 4, "Expected stock_entry.delete audit logs");
+assert.ok(corrTx >= 2, "Expected immutable stock_correction rows in stock_transactions");
+
+// Large history benchmark (250 entries)
+for (let i = 0; i < 250; i++) {
+  db.prepare(
+    "INSERT INTO stock_transactions (id, component_id, transaction_type, quantity_delta, balance_before, balance_after, unit_cost, reference_type, reference_id, notes, actor_id, actor_name, created_at) VALUES (?, 'comp_del_3u', 'manual_entry', 1, ?, ?, 0, 'manual_stock_entry', ?, '{}', 'prof_adm2', 'Admin Two', ?)",
+  ).run(`stx_perf_${i}`, i, i + 1, `MAN-PERF-${i}`, `2026-12-10T10:00:${String(i % 60).padStart(2, "0")}Z`);
+}
+const tStart = performance.now();
+const largeList = await callWorker("GET", "/api/stock-entries?limit=50", adm2Token);
+const largeMs = performance.now() - tStart;
+assert.equal(largeList.status, 200);
+assert.ok(largeList.json.total >= 250);
+assert.ok(largeMs < 1000, `Expected <1000ms for 250+ stock entries, got ${largeMs.toFixed(1)}ms`);
+
+console.log(`PASS: 10-scenario stock entry deletion & safe correction verified (250+ entries in ${largeMs.toFixed(1)}ms)`);

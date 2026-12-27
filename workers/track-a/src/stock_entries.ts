@@ -65,6 +65,144 @@ export interface UnifiedStockEntryTransaction {
   items: StockEntryItemDetail[];
 }
 
+export interface StockEntryDeleteAvailability {
+  component_id: string;
+  component_name: string;
+  entry_quantity: number;
+  total_stock: number;
+  available_stock: number;
+  borrowed_quantity: number;
+  unavailable_quantity: number;
+  reversible_quantity: number;
+  shortfall_quantity: number;
+  can_delete: boolean;
+  can_correct_stock: boolean;
+  scenario: "all_available" | "borrowed" | "unavailable" | "partial";
+  reason: string | null;
+  required_action: string | null;
+}
+
+const STOCK_EXCLUDED_STATUSES = new Set(["pending", "rejected", "cancelled", "canceled"]);
+const STOCK_ACTIVE_OR_RETURNED_STATUSES = new Set([
+  "approved",
+  "overdue",
+  "partially-returned",
+  "return-pending",
+  "return-requested",
+  "return_requested",
+  "return-approved",
+  "return-rejected",
+  "returned",
+]);
+
+async function computeComponentBorrowedQty(appDb: AppDB, componentId: string): Promise<number> {
+  const [reqRows, itemRows] = await Promise.all([
+    appDb
+      .all<{ id: string; component_id?: string; quantity?: number; status?: string; returned_at?: string | null }>(
+        "SELECT id, component_id, quantity, status, returned_at FROM requests WHERE component_id = ? AND LOWER(COALESCE(status, '')) NOT IN ('pending', 'rejected', 'cancelled', 'canceled')",
+        [componentId],
+      )
+      .catch(() => []),
+    appDb
+      .all<{ request_id: string; component_id?: string; approved_qty?: number; returned_qty?: number; status?: string; r_status?: string }>(
+        "SELECT ri.request_id, ri.component_id, ri.approved_qty, ri.returned_qty, ri.status, r.status AS r_status FROM request_items ri INNER JOIN requests r ON r.id = ri.request_id WHERE ri.component_id = ? AND LOWER(COALESCE(r.status, '')) NOT IN ('pending', 'rejected', 'cancelled', 'canceled')",
+        [componentId],
+      )
+      .catch(() => []),
+  ]);
+
+  let borrowed = 0;
+  const reqIdsWithItems = new Set<string>();
+  for (const it of itemRows) {
+    const rStatus = String(it.r_status || "").toLowerCase();
+    const itStatus = String(it.status || rStatus).toLowerCase();
+    if (STOCK_EXCLUDED_STATUSES.has(rStatus) || !STOCK_ACTIVE_OR_RETURNED_STATUSES.has(rStatus)) continue;
+    if (STOCK_EXCLUDED_STATUSES.has(itStatus)) continue;
+    reqIdsWithItems.add(it.request_id);
+    const issued = Math.max(0, Number(it.approved_qty ?? 0));
+    if (issued <= 0) continue;
+    const rawRet = Math.max(0, Number(it.returned_qty ?? 0));
+    const acceptedRet = rStatus === "returned" && rawRet === 0 ? issued : Math.min(issued, rawRet);
+    borrowed += Math.max(0, issued - acceptedRet);
+  }
+
+  for (const r of reqRows) {
+    if (reqIdsWithItems.has(r.id)) continue;
+    const rStatus = String(r.status || "").toLowerCase();
+    if (STOCK_EXCLUDED_STATUSES.has(rStatus) || !STOCK_ACTIVE_OR_RETURNED_STATUSES.has(rStatus)) continue;
+    const issued = Math.max(0, Number(r.quantity ?? 0));
+    if (issued <= 0) continue;
+    const acceptedRet = rStatus === "returned" || Boolean(r.returned_at) ? issued : 0;
+    borrowed += Math.max(0, issued - acceptedRet);
+  }
+  return borrowed;
+}
+
+async function computeEntryDeleteAvailability(
+  appDb: AppDB,
+  componentId: string,
+  entryQty: number,
+): Promise<StockEntryDeleteAvailability> {
+  const [comp, activeBorrowed] = await Promise.all([
+    appDb.getById<{ id: string; name: string; total_stock: number; available_stock: number }>("components", componentId),
+    computeComponentBorrowedQty(appDb, componentId),
+  ]);
+  if (!comp) throw new HttpError(404, "Component not found.");
+
+  const totalStock = Math.max(0, Number(comp.total_stock ?? 0));
+  const availableStock = Math.max(0, Number(comp.available_stock ?? 0));
+  const allocatedGap = Math.max(0, totalStock - availableStock);
+  const borrowedQty = Math.max(0, Math.min(allocatedGap, activeBorrowed > 0 ? activeBorrowed : 0));
+  const unavailableQty = Math.max(0, allocatedGap - borrowedQty);
+  const reversibleQty = Math.max(0, Math.min(entryQty, availableStock));
+  const shortfallQty = Math.max(0, entryQty - availableStock);
+  const canDelete = entryQty <= availableStock && totalStock - entryQty >= borrowedQty;
+  const canCorrectStock = !canDelete && (reversibleQty > 0 || unavailableQty > 0);
+
+  let scenario: StockEntryDeleteAvailability["scenario"] = "all_available";
+  let reason: string | null = null;
+  let requiredAction: string | null = null;
+
+  if (!canDelete) {
+    if (availableStock > 0 && reversibleQty > 0) {
+      scenario = "partial";
+      reason = `Only ${availableStock} of ${entryQty} units are currently available (${borrowedQty} borrowed, ${unavailableQty} unavailable). Deleting all ${entryQty} units would create negative available stock.`;
+      requiredAction =
+        borrowedQty > 0
+          ? `Wait for ${borrowedQty} borrowed unit(s) to be returned, or use Safe Stock Correction to reverse only the ${reversibleQty} available unit(s).`
+          : `Use Safe Stock Correction to reverse the ${reversibleQty} available unit(s) or reconcile the ${unavailableQty} unavailable unit(s).`;
+    } else if (borrowedQty > 0 && unavailableQty === 0) {
+      scenario = "borrowed";
+      reason = `Cannot delete this ${entryQty}-unit entry: ${borrowedQty} unit(s) are currently borrowed and ${availableStock} unit(s) are available.`;
+      requiredAction = `Return the ${borrowedQty} borrowed unit(s) through Return Approvals before deleting this entry.`;
+    } else {
+      scenario = "unavailable";
+      reason = `Cannot delete this ${entryQty}-unit entry: ${unavailableQty} unit(s) are issued or otherwise unavailable (${availableStock} available, ${borrowedQty} borrowed).`;
+      requiredAction =
+        unavailableQty > 0
+          ? `Use Safe Stock Correction to reconcile the ${unavailableQty} unavailable unit(s) with an audit reason.`
+          : `Verify component stock levels before retrying deletion.`;
+    }
+  }
+
+  return {
+    component_id: comp.id,
+    component_name: String(comp.name || "Component"),
+    entry_quantity: entryQty,
+    total_stock: totalStock,
+    available_stock: availableStock,
+    borrowed_quantity: borrowedQty,
+    unavailable_quantity: unavailableQty,
+    reversible_quantity: reversibleQty,
+    shortfall_quantity: shortfallQty,
+    can_delete: canDelete,
+    can_correct_stock: canCorrectStock,
+    scenario,
+    reason,
+    required_action: requiredAction,
+  };
+}
+
 function splitLocationParts(location: string, cabinet?: string, shelf?: string): { location: string; cabinet: string; shelf: string } {
   const loc = String(location || "").trim();
   const parts = loc.split(",");
@@ -938,6 +1076,33 @@ export async function handleStockEntriesRoute(opts: {
     });
   }
 
+  if (path.startsWith("/api/stock-entries/") && path.endsWith("/delete-preview") && method === "GET") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const rawId = decodeURIComponent(path.slice("/api/stock-entries/".length, -"/delete-preview".length)).trim();
+    if (!rawId) throw new HttpError(400, "Stock entry transaction ID is required.");
+    if (rawId.startsWith("stx:")) {
+      const stxId = rawId.slice(4);
+      const mtx = await appDb.first<RawStockTxRow>(
+        "SELECT * FROM stock_transactions WHERE id = ? AND transaction_type = 'manual_entry' LIMIT 1",
+        [stxId],
+      );
+      if (!mtx) throw new HttpError(404, "Stock entry transaction not found.");
+      const qty = Math.max(0, Number(mtx.quantity_delta ?? 0));
+      const avail = await computeEntryDeleteAvailability(appDb, mtx.component_id, qty);
+      return json(avail, 200);
+    }
+    if (rawId.startsWith("manual:")) {
+      const compId = rawId.slice("manual:".length);
+      const allTx = await buildUnifiedTransactions(appDb);
+      const existing = allTx.find((tx) => tx.id === rawId);
+      if (!existing) throw new HttpError(404, "Manual stock entry not found.");
+      const qty = Math.max(0, Number(existing.total_quantity ?? 0));
+      const avail = await computeEntryDeleteAvailability(appDb, compId, qty);
+      return json(avail, 200);
+    }
+    throw new HttpError(400, "Delete preview for this entry type uses its module endpoint.");
+  }
+
   if (path.startsWith("/api/stock-entries/") && method === "GET") {
     const rawId = decodeURIComponent(path.slice("/api/stock-entries/".length)).trim();
     if (!rawId) throw new HttpError(400, "Stock entry transaction ID is required.");
@@ -1150,6 +1315,138 @@ export async function handleStockEntriesRoute(opts: {
     throw new HttpError(400, "Unsupported stock entry type for editing.");
   }
 
+  if (path.startsWith("/api/stock-entries/") && path.endsWith("/correct") && method === "POST") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required to correct stock.");
+    const rawId = decodeURIComponent(path.slice("/api/stock-entries/".length, -"/correct".length)).trim();
+    if (!rawId || (!rawId.startsWith("stx:") && !rawId.startsWith("manual:"))) {
+      throw new HttpError(400, "Safe stock correction is supported for manual stock entries.");
+    }
+    const body = (await request.json().catch(() => ({}))) as {
+      correction_type?: "reverse_available" | "reconcile_unavailable";
+      quantity?: number;
+      reason?: string;
+    };
+    const reason = String(body.reason || "").trim().slice(0, 400);
+    if (!reason) throw new HttpError(400, "A correction reason is required for audit history.");
+    const correctionType = body.correction_type === "reconcile_unavailable" ? "reconcile_unavailable" : "reverse_available";
+
+    let componentId = "";
+    let entryQty = 0;
+    let mtxRow: RawStockTxRow | null = null;
+    if (rawId.startsWith("stx:")) {
+      const stxId = rawId.slice(4);
+      mtxRow = await appDb.first<RawStockTxRow>(
+        "SELECT * FROM stock_transactions WHERE id = ? AND transaction_type = 'manual_entry' LIMIT 1",
+        [stxId],
+      );
+      if (!mtxRow) throw new HttpError(404, "Stock entry transaction not found.");
+      componentId = mtxRow.component_id;
+      entryQty = Math.max(0, Number(mtxRow.quantity_delta ?? 0));
+    } else {
+      componentId = rawId.slice("manual:".length);
+      const allTx = await buildUnifiedTransactions(appDb);
+      const existing = allTx.find((tx) => tx.id === rawId);
+      if (!existing) throw new HttpError(404, "Manual stock entry not found.");
+      entryQty = Math.max(0, Number(existing.total_quantity ?? 0));
+    }
+
+    const avail = await computeEntryDeleteAvailability(appDb, componentId, entryQty);
+    const maxAllowed = correctionType === "reverse_available" ? avail.reversible_quantity : avail.unavailable_quantity;
+    const reqQty = body.quantity !== undefined ? Math.floor(Number(body.quantity)) : maxAllowed;
+    if (!Number.isInteger(reqQty) || reqQty <= 0) {
+      throw new HttpError(400, `No ${correctionType === "reverse_available" ? "available" : "unavailable"} units eligible for correction.`);
+    }
+    if (reqQty > maxAllowed) {
+      throw new HttpError(400, `Correction quantity (${reqQty}) exceeds maximum safe ${correctionType === "reverse_available" ? "reversible" : "unavailable"} quantity (${maxAllowed}).`);
+    }
+
+    const nowIso = new Date().toISOString();
+    const actorName = String(user.full_name || user.email || "Admin");
+    const updateSql =
+      correctionType === "reverse_available"
+        ? "UPDATE components SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND total_stock >= ? AND available_stock >= ? AND (total_stock - ?) >= ?"
+        : "UPDATE components SET total_stock = total_stock - ?, updated_at = ? WHERE id = ? AND total_stock >= ? AND (total_stock - ?) >= (available_stock + ?)";
+    const updateParams =
+      correctionType === "reverse_available"
+        ? [reqQty, reqQty, nowIso, componentId, reqQty, reqQty, reqQty, avail.borrowed_quantity]
+        : [reqQty, nowIso, componentId, reqQty, reqQty, avail.borrowed_quantity];
+
+    const changed = await appDb.run(updateSql, updateParams);
+    if (changed !== 1) {
+      const latest = await computeEntryDeleteAvailability(appDb, componentId, entryQty);
+      return json(
+        {
+          detail: latest.reason || "Concurrent stock update prevented correction. Please review updated quantities.",
+          code: "STOCK_CONCURRENT_CONFLICT",
+          availability: latest,
+        },
+        409,
+      );
+    }
+
+    const corrId = `stx_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    const corrNotes = JSON.stringify({
+      correction_type: correctionType,
+      reason,
+      original_entry_id: rawId,
+      original_entry_quantity: entryQty,
+      adjusted_quantity: reqQty,
+    });
+    const auditDetails = JSON.stringify({
+      entry_id: rawId,
+      component_id: componentId,
+      component_name: avail.component_name,
+      correction_type: correctionType,
+      reason,
+      adjusted_quantity: reqQty,
+      previous_total_stock: avail.total_stock,
+      previous_available_stock: avail.available_stock,
+      borrowed_quantity: avail.borrowed_quantity,
+      corrected_by: actorName,
+      corrected_at: nowIso,
+    });
+
+    const followUpStmts: Array<{ sql: string; params: unknown[] }> = [
+      {
+        sql: `INSERT INTO stock_transactions (
+          id, component_id, transaction_type, quantity_delta, balance_before, balance_after,
+          unit_cost, reference_type, reference_id, notes, actor_id, actor_name, created_at
+        ) VALUES (?, ?, 'stock_correction', ?, ?, ?, 0, 'stock_entry_correction', ?, ?, ?, ?, ?)`,
+        params: [corrId, componentId, -reqQty, avail.total_stock, avail.total_stock - reqQty, rawId, corrNotes, user.id, actorName, nowIso],
+      },
+      {
+        sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'stock_entry.correct', 'stock_transaction', ?, ?, ?, ?)",
+        params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, rawId, auditDetails, auditDetails, nowIso],
+      },
+    ];
+
+    if (mtxRow) {
+      const remainingEntryQty = Math.max(0, entryQty - reqQty);
+      const existingNotes = parseStockTxNotes(mtxRow.notes);
+      const nextNotes = JSON.stringify({
+        ...existingNotes,
+        original_quantity: existingNotes.original_quantity ?? entryQty,
+        corrected_at: nowIso,
+        last_correction_reason: reason,
+      });
+      if (remainingEntryQty > 0) {
+        followUpStmts.push({
+          sql: "UPDATE stock_transactions SET quantity_delta = ?, balance_after = balance_before + ?, notes = ? WHERE id = ?",
+          params: [remainingEntryQty, remainingEntryQty, nextNotes, mtxRow.id],
+        });
+      } else {
+        followUpStmts.push({
+          sql: "UPDATE stock_transactions SET transaction_type = 'manual_entry_corrected', quantity_delta = 0, balance_after = balance_before, notes = ? WHERE id = ?",
+          params: [nextNotes, mtxRow.id],
+        });
+      }
+    }
+
+    await appDb.batch(followUpStmts);
+    const updatedAvail = await computeEntryDeleteAvailability(appDb, componentId, Math.max(0, entryQty - reqQty));
+    return json({ corrected: true, id: rawId, correction_type: correctionType, adjusted_quantity: reqQty, availability: updatedAvail }, 200);
+  }
+
   if (path.startsWith("/api/stock-entries/") && method === "DELETE") {
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required to delete stock entries.");
     const rawId = decodeURIComponent(path.slice("/api/stock-entries/".length)).trim();
@@ -1168,36 +1465,45 @@ export async function handleStockEntriesRoute(opts: {
         [stxId],
       );
       if (!mtx) throw new HttpError(404, "Stock entry transaction not found.");
-      const comp = await appDb.getById<{ id: string; name: string; total_stock: number; available_stock: number }>(
-        "components",
-        mtx.component_id,
-      );
       const qty = Math.max(0, Number(mtx.quantity_delta ?? 0));
-      const stmts: Array<{ sql: string; params: unknown[] }> = [];
-      if (comp && qty > 0) {
-        const borrowedUnits = Math.max(0, Number(comp.total_stock ?? 0) - Number(comp.available_stock ?? 0));
-        if (Number(comp.total_stock ?? 0) - qty < borrowedUnits || Number(comp.available_stock ?? 0) < qty) {
-          throw new HttpError(400, "Cannot delete stock entry: units from this entry are currently borrowed or unavailable.");
-        }
-        stmts.push({
-          sql: "UPDATE components SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND total_stock >= ? AND available_stock >= ?",
-          params: [qty, qty, nowIso, comp.id, qty, qty],
-        });
+      const avail = await computeEntryDeleteAvailability(appDb, mtx.component_id, qty);
+      if (!avail.can_delete) {
+        return json({ detail: avail.reason, code: "STOCK_ENTRY_DELETE_BLOCKED", availability: avail }, 400);
       }
-      stmts.push({ sql: "DELETE FROM stock_transactions WHERE id = ?", params: [stxId] });
+      if (qty > 0) {
+        const changed = await appDb.run(
+          "UPDATE components SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND total_stock >= ? AND available_stock >= ? AND (total_stock - ?) >= ?",
+          [qty, qty, nowIso, avail.component_id, qty, qty, qty, avail.borrowed_quantity],
+        );
+        if (changed !== 1) {
+          const latest = await computeEntryDeleteAvailability(appDb, mtx.component_id, qty);
+          return json(
+            {
+              detail: latest.reason || "Concurrent stock update prevented deletion.",
+              code: "STOCK_ENTRY_DELETE_BLOCKED",
+              availability: latest,
+            },
+            409,
+          );
+        }
+      }
       const delDetails = JSON.stringify({
         entry_id: rawId,
         component_id: mtx.component_id,
-        component_name: comp?.name || "",
+        component_name: avail.component_name,
         stock_reversed: qty,
+        previous_total_stock: avail.total_stock,
+        previous_available_stock: avail.available_stock,
         deleted_by: actorName,
         deleted_at: nowIso,
       });
-      stmts.push({
-        sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'stock_entry.delete', 'stock_transaction', ?, ?, ?, ?)",
-        params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, stxId, delDetails, delDetails, nowIso],
-      });
-      await appDb.batch(stmts);
+      await appDb.batch([
+        { sql: "DELETE FROM stock_transactions WHERE id = ?", params: [stxId] },
+        {
+          sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'stock_entry.delete', 'stock_transaction', ?, ?, ?, ?)",
+          params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, stxId, delDetails, delDetails, nowIso],
+        },
+      ]);
       return json({ deleted: true, id: rawId, stock_reversed: qty }, 200);
     }
 
@@ -1206,32 +1512,40 @@ export async function handleStockEntriesRoute(opts: {
       const allTx = await buildUnifiedTransactions(appDb);
       const existing = allTx.find((tx) => tx.id === rawId);
       if (!existing) throw new HttpError(404, "Manual stock entry not found.");
-      const comp = await appDb.getById<{ id: string; name: string; total_stock: number; available_stock: number }>(
-        "components",
-        compId,
-      );
-      if (!comp) throw new HttpError(404, "Component not found.");
       const qty = Math.max(0, Number(existing.total_quantity ?? 0));
-      const borrowedUnits = Math.max(0, Number(comp.total_stock ?? 0) - Number(comp.available_stock ?? 0));
-      if (Number(comp.total_stock ?? 0) - qty < borrowedUnits || Number(comp.available_stock ?? 0) < qty) {
-        throw new HttpError(400, "Cannot delete stock entry: units are currently borrowed or unavailable.");
+      const avail = await computeEntryDeleteAvailability(appDb, compId, qty);
+      if (!avail.can_delete) {
+        return json({ detail: avail.reason, code: "STOCK_ENTRY_DELETE_BLOCKED", availability: avail }, 400);
+      }
+      const changed = await appDb.run(
+        "UPDATE components SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND total_stock >= ? AND available_stock >= ? AND (total_stock - ?) >= ?",
+        [qty, qty, nowIso, avail.component_id, qty, qty, qty, avail.borrowed_quantity],
+      );
+      if (changed !== 1) {
+        const latest = await computeEntryDeleteAvailability(appDb, compId, qty);
+        return json(
+          {
+            detail: latest.reason || "Concurrent stock update prevented deletion.",
+            code: "STOCK_ENTRY_DELETE_BLOCKED",
+            availability: latest,
+          },
+          409,
+        );
       }
       const delDetails = JSON.stringify({
         entry_id: rawId,
-        component_id: comp.id,
-        component_name: comp.name,
+        component_id: avail.component_id,
+        component_name: avail.component_name,
         stock_reversed: qty,
+        previous_total_stock: avail.total_stock,
+        previous_available_stock: avail.available_stock,
         deleted_by: actorName,
         deleted_at: nowIso,
       });
       await appDb.batch([
         {
-          sql: "UPDATE components SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND total_stock >= ? AND available_stock >= ?",
-          params: [qty, qty, nowIso, comp.id, qty, qty],
-        },
-        {
           sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'stock_entry.delete', 'component', ?, ?, ?, ?)",
-          params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, comp.id, delDetails, delDetails, nowIso],
+          params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, avail.component_id, delDetails, delDetails, nowIso],
         },
       ]);
       return json({ deleted: true, id: rawId, stock_reversed: qty }, 200);
