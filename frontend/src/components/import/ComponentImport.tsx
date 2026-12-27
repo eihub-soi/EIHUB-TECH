@@ -35,10 +35,12 @@ interface DuplicateImportInfo {
   audit_id?: string;
   filename?: string;
   imported_at?: string;
+  total_rows?: number;
   imported?: number;
   updated?: number;
   skipped?: number;
   stock_units_added?: number;
+  status?: string;
 }
 
 interface ComponentRow {
@@ -246,7 +248,7 @@ export const ComponentImport: React.FC = () => {
 
     setIsAnalyzing(true);
     try {
-      const result: AnalysisResult = await apiRequest('/api/imports/components/analyze', {
+      const result: AnalysisResult & { previous_import?: DuplicateImportInfo | null } = await apiRequest('/api/imports/components/analyze', {
         method: 'POST',
         body: JSON.stringify({
           headers: headersToAnalyze,
@@ -258,6 +260,7 @@ export const ComponentImport: React.FC = () => {
         timeout: 60000,
       });
       setAnalysisResult(result);
+      setDuplicateImportInfo(result.previous_import ?? null);
       setShowManualMapping(false);
 
       const categories: Record<string, boolean> = {};
@@ -455,12 +458,11 @@ export const ComponentImport: React.FC = () => {
     return null;
   };
 
-  const handleCommit = async () => {
-    if (isCommitting || duplicateImportInfo) return;
+  const handleCommit = async (allowDuplicateReimport = false) => {
+    if (isCommitting || (duplicateImportInfo && !allowDuplicateReimport)) return;
     setShowConfirmModal(false);
     setCommitError(null);
     setCommitRecoverable(false);
-    setDuplicateImportInfo(null);
     setIsCommitting(true);
     const sessionKey =
       commitIdempotencyKey ||
@@ -475,6 +477,7 @@ export const ComponentImport: React.FC = () => {
           filename: file?.name || '',
           import_hash: importHash,
           idempotency_key: sessionKey,
+          confirm_duplicate_reimport: allowDuplicateReimport,
           options: { mode: 'add' },
         }),
         timeout: 60000,
@@ -513,14 +516,16 @@ export const ComponentImport: React.FC = () => {
           audit_id: prev.audit_id || undefined,
           filename: prev.filename || file?.name || undefined,
           imported_at: prev.imported_at || undefined,
+          total_rows: typeof prev.total_rows === 'number' ? prev.total_rows : undefined,
           imported: typeof prev.imported === 'number' ? prev.imported : undefined,
           updated: typeof prev.updated === 'number' ? prev.updated : undefined,
           skipped: typeof prev.skipped === 'number' ? prev.skipped : undefined,
           stock_units_added: typeof prev.stock_units_added === 'number' ? prev.stock_units_added : undefined,
+          status: prev.status || undefined,
         });
         setCommitError(null);
         setCommitRecoverable(false);
-        toast.info('This exact file has already been imported.');
+        toast.info('This file was imported previously. Review the details and confirm to add stock again.');
         return;
       }
 
@@ -1487,40 +1492,56 @@ export const ComponentImport: React.FC = () => {
                     <div className="flex items-start gap-2">
                       <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                       <div>
-                        <h4 className="font-semibold text-sm text-gray-900">This file has already been imported</h4>
+                        <h4 className="font-semibold text-sm text-gray-900">Previously Imported File Detected</h4>
                         <p className="text-gray-600 mt-0.5 leading-relaxed">
-                          This exact file was previously processed successfully. Importing it again could add duplicate stock.
+                          This file was imported previously. Choose whether to confirm and add stock again (Incremental: New Stock = Existing Stock + Uploaded Stock) or cancel without making changes.
                         </p>
                       </div>
                     </div>
 
                     <div className="bg-white rounded-lg border border-amber-200/80 p-3 space-y-1.5 text-[11px]">
                       {duplicateImportInfo.imported_at && (
-                        <div className="flex justify-between">
+                        <div className="flex justify-between gap-2">
                           <span className="text-gray-500">Previous import date</span>
                           <span className="font-mono text-gray-900">{new Date(duplicateImportInfo.imported_at).toLocaleString()}</span>
                         </div>
                       )}
                       {duplicateImportInfo.job_id && (
-                        <div className="flex justify-between">
-                          <span className="text-gray-500">Import job ID</span>
+                        <div className="flex justify-between gap-2">
+                          <span className="text-gray-500">Previous import job ID</span>
                           <span className="font-mono text-gray-900">{duplicateImportInfo.job_id}</span>
                         </div>
                       )}
+                      {duplicateImportInfo.total_rows !== undefined && (
+                        <div className="flex justify-between gap-2">
+                          <span className="text-gray-500">Total uploaded rows</span>
+                          <span className="font-mono font-semibold text-gray-900 tabular-nums">{duplicateImportInfo.total_rows}</span>
+                        </div>
+                      )}
+                      {duplicateImportInfo.updated !== undefined && (
+                        <div className="flex justify-between gap-2">
+                          <span className="text-gray-500">Existing components</span>
+                          <span className="font-mono font-semibold text-gray-900 tabular-nums">{duplicateImportInfo.updated}</span>
+                        </div>
+                      )}
                       {duplicateImportInfo.imported !== undefined && (
-                        <div className="flex justify-between">
-                          <span className="text-gray-500">Components imported</span>
-                          <span className="font-mono font-semibold text-gray-900 tabular-nums">
-                            {duplicateImportInfo.imported} new · {duplicateImportInfo.updated ?? 0} updated
-                          </span>
+                        <div className="flex justify-between gap-2">
+                          <span className="text-gray-500">New components</span>
+                          <span className="font-mono font-semibold text-sky-700 tabular-nums">{duplicateImportInfo.imported}</span>
                         </div>
                       )}
                       {duplicateImportInfo.stock_units_added !== undefined && (
-                        <div className="flex justify-between">
-                          <span className="text-gray-500">Total quantity added</span>
+                        <div className="flex justify-between gap-2">
+                          <span className="text-gray-500">Total stock quantity</span>
                           <span className="font-mono font-semibold text-emerald-700 tabular-nums">
                             +{duplicateImportInfo.stock_units_added} units
                           </span>
+                        </div>
+                      )}
+                      {duplicateImportInfo.status && (
+                        <div className="flex justify-between gap-2">
+                          <span className="text-gray-500">Previous import status</span>
+                          <span className="font-semibold capitalize text-emerald-700">{duplicateImportInfo.status}</span>
                         </div>
                       )}
                     </div>
@@ -1528,30 +1549,23 @@ export const ComponentImport: React.FC = () => {
                     <div className="flex flex-col gap-2 pt-1">
                       <button
                         type="button"
-                        onClick={() => navigate(user?.role === 'admin' ? '/admin/imports?tab=history' : '/faculty/imports?tab=history')}
-                        className="w-full py-2 px-3 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-xs transition"
+                        disabled={isCommitting}
+                        onClick={() => setShowConfirmModal(true)}
+                        className="w-full py-2.5 px-3 rounded-xl bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-semibold text-xs transition shadow-sm"
                       >
-                        View Previous Import
+                        {isCommitting ? 'Importing...' : 'Confirm & Add Stock'}
                       </button>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={resetWizard}
-                          className="py-2 px-3 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-800 font-medium text-xs transition"
-                        >
-                          Upload Another File
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            resetWizard();
-                            navigate(user?.role === 'admin' ? '/admin/imports' : '/faculty/imports');
-                          }}
-                          className="py-2 px-3 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-medium text-xs transition"
-                        >
-                          Back to Imports
-                        </button>
-                      </div>
+                      <button
+                        type="button"
+                        disabled={isCommitting}
+                        onClick={() => {
+                          resetWizard();
+                          navigate(user?.role === 'admin' ? '/admin/imports' : '/faculty/imports');
+                        }}
+                        className="w-full py-2 px-3 rounded-xl border border-gray-300 bg-white hover:bg-gray-50 text-gray-700 font-medium text-xs transition"
+                      >
+                        Cancel Import
+                      </button>
                     </div>
                   </div>
                 ) : (
@@ -1703,10 +1717,16 @@ export const ComponentImport: React.FC = () => {
           <div className="bg-white rounded-2xl p-6 max-w-md w-full shadow-2xl space-y-6">
             <div className="flex items-center gap-3 text-blue-600">
               <Database className="w-8 h-8 flex-shrink-0" />
-              <h3 className="text-lg font-semibold text-gray-900">Confirm Import?</h3>
+              <h3 className="text-lg font-semibold text-gray-900">
+                {duplicateImportInfo ? 'Confirm Re-Import & Add Stock?' : 'Confirm Import?'}
+              </h3>
             </div>
             <p className="text-sm text-gray-600 leading-relaxed space-y-2">
-              <span>This will permanently update the Components inventory database.</span>
+              <span>
+                {duplicateImportInfo
+                  ? 'This file was imported previously. Importing it again may increase existing component stock. Do you want to continue?'
+                  : 'This will permanently update the Components inventory database.'}
+              </span>
               <ul className="list-disc list-inside mt-2 text-xs font-bold text-gray-800">
                 <li>{rows.filter(r => r.selected && r.is_new).length} new components will be created.</li>
                 <li>{rows.filter(r => r.selected && r.is_existing).length} existing components will be updated.</li>
@@ -1725,10 +1745,12 @@ export const ComponentImport: React.FC = () => {
                 Go Back
               </button>
               <button 
-                onClick={handleCommit}
-                className="px-4 py-2 bg-green-600 hover:bg-green-700 text-white font-bold text-xs rounded-xl shadow transition"
+                type="button"
+                disabled={isCommitting}
+                onClick={() => void handleCommit(Boolean(duplicateImportInfo))}
+                className="px-4 py-2 bg-green-600 hover:bg-green-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow transition"
               >
-                Confirm & Import
+                {duplicateImportInfo ? 'Confirm & Add Stock' : 'Confirm & Import'}
               </button>
             </div>
           </div>

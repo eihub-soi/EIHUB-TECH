@@ -3389,6 +3389,8 @@ export async function handleWorkflowRoute(
     let rawObjects: Array<Record<string, unknown>> = [];
     let fileHeaders: string[] = [];
     let mappedHeaders: string[] = [];
+    let analyzeImportHash = "";
+    let analyzeFilename = "import.csv";
 
     if (ct.includes("multipart/form-data")) {
       const form = await request.formData();
@@ -3419,7 +3421,11 @@ export async function handleWorkflowRoute(
         headers?: string[];
         rows?: unknown[][];
         mapping?: Record<string, string>;
+        import_hash?: string;
+        filename?: string;
       };
+      analyzeImportHash = sanitizeText(body.import_hash || "", 128);
+      analyzeFilename = sanitizeText(body.filename || "import.csv", 120) || "import.csv";
       if (Array.isArray(body.headers) && Array.isArray(body.rows)) {
         if (body.rows.length === 0) {
           throw new HttpError(400, "Uploaded file contains no data rows.");
@@ -3618,6 +3624,61 @@ export async function handleWorkflowRoute(
       });
     }
 
+    let previousImportInfo: Record<string, unknown> | null = null;
+    if (analyzeImportHash) {
+      await ensureAuditLogsColumns(db);
+      await ensureImportJobsTable(db);
+      const [prevAudit, prevHashJob] = await Promise.all([
+        appDb.first<{ id: string; details_json: string | null; created_at: string }>(
+          "SELECT id, details_json, created_at FROM audit_logs WHERE action = 'component.import.commit' AND entity_id = ? ORDER BY created_at DESC LIMIT 1",
+          [analyzeImportHash],
+        ),
+        appDb.first<{
+          id: string;
+          status: string;
+          total_rows: number;
+          imported_count: number;
+          updated_count: number;
+          skipped_count: number;
+          stock_units_added: number;
+          result_json: string;
+          created_at: string;
+          updated_at: string;
+        }>(
+          "SELECT id, status, total_rows, imported_count, updated_count, skipped_count, stock_units_added, result_json, created_at, updated_at FROM import_jobs WHERE import_hash = ? ORDER BY updated_at DESC LIMIT 1",
+          [analyzeImportHash],
+        ),
+      ]);
+      let auditDetails: Record<string, unknown> = {};
+      let jobResult: Record<string, unknown> = {};
+      try {
+        auditDetails = prevAudit?.details_json ? (JSON.parse(prevAudit.details_json) as Record<string, unknown>) : {};
+      } catch { }
+      try {
+        jobResult = prevHashJob?.result_json ? (JSON.parse(prevHashJob.result_json) as Record<string, unknown>) : {};
+      } catch { }
+      const isPrevAuditDeleted = String(auditDetails.status || "").toLowerCase() === "deleted";
+      const isPrevJobDeleted = prevHashJob?.status === "deleted";
+      const isActiveJob = Boolean(prevHashJob && (prevHashJob.status === "completed" || prevHashJob.status === "archived"));
+      const isActiveAudit = Boolean(prevAudit && !isPrevAuditDeleted && !isPrevJobDeleted);
+      if (isActiveJob || isActiveAudit) {
+        previousImportInfo = {
+          job_id: prevHashJob?.id || String(auditDetails.job_id || ""),
+          audit_id: prevAudit?.id || "",
+          filename: String(auditDetails.filename || analyzeFilename),
+          imported_at: prevHashJob?.updated_at || prevHashJob?.created_at || prevAudit?.created_at || "",
+          total_rows: Number(prevHashJob?.total_rows ?? auditDetails.total_uploaded_rows ?? rawObjects.length),
+          imported: Number(prevHashJob?.imported_count ?? auditDetails.imported ?? jobResult.imported ?? 0),
+          updated: Number(prevHashJob?.updated_count ?? auditDetails.updated ?? jobResult.updated ?? 0),
+          skipped: Number(prevHashJob?.skipped_count ?? auditDetails.skipped ?? jobResult.skipped ?? 0),
+          stock_units_added: Number(
+            prevHashJob?.stock_units_added ?? auditDetails.stockUnitsAdded ?? jobResult.stock_units_added ?? 0,
+          ),
+          status: String(auditDetails.status || prevHashJob?.status || "completed"),
+        };
+      }
+    }
+
     return json(
       {
         success: true,
@@ -3632,6 +3693,7 @@ export async function handleWorkflowRoute(
         mapping,
         missing_required,
         rows: analyzedRows,
+        previous_import: previousImportInfo,
       },
       200,
     );
@@ -3751,6 +3813,7 @@ export async function handleWorkflowRoute(
       filename?: string;
       import_hash?: string;
       idempotency_key?: string;
+      confirm_duplicate_reimport?: boolean;
       job_id?: string;
       items?: Array<{ name?: string; category?: string; total_stock?: number; location?: string }>;
       rows?: Array<Record<string, unknown>>;
@@ -3758,7 +3821,10 @@ export async function handleWorkflowRoute(
 
     if (Array.isArray(body.rows)) {
       const importHash = sanitizeText(body.import_hash || "", 128);
-      const idempotencyKey = sanitizeText(body.idempotency_key || body.job_id || "", 128) || (importHash ? `hash_${importHash}` : "");
+      const confirmDuplicateReimport = Boolean(body.confirm_duplicate_reimport);
+      const idempotencyKey =
+        sanitizeText(body.idempotency_key || body.job_id || "", 128) ||
+        (!confirmDuplicateReimport && importHash ? `hash_${importHash}` : "");
       const now = new Date().toISOString();
 
       if (idempotencyKey) {
@@ -3799,6 +3865,7 @@ export async function handleWorkflowRoute(
           appDb.first<{
             id: string;
             status: string;
+            total_rows: number;
             imported_count: number;
             updated_count: number;
             skipped_count: number;
@@ -3807,7 +3874,7 @@ export async function handleWorkflowRoute(
             created_at: string;
             updated_at: string;
           }>(
-            "SELECT id, status, imported_count, updated_count, skipped_count, stock_units_added, result_json, created_at, updated_at FROM import_jobs WHERE import_hash = ? ORDER BY updated_at DESC LIMIT 1",
+            "SELECT id, status, total_rows, imported_count, updated_count, skipped_count, stock_units_added, result_json, created_at, updated_at FROM import_jobs WHERE import_hash = ? ORDER BY updated_at DESC LIMIT 1",
             [importHash],
           ),
         ]);
@@ -3839,8 +3906,8 @@ export async function handleWorkflowRoute(
         const isActiveJob = Boolean(prevHashJob && (prevHashJob.status === "completed" || prevHashJob.status === "archived"));
         const isActiveAudit = Boolean(prevAudit && !isPrevAuditDeleted && !isPrevJobDeleted);
 
-        // Case A / E: Exact file was already imported and is still active (deleted imports never block re-import)
-        if (isActiveJob || isActiveAudit) {
+        // Case A / E: Exact file was already imported and is still active (require explicit confirmation or block with 409)
+        if ((isActiveJob || isActiveAudit) && !confirmDuplicateReimport) {
           return json(
             {
               detail: "This exact file has already been imported. Upload a modified file to avoid duplicate stock additions.",
@@ -3851,12 +3918,14 @@ export async function handleWorkflowRoute(
                 audit_id: prevAudit?.id || "",
                 filename: String(auditDetails.filename || body.filename || "import.csv"),
                 imported_at: prevHashJob?.updated_at || prevHashJob?.created_at || prevAudit?.created_at || "",
+                total_rows: Number(prevHashJob?.total_rows ?? auditDetails.total_uploaded_rows ?? body.rows.length),
                 imported: Number(prevHashJob?.imported_count ?? auditDetails.imported ?? jobResult.imported ?? 0),
                 updated: Number(prevHashJob?.updated_count ?? auditDetails.updated ?? jobResult.updated ?? 0),
                 skipped: Number(prevHashJob?.skipped_count ?? auditDetails.skipped ?? jobResult.skipped ?? 0),
                 stock_units_added: Number(
                   prevHashJob?.stock_units_added ?? auditDetails.stockUnitsAdded ?? jobResult.stock_units_added ?? 0,
                 ),
+                status: String(auditDetails.status || prevHashJob?.status || "completed"),
               },
             },
             409,

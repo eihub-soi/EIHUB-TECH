@@ -293,9 +293,62 @@ const secondHashImport = await callApi("POST", "/api/imports/components/commit",
   ],
 });
 assert.equal(secondHashImport.status, 200);
+const secondHashImportJson = await secondHashImport.json();
 const seAfterReimport = await (await callApi("GET", "/api/stock-entries?limit=50", admTok)).json();
 const matchingReimports = seAfterReimport.items.filter((e) => e.entry_type === "import" && e.import_filename === "reimport_test.csv");
 assert.equal(matchingReimports.length, 1);
 assert.equal(matchingReimports[0].total_quantity, 4);
+
+// 9. Active duplicate file: analyze returns previous_import, commit without confirm returns 409,
+//    commit WITH confirm_duplicate_reimport: true succeeds once and idempotency prevents double-add
+clearRateLimitBucketsForTests();
+const analyzeDupRes = await callApi("POST", "/api/imports/components/analyze", admTok, {
+  filename: "reimport_test.csv",
+  import_hash: reimportHash,
+  headers: ["Component Name", "Category", "Total Stock"],
+  rows: [["Reimport Sensor X", "Sensors", "4"]],
+});
+assert.equal(analyzeDupRes.status, 200);
+const analyzeDupJson = await analyzeDupRes.json();
+assert.ok(analyzeDupJson.previous_import, "Analyze must surface previous_import for active duplicate file");
+assert.equal(analyzeDupJson.previous_import.stock_units_added, 4);
+
+const unconfirmedDup = await callApi("POST", "/api/imports/components/commit", admTok, {
+  filename: "reimport_test.csv",
+  import_hash: reimportHash,
+  idempotency_key: "reimport_idem_4_unconfirmed",
+  rows: [
+    { row_number: 1, data: { name: "Reimport Sensor X", category: "Sensors", total_stock: 4 } },
+  ],
+});
+assert.equal(unconfirmedDup.status, 409);
+
+const confirmedDup = await callApi("POST", "/api/imports/components/commit", admTok, {
+  filename: "reimport_test.csv",
+  import_hash: reimportHash,
+  idempotency_key: "reimport_idem_4_confirmed",
+  confirm_duplicate_reimport: true,
+  rows: [
+    { row_number: 1, data: { name: "Reimport Sensor X", category: "Sensors", total_stock: 4 } },
+  ],
+});
+assert.equal(confirmedDup.status, 200);
+const confirmedDupJson = await confirmedDup.json();
+assert.notEqual(confirmedDupJson.job_id, secondHashImportJson.job_id);
+assert.equal(Number(sqlite.prepare("SELECT total_stock FROM components WHERE name = 'Reimport Sensor X'").get().total_stock), 8);
+
+// Rapid repeated click with same idempotency_key must not double-add stock
+const repeatClick = await callApi("POST", "/api/imports/components/commit", admTok, {
+  filename: "reimport_test.csv",
+  import_hash: reimportHash,
+  idempotency_key: "reimport_idem_4_confirmed",
+  confirm_duplicate_reimport: true,
+  rows: [
+    { row_number: 1, data: { name: "Reimport Sensor X", category: "Sensors", total_stock: 4 } },
+  ],
+});
+assert.equal(repeatClick.status, 200);
+assert.equal((await repeatClick.json()).already_committed, true);
+assert.equal(Number(sqlite.prepare("SELECT total_stock FROM components WHERE name = 'Reimport Sensor X'").get().total_stock), 8);
 
 console.log("ALL IMPORT CRUD, SAFE STOCK-REVERSAL DELETION, BLOCKER, ARCHIVE, IDEMPOTENCY & RBAC TESTS PASSED");
