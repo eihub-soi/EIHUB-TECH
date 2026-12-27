@@ -1,14 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ComponentImport } from '../../components/import/ComponentImport';
 import { PurchaseBillImport } from '../../components/import/PurchaseBillImport';
-import { FileText, FileSpreadsheet, ScanText, History, RefreshCw, Eye, X, Search } from 'lucide-react';
+import { FileSpreadsheet, ScanText, History, RefreshCw, Eye, X, Search, Pencil, Trash2, Archive, AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react';
 import { apiRequest } from '../../utils/api';
+import { mockEngine } from '../../services/mockEngine';
+import { toast } from 'sonner';
 
 interface ImportHistoryEntry {
   id: string;
   action: string;
   import_type: string;
+  import_type_label?: string;
   filename?: string;
   batch_ref?: string;
   actor_name?: string;
@@ -16,10 +19,12 @@ interface ImportHistoryEntry {
   invoice_number?: string;
   supplier_name?: string;
   distinct_components?: number;
+  total_uploaded_rows?: number;
   total_quantity?: number;
   imported?: number;
   updated?: number;
   skipped?: number;
+  failed_rows?: number;
   items_count?: number;
   new_components?: number;
   updated_components?: number;
@@ -34,15 +39,18 @@ interface ImportBatchChildItem {
   component_id?: string | null;
   component_name: string;
   category?: string;
+  description?: string;
   hsn_code?: string;
   quantity_added: number;
   unit?: string;
   unit_cost?: number | null;
   total_cost?: number | null;
+  location?: string;
   previous_stock?: number;
   new_stock?: number;
   source_ref?: string;
   action_type?: string;
+  status?: string;
 }
 
 export const ImportManager: React.FC = () => {
@@ -53,6 +61,14 @@ export const ImportManager: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'ocr' | 'csv' | 'history'>(initialTab);
   const [historyItems, setHistoryItems] = useState<ImportHistoryEntry[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyTypeFilter, setHistoryTypeFilter] = useState('all');
+  const [historyStatusFilter, setHistoryStatusFilter] = useState('all');
+  const [historySort, setHistorySort] = useState('date_desc');
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyTotalPages, setHistoryTotalPages] = useState(1);
+  const [historyTotal, setHistoryTotal] = useState(0);
+
   const [selectedBatch, setSelectedBatch] = useState<{
     batch: ImportHistoryEntry;
     items: ImportBatchChildItem[];
@@ -62,6 +78,32 @@ export const ImportManager: React.FC = () => {
   const [batchError, setBatchError] = useState<string | null>(null);
   const [batchSearch, setBatchSearch] = useState('');
 
+  // Edit imported item modal state
+  const [editingItem, setEditingItem] = useState<ImportBatchChildItem | null>(null);
+  const [editForm, setEditForm] = useState({
+    component_name: '',
+    category: '',
+    description: '',
+    hsn_code: '',
+    quantity_added: 1,
+    unit: 'pcs',
+    unit_cost: '',
+    location: '',
+  });
+  const [editSaving, setEditSaving] = useState(false);
+
+  // Safe Delete / Archive confirmation modal state
+  const [deleteTarget, setDeleteTarget] = useState<{
+    mode: 'batch' | 'item';
+    batch: ImportHistoryEntry;
+    item?: ImportBatchChildItem;
+    affectedCount: number;
+    stockToReverse: number;
+  } | null>(null);
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+  const [deleteBlockers, setDeleteBlockers] = useState<Array<{ component_name: string; reason: string }> | null>(null);
+  const [deleteErrorMsg, setDeleteErrorMsg] = useState<string | null>(null);
+
   useEffect(() => {
     const tabParam = searchParams.get('tab');
     if (tabParam === 'csv' || tabParam === 'ocr' || tabParam === 'history') {
@@ -69,17 +111,27 @@ export const ImportManager: React.FC = () => {
     }
   }, [searchParams]);
 
-  const loadHistory = async () => {
+  const loadHistory = useCallback(async () => {
     setHistoryLoading(true);
     try {
-      const res = await apiRequest('/api/imports/history');
+      const qs = new URLSearchParams({
+        search: historySearch,
+        type: historyTypeFilter,
+        status: historyStatusFilter,
+        sort: historySort,
+        page: String(historyPage),
+        limit: '15',
+      });
+      const res = await apiRequest(`/api/imports/history?${qs.toString()}`);
       setHistoryItems(Array.isArray(res?.items) ? res.items : []);
+      setHistoryTotal(Number(res?.total ?? (Array.isArray(res?.items) ? res.items.length : 0)));
+      setHistoryTotalPages(Math.max(1, Number(res?.total_pages ?? 1)));
     } catch {
       setHistoryItems([]);
     } finally {
       setHistoryLoading(false);
     }
-  };
+  }, [historySearch, historyTypeFilter, historyStatusFilter, historySort, historyPage]);
 
   const handleViewBatch = async (entry: ImportHistoryEntry) => {
     setBatchLoading(true);
@@ -100,11 +152,125 @@ export const ImportManager: React.FC = () => {
     }
   };
 
+  const openEditItem = (it: ImportBatchChildItem) => {
+    setEditingItem(it);
+    setEditForm({
+      component_name: it.component_name || '',
+      category: it.category || 'General',
+      description: it.description || '',
+      hsn_code: it.hsn_code || '',
+      quantity_added: Number(it.quantity_added || 1),
+      unit: it.unit || 'pcs',
+      unit_cost: it.unit_cost !== null && it.unit_cost !== undefined ? String(it.unit_cost) : '',
+      location: it.location || '',
+    });
+  };
+
+  const handleSaveEditItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedBatch || !editingItem || editSaving) return;
+    setEditSaving(true);
+    try {
+      await apiRequest(
+        `/api/imports/history/${encodeURIComponent(selectedBatch.batch.id)}/items/${encodeURIComponent(editingItem.id)}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            component_name: editForm.component_name,
+            category: editForm.category,
+            description: editForm.description,
+            hsn_code: editForm.hsn_code,
+            quantity_added: Number(editForm.quantity_added),
+            unit: editForm.unit,
+            unit_cost: editForm.unit_cost.trim() === '' ? null : Number(editForm.unit_cost),
+            location: editForm.location,
+          }),
+        },
+      );
+      toast.success('Imported component updated and synchronized.');
+      setEditingItem(null);
+      await handleViewBatch(selectedBatch.batch);
+      await loadHistory();
+      void mockEngine.syncWithD1(true);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to update imported item');
+    } finally {
+      setEditSaving(false);
+    }
+  };
+
+  const openDeletePrompt = (mode: 'batch' | 'item', batch: ImportHistoryEntry, item?: ImportBatchChildItem) => {
+    setDeleteBlockers(null);
+    setDeleteErrorMsg(null);
+    const affectedCount =
+      mode === 'item'
+        ? 1
+        : Number(batch.distinct_components ?? ((batch.imported ?? 0) + (batch.updated ?? 0) || 1));
+    const stockToReverse =
+      mode === 'item'
+        ? Number(item?.quantity_added ?? 0)
+        : Number(batch.total_quantity ?? batch.stockUnitsAdded ?? 0);
+    setDeleteTarget({ mode, batch, item, affectedCount, stockToReverse });
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || deleteSubmitting) return;
+    setDeleteSubmitting(true);
+    setDeleteBlockers(null);
+    setDeleteErrorMsg(null);
+    try {
+      const url =
+        deleteTarget.mode === 'item' && deleteTarget.item
+          ? `/api/imports/history/${encodeURIComponent(deleteTarget.batch.id)}/items/${encodeURIComponent(deleteTarget.item.id)}`
+          : `/api/imports/history/${encodeURIComponent(deleteTarget.batch.id)}`;
+      const res = await apiRequest(url, { method: 'DELETE' });
+      toast.success(
+        res?.already_deleted
+          ? 'Already deleted previously.'
+          : `Deleted safely (${res?.stock_reversed ?? deleteTarget.stockToReverse} stock units reversed).`,
+      );
+      const wasBatch = deleteTarget.mode === 'batch';
+      setDeleteTarget(null);
+      if (wasBatch) {
+        setSelectedBatch(null);
+      } else if (selectedBatch) {
+        await handleViewBatch(selectedBatch.batch);
+      }
+      await loadHistory();
+      void mockEngine.syncWithD1(true);
+    } catch (err: any) {
+      if (err?.status === 409 && Array.isArray(err?.data?.blockers)) {
+        setDeleteBlockers(err.data.blockers);
+        setDeleteErrorMsg(err?.data?.detail || err?.message);
+      } else {
+        setDeleteErrorMsg(err?.message || 'Delete failed');
+      }
+    } finally {
+      setDeleteSubmitting(false);
+    }
+  };
+
+  const handleArchiveBatch = async (batch: ImportHistoryEntry) => {
+    setDeleteSubmitting(true);
+    try {
+      await apiRequest(`/api/imports/history/${encodeURIComponent(batch.id)}/archive`, { method: 'POST' });
+      toast.success('Import batch archived without altering dependent history.');
+      setDeleteTarget(null);
+      setSelectedBatch(null);
+      await loadHistory();
+      void mockEngine.syncWithD1(true);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to archive batch');
+    } finally {
+      setDeleteSubmitting(false);
+    }
+  };
+
   useEffect(() => {
     if (activeTab === 'history') {
       void loadHistory();
     }
-  }, [activeTab]);
+  }, [activeTab, loadHistory]);
 
   const handleTabChange = (tab: 'ocr' | 'csv' | 'history') => {
     setActiveTab(tab);
@@ -206,52 +372,106 @@ export const ImportManager: React.FC = () => {
         {activeTab === 'ocr' && <PurchaseBillImport />}
         {activeTab === 'csv' && <ComponentImport />}
         {activeTab === 'history' && (
-          <div className="p-4 sm:p-8 max-w-6xl mx-auto space-y-4">
-            <div className="flex items-center justify-between">
+          <div className="p-4 sm:p-8 max-w-7xl mx-auto space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-lg font-bold text-gray-900">Import Audit History</h2>
-                <p className="text-xs text-gray-500">Recent committed component and purchase bill imports.</p>
+                <h2 className="text-lg font-semibold text-gray-900">Import Audit History</h2>
+                <p className="text-xs text-gray-500">Centralized register of CSV, Excel, PDF/OCR, and manual inventory imports.</p>
               </div>
               <button
                 type="button"
                 onClick={() => void loadHistory()}
                 disabled={historyLoading}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold border border-gray-200 rounded-xl bg-white hover:bg-gray-50 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium border border-gray-200 rounded-lg bg-white hover:bg-gray-50 disabled:opacity-50 self-start sm:self-auto"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${historyLoading ? 'animate-spin' : ''}`} />
                 Refresh
               </button>
             </div>
-            <div className="bg-white rounded-2xl border border-gray-200 overflow-x-auto">
+
+            {/* Search, Filters, Sorting */}
+            <div className="bg-white p-3 rounded-xl border border-gray-200 flex flex-wrap items-center gap-2.5">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={historySearch}
+                  onChange={(e) => { setHistorySearch(e.target.value); setHistoryPage(1); }}
+                  placeholder="Search ID, filename, or user..."
+                  className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-gray-200 bg-white"
+                />
+              </div>
+              <select
+                aria-label="Filter by import type"
+                value={historyTypeFilter}
+                onChange={(e) => { setHistoryTypeFilter(e.target.value); setHistoryPage(1); }}
+                className="px-2.5 py-1.5 text-xs rounded-lg border border-gray-200 bg-white text-gray-700"
+              >
+                <option value="all">All Types</option>
+                <option value="csv">CSV</option>
+                <option value="excel">Excel</option>
+                <option value="pdf">PDF</option>
+                <option value="ocr">OCR</option>
+                <option value="manual">Manual</option>
+              </select>
+              <select
+                aria-label="Filter by status"
+                value={historyStatusFilter}
+                onChange={(e) => { setHistoryStatusFilter(e.target.value); setHistoryPage(1); }}
+                className="px-2.5 py-1.5 text-xs rounded-lg border border-gray-200 bg-white text-gray-700"
+              >
+                <option value="all">All Statuses</option>
+                <option value="committed">Committed</option>
+                <option value="archived">Archived</option>
+                <option value="deleted">Deleted</option>
+              </select>
+              <select
+                aria-label="Sort import history"
+                value={historySort}
+                onChange={(e) => { setHistorySort(e.target.value); setHistoryPage(1); }}
+                className="px-2.5 py-1.5 text-xs rounded-lg border border-gray-200 bg-white text-gray-700"
+              >
+                <option value="date_desc">Newest First</option>
+                <option value="date_asc">Oldest First</option>
+                <option value="name_asc">Filename A–Z</option>
+                <option value="qty_desc">Quantity High–Low</option>
+              </select>
+            </div>
+
+            <div className="bg-white rounded-xl border border-gray-200 overflow-x-auto">
               <table className="min-w-full divide-y divide-gray-200 text-xs">
                 <thead className="bg-gray-50">
                   <tr>
-                    <th className="px-4 py-3 text-left font-bold text-gray-500">Batch / File</th>
-                    <th className="px-4 py-3 text-left font-bold text-gray-500">Type</th>
-                    <th className="px-4 py-3 text-left font-bold text-gray-500">Date &amp; Imported By</th>
-                    <th className="px-4 py-3 text-right font-bold text-gray-500">Components</th>
-                    <th className="px-4 py-3 text-right font-bold text-gray-500">Total Qty</th>
-                    <th className="px-4 py-3 text-left font-bold text-gray-500">Status</th>
-                    <th className="px-4 py-3 text-right font-bold text-gray-500">Action</th>
+                    <th className="px-4 py-3 text-left font-semibold text-gray-600">Import ID / File</th>
+                    <th className="px-3 py-3 text-left font-semibold text-gray-600">Type</th>
+                    <th className="px-3 py-3 text-left font-semibold text-gray-600">Imported By &amp; Date</th>
+                    <th className="px-3 py-3 text-right font-semibold text-gray-600">Uploaded</th>
+                    <th className="px-3 py-3 text-right font-semibold text-gray-600">New / Upd / Skip / Fail</th>
+                    <th className="px-3 py-3 text-right font-semibold text-gray-600">Stock Added</th>
+                    <th className="px-3 py-3 text-left font-semibold text-gray-600">Status</th>
+                    <th className="px-4 py-3 text-right font-semibold text-gray-600">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {historyItems.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-gray-500">
-                        {historyLoading ? 'Loading import history...' : 'No committed imports recorded yet.'}
+                      <td colSpan={8} className="px-4 py-8 text-center text-gray-500">
+                        {historyLoading ? 'Loading import history...' : 'No import records match the current filters.'}
                       </td>
                     </tr>
                   ) : (
                     historyItems.map((item) => {
-                      const distinctCount =
-                        item.distinct_components ??
-                        ((item.imported ?? item.new_components ?? 0) + (item.updated ?? item.updated_components ?? 0) || item.items_count || 0);
+                      const totalUploaded = item.total_uploaded_rows ?? item.distinct_components ?? 0;
+                      const impCount = item.imported ?? item.new_components ?? 0;
+                      const updCount = item.updated ?? item.updated_components ?? 0;
+                      const skipCount = item.skipped ?? 0;
+                      const failCount = item.failed_rows ?? 0;
                       const totalQty = item.total_quantity ?? item.stockUnitsAdded ?? 0;
+                      const st = (item.status || 'committed').toLowerCase();
                       return (
                         <tr key={item.id} className="hover:bg-gray-50/50">
-                          <td className="px-4 py-3 text-gray-900 font-medium">
-                            <div className="font-semibold">
+                          <td className="px-4 py-3 text-gray-900">
+                            <div className="font-medium">
                               {item.filename || item.invoice_number || item.po_number || 'Batch Import'}
                               {item.supplier_name ? ` (${item.supplier_name})` : ''}
                             </div>
@@ -259,33 +479,53 @@ export const ImportManager: React.FC = () => {
                               {item.batch_ref || item.id}
                             </div>
                           </td>
-                          <td className="px-4 py-3 whitespace-nowrap font-medium text-gray-700">
-                            {item.import_type === 'purchase_ocr' ? 'Purchase Bill (OCR)' : 'Bulk Component Import'}
+                          <td className="px-3 py-3 whitespace-nowrap font-medium text-gray-700">
+                            {item.import_type_label || (item.import_type === 'purchase_ocr' ? 'OCR' : 'CSV')}
                           </td>
-                          <td className="px-4 py-3 whitespace-nowrap text-gray-600">
-                            <div>{new Date(item.created_at).toLocaleString()}</div>
-                            <div className="text-[11px] text-gray-500">{item.actor_name || 'System'}</div>
+                          <td className="px-3 py-3 whitespace-nowrap text-gray-600">
+                            <div className="font-medium text-gray-800">{item.actor_name || 'System'}</div>
+                            <div className="text-[11px] text-gray-500">{new Date(item.created_at).toLocaleString()}</div>
                           </td>
-                          <td className="px-4 py-3 text-right font-mono font-semibold text-gray-900 tabular-nums">
-                            {distinctCount}
+                          <td className="px-3 py-3 text-right font-mono text-gray-700 tabular-nums">{totalUploaded}</td>
+                          <td className="px-3 py-3 text-right font-mono text-gray-700 tabular-nums whitespace-nowrap">
+                            <span className="text-emerald-700">{impCount}</span> / <span>{updCount}</span> / <span className="text-gray-500">{skipCount}</span> / <span className="text-red-600">{failCount}</span>
                           </td>
-                          <td className="px-4 py-3 text-right font-mono font-semibold text-gray-900 tabular-nums">
+                          <td className="px-3 py-3 text-right font-mono font-semibold text-gray-900 tabular-nums">
                             {totalQty > 0 ? `+${totalQty}` : '—'}
                           </td>
-                          <td className="px-4 py-3 whitespace-nowrap">
-                            <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold text-[11px]">
-                              Committed
+                          <td className="px-3 py-3 whitespace-nowrap">
+                            <span className={`px-2 py-0.5 rounded-full border font-medium text-[11px] ${
+                              st === 'deleted'
+                                ? 'bg-red-50 text-red-700 border-red-200'
+                                : st === 'archived'
+                                  ? 'bg-gray-100 text-gray-700 border-gray-300'
+                                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            }`}>
+                              {st.charAt(0).toUpperCase() + st.slice(1)}
                             </span>
                           </td>
                           <td className="px-4 py-3 text-right whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => void handleViewBatch(item)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 font-medium text-xs"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              View
-                            </button>
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => void handleViewBatch(item)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 font-medium text-xs"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                View
+                              </button>
+                              {st !== 'deleted' && (
+                                <button
+                                  type="button"
+                                  onClick={() => openDeletePrompt('batch', item)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-700 font-medium text-xs"
+                                  title="Delete or archive import batch"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  Delete
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       );
@@ -295,16 +535,40 @@ export const ImportManager: React.FC = () => {
               </table>
             </div>
 
+            {historyTotalPages > 1 && (
+              <div className="flex items-center justify-between text-xs text-gray-600 px-1">
+                <span>Showing page {historyPage} of {historyTotalPages} ({historyTotal} total records)</span>
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={historyPage <= 1}
+                    onClick={() => setHistoryPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-200 bg-white disabled:opacity-40"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" /> Prev
+                  </button>
+                  <button
+                    type="button"
+                    disabled={historyPage >= historyTotalPages}
+                    onClick={() => setHistoryPage((p) => Math.min(historyTotalPages, p + 1))}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-200 bg-white disabled:opacity-40"
+                  >
+                    Next <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
             {selectedBatch && (
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="Import Batch Details">
-                <div className="bg-white rounded-2xl border border-gray-200 shadow-xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
+                <div className="bg-white rounded-2xl border border-gray-200 shadow-xl w-full max-w-6xl max-h-[90vh] flex flex-col overflow-hidden">
                   <div className="px-5 py-4 border-b border-gray-200 flex items-start justify-between gap-4 shrink-0">
                     <div>
                       <h3 className="text-base font-semibold text-gray-900">
                         {selectedBatch.batch.filename || selectedBatch.batch.invoice_number || 'Import Batch Details'}
                       </h3>
                       <p className="text-xs text-gray-500 mt-0.5">
-                        {selectedBatch.batch.import_type === 'purchase_ocr' ? 'Purchase Bill (OCR)' : 'Bulk Component Import'} · Batch{' '}
+                        {selectedBatch.batch.import_type_label || selectedBatch.batch.import_type} · Batch{' '}
                         <span className="font-mono">{selectedBatch.batch.batch_ref || selectedBatch.batch.id}</span> · Imported by{' '}
                         {selectedBatch.batch.actor_name || 'System'} on {new Date(selectedBatch.batch.created_at).toLocaleString()}
                       </p>
@@ -333,19 +597,30 @@ export const ImportManager: React.FC = () => {
                           +{selectedBatch.batch.total_quantity ?? selectedBatch.items.reduce((s, i) => s + Number(i.quantity_added || 0), 0)}
                         </strong>
                       </span>
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold text-[11px]">
-                        Committed
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium text-[11px]">
+                        {selectedBatch.batch.status || 'Committed'}
                       </span>
                     </div>
-                    <div className="relative">
-                      <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        value={batchSearch}
-                        onChange={(e) => setBatchSearch(e.target.value)}
-                        placeholder="Search components..."
-                        className="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-gray-300 bg-white w-56"
-                      />
+                    <div className="flex items-center gap-2">
+                      <div className="relative">
+                        <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={batchSearch}
+                          onChange={(e) => setBatchSearch(e.target.value)}
+                          placeholder="Search components..."
+                          className="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-gray-300 bg-white w-52"
+                        />
+                      </div>
+                      {selectedBatch.batch.status !== 'deleted' && (
+                        <button
+                          type="button"
+                          onClick={() => openDeletePrompt('batch', selectedBatch.batch)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-700 text-xs font-medium"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Delete Batch
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -363,15 +638,17 @@ export const ImportManager: React.FC = () => {
                         <table className="min-w-full divide-y divide-gray-200 text-xs">
                           <thead className="bg-gray-50 sticky top-0">
                             <tr className="text-gray-600 font-semibold">
-                              <th className="px-3 py-2.5 text-left">Row / Ref</th>
-                              <th className="px-3 py-2.5 text-left">Component Name</th>
+                              <th className="px-3 py-2.5 text-left">Source</th>
+                              <th className="px-3 py-2.5 text-left">Component &amp; Description</th>
                               <th className="px-3 py-2.5 text-left">Category</th>
-                              <th className="px-3 py-2.5 text-left">HSN/SAC</th>
-                              <th className="px-3 py-2.5 text-right">Qty Added</th>
+                              <th className="px-3 py-2.5 text-left">HSN</th>
+                              <th className="px-3 py-2.5 text-right">Qty</th>
                               <th className="px-3 py-2.5 text-center">Unit</th>
-                              <th className="px-3 py-2.5 text-right">Unit Cost</th>
-                              <th className="px-3 py-2.5 text-right">Prev Stock</th>
-                              <th className="px-3 py-2.5 text-right">New Stock</th>
+                              <th className="px-3 py-2.5 text-right">Unit Price</th>
+                              <th className="px-3 py-2.5 text-right">Total Price</th>
+                              <th className="px-3 py-2.5 text-left">Location</th>
+                              <th className="px-3 py-2.5 text-left">Type / Status</th>
+                              <th className="px-3 py-2.5 text-right">Actions</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-gray-100 bg-white">
@@ -382,33 +659,74 @@ export const ImportManager: React.FC = () => {
                                 return (
                                   it.component_name.toLowerCase().includes(q) ||
                                   (it.category || '').toLowerCase().includes(q) ||
+                                  (it.description || '').toLowerCase().includes(q) ||
                                   (it.hsn_code || '').toLowerCase().includes(q) ||
                                   (it.source_ref || '').toLowerCase().includes(q)
                                 );
                               })
-                              .map((it) => (
-                                <tr key={it.id} className="hover:bg-gray-50/70">
-                                  <td className="px-3 py-2 font-mono text-gray-500 whitespace-nowrap">
-                                    {it.source_ref || `Row #${it.row_number}`}
-                                  </td>
-                                  <td className="px-3 py-2 font-medium text-gray-900">{it.component_name}</td>
-                                  <td className="px-3 py-2 text-gray-600">{it.category || 'General'}</td>
-                                  <td className="px-3 py-2 font-mono text-gray-500">{it.hsn_code || '—'}</td>
-                                  <td className="px-3 py-2 text-right font-mono font-semibold text-emerald-700 tabular-nums">
-                                    +{it.quantity_added}
-                                  </td>
-                                  <td className="px-3 py-2 text-center text-gray-600">{it.unit || 'pcs'}</td>
-                                  <td className="px-3 py-2 text-right font-mono text-gray-700 tabular-nums">
-                                    {it.unit_cost !== null && it.unit_cost !== undefined ? `₹${Number(it.unit_cost).toFixed(2)}` : '—'}
-                                  </td>
-                                  <td className="px-3 py-2 text-right font-mono text-gray-500 tabular-nums">
-                                    {it.previous_stock !== undefined ? it.previous_stock : '—'}
-                                  </td>
-                                  <td className="px-3 py-2 text-right font-mono font-semibold text-gray-900 tabular-nums">
-                                    {it.new_stock !== undefined ? it.new_stock : '—'}
-                                  </td>
-                                </tr>
-                              ))}
+                              .map((it) => {
+                                const isDeleted = it.status === 'deleted';
+                                const canMutateItem = selectedBatch.batch.import_type === 'components' && !isDeleted;
+                                return (
+                                  <tr key={it.id} className={`hover:bg-gray-50/70 ${isDeleted ? 'opacity-50' : ''}`}>
+                                    <td className="px-3 py-2 font-mono text-gray-500 whitespace-nowrap">
+                                      {it.source_ref || `Row #${it.row_number}`}
+                                    </td>
+                                    <td className="px-3 py-2">
+                                      <div className="font-medium text-gray-900">{it.component_name}</div>
+                                      {it.description && <div className="text-[11px] text-gray-500">{it.description}</div>}
+                                    </td>
+                                    <td className="px-3 py-2 text-gray-600">{it.category || 'General'}</td>
+                                    <td className="px-3 py-2 font-mono text-gray-500">{it.hsn_code || '—'}</td>
+                                    <td className="px-3 py-2 text-right font-mono font-semibold text-emerald-700 tabular-nums">
+                                      +{it.quantity_added}
+                                    </td>
+                                    <td className="px-3 py-2 text-center text-gray-600">{it.unit || 'pcs'}</td>
+                                    <td className="px-3 py-2 text-right font-mono text-gray-700 tabular-nums">
+                                      {it.unit_cost !== null && it.unit_cost !== undefined ? `₹${Number(it.unit_cost).toFixed(2)}` : '—'}
+                                    </td>
+                                    <td className="px-3 py-2 text-right font-mono text-gray-900 tabular-nums">
+                                      {it.total_cost !== null && it.total_cost !== undefined ? `₹${Number(it.total_cost).toFixed(2)}` : '—'}
+                                    </td>
+                                    <td className="px-3 py-2 text-gray-600">{it.location || '—'}</td>
+                                    <td className="px-3 py-2 whitespace-nowrap">
+                                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium border ${
+                                        isDeleted
+                                          ? 'bg-red-50 text-red-700 border-red-200'
+                                          : it.action_type === 'updated'
+                                            ? 'bg-purple-50 text-purple-700 border-purple-200'
+                                            : 'bg-sky-50 text-sky-700 border-sky-200'
+                                      }`}>
+                                        {isDeleted ? 'Deleted' : it.action_type === 'updated' ? 'Existing' : 'New'}
+                                      </span>
+                                    </td>
+                                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                                      {canMutateItem ? (
+                                        <div className="inline-flex items-center gap-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => openEditItem(it)}
+                                            className="p-1 rounded border border-gray-200 bg-white hover:bg-gray-50 text-gray-700"
+                                            title="Edit item"
+                                          >
+                                            <Pencil className="w-3 h-3" />
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => openDeletePrompt('item', selectedBatch.batch, it)}
+                                            className="p-1 rounded border border-red-200 bg-white hover:bg-red-50 text-red-600"
+                                            title="Delete item"
+                                          >
+                                            <Trash2 className="w-3 h-3" />
+                                          </button>
+                                        </div>
+                                      ) : (
+                                        <span className="text-[10px] text-gray-400">—</span>
+                                      )}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
                           </tbody>
                         </table>
                       </div>
@@ -423,6 +741,183 @@ export const ImportManager: React.FC = () => {
                     >
                       Close
                     </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Edit Imported Item Modal */}
+            {editingItem && (
+              <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-label="Edit Imported Component">
+                <form onSubmit={(e) => void handleSaveEditItem(e)} className="bg-white rounded-2xl border border-gray-200 shadow-xl w-full max-w-lg overflow-hidden">
+                  <div className="px-5 py-4 border-b border-gray-200 flex items-center justify-between">
+                    <h4 className="text-sm font-semibold text-gray-900">Edit Imported Component</h4>
+                    <button type="button" onClick={() => setEditingItem(null)} className="p-1 text-gray-400 hover:text-gray-700">
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="p-5 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div className="sm:col-span-2">
+                      <label className="block text-gray-600 font-medium mb-1">Component Name *</label>
+                      <input
+                        type="text"
+                        required
+                        value={editForm.component_name}
+                        onChange={(e) => setEditForm((f) => ({ ...f, component_name: e.target.value }))}
+                        className="w-full px-3 py-1.5 rounded-lg border border-gray-300"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-gray-600 font-medium mb-1">Category</label>
+                      <input
+                        type="text"
+                        value={editForm.category}
+                        onChange={(e) => setEditForm((f) => ({ ...f, category: e.target.value }))}
+                        className="w-full px-3 py-1.5 rounded-lg border border-gray-300"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-gray-600 font-medium mb-1">HSN / SAC</label>
+                      <input
+                        type="text"
+                        value={editForm.hsn_code}
+                        onChange={(e) => setEditForm((f) => ({ ...f, hsn_code: e.target.value }))}
+                        className="w-full px-3 py-1.5 rounded-lg border border-gray-300 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-gray-600 font-medium mb-1">Quantity Added *</label>
+                      <input
+                        type="number"
+                        min={1}
+                        required
+                        value={editForm.quantity_added}
+                        onChange={(e) => setEditForm((f) => ({ ...f, quantity_added: Number(e.target.value) }))}
+                        className="w-full px-3 py-1.5 rounded-lg border border-gray-300 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-gray-600 font-medium mb-1">Unit</label>
+                      <input
+                        type="text"
+                        value={editForm.unit}
+                        onChange={(e) => setEditForm((f) => ({ ...f, unit: e.target.value }))}
+                        className="w-full px-3 py-1.5 rounded-lg border border-gray-300"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-gray-600 font-medium mb-1">Unit Price (₹)</label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        placeholder="Optional"
+                        value={editForm.unit_cost}
+                        onChange={(e) => setEditForm((f) => ({ ...f, unit_cost: e.target.value }))}
+                        className="w-full px-3 py-1.5 rounded-lg border border-gray-300 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-gray-600 font-medium mb-1">Storage Location</label>
+                      <input
+                        type="text"
+                        value={editForm.location}
+                        onChange={(e) => setEditForm((f) => ({ ...f, location: e.target.value }))}
+                        className="w-full px-3 py-1.5 rounded-lg border border-gray-300"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-gray-600 font-medium mb-1">Description</label>
+                      <input
+                        type="text"
+                        value={editForm.description}
+                        onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))}
+                        className="w-full px-3 py-1.5 rounded-lg border border-gray-300"
+                      />
+                    </div>
+                  </div>
+                  <div className="px-5 py-3 bg-gray-50 border-t border-gray-200 flex justify-end gap-2">
+                    <button type="button" onClick={() => setEditingItem(null)} className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-xs">
+                      Cancel
+                    </button>
+                    <button type="submit" disabled={editSaving} className="px-4 py-1.5 rounded-lg bg-[#0B1F4A] text-white text-xs font-medium disabled:opacity-50">
+                      {editSaving ? 'Saving...' : 'Save Changes'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+
+            {/* Safe Delete / Archive Confirmation Modal */}
+            {deleteTarget && (
+              <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-label="Confirm Import Deletion">
+                <div className="bg-white rounded-2xl border border-gray-200 shadow-xl w-full max-w-md overflow-hidden">
+                  <div className="px-5 py-4 border-b border-gray-200 flex items-center justify-between">
+                    <h4 className="text-sm font-semibold text-gray-900 flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-red-600" />
+                      {deleteTarget.mode === 'batch' ? 'Delete Import Batch?' : 'Delete Imported Item?'}
+                    </h4>
+                    <button type="button" onClick={() => setDeleteTarget(null)} className="p-1 text-gray-400 hover:text-gray-700">
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="p-5 space-y-3 text-xs text-gray-700">
+                    <p>
+                      {deleteTarget.mode === 'batch'
+                        ? `This will reverse the stock added by "${deleteTarget.batch.filename || deleteTarget.batch.batch_ref}".`
+                        : `This will reverse the stock added for "${deleteTarget.item?.component_name}".`}
+                    </p>
+                    <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 space-y-1">
+                      <div className="flex justify-between">
+                        <span className="text-gray-500">Records affected</span>
+                        <span className="font-mono font-semibold text-gray-900">{deleteTarget.affectedCount}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-gray-500">Stock to be reversed</span>
+                        <span className="font-mono font-semibold text-red-700">-{deleteTarget.stockToReverse} units</span>
+                      </div>
+                    </div>
+                    <p className="text-[11px] text-gray-500">
+                      Pre-existing components are preserved with only this import&apos;s stock removed. Newly created components are deleted only if they have no borrow, return, or stock history.
+                    </p>
+
+                    {deleteErrorMsg && (
+                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1.5">
+                        <div className="font-semibold">Destructive deletion blocked</div>
+                        <p>{deleteErrorMsg}</p>
+                        {deleteBlockers && deleteBlockers.length > 0 && (
+                          <ul className="list-disc pl-4 space-y-0.5 text-[11px]">
+                            {deleteBlockers.slice(0, 5).map((b, idx) => (
+                              <li key={idx}><strong>{b.component_name}:</strong> {b.reason}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="px-5 py-3 bg-gray-50 border-t border-gray-200 flex flex-wrap justify-end gap-2">
+                    <button type="button" onClick={() => setDeleteTarget(null)} className="px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-xs">
+                      Cancel
+                    </button>
+                    {deleteBlockers ? (
+                      <button
+                        type="button"
+                        disabled={deleteSubmitting}
+                        onClick={() => void handleArchiveBatch(deleteTarget.batch)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0B1F4A] text-white text-xs font-medium disabled:opacity-50"
+                      >
+                        <Archive className="w-3.5 h-3.5" /> Archive Batch Instead
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={deleteSubmitting}
+                        onClick={() => void handleConfirmDelete()}
+                        className="px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-medium disabled:opacity-50"
+                      >
+                        {deleteSubmitting ? 'Reversing...' : 'Confirm Delete'}
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

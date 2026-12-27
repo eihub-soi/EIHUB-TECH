@@ -3720,7 +3720,7 @@ export async function handleWorkflowRoute(
               params: [stockInt, stockInt, now, matchedId],
             });
             stmts.push({
-              sql: "INSERT INTO import_job_items (id, job_id, row_number, component_id, component_name, category, hsn_code, quantity_added, unit, unit_cost, previous_stock, new_stock, source_ref, action_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'updated', ?)",
+              sql: "INSERT INTO import_job_items (id, job_id, row_number, component_id, component_name, category, hsn_code, quantity_added, unit, unit_cost, previous_stock, new_stock, source_ref, action_type, description, location, status, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'updated', ?, ?, 'active', ?, ?)",
               params: [
                 `iji_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
                 jobId,
@@ -3735,6 +3735,9 @@ export async function handleWorkflowRoute(
                 prevStock,
                 nextStock,
                 sourceRef,
+                desc,
+                loc,
+                now,
                 now,
               ],
             });
@@ -3750,7 +3753,7 @@ export async function handleWorkflowRoute(
               params: [compId, name, cat, desc, stockInt, stockInt, loc, imgUrl, unit, now, now],
             });
             stmts.push({
-              sql: "INSERT INTO import_job_items (id, job_id, row_number, component_id, component_name, category, hsn_code, quantity_added, unit, unit_cost, previous_stock, new_stock, source_ref, action_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?)",
+              sql: "INSERT INTO import_job_items (id, job_id, row_number, component_id, component_name, category, hsn_code, quantity_added, unit, unit_cost, previous_stock, new_stock, source_ref, action_type, description, location, status, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?, ?, 'active', ?, ?)",
               params: [
                 `iji_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
                 jobId,
@@ -3765,6 +3768,9 @@ export async function handleWorkflowRoute(
                 0,
                 stockInt,
                 sourceRef,
+                desc,
+                loc,
+                now,
                 now,
               ],
             });
@@ -3777,18 +3783,25 @@ export async function handleWorkflowRoute(
           throw new HttpError(400, "No valid component rows remained after validation.");
         }
 
+        const cleanFilename = sanitizeText(body.filename || "import.csv", 120);
+        const lowerFile = cleanFilename.toLowerCase();
+        const importTypeLabel = /\.(xlsx|xls|xlsm)$/i.test(lowerFile) ? "Excel" : "CSV";
         const detailsObj = {
-          filename: sanitizeText(body.filename || "import.csv", 120),
+          filename: cleanFilename,
           import_type: "components",
+          import_type_label: importTypeLabel,
           batch_ref: jobId,
           actor_name: user.full_name,
           distinct_components: imported + updated,
+          total_uploaded_rows: body.rows.length,
+          failed_rows: Math.max(0, body.rows.length - selectedRows.length),
           total_quantity: stockUnitsAdded,
           imported,
           updated,
           skipped,
           stockUnitsAdded,
           job_id: jobId,
+          status: "committed",
         };
         const detailsStr = JSON.stringify(detailsObj);
 
@@ -3902,7 +3915,17 @@ export async function handleWorkflowRoute(
   if (path === "/api/imports/history" && method === "GET") {
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
     await ensureAuditLogsColumns(db);
+    await ensureImportJobsTable(db);
     await ensureImportJobItemsTable(db);
+
+    const reqUrl = new URL(request.url);
+    const searchQ = sanitizeText(reqUrl.searchParams.get("search") || "", 120).toLowerCase();
+    const typeFilter = sanitizeText(reqUrl.searchParams.get("type") || "all", 32).toLowerCase();
+    const statusFilter = sanitizeText(reqUrl.searchParams.get("status") || "all", 32).toLowerCase();
+    const sortParam = sanitizeText(reqUrl.searchParams.get("sort") || "date_desc", 32).toLowerCase();
+    const pageNum = Math.max(1, Number.parseInt(reqUrl.searchParams.get("page") || "1", 10) || 1);
+    const limitNum = Math.min(200, Math.max(1, Number.parseInt(reqUrl.searchParams.get("limit") || "50", 10) || 50));
+
     const rows = await appDb.all<{
       id: string;
       actor_id: string | null;
@@ -3912,7 +3935,7 @@ export async function handleWorkflowRoute(
       details_json: string | null;
       created_at: string;
     }>(
-      "SELECT id, actor_id, action, entity_type, entity_id, details_json, created_at FROM audit_logs WHERE action IN ('component.import.commit', 'purchase.import.confirm') ORDER BY created_at DESC LIMIT 50",
+      "SELECT id, actor_id, action, entity_type, entity_id, details_json, created_at FROM audit_logs WHERE action IN ('component.import.commit', 'purchase.import.confirm', 'component.create', 'po.create') ORDER BY created_at DESC LIMIT 200",
       [],
     );
     const actorIds = Array.from(new Set(rows.map((r) => r.actor_id).filter(Boolean))) as string[];
@@ -3927,43 +3950,114 @@ export async function handleWorkflowRoute(
       for (const p of profs) actorNameById.set(p.id, p.full_name);
     }
 
-    const items = rows.map((r) => {
+    const jobStatuses = await appDb.all<{ id: string; status: string }>("SELECT id, status FROM import_jobs LIMIT 250", []).catch(() => []);
+    const jobStatusById = new Map(jobStatuses.map((j) => [j.id, j.status]));
+
+    let items = rows.map((r) => {
       let details: Record<string, unknown> = {};
       try {
         details = r.details_json ? (JSON.parse(r.details_json) as Record<string, unknown>) : {};
       } catch { }
-      const importType = r.action === "purchase.import.confirm" ? "purchase_ocr" : "components";
+      const isManual = r.action === "component.create" || r.action === "po.create";
+      const importType = r.action === "purchase.import.confirm" ? "purchase_ocr" : isManual ? "manual" : "components";
+      const filename = String(details.filename || details.invoice_number || details.po_number || (isManual ? `Manual Entry (${r.entity_id || r.id})` : "Batch Import"));
+      const lowerName = filename.toLowerCase();
+      const importTypeLabel = String(
+        details.import_type_label ||
+          (isManual
+            ? "Manual"
+            : importType === "purchase_ocr"
+              ? (/\.pdf$/i.test(lowerName) ? "PDF" : "OCR")
+              : (/\.(xlsx|xls|xlsm)$/i.test(lowerName) ? "Excel" : "CSV")),
+      );
       const distinctComponents = Number(
         details.distinct_components ??
-        details.items_count ??
-        (Number(details.imported ?? 0) + Number(details.updated ?? 0) ||
-          Number(details.new_components ?? 0) + Number(details.updated_components ?? 0)),
+          details.items_count ??
+          (isManual
+            ? 1
+            : Number(details.imported ?? 0) + Number(details.updated ?? 0) ||
+              Number(details.new_components ?? 0) + Number(details.updated_components ?? 0)),
       );
       const totalQuantity = Number(details.total_quantity ?? details.stockUnitsAdded ?? details.total_qty ?? 0);
+      const jobId = String(details.job_id || "");
+      const jobSt = jobId ? jobStatusById.get(jobId) : undefined;
+      const effectiveStatus = String(
+        details.status || (jobSt === "completed" ? "committed" : jobSt) || "committed",
+      );
       return {
         id: r.id,
         actor_id: r.actor_id,
         actor_name: String(details.actor_name || (r.actor_id ? actorNameById.get(r.actor_id) : "") || "System"),
         action: r.action,
         import_type: importType,
+        import_type_label: importTypeLabel,
         entity_id: r.entity_id,
+        filename,
         batch_ref: String(details.batch_ref || details.job_id || details.po_number || r.entity_id || r.id),
         distinct_components: distinctComponents,
+        total_uploaded_rows: Number(details.total_uploaded_rows ?? distinctComponents),
+        imported: Number(details.imported ?? details.new_components ?? (isManual ? 1 : 0)),
+        updated: Number(details.updated ?? details.updated_components ?? 0),
+        skipped: Number(details.skipped ?? 0),
+        failed_rows: Number(details.failed_rows ?? 0),
         total_quantity: totalQuantity,
-        status: "committed",
+        status: effectiveStatus,
         created_at: r.created_at,
         ...details,
       };
     });
-    return json({ items }, 200);
+
+    if (searchQ) {
+      items = items.filter(
+        (it) =>
+          it.filename.toLowerCase().includes(searchQ) ||
+          it.batch_ref.toLowerCase().includes(searchQ) ||
+          it.actor_name.toLowerCase().includes(searchQ) ||
+          it.id.toLowerCase().includes(searchQ),
+      );
+    }
+    if (typeFilter !== "all") {
+      items = items.filter((it) => it.import_type_label.toLowerCase() === typeFilter || it.import_type.toLowerCase() === typeFilter);
+    }
+    if (statusFilter !== "all") {
+      items = items.filter((it) => it.status.toLowerCase() === statusFilter);
+    }
+    if (sortParam === "date_asc") {
+      items.sort((a, b) => a.created_at.localeCompare(b.created_at));
+    } else if (sortParam === "name_asc") {
+      items.sort((a, b) => a.filename.localeCompare(b.filename));
+    } else if (sortParam === "qty_desc") {
+      items.sort((a, b) => b.total_quantity - a.total_quantity);
+    }
+
+    const total = items.length;
+    const startIdx = (pageNum - 1) * limitNum;
+    const paged = items.slice(startIdx, startIdx + limitNum);
+    return json(
+      {
+        items: paged,
+        total,
+        page: pageNum,
+        limit: limitNum,
+        total_pages: Math.max(1, Math.ceil(total / limitNum)),
+      },
+      200,
+    );
   }
 
-  if (path.startsWith("/api/imports/history/") && method === "GET") {
+  // Shared helper for Import History item/batch lookup, safe deletion checks, edit, delete, and archive
+  if (path.startsWith("/api/imports/history/")) {
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
     await ensureAuditLogsColumns(db);
+    await ensureImportJobsTable(db);
     await ensureImportJobItemsTable(db);
     await ensurePurchaseOrderItemsTable(db);
-    const historyId = sanitizeText(decodeURIComponent(path.slice("/api/imports/history/".length)), 100);
+
+    const subPath = path.slice("/api/imports/history/".length);
+    const parts = subPath.split("/").filter(Boolean);
+    const historyId = sanitizeText(decodeURIComponent(parts[0] || ""), 100);
+    if (!historyId) throw new HttpError(400, "Import history ID is required.");
+
     const auditRow = await appDb.first<{
       id: string;
       actor_id: string | null;
@@ -3985,68 +4079,570 @@ export async function handleWorkflowRoute(
       ? await appDb.first<{ full_name: string }>("SELECT full_name FROM profiles WHERE id = ? LIMIT 1", [auditRow.actor_id])
       : null;
     const actorName = String(details.actor_name || actorProf?.full_name || "System");
-    const importType = auditRow.action === "purchase.import.confirm" ? "purchase_ocr" : "components";
+    const isPurchaseBatch = auditRow.action === "purchase.import.confirm" || auditRow.action === "po.create";
+    const isManualComp = auditRow.action === "component.create";
+    const jobId = String(details.job_id || auditRow.entity_id || historyId);
+    const poId = String(details.po_id || auditRow.entity_id || "");
+    const poNum = String(details.po_number || "");
 
-    if (importType === "components") {
-      const jobId = String(details.job_id || auditRow.entity_id || historyId);
-      const childItems = await appDb.all<Record<string, unknown>>(
-        "SELECT id, job_id, row_number, component_id, component_name, category, hsn_code, quantity_added, unit, unit_cost, previous_stock, new_stock, source_ref, action_type, created_at FROM import_job_items WHERE job_id = ? ORDER BY row_number ASC, created_at ASC",
-        [jobId],
-      );
-      return json(
-        {
-          batch: {
-            id: auditRow.id,
-            job_id: jobId,
-            import_type: "components",
-            filename: String(details.filename || "import.csv"),
-            batch_ref: String(details.batch_ref || jobId),
-            actor_name: actorName,
-            created_at: auditRow.created_at,
-            distinct_components: childItems.length > 0 ? childItems.length : Number(details.distinct_components ?? (Number(details.imported ?? 0) + Number(details.updated ?? 0))),
-            total_quantity: childItems.length > 0 ? childItems.reduce((s, it) => s + Number(it.quantity_added ?? 0), 0) : Number(details.total_quantity ?? details.stockUnitsAdded ?? 0),
-            status: "committed",
-          },
-          items: childItems,
-          legacy_items_unavailable: childItems.length === 0,
-        },
-        200,
-      );
-    } else {
-      const poId = String(details.po_id || auditRow.entity_id || "");
-      const poNum = String(details.po_number || "");
-      const poItems = poId
-        ? await appDb.all<Record<string, unknown>>(
-          "SELECT id, line_index as row_number, component_id, component_name, component_category as category, hsn_code, quantity as quantity_added, unit, unit_cost, total_cost, location, created_at FROM purchase_order_items WHERE purchase_order_id = ? ORDER BY line_index ASC, created_at ASC",
-          [poId],
-        )
-        : poNum
-          ? await appDb.all<Record<string, unknown>>(
-            "SELECT id, line_index as row_number, component_id, component_name, component_category as category, hsn_code, quantity as quantity_added, unit, unit_cost, total_cost, location, created_at FROM purchase_order_items WHERE po_number = ? ORDER BY line_index ASC, created_at ASC",
-            [poNum],
+    const checkSafeReversal = async (
+      targetItems: Array<{
+        id: string;
+        component_id: string | null;
+        component_name: string;
+        quantity_added: number;
+        action_type?: string;
+        created_at?: string;
+      }>,
+      excludeJobId?: string,
+      excludePoId?: string,
+    ) => {
+      const blockers: Array<{ component_id: string | null; component_name: string; reason: string }> = [];
+      for (const item of targetItems) {
+        const qty = Number(item.quantity_added ?? 0);
+        if (!item.component_id) continue;
+        const comp = await appDb.getById<{ id: string; name: string; total_stock: number; available_stock: number }>(
+          "components",
+          item.component_id,
+        );
+        if (!comp) continue;
+
+        if (qty > 0 && (Number(comp.total_stock) < qty || Number(comp.available_stock) < qty)) {
+          blockers.push({
+            component_id: comp.id,
+            component_name: comp.name,
+            reason: `Insufficient available stock (${comp.available_stock} available, ${qty} required to reverse). Some units may be currently borrowed.`,
+          });
+          continue;
+        }
+
+        const reqRef = await appDb
+          .first<{ id: string }>("SELECT id FROM requests WHERE component_id = ? LIMIT 1", [comp.id])
+          .catch(() => null);
+        const reqItemRef = await appDb
+          .first<{ id: string }>("SELECT id FROM request_items WHERE component_id = ? LIMIT 1", [comp.id])
+          .catch(() => null);
+        if (reqRef || reqItemRef) {
+          blockers.push({
+            component_id: comp.id,
+            component_name: comp.name,
+            reason: "Component has borrow/return request history.",
+          });
+          continue;
+        }
+
+        const stxRef = await appDb
+          .first<{ id: string }>(
+            "SELECT id FROM stock_transactions WHERE component_id = ? AND created_at > ? LIMIT 1",
+            [comp.id, item.created_at || auditRow.created_at],
           )
-          : [];
-      return json(
-        {
-          batch: {
-            id: auditRow.id,
-            po_id: poId,
-            po_number: poNum,
-            import_type: "purchase_ocr",
-            filename: String(details.invoice_number || poNum || "Purchase Bill"),
-            supplier_name: String(details.supplier_name || ""),
-            batch_ref: poNum || poId,
-            actor_name: actorName,
-            created_at: auditRow.created_at,
-            distinct_components: poItems.length > 0 ? poItems.length : Number(details.items_count ?? 0),
-            total_quantity: poItems.length > 0 ? poItems.reduce((s, it) => s + Number(it.quantity_added ?? 0), 0) : Number(details.total_qty ?? 0),
-            status: "committed",
+          .catch(() => null);
+        if (stxRef) {
+          blockers.push({
+            component_id: comp.id,
+            component_name: comp.name,
+            reason: "Component has subsequent stock adjustment transactions.",
+          });
+          continue;
+        }
+
+        if (item.action_type === "created") {
+          const otherPoRef = excludePoId
+            ? await appDb
+                .first<{ id: string }>(
+                  "SELECT id FROM purchase_order_items WHERE component_id = ? AND purchase_order_id != ? LIMIT 1",
+                  [comp.id, excludePoId],
+                )
+                .catch(() => null)
+            : await appDb
+                .first<{ id: string }>("SELECT id FROM purchase_order_items WHERE component_id = ? LIMIT 1", [comp.id])
+                .catch(() => null);
+          const otherJobRef = excludeJobId
+            ? await appDb
+                .first<{ id: string }>(
+                  "SELECT id FROM import_job_items WHERE component_id = ? AND job_id != ? AND status != 'deleted' LIMIT 1",
+                  [comp.id, excludeJobId],
+                )
+                .catch(() => null)
+            : await appDb
+                .first<{ id: string }>(
+                  "SELECT id FROM import_job_items WHERE component_id = ? AND status != 'deleted' LIMIT 1",
+                  [comp.id],
+                )
+                .catch(() => null);
+          if (otherPoRef || otherJobRef) {
+            blockers.push({
+              component_id: comp.id,
+              component_name: comp.name,
+              reason: "Newly created component is referenced by another purchase order or import batch.",
+            });
+          }
+        }
+      }
+      return blockers;
+    };
+
+    // GET /api/imports/history/:id
+    if (parts.length === 1 && method === "GET") {
+      if (!isPurchaseBatch && !isManualComp) {
+        const childItems = await appDb.all<Record<string, unknown>>(
+          "SELECT id, job_id, row_number, component_id, component_name, category, hsn_code, quantity_added, unit, unit_cost, previous_stock, new_stock, source_ref, action_type, description, location, status, updated_at, created_at FROM import_job_items WHERE job_id = ? ORDER BY row_number ASC, created_at ASC",
+          [jobId],
+        );
+        const jobRow = await appDb
+          .first<{ status: string }>("SELECT status FROM import_jobs WHERE id = ? LIMIT 1", [jobId])
+          .catch(() => null);
+        const effectiveStatus = String(
+          details.status || (jobRow?.status === "completed" ? "committed" : jobRow?.status) || "committed",
+        );
+        return json(
+          {
+            batch: {
+              id: auditRow.id,
+              job_id: jobId,
+              import_type: "components",
+              filename: String(details.filename || "import.csv"),
+              batch_ref: String(details.batch_ref || jobId),
+              actor_name: actorName,
+              created_at: auditRow.created_at,
+              distinct_components: childItems.length > 0 ? childItems.length : Number(details.distinct_components ?? (Number(details.imported ?? 0) + Number(details.updated ?? 0))),
+              total_quantity: childItems.length > 0 ? childItems.reduce((s, it) => s + Number(it.quantity_added ?? 0), 0) : Number(details.total_quantity ?? details.stockUnitsAdded ?? 0),
+              status: effectiveStatus,
+            },
+            items: childItems.map((it) => ({
+              ...it,
+              total_cost:
+                it.unit_cost !== null && it.unit_cost !== undefined
+                  ? Number((Number(it.unit_cost) * Number(it.quantity_added ?? 0)).toFixed(2))
+                  : null,
+            })),
+            legacy_items_unavailable: childItems.length === 0,
           },
-          items: poItems,
-          legacy_items_unavailable: poItems.length === 0,
-        },
-        200,
-      );
+          200,
+        );
+      } else if (isManualComp) {
+        const comp = auditRow.entity_id
+          ? await appDb.getById<Record<string, unknown>>("components", auditRow.entity_id)
+          : null;
+        const manualItems = comp
+          ? [
+              {
+                id: `man_${comp.id}`,
+                row_number: 1,
+                component_id: comp.id,
+                component_name: comp.name,
+                category: comp.category || "General",
+                description: comp.description || "",
+                hsn_code: "",
+                quantity_added: Number(comp.total_stock ?? 0),
+                unit: comp.unit || "pcs",
+                unit_cost: comp.unit_cost ?? null,
+                total_cost: comp.unit_cost !== null && comp.unit_cost !== undefined ? Number((Number(comp.unit_cost) * Number(comp.total_stock ?? 0)).toFixed(2)) : null,
+                location: comp.location || "",
+                previous_stock: 0,
+                new_stock: Number(comp.total_stock ?? 0),
+                action_type: "created",
+                source_ref: "Manual Entry",
+                status: String(details.status || "active"),
+                created_at: auditRow.created_at,
+              },
+            ]
+          : [];
+        return json(
+          {
+            batch: {
+              id: auditRow.id,
+              import_type: "manual",
+              filename: String(comp?.name || `Manual Entry (${auditRow.entity_id || auditRow.id})`),
+              batch_ref: String(auditRow.entity_id || auditRow.id),
+              actor_name: actorName,
+              created_at: auditRow.created_at,
+              distinct_components: manualItems.length,
+              total_quantity: manualItems.reduce((s, it) => s + Number(it.quantity_added ?? 0), 0),
+              status: String(details.status || "committed"),
+            },
+            items: manualItems,
+            legacy_items_unavailable: manualItems.length === 0,
+          },
+          200,
+        );
+      } else {
+        const poItems = poId
+          ? await appDb.all<Record<string, unknown>>(
+              "SELECT id, line_index as row_number, component_id, component_name, component_category as category, hsn_code, quantity as quantity_added, unit, unit_cost, total_cost, location, created_at FROM purchase_order_items WHERE purchase_order_id = ? ORDER BY line_index ASC, created_at ASC",
+              [poId],
+            )
+          : poNum
+            ? await appDb.all<Record<string, unknown>>(
+                "SELECT id, line_index as row_number, component_id, component_name, component_category as category, hsn_code, quantity as quantity_added, unit, unit_cost, total_cost, location, created_at FROM purchase_order_items WHERE po_number = ? ORDER BY line_index ASC, created_at ASC",
+                [poNum],
+              )
+            : [];
+        return json(
+          {
+            batch: {
+              id: auditRow.id,
+              po_id: poId,
+              po_number: poNum,
+              import_type: auditRow.action === "po.create" ? "manual" : "purchase_ocr",
+              filename: String(details.invoice_number || poNum || "Purchase Bill"),
+              supplier_name: String(details.supplier_name || ""),
+              batch_ref: poNum || poId,
+              actor_name: actorName,
+              created_at: auditRow.created_at,
+              distinct_components: poItems.length > 0 ? poItems.length : Number(details.items_count ?? 0),
+              total_quantity: poItems.length > 0 ? poItems.reduce((s, it) => s + Number(it.quantity_added ?? 0), 0) : Number(details.total_qty ?? 0),
+              status: String(details.status || "committed"),
+            },
+            items: poItems.map((it) => ({ ...it, action_type: "created", source_ref: poNum || "Purchase Bill", status: "active" })),
+            legacy_items_unavailable: poItems.length === 0,
+          },
+          200,
+        );
+      }
+    }
+
+    // PUT /api/imports/history/:id/items/:itemId
+    if (parts.length === 3 && parts[1] === "items" && method === "PUT") {
+      if (isPurchaseBatch && !isAdmin) throw new HttpError(403, "Admin privileges required to edit purchase order items.");
+      const itemId = sanitizeText(decodeURIComponent(parts[2] || ""), 100);
+      const body = (await parseJsonBody(request)) as {
+        component_name?: string;
+        category?: string;
+        description?: string;
+        hsn_code?: string;
+        quantity_added?: number;
+        unit?: string;
+        unit_cost?: number | null;
+        location?: string;
+      };
+      const nowIso = new Date().toISOString();
+
+      if (!isPurchaseBatch && !isManualComp) {
+        const curItem = await appDb.first<{
+          id: string;
+          job_id: string;
+          component_id: string | null;
+          component_name: string;
+          category: string;
+          hsn_code: string;
+          quantity_added: number;
+          unit: string;
+          unit_cost: number | null;
+          previous_stock: number;
+          new_stock: number;
+          description: string;
+          location: string;
+          status: string;
+        }>("SELECT * FROM import_job_items WHERE id = ? AND job_id = ? LIMIT 1", [itemId, jobId]);
+        if (!curItem || curItem.status === "deleted") throw new HttpError(404, "Imported item not found.");
+
+        const nextName = body.component_name !== undefined ? sanitizeText(body.component_name, 120) : curItem.component_name;
+        if (!nextName) throw new HttpError(400, "Component name cannot be empty.");
+        const nextCat = body.category !== undefined ? sanitizeText(body.category, 80) || "General" : curItem.category;
+        const nextDesc = body.description !== undefined ? sanitizeText(body.description, 500) : (curItem.description || "");
+        const nextHsn = body.hsn_code !== undefined ? sanitizeText(body.hsn_code, 32) : (curItem.hsn_code || "");
+        const nextUnit = body.unit !== undefined ? sanitizeText(body.unit, 30) || "pcs" : (curItem.unit || "pcs");
+        const nextLoc = body.location !== undefined ? sanitizeText(body.location, 80) : (curItem.location || "");
+        const nextQty = body.quantity_added !== undefined ? Number(body.quantity_added) : Number(curItem.quantity_added);
+        if (!Number.isInteger(nextQty) || nextQty <= 0) throw new HttpError(400, "Quantity must be a positive integer.");
+        const nextCost =
+          body.unit_cost === null
+            ? null
+            : body.unit_cost !== undefined
+              ? Number(body.unit_cost)
+              : curItem.unit_cost;
+        if (nextCost !== null && (!Number.isFinite(nextCost) || nextCost < 0)) {
+          throw new HttpError(400, "Unit price cannot be negative.");
+        }
+
+        const qtyDiff = nextQty - Number(curItem.quantity_added);
+        const stmts: Array<{ sql: string; params: unknown[] }> = [];
+        if (curItem.component_id) {
+          const comp = await appDb.getById<{ id: string; total_stock: number; available_stock: number }>("components", curItem.component_id);
+          if (comp) {
+            const borrowed = Number(comp.total_stock) - Number(comp.available_stock);
+            if (Number(comp.total_stock) + qtyDiff < borrowed || Number(comp.available_stock) + qtyDiff < 0) {
+              throw new HttpError(400, "Cannot reduce quantity below currently borrowed units.");
+            }
+            stmts.push({
+              sql: "UPDATE components SET name = ?, category = ?, description = ?, location = ?, unit = ?, total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ?",
+              params: [nextName, nextCat, nextDesc, nextLoc, nextUnit, qtyDiff, qtyDiff, nowIso, comp.id],
+            });
+          }
+        }
+        const nextNewStock = Number(curItem.previous_stock ?? 0) + nextQty;
+        stmts.push({
+          sql: "UPDATE import_job_items SET component_name = ?, category = ?, description = ?, hsn_code = ?, quantity_added = ?, unit = ?, unit_cost = ?, new_stock = ?, location = ?, updated_at = ? WHERE id = ?",
+          params: [nextName, nextCat, nextDesc, nextHsn, nextQty, nextUnit, nextCost, nextNewStock, nextLoc, nowIso, itemId],
+        });
+        const updDetails = JSON.stringify({
+          history_id: auditRow.id,
+          item_id: itemId,
+          component_id: curItem.component_id,
+          component_name: nextName,
+          qty_diff: qtyDiff,
+          updated_by: user.full_name,
+          updated_at: nowIso,
+        });
+        stmts.push({
+          sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'import.item.update', 'import_job_item', ?, ?, ?, ?)",
+          params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, itemId, updDetails, updDetails, nowIso],
+        });
+        await appDb.batch(stmts);
+        return json({ updated: true, id: itemId, quantity_added: nextQty, new_stock: nextNewStock }, 200);
+      }
+      throw new HttpError(400, "Direct item edit is supported on bulk import batches; edit purchase orders via Stock Purchases.");
+    }
+
+    // DELETE /api/imports/history/:id/items/:itemId (single imported item safe delete)
+    if (parts.length === 3 && parts[1] === "items" && method === "DELETE") {
+      if (isPurchaseBatch && !isAdmin) throw new HttpError(403, "Admin privileges required to delete purchase order items.");
+      const itemId = sanitizeText(decodeURIComponent(parts[2] || ""), 100);
+      const nowIso = new Date().toISOString();
+
+      if (isPurchaseBatch) throw new HttpError(400, "Delete purchase order batches directly via Stock Purchases or batch deletion.");
+      if (isManualComp) throw new HttpError(400, "Delete the single-component entry at the batch level.");
+
+      const curItem = await appDb.first<{
+        id: string;
+        job_id: string;
+        component_id: string | null;
+        component_name: string;
+        quantity_added: number;
+        action_type: string;
+        status: string;
+        created_at: string;
+      }>("SELECT id, job_id, component_id, component_name, quantity_added, action_type, status, created_at FROM import_job_items WHERE id = ? AND job_id = ? LIMIT 1", [itemId, jobId]);
+      if (!curItem) throw new HttpError(404, "Imported item not found.");
+      if (curItem.status === "deleted") {
+        return json({ deleted: true, already_deleted: true, stock_reversed: 0 }, 200);
+      }
+
+      const blockers = await checkSafeReversal([curItem], jobId, undefined);
+      if (blockers.length > 0) {
+        return json(
+          {
+            detail: blockers[0].reason,
+            code: "UNSAFE_TO_DELETE_DEPENDENT_TRANSACTIONS",
+            blockers,
+            can_archive: true,
+          },
+          409,
+        );
+      }
+
+      const stmts: Array<{ sql: string; params: unknown[] }> = [];
+      const qty = Number(curItem.quantity_added ?? 0);
+      let deletedComp = false;
+      if (curItem.component_id) {
+        const comp = await appDb.getById<{ id: string; total_stock: number; available_stock: number }>("components", curItem.component_id);
+        if (comp) {
+          if (curItem.action_type === "created" && Number(comp.total_stock) <= qty) {
+            stmts.push({ sql: "DELETE FROM components WHERE id = ?", params: [comp.id] });
+            deletedComp = true;
+          } else {
+            stmts.push({
+              sql: "UPDATE components SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND total_stock >= ? AND available_stock >= ?",
+              params: [qty, qty, nowIso, comp.id, qty, qty],
+            });
+          }
+        }
+      }
+      stmts.push({
+        sql: "UPDATE import_job_items SET status = 'deleted', updated_at = ? WHERE id = ?",
+        params: [nowIso, itemId],
+      });
+      const delDetails = JSON.stringify({
+        history_id: auditRow.id,
+        item_id: itemId,
+        component_id: curItem.component_id,
+        component_name: curItem.component_name,
+        stock_reversed: qty,
+        component_deleted: deletedComp,
+        deleted_by: user.full_name,
+      });
+      stmts.push({
+        sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'import.item.delete', 'import_job_item', ?, ?, ?, ?)",
+        params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, itemId, delDetails, delDetails, nowIso],
+      });
+      await appDb.batch(stmts);
+      return json({ deleted: true, item_id: itemId, stock_reversed: qty, component_deleted: deletedComp }, 200);
+    }
+
+    // POST /api/imports/history/:id/archive (safe non-destructive alternative)
+    if (parts.length === 2 && parts[1] === "archive" && method === "POST") {
+      if (isPurchaseBatch && !isAdmin) throw new HttpError(403, "Admin privileges required to archive purchase batches.");
+      const nowIso = new Date().toISOString();
+      const nextDetails = JSON.stringify({ ...details, status: "archived", archived_by: user.full_name, archived_at: nowIso });
+      const stmts: Array<{ sql: string; params: unknown[] }> = [
+        { sql: "UPDATE audit_logs SET details = ?, details_json = ? WHERE id = ?", params: [nextDetails, nextDetails, auditRow.id] },
+      ];
+      if (!isPurchaseBatch && !isManualComp) {
+        stmts.push({ sql: "UPDATE import_jobs SET status = 'archived', updated_at = ? WHERE id = ?", params: [nowIso, jobId] });
+      }
+      const archLog = JSON.stringify({ history_id: auditRow.id, archived_by: user.full_name, archived_at: nowIso });
+      stmts.push({
+        sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'import.batch.archive', 'import_batch', ?, ?, ?, ?)",
+        params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, auditRow.id, archLog, archLog, nowIso],
+      });
+      await appDb.batch(stmts);
+      return json({ archived: true, id: auditRow.id, status: "archived" }, 200);
+    }
+
+    // DELETE /api/imports/history/:id (entire import batch safe delete)
+    if (parts.length === 1 && method === "DELETE") {
+      if (isPurchaseBatch && !isAdmin) throw new HttpError(403, "Admin privileges required to delete purchase batches.");
+      const nowIso = new Date().toISOString();
+      if (details.status === "deleted") {
+        return json({ deleted: true, already_deleted: true, stock_reversed: 0 }, 200);
+      }
+
+      if (!isPurchaseBatch && !isManualComp) {
+        const activeItems = await appDb.all<{
+          id: string;
+          component_id: string | null;
+          component_name: string;
+          quantity_added: number;
+          action_type: string;
+          status: string;
+          created_at: string;
+        }>(
+          "SELECT id, component_id, component_name, quantity_added, action_type, status, created_at FROM import_job_items WHERE job_id = ? AND status != 'deleted'",
+          [jobId],
+        );
+
+        const blockers = await checkSafeReversal(activeItems, jobId, undefined);
+        if (blockers.length > 0) {
+          return json(
+            {
+              detail: `Cannot safely delete batch: ${blockers[0].component_name} — ${blockers[0].reason}`,
+              code: "UNSAFE_TO_DELETE_DEPENDENT_TRANSACTIONS",
+              blockers,
+              can_archive: true,
+            },
+            409,
+          );
+        }
+
+        const stmts: Array<{ sql: string; params: unknown[] }> = [];
+        // Group reversals per component_id in case multiple rows touched the same component
+        const reverseByComp = new Map<string, { qty: number; createdHere: boolean }>();
+        let totalReversed = 0;
+        for (const item of activeItems) {
+          const qty = Number(item.quantity_added ?? 0);
+          totalReversed += qty;
+          if (item.component_id) {
+            const cur = reverseByComp.get(item.component_id) || { qty: 0, createdHere: false };
+            cur.qty += qty;
+            if (item.action_type === "created") cur.createdHere = true;
+            reverseByComp.set(item.component_id, cur);
+          }
+        }
+
+        for (const [compId, info] of reverseByComp.entries()) {
+          const comp = await appDb.getById<{ id: string; total_stock: number; available_stock: number }>("components", compId);
+          if (!comp) continue;
+          if (info.createdHere && Number(comp.total_stock) <= info.qty) {
+            stmts.push({ sql: "DELETE FROM components WHERE id = ?", params: [compId] });
+          } else {
+            stmts.push({
+              sql: "UPDATE components SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND total_stock >= ? AND available_stock >= ?",
+              params: [info.qty, info.qty, nowIso, compId, info.qty, info.qty],
+            });
+          }
+        }
+
+        stmts.push({ sql: "UPDATE import_job_items SET status = 'deleted', updated_at = ? WHERE job_id = ?", params: [nowIso, jobId] });
+        stmts.push({ sql: "UPDATE import_jobs SET status = 'deleted', updated_at = ? WHERE id = ?", params: [nowIso, jobId] });
+        const nextDetails = JSON.stringify({ ...details, status: "deleted", deleted_by: user.full_name, deleted_at: nowIso });
+        stmts.push({ sql: "UPDATE audit_logs SET details = ?, details_json = ? WHERE id = ?", params: [nextDetails, nextDetails, auditRow.id] });
+        const delLog = JSON.stringify({ history_id: auditRow.id, job_id: jobId, items_affected: activeItems.length, stock_reversed: totalReversed, deleted_by: user.full_name });
+        stmts.push({
+          sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'import.batch.delete', 'import_batch', ?, ?, ?, ?)",
+          params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, auditRow.id, delLog, delLog, nowIso],
+        });
+        await appDb.batch(stmts);
+        return json({ deleted: true, id: auditRow.id, items_affected: activeItems.length, stock_reversed: totalReversed }, 200);
+      }
+
+      if (isManualComp && auditRow.entity_id) {
+        const comp = await appDb.getById<{ id: string; name: string; total_stock: number; available_stock: number }>("components", auditRow.entity_id);
+        const qty = comp ? Number(comp.total_stock ?? 0) : 0;
+        const blockers = comp
+          ? await checkSafeReversal([{ id: auditRow.id, component_id: comp.id, component_name: comp.name, quantity_added: qty, action_type: "created", created_at: auditRow.created_at }])
+          : [];
+        if (blockers.length > 0) {
+          return json(
+            {
+              detail: blockers[0].reason,
+              code: "UNSAFE_TO_DELETE_DEPENDENT_TRANSACTIONS",
+              blockers,
+              can_archive: true,
+            },
+            409,
+          );
+        }
+        const stmts: Array<{ sql: string; params: unknown[] }> = [];
+        if (comp) stmts.push({ sql: "DELETE FROM components WHERE id = ?", params: [comp.id] });
+        const nextDetails = JSON.stringify({ ...details, status: "deleted", deleted_by: user.full_name, deleted_at: nowIso });
+        stmts.push({ sql: "UPDATE audit_logs SET details = ?, details_json = ? WHERE id = ?", params: [nextDetails, nextDetails, auditRow.id] });
+        await appDb.batch(stmts);
+        return json({ deleted: true, id: auditRow.id, items_affected: comp ? 1 : 0, stock_reversed: qty }, 200);
+      }
+
+      if (isPurchaseBatch && poId) {
+        const poItems = await appDb.all<{
+          id: string;
+          component_id: string | null;
+          component_name: string;
+          quantity: number;
+          created_at: string;
+        }>("SELECT id, component_id, component_name, quantity, created_at FROM purchase_order_items WHERE purchase_order_id = ?", [poId]);
+        const blockers = await checkSafeReversal(
+          poItems.map((it) => ({
+            id: it.id,
+            component_id: it.component_id,
+            component_name: it.component_name,
+            quantity_added: Number(it.quantity ?? 0),
+            action_type: "updated",
+            created_at: it.created_at,
+          })),
+          undefined,
+          poId,
+        );
+        if (blockers.length > 0) {
+          return json(
+            {
+              detail: `Cannot safely delete purchase batch: ${blockers[0].component_name} — ${blockers[0].reason}`,
+              code: "UNSAFE_TO_DELETE_DEPENDENT_TRANSACTIONS",
+              blockers,
+              can_archive: true,
+            },
+            409,
+          );
+        }
+        const stmts: Array<{ sql: string; params: unknown[] }> = [];
+        let totalReversed = 0;
+        for (const it of poItems) {
+          const qty = Number(it.quantity ?? 0);
+          totalReversed += qty;
+          if (it.component_id && qty > 0) {
+            stmts.push({
+              sql: "UPDATE components SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND total_stock >= ? AND available_stock >= ?",
+              params: [qty, qty, nowIso, it.component_id, qty, qty],
+            });
+          }
+        }
+        stmts.push({ sql: "DELETE FROM purchase_order_items WHERE purchase_order_id = ?", params: [poId] });
+        stmts.push({ sql: "DELETE FROM purchase_orders WHERE id = ?", params: [poId] });
+        const nextDetails = JSON.stringify({ ...details, status: "deleted", deleted_by: user.full_name, deleted_at: nowIso });
+        stmts.push({ sql: "UPDATE audit_logs SET details = ?, details_json = ? WHERE id = ?", params: [nextDetails, nextDetails, auditRow.id] });
+        await appDb.batch(stmts);
+        return json({ deleted: true, id: auditRow.id, items_affected: poItems.length, stock_reversed: totalReversed }, 200);
+      }
+
+      throw new HttpError(404, "Target import batch cannot be resolved.");
     }
   }
 

@@ -1,0 +1,221 @@
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import worker from "../src/index.ts";
+
+const SIGNING_KEY = "dev-crud-del-key-00000000000000000000000";
+const PROJECT_ID = "synthetic-track-a-dev";
+
+const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const jwk = publicKey.export({ format: "jwk" });
+jwk.kid = "crud-del-kid";
+const privPem = privateKey.export({ type: "pkcs8", format: "pem" });
+
+const b64u = (obj) => Buffer.from(JSON.stringify(obj)).toString("base64url");
+function makeJwt(uid, email) {
+  const now = Math.floor(Date.now() / 1000);
+  const h = b64u({ alg: "RS256", typ: "JWT", kid: "crud-del-kid" });
+  const p = b64u({
+    iss: `https://securetoken.google.com/${PROJECT_ID}`,
+    aud: PROJECT_ID,
+    uid,
+    sub: uid,
+    email,
+    iat: now,
+    exp: now + 3600,
+  });
+  const s = crypto.createSign("RSA-SHA256").update(`${h}.${p}`).sign(privPem).toString("base64url");
+  return `${h}.${p}.${s}`;
+}
+
+function signEdge(method, path, host = "testcase-ei.vercel.app") {
+  const ts = String(Math.floor(Date.now() / 1000));
+  const nonce = crypto.randomUUID();
+  const sig = crypto
+    .createHmac("sha256", SIGNING_KEY)
+    .update(`${method.toUpperCase()}|${path}|${host}|${ts}|${nonce}`)
+    .digest("hex");
+  return {
+    "x-edge-host": host,
+    "x-edge-timestamp": ts,
+    "x-edge-nonce": nonce,
+    "x-edge-signature": sig,
+  };
+}
+
+const sqlite = new DatabaseSync(":memory:");
+sqlite.exec(`
+  CREATE TABLE profiles (id TEXT PRIMARY KEY, firebase_uid TEXT, email TEXT NOT NULL, full_name TEXT NOT NULL, role TEXT NOT NULL, department TEXT, batch_id TEXT, batch_name TEXT, is_active INTEGER DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+  CREATE TABLE edge_nonces (nonce TEXT PRIMARY KEY, host TEXT NOT NULL, expires_at INTEGER NOT NULL);
+  CREATE TABLE audit_logs (id VARCHAR(255) PRIMARY KEY, user_id VARCHAR(255), action VARCHAR(255), details TEXT, created_at VARCHAR(255));
+  CREATE TABLE components (id VARCHAR(255) PRIMARY KEY, sku VARCHAR(255), name VARCHAR(255) NOT NULL, category VARCHAR(255) NOT NULL, description TEXT DEFAULT '', total_stock INTEGER NOT NULL DEFAULT 0, available_stock INTEGER NOT NULL DEFAULT 0, location TEXT DEFAULT '', image_url TEXT DEFAULT '', unit VARCHAR(50) DEFAULT 'pcs', is_active INTEGER NOT NULL DEFAULT 1, created_at VARCHAR(255) NOT NULL, updated_at VARCHAR(255) NOT NULL);
+  CREATE TABLE requests (id TEXT PRIMARY KEY, student_id TEXT, component_id TEXT, quantity INTEGER, status TEXT, created_at TEXT);
+  CREATE TABLE request_items (id TEXT PRIMARY KEY, request_id TEXT, component_id TEXT, quantity INTEGER);
+  CREATE TABLE stock_transactions (id TEXT PRIMARY KEY, component_id TEXT, transaction_type TEXT, quantity_delta INTEGER, balance_before INTEGER, balance_after INTEGER, unit_cost REAL, reference_type TEXT, reference_id TEXT, notes TEXT, actor_id TEXT, actor_name TEXT, created_at TEXT);
+  CREATE TABLE purchase_orders (id TEXT PRIMARY KEY, po_number TEXT NOT NULL UNIQUE, supplier_name TEXT NOT NULL, component_id TEXT, component_name TEXT, component_category TEXT, quantity INTEGER NOT NULL, unit_cost REAL DEFAULT 0, total_cost REAL NOT NULL, purchased_by TEXT, purchased_by_name TEXT, status TEXT NOT NULL, purchased_at TEXT NOT NULL, created_at TEXT NOT NULL);
+  INSERT INTO profiles (id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES
+    ('p_adm', 'uid_adm', 'admin@kgkite.ac.in', 'Admin User', 'admin', 1, '2026-01-01', '2026-01-01'),
+    ('p_fac', 'uid_fac', 'faculty@kgkite.ac.in', 'Faculty User', 'faculty', 1, '2026-01-01', '2026-01-01'),
+    ('p_stu', 'uid_stu', 'student@kgkite.ac.in', 'Student User', 'student', 1, '2026-01-01', '2026-01-01');
+  INSERT INTO components (id, name, category, total_stock, available_stock, unit, is_active, created_at, updated_at) VALUES
+    ('comp_pre_1', 'Existing Capacitor 100uF', 'Passives', 10, 10, 'pcs', 1, '2026-01-01', '2026-01-01');
+`);
+
+const wrapStmt = (sql) => ({
+  params: [],
+  bind(...args) { this.params = args; return this; },
+  async first() { const r = sqlite.prepare(sql).get(...this.params); return r ? { ...r } : null; },
+  async all() { return { results: sqlite.prepare(sql).all(...this.params).map((r) => ({ ...r })) }; },
+  async run() { const info = sqlite.prepare(sql).run(...this.params); return { meta: { changes: Number(info.changes ?? 0) } }; },
+});
+
+const env = {
+  DB: {
+    prepare: (sql) => wrapStmt(sql),
+    async batch(stmts) {
+      sqlite.exec("BEGIN");
+      try {
+        const out = [];
+        for (const s of stmts) out.push(await s.run());
+        sqlite.exec("COMMIT");
+        return out;
+      } catch (err) {
+        sqlite.exec("ROLLBACK");
+        throw err;
+      }
+    },
+  },
+  ENVIRONMENT: "test",
+  FIREBASE_PROJECT_ID: PROJECT_ID,
+  EDGE_SIGNING_KEY: SIGNING_KEY,
+  EDGE_REQUIRE_SIGNATURE: "true",
+  DEV_JWKS_JSON: JSON.stringify({ keys: [jwk] }),
+  ALLOWED_ORIGINS: "https://testcase-ei.vercel.app",
+};
+
+const admTok = makeJwt("uid_adm", "admin@kgkite.ac.in");
+const facTok = makeJwt("uid_fac", "faculty@kgkite.ac.in");
+const stuTok = makeJwt("uid_stu", "student@kgkite.ac.in");
+
+let ipSeq = 30;
+async function callApi(method, path, token, body) {
+  ipSeq++;
+  return worker.fetch(
+    new Request(`https://testcase-ei.vercel.app${path}`, {
+      method,
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+        "cf-connecting-ip": `203.0.116.${ipSeq}`,
+        ...signEdge(method, path.split("?")[0]),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+    env,
+  );
+}
+
+// 1. Commit a 3-item Excel import (1 existing + 2 newly created)
+const cRes = await callApi("POST", "/api/imports/components/commit", facTok, {
+  filename: "batch_crud.xlsx",
+  import_hash: "hash_crud_1",
+  idempotency_key: "idem_crud_1",
+  rows: [
+    { row_number: 1, existing_id: "comp_pre_1", data: { name: "Existing Capacitor 100uF", category: "Passives", total_stock: 5, location: "Rack B" } },
+    { row_number: 2, data: { name: "New Temp Sensor DS18B20", category: "Sensors", hsn_code: "9025", total_stock: 4, unit: "pcs", unit_cost: 85, location: "Rack C" } },
+    { row_number: 3, data: { name: "New OLED 0.96", category: "Displays", total_stock: 2, unit: "pcs", location: "Rack D" } },
+  ],
+});
+assert.equal(cRes.status, 200);
+
+// 2. Search/filter/sort/paginate Import History & RBAC check
+assert.equal((await callApi("GET", "/api/imports/history", stuTok)).status, 403);
+const hRes = await callApi("GET", "/api/imports/history?type=excel&search=batch_crud", facTok);
+assert.equal(hRes.status, 200);
+const hJson = await hRes.json();
+assert.equal(hJson.items.length, 1);
+const batchId = hJson.items[0].id;
+assert.equal(hJson.items[0].import_type_label, "Excel");
+
+// 3. View batch details -> all 3 items with unit_cost, location, action_type
+const dRes = await callApi("GET", `/api/imports/history/${batchId}`, facTok);
+assert.equal(dRes.status, 200);
+const dJson = await dRes.json();
+assert.equal(dJson.items.length, 3);
+const oledItem = dJson.items.find((i) => i.component_name === "New OLED 0.96");
+const dsItem = dJson.items.find((i) => i.component_name === "New Temp Sensor DS18B20");
+const preItem = dJson.items.find((i) => i.component_name === "Existing Capacitor 100uF");
+
+// 4. Edit imported item (New OLED 0.96 qty 2 -> 5, update location)
+assert.equal((await callApi("PUT", `/api/imports/history/${batchId}/items/${oledItem.id}`, stuTok, { quantity_added: 5 })).status, 403);
+const editRes = await callApi("PUT", `/api/imports/history/${batchId}/items/${oledItem.id}`, facTok, {
+  component_name: "New OLED 0.96 I2C",
+  quantity_added: 5,
+  location: "Rack D2",
+});
+assert.equal(editRes.status, 200);
+const oledComp = sqlite.prepare("SELECT name, total_stock, available_stock, location FROM components WHERE id = ?").get(oledItem.component_id);
+assert.equal(oledComp.name, "New OLED 0.96 I2C");
+assert.equal(Number(oledComp.total_stock), 5);
+assert.equal(oledComp.location, "Rack D2");
+
+// 5. Single item deletion (New OLED 0.96 I2C) -> deletes newly created component
+const delItemRes = await callApi("DELETE", `/api/imports/history/${batchId}/items/${oledItem.id}`, admTok);
+assert.equal(delItemRes.status, 200);
+const delItemJson = await delItemRes.json();
+assert.equal(delItemJson.stock_reversed, 5);
+assert.equal(delItemJson.component_deleted, true);
+assert.equal(sqlite.prepare("SELECT * FROM components WHERE id = ?").get(oledItem.component_id), undefined);
+
+// Duplicate single item delete is idempotent
+const dupDelItemRes = await callApi("DELETE", `/api/imports/history/${batchId}/items/${oledItem.id}`, admTok);
+assert.equal(dupDelItemRes.status, 200);
+assert.equal((await dupDelItemRes.json()).already_deleted, true);
+
+// 6. Dependent transaction blocks batch deletion (borrow request on dsItem.component_id)
+sqlite.prepare("INSERT INTO requests (id, student_id, component_id, quantity, status, created_at) VALUES ('req_dep_1', 'p_stu', ?, 1, 'approved', '2026-02-01')").run(dsItem.component_id);
+const blockedDelRes = await callApi("DELETE", `/api/imports/history/${batchId}`, admTok);
+assert.equal(blockedDelRes.status, 409);
+const blockedJson = await blockedDelRes.json();
+assert.equal(blockedJson.code, "UNSAFE_TO_DELETE_DEPENDENT_TRANSACTIONS");
+assert.equal(blockedJson.can_archive, true);
+// Existing Capacitor 100uF stock must remain untouched (15) when batch deletion is blocked!
+assert.equal(Number(sqlite.prepare("SELECT total_stock FROM components WHERE id = 'comp_pre_1'").get().total_stock), 15);
+
+// 7. Safe Archive alternative succeeds without deleting components
+const archRes = await callApi("POST", `/api/imports/history/${batchId}/archive`, facTok);
+assert.equal(archRes.status, 200);
+assert.equal((await archRes.json()).status, "archived");
+
+// 8. Clean batch deletion (no dependent transactions) reverses existing component stock & deletes new component
+const c2Res = await callApi("POST", "/api/imports/components/commit", facTok, {
+  filename: "clean_del.csv",
+  import_hash: "hash_clean_del",
+  idempotency_key: "idem_clean_del",
+  rows: [
+    { row_number: 1, existing_id: "comp_pre_1", data: { name: "Existing Capacitor 100uF", category: "Passives", total_stock: 3 } },
+    { row_number: 2, data: { name: "Temp Clean Part", category: "Passives", total_stock: 7 } },
+  ],
+});
+assert.equal(c2Res.status, 200);
+const h2Json = await (await callApi("GET", "/api/imports/history?search=clean_del", facTok)).json();
+const cleanBatchId = h2Json.items[0].id;
+const d2Json = await (await callApi("GET", `/api/imports/history/${cleanBatchId}`, facTok)).json();
+const tempCleanCompId = d2Json.items.find((i) => i.component_name === "Temp Clean Part").component_id;
+assert.equal(Number(sqlite.prepare("SELECT total_stock FROM components WHERE id = 'comp_pre_1'").get().total_stock), 18);
+
+const cleanDelRes = await callApi("DELETE", `/api/imports/history/${cleanBatchId}`, admTok);
+assert.equal(cleanDelRes.status, 200);
+const cleanDelJson = await cleanDelRes.json();
+assert.equal(cleanDelJson.stock_reversed, 10);
+// Existing component preserved with restored stock (18 - 3 = 15), newly created component deleted!
+assert.equal(Number(sqlite.prepare("SELECT total_stock FROM components WHERE id = 'comp_pre_1'").get().total_stock), 15);
+assert.equal(sqlite.prepare("SELECT * FROM components WHERE id = ?").get(tempCleanCompId), undefined);
+
+// Duplicate batch delete is idempotent (no double stock reversal!)
+const dupCleanDel = await callApi("DELETE", `/api/imports/history/${cleanBatchId}`, admTok);
+assert.equal(dupCleanDel.status, 200);
+assert.equal((await dupCleanDel.json()).already_deleted, true);
+assert.equal(Number(sqlite.prepare("SELECT total_stock FROM components WHERE id = 'comp_pre_1'").get().total_stock), 15);
+
+console.log("ALL IMPORT CRUD, SAFE STOCK-REVERSAL DELETION, BLOCKER, ARCHIVE, IDEMPOTENCY & RBAC TESTS PASSED");

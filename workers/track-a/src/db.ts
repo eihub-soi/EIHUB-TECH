@@ -217,10 +217,18 @@ export async function ensureImportJobItemsTable(db: D1Database): Promise<void> {
         new_stock INTEGER NOT NULL DEFAULT 0,
         source_ref TEXT DEFAULT '',
         action_type TEXT DEFAULT 'created',
+        description TEXT DEFAULT '',
+        location TEXT DEFAULT '',
+        status TEXT DEFAULT 'active',
+        updated_at TEXT DEFAULT '',
         created_at TEXT NOT NULL
       )`,
     )
     .run();
+  await db.prepare("ALTER TABLE import_job_items ADD COLUMN description TEXT DEFAULT ''").run().catch(() => {});
+  await db.prepare("ALTER TABLE import_job_items ADD COLUMN location TEXT DEFAULT ''").run().catch(() => {});
+  await db.prepare("ALTER TABLE import_job_items ADD COLUMN status TEXT DEFAULT 'active'").run().catch(() => {});
+  await db.prepare("ALTER TABLE import_job_items ADD COLUMN updated_at TEXT DEFAULT ''").run().catch(() => {});
   await db
     .prepare("CREATE INDEX IF NOT EXISTS idx_import_job_items_job_id ON import_job_items (job_id)")
     .run()
