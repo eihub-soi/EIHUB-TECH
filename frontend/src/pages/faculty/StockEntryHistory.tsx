@@ -112,6 +112,7 @@ export const StockEntryHistory: React.FC = () => {
   const [loading, setLoading] = useState(!cachedPreview?.fullyLoaded && initialCachedItems.length === 0);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isEngineSyncing, setIsEngineSyncing] = useState<boolean>(mockEngine.getSyncState().isSyncing);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [entryTypeFilter, setEntryTypeFilter] = useState("all");
@@ -192,10 +193,11 @@ export const StockEntryHistory: React.FC = () => {
     const controller = new AbortController();
     abortRef.current = controller;
 
-    if (!isBackground && entriesCountRef.current === 0) {
+    if (!isBackground) {
       setLoading(true);
-    } else if (!isBackground) {
-      setRefreshing(true);
+      if (entriesCountRef.current > 0) {
+        setRefreshing(true);
+      }
     }
     setError(null);
     try {
@@ -238,6 +240,11 @@ export const StockEntryHistory: React.FC = () => {
       setLoading(false);
       return;
     }
+    // Avoid duplicate /api/stock-entries calls while login-time syncWithD1 is already fetching it
+    if (mockEngine.getSyncState().isSyncing) {
+      setLoading(true);
+      return;
+    }
     const isUnfilteredFirstPage =
       page === 1 &&
       !searchQuery.trim() &&
@@ -253,12 +260,16 @@ export const StockEntryHistory: React.FC = () => {
 
   useEffect(() => {
     return mockEngine.subscribe(() => {
+      const syncState = mockEngine.getSyncState();
+      setIsEngineSyncing(syncState.isSyncing);
       const latest = mockEngine.getStockEntriesPreview();
       if (latest?.fullyLoaded && Array.isArray(latest.items)) {
         setCachedAllItems(latest.items as StockEntryTransaction[]);
         setIsFullyCached(true);
-      } else if (!mockEngine.getSyncState().isSyncing) {
-        void fetchEntries(true);
+        setLoading(false);
+        setRefreshing(false);
+      } else if (!syncState.isSyncing) {
+        void fetchEntries(entriesCountRef.current > 0);
       }
     });
   }, [fetchEntries]);
@@ -311,9 +322,14 @@ export const StockEntryHistory: React.FC = () => {
         <button
           type="button"
           onClick={() => {
+            setError(null);
             if (isFullyCached) {
+              setLoading(true);
               setRefreshing(true);
-              void mockEngine.syncWithD1(true).finally(() => setRefreshing(false));
+              void mockEngine.syncWithD1(true).finally(() => {
+                setLoading(false);
+                setRefreshing(false);
+              });
             } else {
               void fetchEntries(false);
             }
@@ -322,7 +338,7 @@ export const StockEntryHistory: React.FC = () => {
           className="px-4 py-2 rounded-xl bg-white hover:bg-slate-50 border border-[#E5E7EB] text-xs font-semibold text-[#111827] flex items-center gap-2 self-start sm:self-auto shrink-0 transition-colors disabled:opacity-50"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${loading || refreshing ? "animate-spin" : ""}`} />
-          <span>{refreshing ? "Refreshing..." : "Refresh"}</span>
+          <span>{loading || refreshing ? "Refreshing..." : "Refresh"}</span>
         </button>
       </div>
 
@@ -414,6 +430,12 @@ export const StockEntryHistory: React.FC = () => {
 
       {/* Grouped Transaction Table */}
       <div className="rounded-xl bg-white border border-[#111827]/8 shadow-card overflow-hidden">
+        {(loading || refreshing || (!isFullyCached && isEngineSyncing)) && (
+          <div className="px-4 py-2 bg-[#F8FAFC] border-b border-[#E5E7EB] flex items-center gap-2 text-[11px] font-medium text-[#1D4ED8]">
+            <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+            <span>Loading stock entry records...</span>
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -429,12 +451,35 @@ export const StockEntryHistory: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5E7EB] text-xs">
-              {loading && entries.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-12 text-center text-gray-500">
-                    Loading stock entry history...
-                  </td>
-                </tr>
+              {loading || refreshing || (!isFullyCached && isEngineSyncing && entries.length === 0) ? (
+                Array.from({ length: 6 }).map((_, idx) => (
+                  <tr key={`skeleton-${idx}`} className="animate-pulse" aria-hidden="true">
+                    <td className="py-3.5 px-4">
+                      <div className="h-4 w-24 rounded bg-slate-200" />
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="h-5 w-20 rounded-full bg-slate-200" />
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="h-4 w-28 rounded bg-slate-200" />
+                    </td>
+                    <td className="py-3.5 px-4 text-right">
+                      <div className="h-4 w-8 rounded bg-slate-200 ml-auto" />
+                    </td>
+                    <td className="py-3.5 px-4 text-right">
+                      <div className="h-4 w-12 rounded bg-slate-200 ml-auto" />
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="h-4 w-24 rounded bg-slate-200" />
+                    </td>
+                    <td className="py-3.5 px-4">
+                      <div className="h-4 w-32 rounded bg-slate-200" />
+                    </td>
+                    <td className="py-3.5 px-4 text-right">
+                      <div className="h-7 w-7 rounded-xl bg-slate-200 ml-auto" />
+                    </td>
+                  </tr>
+                ))
               ) : error && entries.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-12 text-center space-y-2">
@@ -463,7 +508,7 @@ export const StockEntryHistory: React.FC = () => {
                         </button>
                       </>
                     ) : (
-                      <p>No stock entry history records found.</p>
+                      <p>No stock entry records found</p>
                     )}
                   </td>
                 </tr>
