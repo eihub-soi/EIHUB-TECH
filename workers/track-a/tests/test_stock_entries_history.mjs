@@ -209,6 +209,9 @@ assert.equal(multiPo.entry_type, "purchase");
 assert.equal(multiPo.total_components, 2);
 assert.equal(multiPo.total_quantity, 12);
 assert.equal(multiPo.items.length, 2);
+assert.ok(multiPo.purchase_order_id);
+assert.equal(multiPo.can_edit, true);
+assert.equal(multiPo.can_delete, true);
 
 const manualStm = admList.json.items.find((e) => e.entry_type === "manual" && e.items.some((i) => i.component_name === "STM32 Nucleo"));
 assert.ok(manualStm);

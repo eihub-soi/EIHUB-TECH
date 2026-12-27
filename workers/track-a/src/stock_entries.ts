@@ -29,9 +29,12 @@ export interface UnifiedStockEntryTransaction {
   reference: string;
   supplier_name: string;
   purchase_reference: string;
+  purchase_order_id?: string;
+  purchase_order_ids?: string[];
   invoice_number: string;
   purchase_date: string;
   import_job_id?: string;
+  import_history_id?: string;
   import_filename?: string;
   total_rows?: number;
   imported_count?: number;
@@ -267,7 +270,7 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
   for (const p of profRows) profMap.set(String(p.id), p);
 
   const actorByComp = new Map<string, { actor_id: string; name: string; role: string }>();
-  const importAuditByJobId = new Map<string, { filename?: string; actor_name?: string; details?: Record<string, unknown> }>();
+  const importAuditByJobId = new Map<string, { audit_id?: string; filename?: string; actor_name?: string; details?: Record<string, unknown> }>();
   const deletedImportJobIds = new Set<string>();
   for (const a of auditRows) {
     if (a.action === "component.import.commit" && a.details_json) {
@@ -279,6 +282,7 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
         }
         if (jid && !importAuditByJobId.has(jid)) {
           importAuditByJobId.set(jid, {
+            audit_id: String(a.id || ""),
             filename: String(parsed.filename || ""),
             actor_name: String(parsed.actor_name || ""),
             details: parsed,
@@ -457,6 +461,8 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
       reference: poNumber,
       supplier_name: supplier,
       purchase_reference: poNumber,
+      purchase_order_id: String(first.id),
+      purchase_order_ids: rows.map((r) => String(r.id)),
       invoice_number: invoiceNum,
       purchase_date: entryDate,
       legacy_details_unavailable: items.length === 0,
@@ -470,6 +476,8 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
       entry_date: entryDate,
       created_at: entryDate,
       remarks: `Purchase Order (${String(first.status || "delivered")})`,
+      can_edit: true,
+      can_delete: true,
       items,
     });
   }
@@ -531,6 +539,7 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
       invoice_number: "",
       purchase_date: "",
       import_job_id: jid,
+      import_history_id: aud?.audit_id || jid,
       import_filename: String(aud?.filename || ""),
       total_rows: Number(job.total_rows ?? items.length),
       imported_count: Number(job.imported_count ?? 0),
@@ -547,8 +556,8 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
       entry_date: entryDate,
       created_at: entryDate,
       remarks: `Bulk Import (${String(job.status || "completed")})`,
-      can_edit: false,
-      can_delete: false,
+      can_edit: true,
+      can_delete: true,
       items,
     });
   }

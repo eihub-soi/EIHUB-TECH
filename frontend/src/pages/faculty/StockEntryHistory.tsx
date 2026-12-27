@@ -6,7 +6,6 @@ import { useAuth } from "../../contexts/AuthContext";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { PaginationBar } from "../../components/common/PaginationBar";
 import { SearchableSelect } from "../../components/common/SearchableSelect";
-import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { hasValidImageUrl } from "../student/BrowseComponents";
 import {
   History,
@@ -60,9 +59,12 @@ export interface StockEntryTransaction {
   entered_by_role?: string;
   supplier_name: string;
   purchase_reference: string;
+  purchase_order_id?: string;
+  purchase_order_ids?: string[];
   invoice_number: string;
   purchase_date: string;
   import_job_id?: string;
+  import_history_id?: string;
   import_filename?: string;
   total_rows?: number;
   imported_count?: number;
@@ -166,8 +168,23 @@ export const StockEntryHistory: React.FC = () => {
     entry_date: "",
     remarks: "",
   });
+  const [editLineItems, setEditLineItems] = useState<Array<{
+    id: string;
+    component_id: string;
+    component_name: string;
+    component_category: string;
+    quantity: number;
+    orig_quantity: number;
+    unit: string;
+    unit_cost: number;
+    location: string;
+  }>>([]);
 
   const [deleteTarget, setDeleteTarget] = useState<StockEntryTransaction | null>(null);
+  const [deleteScope, setDeleteScope] = useState<"batch" | "item">("batch");
+  const [deleteItemId, setDeleteItemId] = useState<string>("");
+  const [deleteBlockers, setDeleteBlockers] = useState<Array<{ component_name: string; reason: string }> | null>(null);
+  const [deleteErrorMsg, setDeleteErrorMsg] = useState<string | null>(null);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
 
   const fetchSeqRef = React.useRef(0);
@@ -429,36 +446,116 @@ export const StockEntryHistory: React.FC = () => {
       reference_number: entry.reference || entry.entry_code || "",
       supplier_name: entry.supplier_name || "",
       invoice_number: entry.invoice_number || "",
-      entry_date: String(entry.created_at || "").slice(0, 10) || new Date().toISOString().slice(0, 10),
+      entry_date: String(entry.purchase_date || entry.created_at || "").slice(0, 10) || new Date().toISOString().slice(0, 10),
       remarks: entry.remarks || "",
     });
+    setEditLineItems(
+      (entry.items || []).map((it) => ({
+        id: it.id,
+        component_id: it.component_id || "",
+        component_name: it.component_name || "",
+        component_category: it.component_category || "General",
+        quantity: Math.max(1, Number(it.quantity_entered || 1)),
+        orig_quantity: Math.max(1, Number(it.quantity_entered || 1)),
+        unit: it.unit || "pcs",
+        unit_cost: Number(it.unit_cost ?? 0),
+        location: it.location || "",
+      })),
+    );
   };
 
   const handleSaveEditEntry = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingEntry || editSaving) return;
-    if (!Number.isInteger(Number(editForm.quantity)) || Number(editForm.quantity) <= 0) {
-      toast.error("Quantity must be a positive whole number.");
-      return;
-    }
-    if (!editForm.reference_number.trim()) {
-      toast.error("Reference number is required.");
-      return;
-    }
     setEditSaving(true);
     try {
-      await apiRequest(`/api/stock-entries/${encodeURIComponent(editingEntry.id)}`, {
-        method: "PUT",
-        body: JSON.stringify({
-          quantity: Number(editForm.quantity),
-          reference_number: editForm.reference_number.trim(),
-          supplier_name: editForm.supplier_name.trim(),
-          invoice_number: editForm.invoice_number.trim(),
-          entry_date: editForm.entry_date,
-          remarks: editForm.remarks.trim(),
-        }),
-      });
-      toast.success("Stock entry updated and inventory adjusted.");
+      if (editingEntry.entry_type === "purchase") {
+        const poId = editingEntry.purchase_order_id || editingEntry.purchase_order_ids?.[0] || editingEntry.id.replace(/^po:/, "");
+        if (!editForm.supplier_name.trim()) {
+          throw new Error("Supplier name is required.");
+        }
+        if (editLineItems.some((li) => !li.component_name.trim() || !Number.isInteger(Number(li.quantity)) || Number(li.quantity) <= 0)) {
+          throw new Error("Every line item must have a valid component name and positive integer quantity.");
+        }
+        await apiRequest(`/api/purchase-orders/${encodeURIComponent(poId)}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            po_number: editForm.reference_number.trim() || editingEntry.reference,
+            supplier_name: editForm.supplier_name.trim(),
+            invoice_number: editForm.invoice_number.trim(),
+            invoice_date: editForm.entry_date,
+            purchased_at: editForm.entry_date,
+            replace_line_items: true,
+            line_items: editLineItems.map((li) => ({
+              id: li.id,
+              component_id: li.component_id || null,
+              component_name: li.component_name.trim(),
+              component_category: li.component_category.trim() || "General",
+              quantity: Number(li.quantity),
+              unit: li.unit || "pcs",
+              unit_cost: Number(li.unit_cost || 0),
+              location: li.location.trim(),
+            })),
+          }),
+        });
+        toast.success("Purchase entry updated and inventory synchronized.");
+      } else if (editingEntry.entry_type === "import") {
+        const histId = editingEntry.import_history_id || editingEntry.import_job_id || editingEntry.id.replace(/^imp:/, "");
+        const changedItems = editLineItems.filter(
+          (li, idx) => {
+            const orig = editingEntry.items[idx];
+            return (
+              !orig ||
+              li.component_name.trim() !== (orig.component_name || "").trim() ||
+              li.component_category.trim() !== (orig.component_category || "General").trim() ||
+              Number(li.quantity) !== Number(orig.quantity_entered || 0) ||
+              Number(li.unit_cost) !== Number(orig.unit_cost ?? 0) ||
+              li.location.trim() !== (orig.location || "").trim()
+            );
+          },
+        );
+        if (changedItems.length === 0) {
+          toast.info("No item changes detected.");
+          setEditingEntry(null);
+          return;
+        }
+        for (const li of changedItems) {
+          if (!li.component_name.trim() || !Number.isInteger(Number(li.quantity)) || Number(li.quantity) <= 0) {
+            throw new Error("Every imported item must have a valid name and positive integer quantity.");
+          }
+          await apiRequest(`/api/imports/history/${encodeURIComponent(histId)}/items/${encodeURIComponent(li.id)}`, {
+            method: "PUT",
+            body: JSON.stringify({
+              component_name: li.component_name.trim(),
+              category: li.component_category.trim() || "General",
+              quantity_added: Number(li.quantity),
+              unit: li.unit || "pcs",
+              unit_cost: Number.isFinite(Number(li.unit_cost)) ? Number(li.unit_cost) : null,
+              location: li.location.trim(),
+            }),
+          });
+        }
+        toast.success("Imported line items updated and inventory synchronized.");
+      } else {
+        if (!Number.isInteger(Number(editForm.quantity)) || Number(editForm.quantity) <= 0) {
+          throw new Error("Quantity must be a positive whole number.");
+        }
+        if (!editForm.reference_number.trim()) {
+          throw new Error("Reference number is required.");
+        }
+        await apiRequest(`/api/stock-entries/${encodeURIComponent(editingEntry.id)}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            quantity: Number(editForm.quantity),
+            reference_number: editForm.reference_number.trim(),
+            supplier_name: editForm.supplier_name.trim(),
+            invoice_number: editForm.invoice_number.trim(),
+            entry_date: editForm.entry_date,
+            remarks: editForm.remarks.trim(),
+          }),
+        });
+        toast.success("Stock entry updated and inventory adjusted.");
+      }
       setEditingEntry(null);
       await mockEngine.syncWithD1(true);
       if (!isFullyCached) void fetchEntries(false);
@@ -469,20 +566,73 @@ export const StockEntryHistory: React.FC = () => {
     }
   };
 
+  const openDeleteStockEntry = (entry: StockEntryTransaction) => {
+    setDeleteTarget(entry);
+    setDeleteScope("batch");
+    setDeleteItemId(entry.items?.[0]?.id || "");
+    setDeleteBlockers(null);
+    setDeleteErrorMsg(null);
+  };
+
   const handleConfirmDeleteEntry = async () => {
     if (!deleteTarget || deleteSubmitting) return;
     setDeleteSubmitting(true);
+    setDeleteBlockers(null);
+    setDeleteErrorMsg(null);
     try {
-      const res = await apiRequest(`/api/stock-entries/${encodeURIComponent(deleteTarget.id)}`, {
-        method: "DELETE",
-      });
-      toast.success(`Stock entry deleted (-${res?.stock_reversed ?? deleteTarget.total_quantity} units adjusted).`);
+      let reversedUnits = deleteTarget.total_quantity;
+      if (deleteTarget.entry_type === "purchase") {
+        const poIds =
+          deleteTarget.purchase_order_ids && deleteTarget.purchase_order_ids.length > 0
+            ? deleteTarget.purchase_order_ids
+            : [deleteTarget.purchase_order_id || deleteTarget.id.replace(/^po:/, "")];
+        for (const pid of poIds) {
+          await apiRequest(`/api/purchase-orders/${encodeURIComponent(pid)}`, { method: "DELETE" });
+        }
+      } else if (deleteTarget.entry_type === "import") {
+        const histId = deleteTarget.import_history_id || deleteTarget.import_job_id || deleteTarget.id.replace(/^imp:/, "");
+        const url =
+          deleteScope === "item" && deleteItemId
+            ? `/api/imports/history/${encodeURIComponent(histId)}/items/${encodeURIComponent(deleteItemId)}`
+            : `/api/imports/history/${encodeURIComponent(histId)}`;
+        const res = await apiRequest(url, { method: "DELETE" });
+        if (typeof res?.stock_reversed === "number") reversedUnits = res.stock_reversed;
+      } else {
+        const res = await apiRequest(`/api/stock-entries/${encodeURIComponent(deleteTarget.id)}`, {
+          method: "DELETE",
+        });
+        if (typeof res?.stock_reversed === "number") reversedUnits = res.stock_reversed;
+      }
+      toast.success(`Stock entry deleted (-${reversedUnits} units adjusted).`);
       if (selectedEntry?.id === deleteTarget.id) setSelectedEntry(null);
       setDeleteTarget(null);
       await mockEngine.syncWithD1(true);
       if (!isFullyCached) void fetchEntries(false);
     } catch (err: any) {
-      toast.error(err?.message || "Failed to delete stock entry.");
+      if (err?.status === 409 && Array.isArray(err?.data?.blockers)) {
+        setDeleteBlockers(err.data.blockers);
+        setDeleteErrorMsg(err?.data?.detail || err?.message);
+      } else {
+        setDeleteErrorMsg(err?.message || "Failed to delete stock entry.");
+        toast.error(err?.message || "Failed to delete stock entry.");
+      }
+    } finally {
+      setDeleteSubmitting(false);
+    }
+  };
+
+  const handleArchiveBlockedImport = async () => {
+    if (!deleteTarget || deleteTarget.entry_type !== "import" || deleteSubmitting) return;
+    setDeleteSubmitting(true);
+    try {
+      const histId = deleteTarget.import_history_id || deleteTarget.import_job_id || deleteTarget.id.replace(/^imp:/, "");
+      await apiRequest(`/api/imports/history/${encodeURIComponent(histId)}/archive`, { method: "POST" });
+      toast.success("Import batch archived safely without altering dependent history.");
+      setDeleteTarget(null);
+      await mockEngine.syncWithD1(true);
+      if (!isFullyCached) void fetchEntries(false);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to archive import batch.");
     } finally {
       setDeleteSubmitting(false);
     }
@@ -749,7 +899,7 @@ export const StockEntryHistory: React.FC = () => {
                           >
                             <Eye className="w-3.5 h-3.5" />
                           </button>
-                          {isAdmin && entry.entry_type === "manual" && entry.can_edit !== false && (
+                          {isAdmin && entry.can_edit !== false && (
                             <button
                               type="button"
                               onClick={() => openEditStockEntry(entry)}
@@ -760,10 +910,10 @@ export const StockEntryHistory: React.FC = () => {
                               <Pencil className="w-3.5 h-3.5" />
                             </button>
                           )}
-                          {isAdmin && entry.entry_type === "manual" && entry.can_delete !== false && (
+                          {isAdmin && entry.can_delete !== false && (
                             <button
                               type="button"
-                              onClick={() => setDeleteTarget(entry)}
+                              onClick={() => openDeleteStockEntry(entry)}
                               className="p-1.5 rounded-xl bg-slate-100 hover:bg-red-50 text-red-700 border border-slate-200 hover:border-red-200 transition-colors"
                               title="Delete Stock Entry"
                               aria-label={`Delete ${entry.entry_code}`}
@@ -1319,75 +1469,193 @@ export const StockEntryHistory: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveEditEntry} className="p-6 overflow-y-auto space-y-4 text-xs">
-              <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] font-bold uppercase text-gray-500 block">Component</span>
-                  <span className="font-semibold text-[#111827]">
-                    {editingEntry.items[0]?.component_name || editingEntry.reference}
-                  </span>
-                </div>
-                <div className="text-right">
-                  <span className="text-[10px] font-bold uppercase text-gray-500 block">Stock Delta</span>
-                  <span className="font-mono font-bold text-[#0B1F4A]">
-                    {Number(editForm.quantity) - Number(editingEntry.total_quantity) >= 0 ? "+" : ""}
-                    {Number(editForm.quantity) - Number(editingEntry.total_quantity)} units
-                  </span>
-                </div>
-              </div>
+              {editingEntry.entry_type === "manual" ? (
+                <>
+                  <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] flex items-center justify-between">
+                    <div>
+                      <span className="text-[10px] font-bold uppercase text-gray-500 block">Component</span>
+                      <span className="font-semibold text-[#111827]">
+                        {editingEntry.items[0]?.component_name || editingEntry.reference}
+                      </span>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-[10px] font-bold uppercase text-gray-500 block">Stock Delta</span>
+                      <span className="font-mono font-bold text-[#0B1F4A]">
+                        {Number(editForm.quantity) - Number(editingEntry.total_quantity) >= 0 ? "+" : ""}
+                        {Number(editForm.quantity) - Number(editingEntry.total_quantity)} units
+                      </span>
+                    </div>
+                  </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-gray-700 mb-1">Quantity *</label>
-                  <input
-                    type="number"
-                    min={1}
-                    step={1}
-                    required
-                    value={editForm.quantity}
-                    onChange={(e) => setEditForm((prev) => ({ ...prev, quantity: Number(e.target.value) }))}
-                    className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8] font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-gray-700 mb-1">Reference Number *</label>
-                  <input
-                    type="text"
-                    required
-                    value={editForm.reference_number}
-                    onChange={(e) => setEditForm((prev) => ({ ...prev, reference_number: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8] font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-gray-700 mb-1">Supplier Name</label>
-                  <input
-                    type="text"
-                    value={editForm.supplier_name}
-                    onChange={(e) => setEditForm((prev) => ({ ...prev, supplier_name: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8]"
-                  />
-                </div>
-                <div>
-                  <label className="block font-semibold text-gray-700 mb-1">Entry Date *</label>
-                  <input
-                    type="date"
-                    required
-                    value={editForm.entry_date}
-                    onChange={(e) => setEditForm((prev) => ({ ...prev, entry_date: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8]"
-                  />
-                </div>
-              </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block font-semibold text-gray-700 mb-1">Quantity *</label>
+                      <input
+                        type="number"
+                        min={1}
+                        step={1}
+                        required
+                        value={editForm.quantity}
+                        onChange={(e) => setEditForm((prev) => ({ ...prev, quantity: Number(e.target.value) }))}
+                        className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8] font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-gray-700 mb-1">Reference Number *</label>
+                      <input
+                        type="text"
+                        required
+                        value={editForm.reference_number}
+                        onChange={(e) => setEditForm((prev) => ({ ...prev, reference_number: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8] font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-gray-700 mb-1">Supplier Name</label>
+                      <input
+                        type="text"
+                        value={editForm.supplier_name}
+                        onChange={(e) => setEditForm((prev) => ({ ...prev, supplier_name: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-gray-700 mb-1">Entry Date *</label>
+                      <input
+                        type="date"
+                        required
+                        value={editForm.entry_date}
+                        onChange={(e) => setEditForm((prev) => ({ ...prev, entry_date: e.target.value }))}
+                        className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8]"
+                      />
+                    </div>
+                  </div>
 
-              <div>
-                <label className="block font-semibold text-gray-700 mb-1">Remarks</label>
-                <textarea
-                  rows={2}
-                  value={editForm.remarks}
-                  onChange={(e) => setEditForm((prev) => ({ ...prev, remarks: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8]"
-                />
-              </div>
+                  <div>
+                    <label className="block font-semibold text-gray-700 mb-1">Remarks</label>
+                    <textarea
+                      rows={2}
+                      value={editForm.remarks}
+                      onChange={(e) => setEditForm((prev) => ({ ...prev, remarks: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8]"
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  {editingEntry.entry_type === "purchase" && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block font-semibold text-gray-700 mb-1">Supplier Name *</label>
+                        <input
+                          type="text"
+                          required
+                          value={editForm.supplier_name}
+                          onChange={(e) => setEditForm((prev) => ({ ...prev, supplier_name: e.target.value }))}
+                          className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8]"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-gray-700 mb-1">PO / Reference Number</label>
+                        <input
+                          type="text"
+                          value={editForm.reference_number}
+                          onChange={(e) => setEditForm((prev) => ({ ...prev, reference_number: e.target.value }))}
+                          className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8] font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-gray-700 mb-1">Invoice Number</label>
+                        <input
+                          type="text"
+                          value={editForm.invoice_number}
+                          onChange={(e) => setEditForm((prev) => ({ ...prev, invoice_number: e.target.value }))}
+                          className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8] font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-gray-700 mb-1">Purchase Date</label>
+                        <input
+                          type="date"
+                          value={editForm.entry_date}
+                          onChange={(e) => setEditForm((prev) => ({ ...prev, entry_date: e.target.value }))}
+                          className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8]"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-[#0B1F4A] uppercase text-[11px]">
+                        Line Items ({editLineItems.length})
+                      </span>
+                      <span className="text-[11px] text-gray-500">
+                        Total Delta:{" "}
+                        <strong className="font-mono text-[#0B1F4A]">
+                          {editLineItems.reduce((s, li) => s + (Number(li.quantity) - li.orig_quantity), 0) >= 0 ? "+" : ""}
+                          {editLineItems.reduce((s, li) => s + (Number(li.quantity) - li.orig_quantity), 0)} units
+                        </strong>
+                      </span>
+                    </div>
+                    <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                      {editLineItems.map((li, idx) => (
+                        <div key={li.id || idx} className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                          <div className="sm:col-span-4">
+                            <label className="block text-[10px] font-semibold text-gray-600 mb-0.5">Component</label>
+                            <input
+                              type="text"
+                              required
+                              value={li.component_name}
+                              onChange={(e) =>
+                                setEditLineItems((prev) => prev.map((row, i) => (i === idx ? { ...row, component_name: e.target.value } : row)))
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs"
+                            />
+                          </div>
+                          <div className="sm:col-span-3">
+                            <label className="block text-[10px] font-semibold text-gray-600 mb-0.5">Category</label>
+                            <input
+                              type="text"
+                              value={li.component_category}
+                              onChange={(e) =>
+                                setEditLineItems((prev) => prev.map((row, i) => (i === idx ? { ...row, component_category: e.target.value } : row)))
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] font-semibold text-gray-600 mb-0.5">Qty</label>
+                            <input
+                              type="number"
+                              min={1}
+                              step={1}
+                              required
+                              value={li.quantity}
+                              onChange={(e) =>
+                                setEditLineItems((prev) => prev.map((row, i) => (i === idx ? { ...row, quantity: Number(e.target.value) } : row)))
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs font-mono"
+                            />
+                          </div>
+                          <div className="sm:col-span-3">
+                            <label className="block text-[10px] font-semibold text-gray-600 mb-0.5">Location</label>
+                            <input
+                              type="text"
+                              value={li.location}
+                              onChange={(e) =>
+                                setEditLineItems((prev) => prev.map((row, i) => (i === idx ? { ...row, location: e.target.value } : row)))
+                              }
+                              placeholder="Cabinet, Shelf"
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
 
               <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E7EB]">
                 <button
@@ -1412,17 +1680,134 @@ export const StockEntryHistory: React.FC = () => {
       )}
 
       {/* Delete Stock Entry Confirmation */}
-      <ConfirmDialog
-        isOpen={Boolean(deleteTarget)}
-        title="Delete Stock Entry"
-        description="Are you sure you want to delete this stock entry? The associated stock quantity will be adjusted."
-        confirmLabel="Delete Stock Entry"
-        cancelLabel="Cancel"
-        variant="danger"
-        isSubmitting={deleteSubmitting}
-        onCancel={() => { if (!deleteSubmitting) setDeleteTarget(null); }}
-        onConfirm={handleConfirmDeleteEntry}
-      />
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => { if (!deleteSubmitting) setDeleteTarget(null); }}
+        >
+          <div
+            className="bg-white rounded-2xl border border-[#111827]/10 shadow-2xl w-full max-w-md overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-[#E5E7EB] flex items-center justify-between">
+              <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
+                <Trash2 className="w-4 h-4 text-red-600" />
+                <span>Delete Stock Entry</span>
+              </h3>
+              <button
+                type="button"
+                disabled={deleteSubmitting}
+                onClick={() => setDeleteTarget(null)}
+                className="p-1 text-gray-400 hover:text-gray-700"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-xs text-gray-700">
+              <p>Are you sure you want to delete this stock entry? The associated stock quantity will be adjusted.</p>
+              <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-gray-500">Transaction ID</span>
+                  <span className="font-mono font-bold text-[#0B1F4A]">{deleteTarget.entry_code}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-500">Entry Type</span>
+                  <span className="font-semibold text-[#111827]">{getEntryTypeMeta(deleteTarget.entry_type).label}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-500">Components</span>
+                  <span className="font-mono font-semibold text-[#111827]">{deleteTarget.total_components}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-500">Total Quantity Affected</span>
+                  <span className="font-mono font-semibold text-red-700">-{deleteTarget.total_quantity} units</span>
+                </div>
+              </div>
+
+              {deleteTarget.entry_type === "import" && deleteTarget.items.length > 0 && (
+                <div className="space-y-2 pt-1">
+                  <span className="block font-semibold text-gray-700">Deletion Scope</span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDeleteScope("batch")}
+                      className={`px-3 py-2 rounded-xl border text-xs font-semibold ${
+                        deleteScope === "batch"
+                          ? "bg-[#0B1F4A] text-white border-[#0B1F4A]"
+                          : "bg-white text-gray-700 border-[#E5E7EB]"
+                      }`}
+                    >
+                      Entire Batch
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteScope("item")}
+                      className={`px-3 py-2 rounded-xl border text-xs font-semibold ${
+                        deleteScope === "item"
+                          ? "bg-[#0B1F4A] text-white border-[#0B1F4A]"
+                          : "bg-white text-gray-700 border-[#E5E7EB]"
+                      }`}
+                    >
+                      Single Line Item
+                    </button>
+                  </div>
+                  {deleteScope === "item" && (
+                    <select
+                      value={deleteItemId}
+                      onChange={(e) => setDeleteItemId(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] text-xs bg-white"
+                    >
+                      {deleteTarget.items.map((it) => (
+                        <option key={it.id} value={it.id}>
+                          {it.component_name} (-{it.quantity_entered} {it.unit || "pcs"})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
+
+              {deleteErrorMsg && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1">
+                  <p className="font-semibold">Deletion blocked</p>
+                  <p>{deleteErrorMsg}</p>
+                </div>
+              )}
+            </div>
+            <div className="px-5 py-3 bg-[#F9FAFB] border-t border-[#E5E7EB] flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleteSubmitting}
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 rounded-xl border border-[#E5E7EB] bg-white text-xs font-semibold text-[#111827]"
+              >
+                Cancel
+              </button>
+              {deleteBlockers && deleteTarget.entry_type === "import" ? (
+                <button
+                  type="button"
+                  disabled={deleteSubmitting}
+                  onClick={handleArchiveBlockedImport}
+                  className="px-4 py-2 rounded-xl bg-[#0B1F4A] text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  Archive Batch Instead
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={deleteSubmitting}
+                  onClick={handleConfirmDeleteEntry}
+                  className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  {deleteSubmitting ? "Deleting..." : "Confirm Delete"}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
