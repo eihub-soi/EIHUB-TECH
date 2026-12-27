@@ -2781,6 +2781,7 @@ export async function handleWorkflowRoute(
   if (path.startsWith("/api/purchase-orders/") && method === "DELETE") {
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required to delete purchase orders.");
     await ensurePurchaseOrderItemsTable(db);
+    await ensureImportJobsTable(db);
     await ensureAuditLogsColumns(db);
     const poId = sanitizeText(path.slice("/api/purchase-orders/".length), 80);
     const po = await appDb.getById<{ id: string; po_number?: string; component_id?: string; quantity?: number }>("purchase_orders", poId);

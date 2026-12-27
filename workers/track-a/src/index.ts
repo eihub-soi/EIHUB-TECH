@@ -655,6 +655,21 @@ function sanitizeImageUrl(val: unknown): string {
             : statusParam === "disabled" || statusParam === "inactive"
               ? "COALESCE(is_active, 1) = 0"
               : "";
+        const sortComponentsAvailabilityFirst = (list: Array<Record<string, unknown>>) => {
+          return list.sort((a, b) => {
+            const aAvail = Number(a.available_stock ?? 0) > 0 ? 0 : 1;
+            const bAvail = Number(b.available_stock ?? 0) > 0 ? 0 : 1;
+            if (aAvail !== bAvail) return aAvail - bAvail;
+            const nameA = String(a.name ?? "").trim().toLowerCase();
+            const nameB = String(b.name ?? "").trim().toLowerCase();
+            const nameCmp = nameA.localeCompare(nameB, "en", { sensitivity: "base" });
+            if (nameCmp !== 0) return nameCmp;
+            const idA = String(a.id ?? "");
+            const idB = String(b.id ?? "");
+            return idA < idB ? -1 : idA > idB ? 1 : 0;
+          });
+        };
+
         const pageParam = Number(url.searchParams.get("page"));
         if (Number.isInteger(pageParam) && pageParam >= 1) {
           const rawLimit = Number(url.searchParams.get("limit"));
@@ -674,22 +689,22 @@ function sanitizeImageUrl(val: unknown): string {
             params.push(category.toLowerCase());
           }
           const whereClause = whereParts.length > 0 ? `WHERE ${whereParts.join(" AND ")}` : "";
-          const [countRow, pageRows, outstandingMap] = await Promise.all([
-            appDb.first<{ total: number }>(
-              `SELECT COUNT(*) AS total FROM components ${whereClause}`,
-              params,
-            ),
+          const [allRows, outstandingMap] = await Promise.all([
             appDb.all<Record<string, unknown>>(
-              `SELECT ${COMPONENT_SELECT_COLS} FROM components ${whereClause} ORDER BY LOWER(TRIM(name)) ASC, id ASC LIMIT ? OFFSET ?`,
-              [...params, pageLimit, offset],
+              `SELECT ${COMPONENT_SELECT_COLS} FROM components ${whereClause} ORDER BY LOWER(TRIM(name)) ASC, id ASC`,
+              params,
             ),
             computeOutstandingByComponent(appDb),
           ]);
-          const total = Number(countRow?.total ?? pageRows.length);
+          const sortedAll = sortComponentsAvailabilityFirst(
+            allRows.map((r) => formatComponentRow(r, outstandingMap)),
+          );
+          const total = sortedAll.length;
           const totalPages = Math.max(1, Math.ceil(total / pageLimit));
+          const pageItems = sortedAll.slice(offset, offset + pageLimit);
           return jsonResponse(
             {
-              items: pageRows.map((r) => formatComponentRow(r, outstandingMap)),
+              items: pageItems,
               page: pageParam,
               limit: pageLimit,
               total,
@@ -774,7 +789,10 @@ function sanitizeImageUrl(val: unknown): string {
               ),
           computeOutstandingByComponent(appDb),
         ]);
-        return jsonResponse({ items: rows.map((r) => formatComponentRow(r, outstandingMap)) }, 200, cors);
+        const sortedItems = sortComponentsAvailabilityFirst(
+          rows.map((r) => formatComponentRow(r, outstandingMap)),
+        );
+        return jsonResponse({ items: sortedItems }, 200, cors);
       }
 
       if (path === "/api/components" && request.method === "POST") {

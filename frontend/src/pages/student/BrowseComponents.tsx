@@ -111,6 +111,19 @@ export const BrowseComponents: React.FC = () => {
     return matchesCategory && matchesSearch;
   });
 
+  const sortedComponents = [...filteredComponents].sort((a, b) => {
+    const aAvail = Number(a.available_stock ?? 0) > 0 ? 0 : 1;
+    const bAvail = Number(b.available_stock ?? 0) > 0 ? 0 : 1;
+    if (aAvail !== bAvail) return aAvail - bAvail;
+    const nameA = (a.name || "").trim().toLowerCase();
+    const nameB = (b.name || "").trim().toLowerCase();
+    const nameCmp = nameA.localeCompare(nameB, "en", { sensitivity: "base" });
+    if (nameCmp !== 0) return nameCmp;
+    const idA = String(a.id || "");
+    const idB = String(b.id || "");
+    return idA < idB ? -1 : idA > idB ? 1 : 0;
+  });
+
   const {
     currentPage,
     totalPages,
@@ -119,7 +132,7 @@ export const BrowseComponents: React.FC = () => {
     pageItems: pagedComponents,
     goPrev,
     goNext,
-  } = usePagination(filteredComponents, [selectedCategory, searchQuery]);
+  } = usePagination(sortedComponents, [selectedCategory, searchQuery]);
 
   const handleAddToCart = (comp: ComponentItem) => {
     if (comp.is_active === false) {

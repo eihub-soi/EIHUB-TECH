@@ -192,4 +192,46 @@ const compAfterDel = await callWorker("GET", `/api/components/${targetComp.id}`,
 assert.equal(compAfterDel.json.total_stock, 5);
 assert.equal(compAfterDel.json.available_stock, 5);
 
+// 7. Availability-first A-Z sorting (Available > 0 A-Z, then Out of Stock <= 0 A-Z) across full list, pagination, search, category, and borrow transition
+db.prepare("DELETE FROM components").run();
+db.prepare("INSERT INTO components (id, name, category, total_stock, available_stock, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)").run("c_z_avail", "Zebra Sensor", "Sensors", 1, 1, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z");
+db.prepare("INSERT INTO components (id, name, category, total_stock, available_stock, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)").run("c_a_oos", "Alpha Capacitor", "Passives", 0, 0, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z");
+db.prepare("INSERT INTO components (id, name, category, total_stock, available_stock, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)").run("c_b_avail", "Beta Board", "Sensors", 5, 5, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z");
+db.prepare("INSERT INTO components (id, name, category, total_stock, available_stock, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)").run("c_m_oos", "Micro Relay", "Sensors", 0, 0, "2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z");
+
+const fullListRes = await callWorker("GET", "/api/components", facToken);
+assert.equal(fullListRes.status, 200);
+assert.deepEqual(
+  fullListRes.json.items.map((c) => c.name),
+  ["Beta Board", "Zebra Sensor", "Alpha Capacitor", "Micro Relay"],
+);
+
+// Pagination preserves availability-first A-Z across page 1 and page 2
+const page1Res = await callWorker("GET", "/api/components?page=1&limit=2", facToken);
+const page2Res = await callWorker("GET", "/api/components?page=2&limit=2", facToken);
+assert.deepEqual(page1Res.json.items.map((c) => c.name), ["Beta Board", "Zebra Sensor"]);
+assert.deepEqual(page2Res.json.items.map((c) => c.name), ["Alpha Capacitor", "Micro Relay"]);
+
+// Category filter preserves availability-first A-Z
+const catRes = await callWorker("GET", "/api/components?page=1&limit=10&category=Sensors", facToken);
+assert.deepEqual(catRes.json.items.map((c) => c.name), ["Beta Board", "Zebra Sensor", "Micro Relay"]);
+
+// Active approved borrow request on Zebra Sensor (qty 1 -> available_stock = 0) moves it to Out of Stock group (after Alpha Capacitor, before nothing)
+db.prepare("INSERT INTO requests (id, request_code, student_id, component_id, quantity, status, created_at, updated_at) VALUES ('req_z1', 'REQ-Z1', 'prof_stu', 'c_z_avail', 1, 'approved', '2026-01-02T00:00:00Z', '2026-01-02T00:00:00Z')").run();
+const afterBorrowRes = await callWorker("GET", "/api/components", facToken);
+assert.deepEqual(
+  afterBorrowRes.json.items.map((c) => c.name),
+  ["Beta Board", "Alpha Capacitor", "Micro Relay", "Zebra Sensor"],
+);
+assert.equal(afterBorrowRes.json.items.find((c) => c.id === "c_z_avail").available_stock, 0);
+
+// Returning Zebra Sensor restores available_stock = 1 and moves it back to Available group
+db.prepare("UPDATE requests SET status = 'returned', returned_at = '2026-01-03T00:00:00Z' WHERE id = 'req_z1'").run();
+const afterReturnRes = await callWorker("GET", "/api/components", facToken);
+assert.deepEqual(
+  afterReturnRes.json.items.map((c) => c.name),
+  ["Beta Board", "Zebra Sensor", "Alpha Capacitor", "Micro Relay"],
+);
+assert.equal(afterReturnRes.json.items.find((c) => c.id === "c_z_avail").available_stock, 1);
+
 console.log("PASS: A-Z sorting and Faculty/Admin PO edit/delete stock accuracy verified");
