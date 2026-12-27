@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.ts";
+import { clearRateLimitBucketsForTests } from "../src/rate_limit.ts";
 
 const SIGNING_KEY = "dev-crud-del-key-00000000000000000000000";
 const PROJECT_ID = "synthetic-track-a-dev";
@@ -89,6 +90,7 @@ const env = {
   FIREBASE_PROJECT_ID: PROJECT_ID,
   EDGE_SIGNING_KEY: SIGNING_KEY,
   EDGE_REQUIRE_SIGNATURE: "true",
+  RATE_LIMIT_MAX: "1000",
   DEV_JWKS_JSON: JSON.stringify({ keys: [jwk] }),
   ALLOWED_ORIGINS: "https://testcase-ei.vercel.app",
 };
@@ -217,5 +219,83 @@ const dupCleanDel = await callApi("DELETE", `/api/imports/history/${cleanBatchId
 assert.equal(dupCleanDel.status, 200);
 assert.equal((await dupCleanDel.json()).already_deleted, true);
 assert.equal(Number(sqlite.prepare("SELECT total_stock FROM components WHERE id = 'comp_pre_1'").get().total_stock), 15);
+
+// 8. Re-importing the exact same CSV/Excel file hash after deletion MUST succeed (while active duplicate still returns 409)
+clearRateLimitBucketsForTests();
+const reimportHash = "sha256_reimport_after_delete_test_001";
+const firstHashImport = await callApi("POST", "/api/imports/components/commit", admTok, {
+  filename: "reimport_test.csv",
+  import_hash: reimportHash,
+  idempotency_key: "reimport_idem_1",
+  rows: [
+    { row_number: 1, data: { name: "Reimport Sensor X", category: "Sensors", total_stock: 4 } },
+  ],
+});
+assert.equal(firstHashImport.status, 200);
+
+// Active duplicate import with same import_hash must still be blocked with 409
+const blockedDupImport = await callApi("POST", "/api/imports/components/commit", admTok, {
+  filename: "reimport_test.csv",
+  import_hash: reimportHash,
+  idempotency_key: "reimport_idem_2",
+  rows: [
+    { row_number: 1, data: { name: "Reimport Sensor X", category: "Sensors", total_stock: 4 } },
+  ],
+});
+assert.equal(blockedDupImport.status, 409);
+
+const reimportHist = await (await callApi("GET", "/api/imports/history?search=reimport_test", admTok)).json();
+const reimportBatchId = reimportHist.items[0].id;
+assert.ok(reimportBatchId);
+
+// Permanent delete on an ACTIVE record must be rejected (400)
+const permActiveFail = await callApi("DELETE", `/api/imports/history/${reimportBatchId}?permanent=true`, admTok);
+assert.equal(permActiveFail.status, 400);
+
+// Soft-delete the import batch first
+const softDelReimport = await callApi("DELETE", `/api/imports/history/${reimportBatchId}`, admTok);
+assert.equal(softDelReimport.status, 200);
+
+// Stock Entry History must not show the deleted import
+const seAfterSoftDel = await (await callApi("GET", "/api/stock-entries?limit=50", admTok)).json();
+assert.equal(
+  seAfterSoftDel.items.some((e) => e.entry_type === "import" && e.import_filename === "reimport_test.csv"),
+  false,
+);
+
+// Faculty cannot permanently delete a deleted import record (403)
+const permFacFail = await callApi("DELETE", `/api/imports/history/${reimportBatchId}?permanent=true`, facTok);
+assert.equal(permFacFail.status, 403);
+
+// Admin permanently deletes the Deleted import record
+const permAdmOk = await callApi("DELETE", `/api/imports/history/${reimportBatchId}?permanent=true`, admTok);
+assert.equal(permAdmOk.status, 200);
+assert.equal((await permAdmOk.json()).permanently_deleted, true);
+
+// Permanently deleted record must no longer appear in Import Audit History
+const histAfterPerm = await (await callApi("GET", "/api/imports/history?search=reimport_test", admTok)).json();
+assert.equal(histAfterPerm.items.length, 0);
+
+// Accountability audit log for permanent deletion is preserved
+const permAuditRow = sqlite.prepare("SELECT action FROM audit_logs WHERE action = 'import.batch.permanent_delete' AND entity_id = ?").get(reimportBatchId);
+assert.ok(permAuditRow);
+
+// Unrelated existing component remains untouched
+assert.equal(Number(sqlite.prepare("SELECT total_stock FROM components WHERE id = 'comp_pre_1'").get().total_stock), 15);
+
+// Re-uploading the exact same file hash now succeeds and creates 1 valid stock transaction
+const secondHashImport = await callApi("POST", "/api/imports/components/commit", admTok, {
+  filename: "reimport_test.csv",
+  import_hash: reimportHash,
+  idempotency_key: "reimport_idem_3",
+  rows: [
+    { row_number: 1, data: { name: "Reimport Sensor X", category: "Sensors", total_stock: 4 } },
+  ],
+});
+assert.equal(secondHashImport.status, 200);
+const seAfterReimport = await (await callApi("GET", "/api/stock-entries?limit=50", admTok)).json();
+const matchingReimports = seAfterReimport.items.filter((e) => e.entry_type === "import" && e.import_filename === "reimport_test.csv");
+assert.equal(matchingReimports.length, 1);
+assert.equal(matchingReimports[0].total_quantity, 4);
 
 console.log("ALL IMPORT CRUD, SAFE STOCK-REVERSAL DELETION, BLOCKER, ARCHIVE, IDEMPOTENCY & RBAC TESTS PASSED");

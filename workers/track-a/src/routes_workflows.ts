@@ -3825,17 +3825,22 @@ export async function handleWorkflowRoute(
           );
         }
 
-        // Case A / E: Exact file was already imported and completed (never silently bypass)
-        if ((prevHashJob && prevHashJob.status === "completed") || prevAudit) {
-          let auditDetails: Record<string, unknown> = {};
-          let jobResult: Record<string, unknown> = {};
-          try {
-            auditDetails = prevAudit?.details_json ? (JSON.parse(prevAudit.details_json) as Record<string, unknown>) : {};
-          } catch { }
-          try {
-            jobResult = prevHashJob?.result_json ? (JSON.parse(prevHashJob.result_json) as Record<string, unknown>) : {};
-          } catch { }
+        let auditDetails: Record<string, unknown> = {};
+        let jobResult: Record<string, unknown> = {};
+        try {
+          auditDetails = prevAudit?.details_json ? (JSON.parse(prevAudit.details_json) as Record<string, unknown>) : {};
+        } catch { }
+        try {
+          jobResult = prevHashJob?.result_json ? (JSON.parse(prevHashJob.result_json) as Record<string, unknown>) : {};
+        } catch { }
 
+        const isPrevAuditDeleted = String(auditDetails.status || "").toLowerCase() === "deleted";
+        const isPrevJobDeleted = prevHashJob?.status === "deleted";
+        const isActiveJob = Boolean(prevHashJob && (prevHashJob.status === "completed" || prevHashJob.status === "archived"));
+        const isActiveAudit = Boolean(prevAudit && !isPrevAuditDeleted && !isPrevJobDeleted);
+
+        // Case A / E: Exact file was already imported and is still active (deleted imports never block re-import)
+        if (isActiveJob || isActiveAudit) {
           return json(
             {
               detail: "This exact file has already been imported. Upload a modified file to avoid duplicate stock additions.",
@@ -4700,6 +4705,52 @@ export async function handleWorkflowRoute(
       });
       await appDb.batch(stmts);
       return json({ archived: true, id: auditRow.id, status: "archived" }, 200);
+    }
+
+    // DELETE /api/imports/history/:id?permanent=true or DELETE /api/imports/history/:id/permanent
+    const reqUrlObj = new URL(request.url);
+    const isPermanentDelete =
+      (parts.length === 2 && parts[1] === "permanent" && method === "DELETE") ||
+      (parts.length === 1 && method === "DELETE" && reqUrlObj.searchParams.get("permanent") === "true");
+    if (isPermanentDelete) {
+      if (!isAdmin) throw new HttpError(403, "Admin privileges required to permanently delete import records.");
+      const jobRow =
+        !isPurchaseBatch && !isManualComp
+          ? await appDb.first<{ status: string }>("SELECT status FROM import_jobs WHERE id = ? LIMIT 1", [jobId]).catch(() => null)
+          : null;
+      const isAlreadyDeleted =
+        String(details.status || "").toLowerCase() === "deleted" ||
+        String(jobRow?.status || "").toLowerCase() === "deleted";
+      if (!isAlreadyDeleted) {
+        throw new HttpError(400, "Only deleted import records can be permanently deleted. Delete the active import first.");
+      }
+
+      const nowIso = new Date().toISOString();
+      const stmts: Array<{ sql: string; params: unknown[] }> = [];
+      if (!isPurchaseBatch && !isManualComp) {
+        stmts.push({ sql: "DELETE FROM import_job_items WHERE job_id = ? AND status = 'deleted'", params: [jobId] });
+        stmts.push({ sql: "DELETE FROM import_jobs WHERE id = ? AND status = 'deleted'", params: [jobId] });
+      } else if (isPurchaseBatch) {
+        stmts.push({
+          sql: "DELETE FROM import_jobs WHERE (id LIKE 'pojob_%' OR COALESCE(idempotency_key, '') LIKE 'po_key_%') AND status = 'deleted' AND (import_hash = ? OR result_json LIKE ?)",
+          params: [poNum, `%"po_id":"${poId}"%`],
+        });
+      }
+      stmts.push({ sql: "DELETE FROM audit_logs WHERE id = ?", params: [auditRow.id] });
+      const permLog = JSON.stringify({
+        history_id: auditRow.id,
+        job_id: !isPurchaseBatch && !isManualComp ? jobId : undefined,
+        po_id: isPurchaseBatch ? poId : undefined,
+        filename: String(details.filename || details.po_number || auditRow.entity_id || auditRow.id),
+        deleted_by: user.full_name,
+        deleted_at: nowIso,
+      });
+      stmts.push({
+        sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'import.batch.permanent_delete', 'import_batch', ?, ?, ?, ?)",
+        params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, auditRow.id, permLog, permLog, nowIso],
+      });
+      await appDb.batch(stmts);
+      return json({ permanently_deleted: true, deleted: true, id: auditRow.id }, 200);
     }
 
     // DELETE /api/imports/history/:id (entire import batch safe delete)

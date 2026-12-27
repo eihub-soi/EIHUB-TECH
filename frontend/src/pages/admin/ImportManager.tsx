@@ -95,9 +95,9 @@ export const ImportManager: React.FC = () => {
   });
   const [editSaving, setEditSaving] = useState(false);
 
-  // Safe Delete / Archive confirmation modal state
+  // Safe Delete / Archive / Permanent Delete confirmation modal state
   const [deleteTarget, setDeleteTarget] = useState<{
-    mode: 'batch' | 'item';
+    mode: 'batch' | 'item' | 'permanent';
     batch: ImportHistoryEntry;
     item?: ImportBatchChildItem;
     affectedCount: number;
@@ -202,7 +202,7 @@ export const ImportManager: React.FC = () => {
     }
   };
 
-  const openDeletePrompt = (mode: 'batch' | 'item', batch: ImportHistoryEntry, item?: ImportBatchChildItem) => {
+  const openDeletePrompt = (mode: 'batch' | 'item' | 'permanent', batch: ImportHistoryEntry, item?: ImportBatchChildItem) => {
     setDeleteBlockers(null);
     setDeleteErrorMsg(null);
     const affectedCount =
@@ -212,7 +212,9 @@ export const ImportManager: React.FC = () => {
     const stockToReverse =
       mode === 'item'
         ? Number(item?.quantity_added ?? 0)
-        : Number(batch.total_quantity ?? batch.stockUnitsAdded ?? 0);
+        : mode === 'permanent'
+          ? 0
+          : Number(batch.total_quantity ?? batch.stockUnitsAdded ?? 0);
     setDeleteTarget({ mode, batch, item, affectedCount, stockToReverse });
   };
 
@@ -223,18 +225,22 @@ export const ImportManager: React.FC = () => {
     setDeleteErrorMsg(null);
     try {
       const url =
-        deleteTarget.mode === 'item' && deleteTarget.item
-          ? `/api/imports/history/${encodeURIComponent(deleteTarget.batch.id)}/items/${encodeURIComponent(deleteTarget.item.id)}`
-          : `/api/imports/history/${encodeURIComponent(deleteTarget.batch.id)}`;
+        deleteTarget.mode === 'permanent'
+          ? `/api/imports/history/${encodeURIComponent(deleteTarget.batch.id)}?permanent=true`
+          : deleteTarget.mode === 'item' && deleteTarget.item
+            ? `/api/imports/history/${encodeURIComponent(deleteTarget.batch.id)}/items/${encodeURIComponent(deleteTarget.item.id)}`
+            : `/api/imports/history/${encodeURIComponent(deleteTarget.batch.id)}`;
       const res = await apiRequest(url, { method: 'DELETE' });
       toast.success(
-        res?.already_deleted
-          ? 'Already deleted previously.'
-          : `Deleted safely (${res?.stock_reversed ?? deleteTarget.stockToReverse} stock units reversed).`,
+        deleteTarget.mode === 'permanent'
+          ? 'Import record permanently deleted.'
+          : res?.already_deleted
+            ? 'Already deleted previously.'
+            : `Deleted safely (${res?.stock_reversed ?? deleteTarget.stockToReverse} stock units reversed).`,
       );
-      const wasBatch = deleteTarget.mode === 'batch';
+      const wasBatchOrPermanent = deleteTarget.mode === 'batch' || deleteTarget.mode === 'permanent';
       setDeleteTarget(null);
-      if (wasBatch) {
+      if (wasBatchOrPermanent) {
         setSelectedBatch(null);
       } else if (selectedBatch) {
         await handleViewBatch(selectedBatch.batch);
@@ -517,7 +523,7 @@ export const ImportManager: React.FC = () => {
                                 <Eye className="w-3.5 h-3.5" />
                                 View
                               </button>
-                              {st !== 'deleted' && (
+                              {st !== 'deleted' ? (
                                 <button
                                   type="button"
                                   onClick={() => openDeletePrompt('batch', item)}
@@ -525,6 +531,17 @@ export const ImportManager: React.FC = () => {
                                   title="Delete or archive import batch"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
+                                  Delete
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => openDeletePrompt('permanent', item)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-red-300 bg-red-50 hover:bg-red-100 text-red-700 font-medium text-xs"
+                                  title="Permanently delete import record"
+                                  aria-label={`Permanently delete ${item.filename}`}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5 text-red-600" />
                                   Delete
                                 </button>
                               )}
@@ -615,13 +632,21 @@ export const ImportManager: React.FC = () => {
                           className="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-gray-300 bg-white w-52"
                         />
                       </div>
-                      {selectedBatch.batch.status !== 'deleted' && (
+                      {selectedBatch.batch.status !== 'deleted' ? (
                         <button
                           type="button"
                           onClick={() => openDeletePrompt('batch', selectedBatch.batch)}
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-700 text-xs font-medium"
                         >
                           <Trash2 className="w-3.5 h-3.5" /> Delete Batch
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => openDeletePrompt('permanent', selectedBatch.batch)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-300 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-medium"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 text-red-600" /> Permanently Delete
                         </button>
                       )}
                     </div>
@@ -858,31 +883,57 @@ export const ImportManager: React.FC = () => {
                   <div className="px-5 py-4 border-b border-gray-200 flex items-center justify-between">
                     <h4 className="text-sm font-semibold text-gray-900 flex items-center gap-2">
                       <AlertTriangle className="w-4 h-4 text-red-600" />
-                      {deleteTarget.mode === 'batch' ? 'Delete Import Batch?' : 'Delete Imported Item?'}
+                      {deleteTarget.mode === 'permanent'
+                        ? 'Permanently Delete Import Record?'
+                        : deleteTarget.mode === 'batch'
+                          ? 'Delete Import Batch?'
+                          : 'Delete Imported Item?'}
                     </h4>
                     <button type="button" onClick={() => setDeleteTarget(null)} className="p-1 text-gray-400 hover:text-gray-700">
                       <X className="w-4 h-4" />
                     </button>
                   </div>
                   <div className="p-5 space-y-3 text-xs text-gray-700">
-                    <p>
-                      {deleteTarget.mode === 'batch'
-                        ? `This will reverse the stock added by "${deleteTarget.batch.filename || deleteTarget.batch.batch_ref}".`
-                        : `This will reverse the stock added for "${deleteTarget.item?.component_name}".`}
-                    </p>
-                    <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 space-y-1">
-                      <div className="flex justify-between">
-                        <span className="text-gray-500">Records affected</span>
-                        <span className="font-mono font-semibold text-gray-900">{deleteTarget.affectedCount}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-gray-500">Stock to be reversed</span>
-                        <span className="font-mono font-semibold text-red-700">-{deleteTarget.stockToReverse} units</span>
-                      </div>
-                    </div>
-                    <p className="text-[11px] text-gray-500">
-                      Pre-existing components are preserved with only this import&apos;s stock removed. Newly created components are deleted only if they have no borrow, return, or stock history.
-                    </p>
+                    {deleteTarget.mode === 'permanent' ? (
+                      <>
+                        <p>
+                          Are you sure you want to permanently delete this import record? This action cannot be undone.
+                        </p>
+                        <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 space-y-1">
+                          <div className="flex justify-between gap-2">
+                            <span className="text-gray-500">File / Reference</span>
+                            <span className="font-mono font-semibold text-gray-900 truncate">
+                              {deleteTarget.batch.filename || deleteTarget.batch.batch_ref}
+                            </span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-gray-500">Status</span>
+                            <span className="font-semibold text-red-700">Deleted</span>
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <p>
+                          {deleteTarget.mode === 'batch'
+                            ? `This will reverse the stock added by "${deleteTarget.batch.filename || deleteTarget.batch.batch_ref}".`
+                            : `This will reverse the stock added for "${deleteTarget.item?.component_name}".`}
+                        </p>
+                        <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 space-y-1">
+                          <div className="flex justify-between">
+                            <span className="text-gray-500">Records affected</span>
+                            <span className="font-mono font-semibold text-gray-900">{deleteTarget.affectedCount}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-gray-500">Stock to be reversed</span>
+                            <span className="font-mono font-semibold text-red-700">-{deleteTarget.stockToReverse} units</span>
+                          </div>
+                        </div>
+                        <p className="text-[11px] text-gray-500">
+                          Pre-existing components are preserved with only this import&apos;s stock removed. Newly created components are deleted only if they have no borrow, return, or stock history.
+                        </p>
+                      </>
+                    )}
 
                     {deleteErrorMsg && (
                       <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 space-y-1.5">
@@ -918,7 +969,13 @@ export const ImportManager: React.FC = () => {
                         onClick={() => void handleConfirmDelete()}
                         className="px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-medium disabled:opacity-50"
                       >
-                        {deleteSubmitting ? 'Reversing...' : 'Confirm Delete'}
+                        {deleteSubmitting
+                          ? deleteTarget.mode === 'permanent'
+                            ? 'Deleting...'
+                            : 'Reversing...'
+                          : deleteTarget.mode === 'permanent'
+                            ? 'Permanently Delete'
+                            : 'Confirm Delete'}
                       </button>
                     )}
                   </div>
