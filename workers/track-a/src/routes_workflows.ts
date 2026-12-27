@@ -4036,7 +4036,6 @@ export async function handleWorkflowRoute(
     await ensureImportJobsTable(db);
     await ensureImportJobItemsTable(db);
     await ensurePurchaseOrderItemsTable(db);
-    await ensurePurchaseOrderItemsTable(db);
 
     const body = (await request.json().catch(() => ({}))) as {
       filename?: string;
@@ -4669,9 +4668,188 @@ export async function handleWorkflowRoute(
     const total = items.length;
     const startIdx = (pageNum - 1) * limitNum;
     const paged = items.slice(startIdx, startIdx + limitNum);
+
+    // Batch-prefetch child component details for the visible page so View opens instantaneously without N+1 queries
+    const pagedJobIds = Array.from(
+      new Set(
+        paged
+          .filter((it) => it.action === "component.import.commit")
+          .map((it) => String((it as any).job_id || it.entity_id || "").trim())
+          .filter(Boolean),
+      ),
+    );
+    const pagedPoIds = Array.from(
+      new Set(
+        paged
+          .filter((it) => it.action === "purchase.import.confirm" || it.action === "po.create")
+          .map((it) => String((it as any).po_id || it.entity_id || "").trim())
+          .filter(Boolean),
+      ),
+    );
+    const pagedManualCompIds = Array.from(
+      new Set(
+        paged
+          .filter((it) => it.action === "component.create")
+          .map((it) => String(it.entity_id || "").trim())
+          .filter(Boolean),
+      ),
+    );
+
+    const jobItemsByJobId = new Map<string, Array<Record<string, unknown>>>();
+    for (let i = 0; i < pagedJobIds.length; i += 80) {
+      const chunk = pagedJobIds.slice(i, i + 80);
+      const placeholders = chunk.map(() => "?").join(", ");
+      const rowsChunk = await appDb
+        .all<Record<string, unknown>>(
+          `SELECT id, job_id, row_number, component_id, component_name, category, hsn_code, quantity_added, unit, unit_cost, previous_stock, new_stock, source_ref, action_type, description, location, status, updated_at, created_at FROM import_job_items WHERE job_id IN (${placeholders}) ORDER BY row_number ASC, created_at ASC`,
+          chunk,
+        )
+        .catch(() => []);
+      for (const r of rowsChunk) {
+        const jid = String(r.job_id || "");
+        if (!jobItemsByJobId.has(jid)) jobItemsByJobId.set(jid, []);
+        jobItemsByJobId.get(jid)!.push(r);
+      }
+    }
+
+    const poItemsByPoId = new Map<string, Array<Record<string, unknown>>>();
+    for (let i = 0; i < pagedPoIds.length; i += 80) {
+      const chunk = pagedPoIds.slice(i, i + 80);
+      const placeholders = chunk.map(() => "?").join(", ");
+      const rowsChunk = await appDb
+        .all<Record<string, unknown>>(
+          `SELECT id, purchase_order_id, line_index as row_number, component_id, component_name, description, component_category as category, hsn_code, quantity as quantity_added, unit, unit_cost, total_cost, cabinet, shelf, location, created_at FROM purchase_order_items WHERE purchase_order_id IN (${placeholders}) ORDER BY line_index ASC, created_at ASC`,
+          chunk,
+        )
+        .catch(() => []);
+      for (const r of rowsChunk) {
+        const pid = String(r.purchase_order_id || "");
+        if (!poItemsByPoId.has(pid)) poItemsByPoId.set(pid, []);
+        poItemsByPoId.get(pid)!.push(r);
+      }
+    }
+
+    const allCompIds = new Set<string>(pagedManualCompIds);
+    for (const arr of jobItemsByJobId.values()) {
+      for (const r of arr) {
+        const cid = String(r.component_id || "").trim();
+        if (cid) allCompIds.add(cid);
+      }
+    }
+    for (const arr of poItemsByPoId.values()) {
+      for (const r of arr) {
+        const cid = String(r.component_id || "").trim();
+        if (cid) allCompIds.add(cid);
+      }
+    }
+
+    const compMetaById = new Map<string, Record<string, unknown>>();
+    const allCompIdList = Array.from(allCompIds);
+    for (let i = 0; i < allCompIdList.length; i += 80) {
+      const chunk = allCompIdList.slice(i, i + 80);
+      const placeholders = chunk.map(() => "?").join(", ");
+      const comps = await appDb
+        .all<Record<string, unknown>>(
+          `SELECT id, name, category, description, unit, unit_cost, total_stock, location, image_url, sku FROM components WHERE id IN (${placeholders})`,
+          chunk,
+        )
+        .catch(() => []);
+      for (const c of comps) compMetaById.set(String(c.id), c);
+    }
+
+    const enrichedPaged = paged.map((entry) => {
+      const supplierName = String((entry as any).supplier_name || "");
+      if (entry.action === "component.import.commit") {
+        const jid = String((entry as any).job_id || entry.entity_id || "").trim();
+        const raw = jobItemsByJobId.get(jid) || [];
+        const prefetched_items = raw.map((it) => {
+          const cid = String(it.component_id || "").trim();
+          const comp = cid ? compMetaById.get(cid) : undefined;
+          return {
+            ...it,
+            description: String(it.description || comp?.description || ""),
+            location: String(it.location || comp?.location || ""),
+            image_url: it.image_url ?? comp?.image_url ?? null,
+            sku: it.sku ?? comp?.sku ?? null,
+            supplier_name: supplierName,
+            total_cost:
+              it.unit_cost !== null && it.unit_cost !== undefined
+                ? Number((Number(it.unit_cost) * Number(it.quantity_added ?? 0)).toFixed(2))
+                : null,
+          };
+        });
+        return {
+          ...entry,
+          prefetched_items,
+          legacy_items_unavailable: prefetched_items.length === 0,
+        };
+      }
+      if (entry.action === "purchase.import.confirm" || entry.action === "po.create") {
+        const pid = String((entry as any).po_id || entry.entity_id || "").trim();
+        const poNumber = String((entry as any).po_number || "");
+        const raw = poItemsByPoId.get(pid) || [];
+        const prefetched_items = raw.map((it) => {
+          const cid = String(it.component_id || "").trim();
+          const comp = cid ? compMetaById.get(cid) : undefined;
+          return {
+            ...it,
+            description: String(it.description || comp?.description || ""),
+            location: String(it.location || [it.cabinet, it.shelf].filter(Boolean).join(" / ") || comp?.location || ""),
+            image_url: it.image_url ?? comp?.image_url ?? null,
+            sku: it.sku ?? comp?.sku ?? null,
+            supplier_name: supplierName,
+            action_type: "created",
+            source_ref: poNumber || "Purchase Bill",
+            status: "active",
+          };
+        });
+        return {
+          ...entry,
+          prefetched_items,
+          legacy_items_unavailable: prefetched_items.length === 0,
+        };
+      }
+      // Manual component.create
+      const comp = entry.entity_id ? compMetaById.get(String(entry.entity_id)) : undefined;
+      const prefetched_items = comp
+        ? [
+            {
+              id: `man_${comp.id}`,
+              row_number: 1,
+              component_id: comp.id,
+              component_name: comp.name,
+              category: comp.category || "General",
+              description: comp.description || "",
+              hsn_code: "",
+              quantity_added: Number(comp.total_stock ?? 0),
+              unit: comp.unit || "pcs",
+              unit_cost: comp.unit_cost ?? null,
+              total_cost:
+                comp.unit_cost !== null && comp.unit_cost !== undefined
+                  ? Number((Number(comp.unit_cost) * Number(comp.total_stock ?? 0)).toFixed(2))
+                  : null,
+              location: comp.location || "",
+              image_url: comp.image_url ?? null,
+              supplier_name: supplierName,
+              previous_stock: 0,
+              new_stock: Number(comp.total_stock ?? 0),
+              action_type: "created",
+              source_ref: "Manual Entry",
+              status: String(entry.status || "active"),
+              created_at: entry.created_at,
+            },
+          ]
+        : [];
+      return {
+        ...entry,
+        prefetched_items,
+        legacy_items_unavailable: prefetched_items.length === 0,
+      };
+    });
+
     return json(
       {
-        items: paged,
+        items: enrichedPaged,
         total,
         page: pageNum,
         limit: limitNum,
@@ -4687,7 +4865,6 @@ export async function handleWorkflowRoute(
     await ensureAuditLogsColumns(db);
     await ensureImportJobsTable(db);
     await ensureImportJobItemsTable(db);
-    await ensurePurchaseOrderItemsTable(db);
     await ensurePurchaseOrderItemsTable(db);
 
     const subPath = path.slice("/api/imports/history/".length);
@@ -5671,7 +5848,6 @@ export async function handleWorkflowRoute(
     await ensureAuditLogsColumns(db);
     await ensureImportJobsTable(db);
     await ensureImportJobItemsTable(db);
-    await ensurePurchaseOrderItemsTable(db);
     await ensurePurchaseOrderItemsTable(db);
 
     const reqIdempotencyKey = sanitizeText(

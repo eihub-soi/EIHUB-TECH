@@ -6,6 +6,7 @@ import { PurchaseBillImport } from '../../components/import/PurchaseBillImport';
 import { FileSpreadsheet, ScanText, History, RefreshCw, Eye, X, Search, Pencil, Trash2, Archive, AlertTriangle, ChevronLeft, ChevronRight, ArrowLeft } from 'lucide-react';
 import { apiRequest } from '../../utils/api';
 import { mockEngine } from '../../services/mockEngine';
+import { useEscapeKey } from '../../hooks/useEscapeKey';
 import { toast } from 'sonner';
 
 interface ImportHistoryEntry {
@@ -32,6 +33,8 @@ interface ImportHistoryEntry {
   stockUnitsAdded?: number;
   status?: string;
   created_at: string;
+  prefetched_items?: ImportBatchChildItem[];
+  legacy_items_unavailable?: boolean;
 }
 
 interface ImportBatchChildItem {
@@ -84,9 +87,31 @@ export const ImportManager: React.FC = () => {
     items: ImportBatchChildItem[];
     legacy_items_unavailable?: boolean;
   } | null>(null);
-  const [batchLoading, setBatchLoading] = useState(false);
   const [batchError, setBatchError] = useState<string | null>(null);
   const [batchSearch, setBatchSearch] = useState('');
+  const batchDetailsCacheRef = React.useRef<
+    Map<string, { batch: ImportHistoryEntry; items: ImportBatchChildItem[]; legacy_items_unavailable: boolean }>
+  >(new Map());
+  const selectedBatchIdRef = React.useRef<string | null>(null);
+  selectedBatchIdRef.current = selectedBatch?.batch?.id ?? null;
+  const batchRevalidateAbortRef = React.useRef<AbortController | null>(null);
+  const lastViewTriggerRef = React.useRef<HTMLElement | null>(null);
+
+  // Seed cache from login-preloaded import history on mount
+  React.useEffect(() => {
+    const preloaded = mockEngine.getImportHistoryCache();
+    if (Array.isArray(preloaded?.items)) {
+      for (const entry of preloaded.items as ImportHistoryEntry[]) {
+        if (entry?.id && Array.isArray(entry.prefetched_items)) {
+          batchDetailsCacheRef.current.set(entry.id, {
+            batch: entry,
+            items: entry.prefetched_items,
+            legacy_items_unavailable: Boolean(entry.legacy_items_unavailable),
+          });
+        }
+      }
+    }
+  }, []);
 
   // Edit imported item modal state
   const [editingItem, setEditingItem] = useState<ImportBatchChildItem | null>(null);
@@ -140,8 +165,18 @@ export const ImportManager: React.FC = () => {
         signal: controller.signal,
       });
       if (controller.signal.aborted) return;
-      setHistoryItems(Array.isArray(res?.items) ? res.items : []);
-      setHistoryTotal(Number(res?.total ?? (Array.isArray(res?.items) ? res.items.length : 0)));
+      const list: ImportHistoryEntry[] = Array.isArray(res?.items) ? res.items : [];
+      for (const entry of list) {
+        if (entry?.id && Array.isArray(entry.prefetched_items)) {
+          batchDetailsCacheRef.current.set(entry.id, {
+            batch: entry,
+            items: entry.prefetched_items,
+            legacy_items_unavailable: Boolean(entry.legacy_items_unavailable),
+          });
+        }
+      }
+      setHistoryItems(list);
+      setHistoryTotal(Number(res?.total ?? list.length));
       setHistoryTotalPages(Math.max(1, Number(res?.total_pages ?? 1)));
     } catch (err: any) {
       if (err?.name === 'AbortError' || controller.signal.aborted) return;
@@ -153,24 +188,90 @@ export const ImportManager: React.FC = () => {
     }
   }, [historySearch, historyTypeFilter, historyStatusFilter, historySort, historyPage]);
 
-  const handleViewBatch = async (entry: ImportHistoryEntry) => {
-    setBatchLoading(true);
+  const closeBatchModal = useCallback(() => {
+    batchRevalidateAbortRef.current?.abort();
+    setSelectedBatch(null);
+    setBatchError(null);
+    const triggerEl = lastViewTriggerRef.current;
+    lastViewTriggerRef.current = null;
+    if (triggerEl && typeof triggerEl.focus === 'function') {
+      requestAnimationFrame(() => triggerEl.focus());
+    }
+  }, []);
+
+  const handleViewBatch = async (entry: ImportHistoryEntry, triggerEl?: HTMLElement | null) => {
+    if (triggerEl) {
+      lastViewTriggerRef.current = triggerEl;
+    } else if (typeof document !== 'undefined' && document.activeElement instanceof HTMLElement) {
+      lastViewTriggerRef.current = document.activeElement;
+    }
+    batchRevalidateAbortRef.current?.abort();
+    const controller = new AbortController();
+    batchRevalidateAbortRef.current = controller;
     setBatchError(null);
     setBatchSearch('');
-    setSelectedBatch({ batch: entry, items: [] });
+
+    const cached = batchDetailsCacheRef.current.get(entry.id);
+    const initialItems = cached?.items ?? (Array.isArray(entry.prefetched_items) ? entry.prefetched_items : []);
+    const initialLegacy = cached?.legacy_items_unavailable ?? Boolean(entry.legacy_items_unavailable);
+    setSelectedBatch({
+      batch: { ...(cached?.batch || {}), ...entry },
+      items: initialItems,
+      legacy_items_unavailable: initialLegacy,
+    });
+
+    // Silently revalidate in the background without showing a loading screen or interrupting scroll
     try {
-      const res = await apiRequest(`/api/imports/history/${encodeURIComponent(entry.id)}`);
-      setSelectedBatch({
-        batch: { ...entry, ...(res?.batch || {}) },
-        items: Array.isArray(res?.items) ? res.items : [],
-        legacy_items_unavailable: Boolean(res?.legacy_items_unavailable),
+      const res = await apiRequest(`/api/imports/history/${encodeURIComponent(entry.id)}`, {
+        signal: controller.signal,
       });
+      if (controller.signal.aborted) return;
+      const freshBatch = { ...entry, ...(res?.batch || {}) };
+      const freshItems = Array.isArray(res?.items) ? res.items : [];
+      const freshLegacy = Boolean(res?.legacy_items_unavailable);
+      batchDetailsCacheRef.current.set(entry.id, {
+        batch: freshBatch,
+        items: freshItems,
+        legacy_items_unavailable: freshLegacy,
+      });
+      if (selectedBatchIdRef.current === entry.id) {
+        setSelectedBatch({
+          batch: freshBatch,
+          items: freshItems,
+          legacy_items_unavailable: freshLegacy,
+        });
+      }
     } catch (err: any) {
-      setBatchError(err?.message || 'Failed to load batch details');
-    } finally {
-      setBatchLoading(false);
+      if (err?.name === 'AbortError' || controller.signal.aborted) return;
+      if (initialItems.length === 0 && !initialLegacy && selectedBatchIdRef.current === entry.id) {
+        setBatchError(err?.message || 'Failed to load batch details');
+      }
     }
   };
+
+  // Register Escape handlers in outermost-to-topmost order (LIFO stack closes topmost first)
+  useEscapeKey(closeBatchModal, !!selectedBatch);
+  useEscapeKey(() => {
+    if (!editSaving) setEditingItem(null);
+  }, !!editingItem);
+  useEscapeKey(() => {
+    if (!deleteSubmitting) setDeleteTarget(null);
+  }, !!deleteTarget);
+
+  useEffect(() => {
+    if (!selectedBatch) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [!!selectedBatch]);
+
+  useEffect(() => {
+    return () => {
+      batchRevalidateAbortRef.current?.abort();
+    };
+  }, []);
 
   const openEditItem = (it: ImportBatchChildItem) => {
     setEditingItem(it);
@@ -208,6 +309,7 @@ export const ImportManager: React.FC = () => {
         },
       );
       toast.success('Imported component updated and synchronized.');
+      batchDetailsCacheRef.current.delete(selectedBatch.batch.id);
       setEditingItem(null);
       await handleViewBatch(selectedBatch.batch);
       await loadHistory();
@@ -256,9 +358,10 @@ export const ImportManager: React.FC = () => {
             : `Deleted safely (${res?.stock_reversed ?? deleteTarget.stockToReverse} stock units reversed).`,
       );
       const wasBatchOrPermanent = deleteTarget.mode === 'batch' || deleteTarget.mode === 'permanent';
+      batchDetailsCacheRef.current.delete(deleteTarget.batch.id);
       setDeleteTarget(null);
       if (wasBatchOrPermanent) {
-        setSelectedBatch(null);
+        closeBatchModal();
       } else if (selectedBatch) {
         await handleViewBatch(selectedBatch.batch);
       }
@@ -281,8 +384,9 @@ export const ImportManager: React.FC = () => {
     try {
       await apiRequest(`/api/imports/history/${encodeURIComponent(batch.id)}/archive`, { method: 'POST' });
       toast.success('Import batch archived without altering dependent history.');
+      batchDetailsCacheRef.current.delete(batch.id);
       setDeleteTarget(null);
-      setSelectedBatch(null);
+      closeBatchModal();
       await loadHistory();
       await mockEngine.syncWithD1(true);
     } catch (err: any) {
@@ -576,7 +680,7 @@ export const ImportManager: React.FC = () => {
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => void handleViewBatch(item)}
+                                onClick={(e) => void handleViewBatch(item, e.currentTarget)}
                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 text-gray-700 font-medium text-xs"
                               >
                                 <Eye className="w-3.5 h-3.5" />
@@ -639,7 +743,17 @@ export const ImportManager: React.FC = () => {
             )}
 
             {selectedBatch && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="Import Batch Details">
+              <div
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+                role="dialog"
+                aria-modal="true"
+                aria-label="Import Batch Details"
+                onClick={(e) => {
+                  if (e.target === e.currentTarget && !editingItem && !deleteTarget && !editSaving && !deleteSubmitting) {
+                    closeBatchModal();
+                  }
+                }}
+              >
                 <div className="bg-white rounded-2xl border border-gray-200 shadow-xl w-full max-w-6xl max-h-[90vh] flex flex-col overflow-hidden">
                   <div className="px-5 py-4 border-b border-gray-200 flex items-start justify-between gap-4 shrink-0">
                     <div>
@@ -654,7 +768,7 @@ export const ImportManager: React.FC = () => {
                     </div>
                     <button
                       type="button"
-                      onClick={() => setSelectedBatch(null)}
+                      onClick={closeBatchModal}
                       className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100"
                       aria-label="Close modal"
                     >
@@ -747,9 +861,7 @@ export const ImportManager: React.FC = () => {
                   </div>
 
                   <div className="flex-1 overflow-auto p-5">
-                    {batchLoading ? (
-                      <div className="py-12 text-center text-xs text-gray-500">Loading imported components...</div>
-                    ) : batchError ? (
+                    {batchError && selectedBatch.items.length === 0 ? (
                       <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">{batchError}</div>
                     ) : selectedBatch.legacy_items_unavailable ? (
                       <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800">
@@ -874,7 +986,7 @@ export const ImportManager: React.FC = () => {
                   <div className="px-5 py-3 border-t border-gray-200 bg-gray-50 flex justify-end shrink-0">
                     <button
                       type="button"
-                      onClick={() => setSelectedBatch(null)}
+                      onClick={closeBatchModal}
                       className="px-4 py-1.5 rounded-lg border border-gray-300 bg-white hover:bg-gray-100 text-xs font-medium text-gray-700"
                     >
                       Close

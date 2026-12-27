@@ -231,6 +231,7 @@ assert.ok(ocrRow, "OCR row should appear in Import Audit History");
 assert.equal(ocrRow.total_quantity, 25, "OCR Stock Added must be 25 (10 + 15)");
 assert.equal(ocrRow.total_uploaded_rows, 3);
 assert.equal(ocrRow.skipped, 1);
+assert.ok(Array.isArray(ocrRow.prefetched_items) && ocrRow.prefetched_items.length === 2, "History list must include prefetched_items for instant View modal");
 
 // Simulate legacy OCR audit_logs row without total_quantity in details_json
 sqlite.prepare(
