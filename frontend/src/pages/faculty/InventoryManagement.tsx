@@ -43,6 +43,7 @@ export const InventoryManagement: React.FC = () => {
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
   const [locationFilter, setLocationFilter] = useState<string>("All");
   const [statusFilter, setStatusFilter] = useState<"All" | "Enabled" | "Disabled">("All");
+  const [availabilityFilter, setAvailabilityFilter] = useState<"All" | "Available" | "Out of Stock">("All");
 
   // Modal states
   const [showAddModal, setShowAddModal] = useState(false);
@@ -111,11 +112,16 @@ export const InventoryManagement: React.FC = () => {
         statusFilter === "All" ||
         (statusFilter === "Enabled" && c.is_active !== false) ||
         (statusFilter === "Disabled" && c.is_active === false);
+      const availStock = Number(c.available_stock ?? 0);
+      const matchesAvailability =
+        availabilityFilter === "All" ||
+        (availabilityFilter === "Available" && availStock > 0) ||
+        (availabilityFilter === "Out of Stock" && availStock <= 0);
       const matchesSearch =
         c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
         c.sku.toLowerCase().includes(searchQuery.toLowerCase()) ||
         c.cabinet.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchesCategory && matchesLocation && matchesStatus && matchesSearch;
+      return matchesCategory && matchesLocation && matchesStatus && matchesAvailability && matchesSearch;
     })
     .sort((a, b) => {
       const nameCmp = (a.name || "")
@@ -141,7 +147,7 @@ export const InventoryManagement: React.FC = () => {
     pageItems: pagedComponents,
     goPrev,
     goNext,
-  } = usePagination(filteredComponents, [categoryFilter, locationFilter, statusFilter, searchQuery]);
+  } = usePagination(filteredComponents, [categoryFilter, locationFilter, statusFilter, availabilityFilter, searchQuery]);
 
   const handleOpenAddModal = () => {
     setEditingComp(null);
@@ -303,6 +309,17 @@ export const InventoryManagement: React.FC = () => {
           <option value="Disabled">Disabled</option>
         </select>
 
+        <select
+          value={availabilityFilter}
+          onChange={(e) => setAvailabilityFilter(e.target.value as "All" | "Available" | "Out of Stock")}
+          aria-label="Stock Availability"
+          className="px-3 py-2 rounded-2xl glass-input text-xs text-[#111827]"
+        >
+          <option value="All">All Stock</option>
+          <option value="Available">Available</option>
+          <option value="Out of Stock">Out of Stock</option>
+        </select>
+
         <button
           type="button"
           onClick={() => {
@@ -310,8 +327,9 @@ export const InventoryManagement: React.FC = () => {
             setCategoryFilter("All");
             setLocationFilter("All");
             setStatusFilter("All");
+            setAvailabilityFilter("All");
           }}
-          disabled={!searchQuery && categoryFilter === "All" && locationFilter === "All" && statusFilter === "All"}
+          disabled={!searchQuery && categoryFilter === "All" && locationFilter === "All" && statusFilter === "All" && availabilityFilter === "All"}
           className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-[#111827]/12 text-xs font-medium text-[#4B5565] hover:bg-[#ECEFF3] hover:text-[#111827] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
         >
           <Filter className="w-3.5 h-3.5" aria-hidden="true" /> Reset Filters
