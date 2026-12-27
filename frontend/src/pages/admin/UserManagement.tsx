@@ -49,6 +49,8 @@ import {
   EyeOff,
   KeyRound,
   ChevronDown,
+  UserCheck,
+  Ban,
 } from "lucide-react";
 
 export const UserManagement: React.FC = () => {
@@ -569,10 +571,79 @@ export const UserManagement: React.FC = () => {
   };
 
   const [deleteTargetUser, setDeleteTargetUser] = useState<{ id: string; name: string } | null>(null);
+  const [activateTargetUser, setActivateTargetUser] = useState<{ id: string; name: string } | null>(null);
+  const [suspendTargetUser, setSuspendTargetUser] = useState<{ id: string; name: string } | null>(null);
+  const [statusSubmittingId, setStatusSubmittingId] = useState<string | null>(null);
 
   const handleDeleteUser = (id: string, name: string) => {
-    if (deletingUserId) return;
+    if (deletingUserId || statusSubmittingId) return;
     setDeleteTargetUser({ id, name });
+  };
+
+  const handleConfirmActivateUser = async () => {
+    if (!activateTargetUser || statusSubmittingId) return;
+    const { id, name } = activateTargetUser;
+    setStatusSubmittingId(id);
+    try {
+      const res = await apiRequest(`/api/profiles/${encodeURIComponent(id)}/activate`, {
+        method: "POST",
+      });
+      toast.success(`Activated user ${name}`);
+      if (isD1Configured) {
+        const existing = getCachedAdminProfileById(adminScope, id);
+        if (existing) {
+          const next = upsertCachedAdminProfile(adminScope, {
+            ...existing,
+            ...(res?.user || {}),
+            is_active: true,
+          });
+          if (next) setProfiles(next);
+        }
+        invalidateAdminProfilesCache(adminScope);
+        await loadProfiles(true);
+      } else {
+        setProfiles(mockEngine.getProfiles());
+      }
+      await mockEngine.syncWithD1(true);
+      setActivateTargetUser(null);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to activate user");
+    } finally {
+      setStatusSubmittingId(null);
+    }
+  };
+
+  const handleConfirmSuspendUser = async () => {
+    if (!suspendTargetUser || statusSubmittingId) return;
+    const { id, name } = suspendTargetUser;
+    setStatusSubmittingId(id);
+    try {
+      const res = await apiRequest(`/api/profiles/${encodeURIComponent(id)}/suspend`, {
+        method: "POST",
+      });
+      toast.success(`Suspended user ${name}`);
+      if (isD1Configured) {
+        const existing = getCachedAdminProfileById(adminScope, id);
+        if (existing) {
+          const next = upsertCachedAdminProfile(adminScope, {
+            ...existing,
+            ...(res?.user || {}),
+            is_active: false,
+          });
+          if (next) setProfiles(next);
+        }
+        invalidateAdminProfilesCache(adminScope);
+        await loadProfiles(true);
+      } else {
+        setProfiles(mockEngine.getProfiles());
+      }
+      await mockEngine.syncWithD1(true);
+      setSuspendTargetUser(null);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to suspend user");
+    } finally {
+      setStatusSubmittingId(null);
+    }
   };
 
   const handleConfirmDeleteUser = async () => {
@@ -580,11 +651,11 @@ export const UserManagement: React.FC = () => {
     const { id, name } = deleteTargetUser;
     setDeletingUserId(id);
     try {
-      // Authoritative deletion/deactivation via backend (handles D1 + Firebase Auth + Firestore Admin SDK sync)
-      await mockEngine.deleteProfile(id);
-      toast.success(`Deleted user ${name}`);
+      await apiRequest(`/api/profiles/${encodeURIComponent(id)}?permanent=true`, {
+        method: "DELETE",
+      });
+      toast.success(`Permanently deleted user ${name}`);
 
-      // Reload profiles from D1 database to reflect changes instantly on the UI
       if (isD1Configured) {
         const nextAfterDelete = removeCachedAdminProfile(adminScope, id);
         if (nextAfterDelete) setProfiles(nextAfterDelete);
@@ -593,9 +664,10 @@ export const UserManagement: React.FC = () => {
       } else {
         setProfiles(mockEngine.getProfiles());
       }
+      await mockEngine.syncWithD1(true);
       setDeleteTargetUser(null);
     } catch (err: any) {
-      toast.error(err?.message || "Failed to delete user");
+      toast.error(err?.message || "Failed to permanently delete user");
     } finally {
       setDeletingUserId(null);
     }
@@ -796,14 +868,38 @@ export const UserManagement: React.FC = () => {
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                       </button>
-                      <button
-                        onClick={() => handleDeleteUser(u.id, u.full_name)}
-                        disabled={deletingUserId === u.id}
-                        className="p-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500 text-rose-900 hover:text-[#111827] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                        title="Delete User"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {u.is_active ? (
+                        <button
+                          type="button"
+                          onClick={() => setSuspendTargetUser({ id: u.id, name: u.full_name })}
+                          disabled={statusSubmittingId === u.id || u.id === currentUser?.id}
+                          className="p-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/30 text-amber-900 border border-amber-500/30 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                          title={u.id === currentUser?.id ? "Cannot suspend your own account" : "Suspend User"}
+                        >
+                          <Ban className="w-3.5 h-3.5" />
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setActivateTargetUser({ id: u.id, name: u.full_name })}
+                            disabled={statusSubmittingId === u.id || deletingUserId === u.id}
+                            className="p-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            title="Activate User"
+                          >
+                            <UserCheck className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteUser(u.id, u.full_name)}
+                            disabled={deletingUserId === u.id || statusSubmittingId === u.id}
+                            className="p-1.5 rounded-xl bg-red-600 hover:bg-red-700 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            title="Permanently Delete User"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -1462,13 +1558,35 @@ export const UserManagement: React.FC = () => {
       )}
 
       <ConfirmDialog
+        isOpen={activateTargetUser !== null}
+        title="Activate User Account?"
+        description="Are you sure you want to activate this user? The user will regain access to EI HUB according to their assigned role and permissions."
+        confirmLabel="Confirm Activation"
+        variant="primary"
+        isSubmitting={Boolean(statusSubmittingId)}
+        onCancel={() => { if (!statusSubmittingId) setActivateTargetUser(null); }}
+        onConfirm={handleConfirmActivateUser}
+      />
+
+      <ConfirmDialog
+        isOpen={suspendTargetUser !== null}
+        title="Suspend User Account?"
+        description={`Are you sure you want to suspend ${suspendTargetUser?.name || "this user"}? Their active authentication access will be disabled until reactivated.`}
+        confirmLabel="Suspend User"
+        variant="danger"
+        isSubmitting={Boolean(statusSubmittingId)}
+        onCancel={() => { if (!statusSubmittingId) setSuspendTargetUser(null); }}
+        onConfirm={handleConfirmSuspendUser}
+      />
+
+      <ConfirmDialog
         isOpen={deleteTargetUser !== null}
-        title="Delete User Account"
-        description={`Are you sure you want to delete user ${deleteTargetUser?.name || ""}? Active authentication access will be revoked immediately.`}
-        confirmLabel="Delete User"
+        title="Permanently Delete User?"
+        description="Are you sure you want to permanently delete this suspended user? This will remove the user's account and associated records from Firebase and the D1 database. This action cannot be undone."
+        confirmLabel="Permanently Delete"
         variant="danger"
         isSubmitting={Boolean(deletingUserId)}
-        onCancel={() => setDeleteTargetUser(null)}
+        onCancel={() => { if (!deletingUserId) setDeleteTargetUser(null); }}
         onConfirm={handleConfirmDeleteUser}
       />
     </div>

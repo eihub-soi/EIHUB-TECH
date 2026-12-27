@@ -1315,12 +1315,148 @@ export async function handleWorkflowRoute(
     );
   }
 
-  if (path.startsWith("/api/profiles/") && method === "DELETE") {
+  if (path.startsWith("/api/profiles/") && path.endsWith("/activate") && method === "POST") {
+    if (!isAdmin) throw new HttpError(403, "Admin privileges required to activate users.");
+    await ensureAuditLogsColumns(db);
+    const pid = sanitizeText(path.slice("/api/profiles/".length, -"/activate".length), 100);
+    const prof = await appDb.getById<Record<string, unknown>>("profiles", pid);
+    if (!prof) throw new HttpError(404, "User profile not found.");
+    const curActive = prof.is_active === 1 || prof.is_active === true;
+    if (curActive) throw new HttpError(400, "User account is already active.");
+
+    const permDelJob = await appDb
+      .first<{ op_id: string }>(
+        "SELECT op_id FROM account_deletion_jobs WHERE profile_id = ? AND deletion_mode = 'delete' AND status IN ('pending', 'in_progress', 'completed') LIMIT 1",
+        [pid],
+      )
+      .catch(() => null);
+    if (permDelJob) {
+      throw new HttpError(409, "Cannot activate an account scheduled for or marked as permanently deleted.");
+    }
+
+    const fbUid = typeof prof.firebase_uid === "string" ? prof.firebase_uid.trim() : "";
+    let sa: ServiceAccountCreds | null = null;
+    let syncedFirebase = false;
+    if (isValidFirebaseUid(fbUid) && env.FIREBASE_SERVICE_ACCOUNT_JSON && env.FIREBASE_PROJECT_ID) {
+      sa = parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+      await setFirebaseUserDisabled(env.FIREBASE_PROJECT_ID, fbUid, false, sa);
+      syncedFirebase = true;
+    }
+
+    const now = new Date().toISOString();
+    const audDetails = JSON.stringify({
+      admin_id: user.id,
+      admin_name: user.full_name,
+      target_user_id: pid,
+      target_email: String(prof.email || ""),
+      action: "activate",
+      firebase_synced: syncedFirebase,
+      activated_at: now,
+    });
+    try {
+      await appDb.batch([
+        { sql: "UPDATE profiles SET is_active = 1, updated_at = ? WHERE id = ?", params: [now, pid] },
+        {
+          sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'profile.activate', 'profile', ?, ?, ?, ?)",
+          params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, pid, audDetails, audDetails, now],
+        },
+      ]);
+    } catch (err) {
+      if (syncedFirebase && sa && env.FIREBASE_PROJECT_ID) {
+        await setFirebaseUserDisabled(env.FIREBASE_PROJECT_ID, fbUid, true, sa).catch(() => {});
+      }
+      throw err;
+    }
+
+    const updated = await appDb.getById<Record<string, unknown>>("profiles", pid);
+    return json(
+      {
+        id: pid,
+        is_active: true,
+        activated: true,
+        firebase_synced: syncedFirebase,
+        user: updated ? { ...updated, is_active: true } : { id: pid, is_active: true },
+      },
+      200,
+    );
+  }
+
+  if (path.startsWith("/api/profiles/") && path.endsWith("/suspend") && method === "POST") {
+    if (!isAdmin) throw new HttpError(403, "Admin privileges required to suspend users.");
+    await ensureAuditLogsColumns(db);
+    const pid = sanitizeText(path.slice("/api/profiles/".length, -"/suspend".length), 100);
+    if (pid === user.id) throw new HttpError(400, "You cannot suspend your own profile.");
+    const prof = await appDb.getById<Record<string, unknown>>("profiles", pid);
+    if (!prof) throw new HttpError(404, "User profile not found.");
+    const curActive = prof.is_active === 1 || prof.is_active === true;
+    if (!curActive) throw new HttpError(400, "User account is already suspended.");
+
+    const fbUid = typeof prof.firebase_uid === "string" ? prof.firebase_uid.trim() : "";
+    let sa: ServiceAccountCreds | null = null;
+    let syncedFirebase = false;
+    if (isValidFirebaseUid(fbUid) && env.FIREBASE_SERVICE_ACCOUNT_JSON && env.FIREBASE_PROJECT_ID) {
+      sa = parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+      await setFirebaseUserDisabled(env.FIREBASE_PROJECT_ID, fbUid, true, sa);
+      syncedFirebase = true;
+    }
+
+    const now = new Date().toISOString();
+    const audDetails = JSON.stringify({
+      admin_id: user.id,
+      admin_name: user.full_name,
+      target_user_id: pid,
+      target_email: String(prof.email || ""),
+      action: "suspend",
+      firebase_synced: syncedFirebase,
+      suspended_at: now,
+    });
+    try {
+      await appDb.batch([
+        { sql: "UPDATE profiles SET is_active = 0, updated_at = ? WHERE id = ?", params: [now, pid] },
+        {
+          sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'profile.suspend', 'profile', ?, ?, ?, ?)",
+          params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, pid, audDetails, audDetails, now],
+        },
+      ]);
+    } catch (err) {
+      if (syncedFirebase && sa && env.FIREBASE_PROJECT_ID) {
+        await setFirebaseUserDisabled(env.FIREBASE_PROJECT_ID, fbUid, false, sa).catch(() => {});
+      }
+      throw err;
+    }
+
+    const updated = await appDb.getById<Record<string, unknown>>("profiles", pid);
+    return json(
+      {
+        id: pid,
+        is_active: false,
+        suspended: true,
+        firebase_synced: syncedFirebase,
+        user: updated ? { ...updated, is_active: false } : { id: pid, is_active: false },
+      },
+      200,
+    );
+  }
+
+  if (
+    (path.startsWith("/api/profiles/") && method === "DELETE") ||
+    (path.startsWith("/api/profiles/") && path.endsWith("/permanent-delete") && method === "POST")
+  ) {
     if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
-    const pid = path.slice("/api/profiles/".length);
+    await ensureAuditLogsColumns(db);
+    const reqUrlObj = new URL(request.url);
+    const isPermanentReq =
+      path.endsWith("/permanent-delete") || reqUrlObj.searchParams.get("permanent") === "true";
+    const pid = sanitizeText(
+      path.endsWith("/permanent-delete")
+        ? path.slice("/api/profiles/".length, -"/permanent-delete".length)
+        : path.slice("/api/profiles/".length),
+      100,
+    );
     if (pid === user.id) throw new HttpError(400, "You cannot delete your own profile.");
-    const prof = await appDb.getById<{ id: string; firebase_uid: string }>("profiles", pid);
+    const prof = await appDb.getById<{ id: string; firebase_uid: string; is_active: number | boolean; email?: string; role?: string }>("profiles", pid);
     if (!prof) throw new HttpError(404, "Profile not found.");
+
     const [activeLoansByStatus, activeLoansByReturnTs] = await Promise.all([
       appDb.first<{ id: string }>(
         "SELECT id FROM requests WHERE student_id = ? AND status IN ('pending', 'approved', 'overdue', 'partially-returned', 'return-pending', 'return-requested', 'return_requested', 'return-approved', 'return-rejected') LIMIT 1",
@@ -1334,6 +1470,59 @@ export async function handleWorkflowRoute(
     const activeLoans = activeLoansByStatus || activeLoansByReturnTs;
     if (activeLoans) {
       throw new HttpError(400, "Cannot delete profile: User has active borrowed components or pending requests.");
+    }
+
+    if (isPermanentReq) {
+      const isCurActive = prof.is_active === 1 || prof.is_active === true;
+      if (isCurActive) {
+        throw new HttpError(400, "Only suspended users can be permanently deleted. Suspend the user first.");
+      }
+      if (!isValidFirebaseUid(prof.firebase_uid)) {
+        throw new HttpError(400, "Profile has invalid or missing firebase_uid for deletion.");
+      }
+      let firebaseDeleted = false;
+      let firestoreDeleted = false;
+      if (env.FIREBASE_SERVICE_ACCOUNT_JSON && env.FIREBASE_PROJECT_ID) {
+        const sa = parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+        const [authRes, fsRes] = await Promise.all([
+          deleteFirebaseUser(env.FIREBASE_PROJECT_ID, prof.firebase_uid, sa),
+          deleteFirestoreUserDoc(env.FIREBASE_PROJECT_ID, prof.firebase_uid, sa),
+        ]);
+        firebaseDeleted = Boolean(authRes.deleted);
+        firestoreDeleted = Boolean(fsRes.deleted);
+      }
+
+      const now = new Date().toISOString();
+      const audDetails = JSON.stringify({
+        admin_id: user.id,
+        admin_name: user.full_name,
+        target_user_id: pid,
+        target_role: String(prof.role || ""),
+        firebase_deleted: firebaseDeleted,
+        firestore_deleted: firestoreDeleted,
+        deleted_at: now,
+      });
+
+      const batchStmts: Array<{ sql: string; params: unknown[] }> = [
+        { sql: "DELETE FROM notifications WHERE user_id = ?", params: [pid] },
+        { sql: "DELETE FROM account_deletion_jobs WHERE profile_id = ?", params: [pid] },
+        { sql: "DELETE FROM profiles WHERE id = ?", params: [pid] },
+        {
+          sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'profile.permanent_delete', 'profile', ?, ?, ?, ?)",
+          params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, pid, audDetails, audDetails, now],
+        },
+      ];
+      await appDb.batch(batchStmts);
+      return json(
+        {
+          id: pid,
+          deleted: true,
+          permanently_deleted: true,
+          firebase_deleted: firebaseDeleted,
+          firestore_deleted: firestoreDeleted,
+        },
+        200,
+      );
     }
     const [histReqStu, histReqRev, histReqRetRev, histLog, histPo, histRetStu, histRetRev] = await Promise.all([
       appDb.first<{ id: string }>("SELECT id FROM requests WHERE student_id = ? LIMIT 1", [pid]),
