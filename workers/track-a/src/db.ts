@@ -275,6 +275,104 @@ export async function ensureImportJobItemsTable(db: D1Database): Promise<void> {
   importJobItemsEnsuredDbs.add(db);
 }
 
+export async function getComponentsColumnSet(db: D1Database): Promise<Set<string>> {
+  const info = await db.prepare("PRAGMA table_info(components)").all<{ name: string }>();
+  return new Set((info.results ?? []).map((r) => String(r.name)));
+}
+
+export function buildComponentMetadataUpdate(
+  compCols: Set<string>,
+  opts: {
+    compId: string;
+    qtyDelta?: number;
+    borrowedUnits?: number;
+    name?: string | null;
+    sku?: string | null;
+    category?: string | null;
+    description?: string | null;
+    manufacturer?: string | null;
+    model_number?: string | null;
+    min_stock?: number | null;
+    unit?: string | null;
+    unit_cost?: number | null;
+    location?: string | null;
+    image_url?: string | null;
+    updated_by?: string | null;
+    nowIso: string;
+  },
+): { sql: string; params: unknown[] } {
+  const sets: string[] = [];
+  const params: unknown[] = [];
+  const delta = Number(opts.qtyDelta ?? 0);
+  if (delta !== 0) {
+    sets.push("total_stock = total_stock + ?", "available_stock = available_stock + ?");
+    params.push(delta, delta);
+  }
+  if (opts.name !== undefined && opts.name !== null) {
+    sets.push("name = ?");
+    params.push(opts.name);
+  }
+  if (compCols.has("sku") && opts.sku !== undefined && opts.sku !== null && opts.sku !== "") {
+    sets.push("sku = ?");
+    params.push(opts.sku);
+  }
+  if (opts.category !== undefined && opts.category !== null && opts.category !== "") {
+    sets.push("category = ?");
+    params.push(opts.category);
+  }
+  if (compCols.has("description") && opts.description !== undefined && opts.description !== null) {
+    sets.push("description = ?");
+    params.push(opts.description);
+  }
+  if (compCols.has("manufacturer") && opts.manufacturer !== undefined && opts.manufacturer !== null) {
+    sets.push("manufacturer = ?");
+    params.push(opts.manufacturer);
+  }
+  if (compCols.has("model_number") && opts.model_number !== undefined && opts.model_number !== null) {
+    sets.push("model_number = ?");
+    params.push(opts.model_number);
+  }
+  if (compCols.has("min_stock") && opts.min_stock !== undefined && opts.min_stock !== null) {
+    sets.push("min_stock = ?");
+    params.push(opts.min_stock);
+  }
+  if (compCols.has("unit") && opts.unit !== undefined && opts.unit !== null && opts.unit !== "") {
+    sets.push("unit = ?");
+    params.push(opts.unit);
+  }
+  if (compCols.has("unit_cost") && opts.unit_cost !== undefined && opts.unit_cost !== null) {
+    sets.push("unit_cost = ?");
+    params.push(opts.unit_cost);
+  }
+  if (compCols.has("location") && opts.location !== undefined && opts.location !== null && opts.location !== "") {
+    sets.push("location = ?");
+    params.push(opts.location);
+  }
+  if (compCols.has("image_url") && opts.image_url !== undefined && opts.image_url !== null && opts.image_url !== "") {
+    sets.push("image_url = ?");
+    params.push(opts.image_url);
+  }
+  if (compCols.has("updated_by") && opts.updated_by) {
+    sets.push("updated_by = ?");
+    params.push(opts.updated_by);
+  }
+  sets.push("updated_at = ?");
+  params.push(opts.nowIso);
+
+  if (delta !== 0 && opts.borrowedUnits !== undefined) {
+    params.push(opts.compId, delta, opts.borrowedUnits, delta);
+    return {
+      sql: `UPDATE components SET ${sets.join(", ")} WHERE id = ? AND total_stock + ? >= ? AND available_stock + ? >= 0`,
+      params,
+    };
+  }
+  params.push(opts.compId);
+  return {
+    sql: `UPDATE components SET ${sets.join(", ")} WHERE id = ?`,
+    params,
+  };
+}
+
 /**
  * Batch-enriches purchase_orders rows with their line_items from purchase_order_items
  * (plus component metadata fallback for legacy single-row POs) in 1-2 queries total (zero N+1).

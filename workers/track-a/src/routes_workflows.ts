@@ -1,9 +1,11 @@
 import type { AuthenticatedUser } from "./auth.ts";
 import {
   AppDB,
+  buildComponentMetadataUpdate,
   enrichPurchaseOrdersWithItems,
   ensureImportJobItemsTable,
   ensurePurchaseOrderItemsTable,
+  getComponentsColumnSet,
   HttpError,
   parseJsonBody,
   sanitizeText,
@@ -2356,6 +2358,11 @@ export async function handleWorkflowRoute(
         cabinet?: string;
         shelf?: string;
         location?: string;
+        sku?: string;
+        manufacturer?: string;
+        model_number?: string;
+        min_stock?: number;
+        image_url?: string;
       }>;
     };
 
@@ -2406,6 +2413,7 @@ export async function handleWorkflowRoute(
     const stockDeltaByComp = new Map<string, number>();
 
     if (Array.isArray(body.line_items) && body.line_items.length > 0 && (existingLineItems.length > 0 || body.replace_line_items)) {
+      const compCols = await getComponentsColumnSet(db);
       const existingLineById = new Map(existingLineItems.map((li) => [li.id, li]));
       const seenIds = new Set<string>();
       let nextLineIndex = 0;
@@ -2465,6 +2473,37 @@ export async function handleWorkflowRoute(
             sql: "UPDATE purchase_order_items SET po_number = COALESCE(?, po_number), line_index = ?, component_name = ?, description = ?, component_category = ?, hsn_code = ?, quantity = ?, unit = ?, unit_cost = ?, discount = ?, discount_amount = ?, tax_rate = ?, gst_amount = ?, additional_charges = ?, total_cost = ?, cabinet = ?, shelf = ?, location = ?, updated_at = ? WHERE id = ? AND purchase_order_id = ?",
             params: [nextPoNumber, nextLineIndex, nextName, nextDesc, nextCat, nextHsn, newQty, nextUnit, newUnitCost, nextDisc, discAmt, nextTaxRate, gstAmt, nextAddl, lineTotal, nextCab, nextShelf, nextLoc, nowIso, curLine.id, poId],
           });
+          if (curLine.component_id) {
+            const optSku = reqItem.sku !== undefined ? sanitizeText(reqItem.sku, 64) : null;
+            const optMfg = reqItem.manufacturer !== undefined ? sanitizeText(reqItem.manufacturer, 120) : null;
+            const optModel = reqItem.model_number !== undefined ? sanitizeText(reqItem.model_number, 80) : null;
+            const optMinStock = reqItem.min_stock !== undefined ? Number(reqItem.min_stock) : null;
+            if (optMinStock !== null && (!Number.isFinite(optMinStock) || optMinStock < 0)) {
+              throw new HttpError(400, `Minimum stock for '${nextName}' cannot be negative.`);
+            }
+            const optImg = reqItem.image_url !== undefined ? sanitizeText(reqItem.image_url, 500) : null;
+            if (optImg && !/^(https?:\/\/|data:image\/|\/)/i.test(optImg)) {
+              throw new HttpError(400, "Image URL must start with https://, http://, /, or data:image/.");
+            }
+            batchStmts.push(
+              buildComponentMetadataUpdate(compCols, {
+                compId: curLine.component_id,
+                name: nextName,
+                sku: optSku,
+                category: nextCat,
+                description: nextDesc || null,
+                manufacturer: optMfg,
+                model_number: optModel,
+                min_stock: optMinStock,
+                image_url: optImg,
+                unit: nextUnit,
+                unit_cost: newUnitCost,
+                location: nextLoc || null,
+                updated_by: user.full_name,
+                nowIso,
+              }),
+            );
+          }
         } else {
           // New line item added in Edit modal -> link/create component & increment stock once
           let compId = reqItem.component_id ? sanitizeText(reqItem.component_id, 64) : "";
@@ -4783,9 +4822,14 @@ export async function handleWorkflowRoute(
       const itemId = sanitizeText(decodeURIComponent(parts[2] || ""), 100);
       const body = (await parseJsonBody(request)) as {
         component_name?: string;
+        sku?: string;
         category?: string;
         description?: string;
         hsn_code?: string;
+        manufacturer?: string;
+        model_number?: string;
+        min_stock?: number;
+        image_url?: string;
         quantity_added?: number;
         unit?: string;
         unit_cost?: number | null;
@@ -4819,6 +4863,17 @@ export async function handleWorkflowRoute(
         const nextHsn = body.hsn_code !== undefined ? sanitizeText(body.hsn_code, 32) : (curItem.hsn_code || "");
         const nextUnit = body.unit !== undefined ? sanitizeText(body.unit, 30) || "pcs" : (curItem.unit || "pcs");
         const nextLoc = body.location !== undefined ? sanitizeText(body.location, 80) : (curItem.location || "");
+        const nextSku = body.sku !== undefined ? sanitizeText(body.sku, 64) : null;
+        const nextMfg = body.manufacturer !== undefined ? sanitizeText(body.manufacturer, 120) : null;
+        const nextModel = body.model_number !== undefined ? sanitizeText(body.model_number, 80) : null;
+        const nextMinStock = body.min_stock !== undefined ? Number(body.min_stock) : null;
+        if (nextMinStock !== null && (!Number.isFinite(nextMinStock) || nextMinStock < 0)) {
+          throw new HttpError(400, "Minimum stock cannot be negative.");
+        }
+        const nextImg = body.image_url !== undefined ? sanitizeText(body.image_url, 500) : null;
+        if (nextImg && !/^(https?:\/\/|data:image\/|\/)/i.test(nextImg)) {
+          throw new HttpError(400, "Image URL must start with https://, http://, /, or data:image/.");
+        }
         const nextQty = body.quantity_added !== undefined ? Number(body.quantity_added) : Number(curItem.quantity_added);
         if (!Number.isInteger(nextQty) || nextQty <= 0) throw new HttpError(400, "Quantity must be a positive integer.");
         const nextCost =
@@ -4840,10 +4895,27 @@ export async function handleWorkflowRoute(
             if (Number(comp.total_stock) + qtyDiff < borrowed || Number(comp.available_stock) + qtyDiff < 0) {
               throw new HttpError(400, "Cannot reduce quantity below currently borrowed units.");
             }
-            stmts.push({
-              sql: "UPDATE components SET name = ?, category = ?, description = ?, location = ?, unit = ?, total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ?",
-              params: [nextName, nextCat, nextDesc, nextLoc, nextUnit, qtyDiff, qtyDiff, nowIso, comp.id],
-            });
+            const compCols = await getComponentsColumnSet(db);
+            stmts.push(
+              buildComponentMetadataUpdate(compCols, {
+                compId: comp.id,
+                qtyDelta: qtyDiff,
+                borrowedUnits: borrowed,
+                name: nextName,
+                sku: nextSku,
+                category: nextCat,
+                description: nextDesc,
+                manufacturer: nextMfg,
+                model_number: nextModel,
+                min_stock: nextMinStock,
+                image_url: nextImg,
+                location: nextLoc,
+                unit: nextUnit,
+                unit_cost: nextCost,
+                updated_by: user.full_name,
+                nowIso,
+              }),
+            );
           }
         }
         const nextNewStock = Number(curItem.previous_stock ?? 0) + nextQty;

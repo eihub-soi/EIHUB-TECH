@@ -29,18 +29,27 @@ export interface StockEntryComponentItem {
   component_id: string;
   component_name: string;
   component_code: string;
+  sku?: string;
+  barcode?: string;
+  description?: string;
   component_category: string;
   component_image_url: string;
   hsn_code?: string;
+  manufacturer?: string;
+  model_number?: string;
+  part_number?: string;
   unit?: string;
   quantity_entered: number;
   previous_stock: number;
   updated_stock: number;
+  min_stock?: number;
   location: string;
   cabinet: string;
   shelf: string;
   unit_cost?: number | null;
   total_cost?: number | null;
+  tax_rate?: number;
+  gst_amount?: number;
   item_status?: string;
   remarks?: string;
   created_at: string;
@@ -172,12 +181,20 @@ export const StockEntryHistory: React.FC = () => {
     id: string;
     component_id: string;
     component_name: string;
+    sku: string;
     component_category: string;
+    hsn_code: string;
+    manufacturer: string;
+    model_number: string;
+    description: string;
     quantity: number;
     orig_quantity: number;
     unit: string;
+    min_stock: number;
     unit_cost: number;
+    tax_rate: number;
     location: string;
+    image_url: string;
   }>>([]);
 
   const [deleteTarget, setDeleteTarget] = useState<StockEntryTransaction | null>(null);
@@ -454,12 +471,20 @@ export const StockEntryHistory: React.FC = () => {
         id: it.id,
         component_id: it.component_id || "",
         component_name: it.component_name || "",
+        sku: it.sku || it.component_code || "",
         component_category: it.component_category || "General",
+        hsn_code: it.hsn_code || "",
+        manufacturer: it.manufacturer || "",
+        model_number: it.model_number || "",
+        description: it.description || "",
         quantity: Math.max(1, Number(it.quantity_entered || 1)),
         orig_quantity: Math.max(1, Number(it.quantity_entered || 1)),
         unit: it.unit || "pcs",
+        min_stock: Number(it.min_stock ?? 0),
         unit_cost: Number(it.unit_cost ?? 0),
-        location: it.location || "",
+        tax_rate: Number(it.tax_rate ?? 0),
+        location: it.location || [it.cabinet, it.shelf].filter(Boolean).join(", "),
+        image_url: it.component_image_url || "",
       })),
     );
   };
@@ -469,13 +494,26 @@ export const StockEntryHistory: React.FC = () => {
     if (!editingEntry || editSaving) return;
     setEditSaving(true);
     try {
+      for (const li of editLineItems) {
+        if (!li.component_name.trim()) throw new Error("Component name is required for every line item.");
+        if (!Number.isInteger(Number(li.quantity)) || Number(li.quantity) <= 0) {
+          throw new Error(`Quantity for '${li.component_name}' must be a positive whole number.`);
+        }
+        if (Number(li.unit_cost) < 0 || !Number.isFinite(Number(li.unit_cost))) {
+          throw new Error(`Unit price for '${li.component_name}' cannot be negative.`);
+        }
+        if (Number(li.min_stock) < 0 || !Number.isFinite(Number(li.min_stock))) {
+          throw new Error(`Minimum stock for '${li.component_name}' cannot be negative.`);
+        }
+        if (li.image_url.trim() && !/^(https?:\/\/|data:image\/|\/)/i.test(li.image_url.trim())) {
+          throw new Error(`Invalid Image URL for '${li.component_name}'. Use https://, http://, /, or data:image/.`);
+        }
+      }
+
       if (editingEntry.entry_type === "purchase") {
         const poId = editingEntry.purchase_order_id || editingEntry.purchase_order_ids?.[0] || editingEntry.id.replace(/^po:/, "");
         if (!editForm.supplier_name.trim()) {
           throw new Error("Supplier name is required.");
-        }
-        if (editLineItems.some((li) => !li.component_name.trim() || !Number.isInteger(Number(li.quantity)) || Number(li.quantity) <= 0)) {
-          throw new Error("Every line item must have a valid component name and positive integer quantity.");
         }
         await apiRequest(`/api/purchase-orders/${encodeURIComponent(poId)}`, {
           method: "PUT",
@@ -490,10 +528,18 @@ export const StockEntryHistory: React.FC = () => {
               id: li.id,
               component_id: li.component_id || null,
               component_name: li.component_name.trim(),
+              sku: li.sku.trim(),
+              description: li.description.trim(),
               component_category: li.component_category.trim() || "General",
+              hsn_code: li.hsn_code.trim(),
+              manufacturer: li.manufacturer.trim(),
+              model_number: li.model_number.trim(),
+              min_stock: Number(li.min_stock || 0),
+              image_url: li.image_url.trim(),
               quantity: Number(li.quantity),
-              unit: li.unit || "pcs",
+              unit: li.unit.trim() || "pcs",
               unit_cost: Number(li.unit_cost || 0),
+              tax_rate: Number(li.tax_rate || 0),
               location: li.location.trim(),
             })),
           }),
@@ -501,43 +547,55 @@ export const StockEntryHistory: React.FC = () => {
         toast.success("Purchase entry updated and inventory synchronized.");
       } else if (editingEntry.entry_type === "import") {
         const histId = editingEntry.import_history_id || editingEntry.import_job_id || editingEntry.id.replace(/^imp:/, "");
-        const changedItems = editLineItems.filter(
-          (li, idx) => {
-            const orig = editingEntry.items[idx];
-            return (
-              !orig ||
-              li.component_name.trim() !== (orig.component_name || "").trim() ||
-              li.component_category.trim() !== (orig.component_category || "General").trim() ||
-              Number(li.quantity) !== Number(orig.quantity_entered || 0) ||
-              Number(li.unit_cost) !== Number(orig.unit_cost ?? 0) ||
-              li.location.trim() !== (orig.location || "").trim()
-            );
-          },
-        );
+        const changedItems = editLineItems.filter((li, idx) => {
+          const orig = editingEntry.items[idx];
+          return (
+            !orig ||
+            li.component_name.trim() !== (orig.component_name || "").trim() ||
+            li.sku.trim() !== (orig.sku || orig.component_code || "").trim() ||
+            li.component_category.trim() !== (orig.component_category || "General").trim() ||
+            li.hsn_code.trim() !== (orig.hsn_code || "").trim() ||
+            li.manufacturer.trim() !== (orig.manufacturer || "").trim() ||
+            li.model_number.trim() !== (orig.model_number || "").trim() ||
+            li.description.trim() !== (orig.description || "").trim() ||
+            Number(li.quantity) !== Number(orig.quantity_entered || 0) ||
+            Number(li.min_stock) !== Number(orig.min_stock ?? 0) ||
+            li.unit.trim() !== (orig.unit || "pcs").trim() ||
+            Number(li.unit_cost) !== Number(orig.unit_cost ?? 0) ||
+            li.location.trim() !== (orig.location || "").trim() ||
+            li.image_url.trim() !== (orig.component_image_url || "").trim()
+          );
+        });
         if (changedItems.length === 0) {
           toast.info("No item changes detected.");
           setEditingEntry(null);
           return;
         }
         for (const li of changedItems) {
-          if (!li.component_name.trim() || !Number.isInteger(Number(li.quantity)) || Number(li.quantity) <= 0) {
-            throw new Error("Every imported item must have a valid name and positive integer quantity.");
-          }
           await apiRequest(`/api/imports/history/${encodeURIComponent(histId)}/items/${encodeURIComponent(li.id)}`, {
             method: "PUT",
             body: JSON.stringify({
               component_name: li.component_name.trim(),
+              sku: li.sku.trim(),
               category: li.component_category.trim() || "General",
+              hsn_code: li.hsn_code.trim(),
+              manufacturer: li.manufacturer.trim(),
+              model_number: li.model_number.trim(),
+              description: li.description.trim(),
               quantity_added: Number(li.quantity),
-              unit: li.unit || "pcs",
+              min_stock: Number(li.min_stock || 0),
+              unit: li.unit.trim() || "pcs",
               unit_cost: Number.isFinite(Number(li.unit_cost)) ? Number(li.unit_cost) : null,
               location: li.location.trim(),
+              image_url: li.image_url.trim(),
             }),
           });
         }
         toast.success("Imported line items updated and inventory synchronized.");
       } else {
-        if (!Number.isInteger(Number(editForm.quantity)) || Number(editForm.quantity) <= 0) {
+        const primaryItem = editLineItems[0];
+        const qtyVal = primaryItem ? Number(primaryItem.quantity) : Number(editForm.quantity);
+        if (!Number.isInteger(qtyVal) || qtyVal <= 0) {
           throw new Error("Quantity must be a positive whole number.");
         }
         if (!editForm.reference_number.trim()) {
@@ -546,12 +604,23 @@ export const StockEntryHistory: React.FC = () => {
         await apiRequest(`/api/stock-entries/${encodeURIComponent(editingEntry.id)}`, {
           method: "PUT",
           body: JSON.stringify({
-            quantity: Number(editForm.quantity),
+            quantity: qtyVal,
             reference_number: editForm.reference_number.trim(),
             supplier_name: editForm.supplier_name.trim(),
             invoice_number: editForm.invoice_number.trim(),
             entry_date: editForm.entry_date,
             remarks: editForm.remarks.trim(),
+            component_name: primaryItem?.component_name.trim(),
+            sku: primaryItem?.sku.trim(),
+            category: primaryItem?.component_category.trim() || "General",
+            description: primaryItem?.description.trim(),
+            manufacturer: primaryItem?.manufacturer.trim(),
+            model_number: primaryItem?.model_number.trim(),
+            unit: primaryItem?.unit.trim() || "pcs",
+            min_stock: primaryItem ? Number(primaryItem.min_stock || 0) : undefined,
+            unit_cost: primaryItem ? Number(primaryItem.unit_cost || 0) : undefined,
+            location: primaryItem?.location.trim(),
+            image_url: primaryItem?.image_url.trim(),
           }),
         });
         toast.success("Stock entry updated and inventory adjusted.");
@@ -1150,36 +1219,40 @@ export const StockEntryHistory: React.FC = () => {
                     Details not available in historical records.
                   </div>
                 ) : (
-                  <div className="rounded-xl border border-[#E5E7EB] overflow-x-auto max-h-[320px] overflow-y-auto">
-                    <table className="min-w-[820px] w-full text-left border-collapse">
+                  <div className="rounded-xl border border-[#E5E7EB] overflow-x-auto max-h-[360px] overflow-y-auto">
+                    <table className="min-w-[1280px] w-full text-left border-collapse">
                       <thead className="sticky top-0 z-10 bg-[#F9FAFB]">
                         <tr className="border-b border-[#E5E7EB] text-[10px] font-bold uppercase tracking-wider text-gray-700">
-                          <th className="py-2.5 px-3">Component Name</th>
+                          <th className="py-2.5 px-3">Component</th>
                           <th className="py-2.5 px-3">Code / SKU</th>
                           <th className="py-2.5 px-3">Category</th>
                           <th className="py-2.5 px-3">HSN</th>
+                          <th className="py-2.5 px-3">Mfg / Model</th>
+                          <th className="py-2.5 px-3">Description</th>
                           <th className="py-2.5 px-3 text-right">Qty</th>
                           <th className="py-2.5 px-3">Unit</th>
                           <th className="py-2.5 px-3 text-right">Unit Price</th>
                           <th className="py-2.5 px-3 text-right">Total Price</th>
                           <th className="py-2.5 px-3 text-right">Prev Stock</th>
                           <th className="py-2.5 px-3 text-right">Updated Stock</th>
+                          <th className="py-2.5 px-3 text-right">Min</th>
                           <th className="py-2.5 px-3">Storage</th>
+                          <th className="py-2.5 px-3">Image URL</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#E5E7EB] text-xs bg-white">
                         {(selectedEntry.items || []).map((item) => (
-                          <tr key={item.id} className="hover:bg-slate-50/70">
+                          <tr key={item.id} className="hover:bg-slate-50/70 align-top">
                             <td className="py-2.5 px-3">
                               <div className="flex items-center gap-2">
                                 {hasValidImageUrl(item.component_image_url) ? (
                                   <img
                                     src={item.component_image_url}
                                     alt={item.component_name}
-                                    className="w-7 h-7 rounded-lg object-cover border border-[#E5E7EB] shrink-0"
+                                    className="w-8 h-8 rounded-lg object-cover border border-[#E5E7EB] shrink-0"
                                   />
                                 ) : (
-                                  <div className="w-7 h-7 rounded-lg bg-[#F6F7F9] border border-[#E5E7EB] flex items-center justify-center text-[9px] font-bold text-[#0B1F4A] shrink-0">
+                                  <div className="w-8 h-8 rounded-lg bg-[#F6F7F9] border border-[#E5E7EB] flex items-center justify-center text-[9px] font-bold text-[#0B1F4A] shrink-0">
                                     {(item.component_name || "C").slice(0, 2).toUpperCase()}
                                   </div>
                                 )}
@@ -1199,9 +1272,21 @@ export const StockEntryHistory: React.FC = () => {
                                 </div>
                               </div>
                             </td>
-                            <td className="py-2.5 px-3 font-mono text-gray-700 whitespace-nowrap">{item.component_code || "—"}</td>
+                            <td className="py-2.5 px-3 font-mono text-gray-700 whitespace-nowrap">
+                              <div>{item.component_code || "—"}</div>
+                              {item.sku && item.sku !== item.component_code && (
+                                <div className="text-[10px] text-gray-500">SKU: {item.sku}</div>
+                              )}
+                            </td>
                             <td className="py-2.5 px-3 text-gray-700">{item.component_category || "—"}</td>
                             <td className="py-2.5 px-3 font-mono text-gray-600">{item.hsn_code || "—"}</td>
+                            <td className="py-2.5 px-3 text-gray-700">
+                              <div>{item.manufacturer || "—"}</div>
+                              {item.model_number && <div className="text-[10px] font-mono text-gray-500">{item.model_number}</div>}
+                            </td>
+                            <td className="py-2.5 px-3 text-gray-600 max-w-[200px]" title={item.description || ""}>
+                              <span className="line-clamp-2">{item.description || "—"}</span>
+                            </td>
                             <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-800 whitespace-nowrap">+{item.quantity_entered}</td>
                             <td className="py-2.5 px-3 text-gray-600">{item.unit || "pcs"}</td>
                             <td className="py-2.5 px-3 text-right font-mono text-gray-800 whitespace-nowrap">
@@ -1212,8 +1297,18 @@ export const StockEntryHistory: React.FC = () => {
                             </td>
                             <td className="py-2.5 px-3 text-right font-mono text-gray-700 whitespace-nowrap">{item.previous_stock}</td>
                             <td className="py-2.5 px-3 text-right font-mono font-bold text-[#111827] whitespace-nowrap">{item.updated_stock}</td>
+                            <td className="py-2.5 px-3 text-right font-mono text-gray-600 whitespace-nowrap">{item.min_stock ?? "—"}</td>
                             <td className="py-2.5 px-3 text-gray-700">
                               {item.location || [item.cabinet, item.shelf].filter(Boolean).join(", ") || "—"}
+                            </td>
+                            <td className="py-2.5 px-3 text-gray-600 max-w-[160px] truncate" title={item.component_image_url || ""}>
+                              {item.component_image_url ? (
+                                <a href={item.component_image_url} target="_blank" rel="noreferrer" className="text-[#1D4ED8] hover:underline font-mono text-[10px]">
+                                  {item.component_image_url}
+                                </a>
+                              ) : (
+                                "—"
+                              )}
                             </td>
                           </tr>
                         ))}
@@ -1450,14 +1545,19 @@ export const StockEntryHistory: React.FC = () => {
           onClick={() => { if (!editSaving) setEditingEntry(null); }}
         >
           <div
-            className="relative w-full max-w-lg rounded-2xl bg-white border border-[#111827]/10 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
+            className="relative w-full max-w-4xl rounded-2xl bg-white border border-[#111827]/10 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5E7EB]">
-              <h2 className="text-base font-bold text-[#111827] flex items-center gap-2">
-                <Pencil className="w-4 h-4 text-amber-600" />
-                <span>Edit Stock Entry {editingEntry.entry_code}</span>
-              </h2>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Pencil className="w-4 h-4 text-amber-600 shrink-0" />
+                <h2 className="text-base font-bold text-[#111827] truncate">
+                  Edit Stock Entry {editingEntry.entry_code}
+                </h2>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getEntryTypeMeta(editingEntry.entry_type).badgeClass}`}>
+                  {getEntryTypeMeta(editingEntry.entry_type).label}
+                </span>
+              </div>
               <button
                 type="button"
                 disabled={editSaving}
@@ -1468,141 +1568,132 @@ export const StockEntryHistory: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleSaveEditEntry} className="p-6 overflow-y-auto space-y-4 text-xs">
-              {editingEntry.entry_type === "manual" ? (
-                <>
-                  <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] flex items-center justify-between">
-                    <div>
-                      <span className="text-[10px] font-bold uppercase text-gray-500 block">Component</span>
-                      <span className="font-semibold text-[#111827]">
-                        {editingEntry.items[0]?.component_name || editingEntry.reference}
-                      </span>
-                    </div>
-                    <div className="text-right">
-                      <span className="text-[10px] font-bold uppercase text-gray-500 block">Stock Delta</span>
-                      <span className="font-mono font-bold text-[#0B1F4A]">
-                        {Number(editForm.quantity) - Number(editingEntry.total_quantity) >= 0 ? "+" : ""}
-                        {Number(editForm.quantity) - Number(editingEntry.total_quantity)} units
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block font-semibold text-gray-700 mb-1">Quantity *</label>
-                      <input
-                        type="number"
-                        min={1}
-                        step={1}
-                        required
-                        value={editForm.quantity}
-                        onChange={(e) => setEditForm((prev) => ({ ...prev, quantity: Number(e.target.value) }))}
-                        className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8] font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-gray-700 mb-1">Reference Number *</label>
-                      <input
-                        type="text"
-                        required
-                        value={editForm.reference_number}
-                        onChange={(e) => setEditForm((prev) => ({ ...prev, reference_number: e.target.value }))}
-                        className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8] font-mono"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-gray-700 mb-1">Supplier Name</label>
-                      <input
-                        type="text"
-                        value={editForm.supplier_name}
-                        onChange={(e) => setEditForm((prev) => ({ ...prev, supplier_name: e.target.value }))}
-                        className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-gray-700 mb-1">Entry Date *</label>
-                      <input
-                        type="date"
-                        required
-                        value={editForm.entry_date}
-                        onChange={(e) => setEditForm((prev) => ({ ...prev, entry_date: e.target.value }))}
-                        className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8]"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block font-semibold text-gray-700 mb-1">Remarks</label>
-                    <textarea
-                      rows={2}
+            <form onSubmit={handleSaveEditEntry} className="p-6 overflow-y-auto space-y-5 text-xs">
+              {/* Entry Metadata */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 p-4 rounded-xl bg-[#F9FAFB] border border-[#E5E7EB]">
+                <div>
+                  <label className="block font-semibold text-gray-700 mb-1">
+                    {editingEntry.entry_type === "purchase" ? "PO / Reference #" : "Reference Number *"}
+                  </label>
+                  <input
+                    type="text"
+                    required={editingEntry.entry_type === "manual"}
+                    readOnly={editingEntry.entry_type === "import"}
+                    value={editForm.reference_number}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, reference_number: e.target.value }))}
+                    className={`w-full px-3 py-2 rounded-xl border border-[#E5E7EB] font-mono ${
+                      editingEntry.entry_type === "import" ? "bg-slate-100 text-gray-600" : "bg-white focus:outline-none focus:border-[#1D4ED8]"
+                    }`}
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-gray-700 mb-1">
+                    Supplier Name {editingEntry.entry_type === "purchase" ? "*" : ""}
+                  </label>
+                  <input
+                    type="text"
+                    required={editingEntry.entry_type === "purchase"}
+                    value={editForm.supplier_name}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, supplier_name: e.target.value }))}
+                    placeholder="Supplier / Vendor"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] bg-white focus:outline-none focus:border-[#1D4ED8]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-gray-700 mb-1">Invoice Number</label>
+                  <input
+                    type="text"
+                    value={editForm.invoice_number}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, invoice_number: e.target.value }))}
+                    placeholder="Invoice #"
+                    className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] bg-white focus:outline-none focus:border-[#1D4ED8] font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-gray-700 mb-1">Entry / Purchase Date</label>
+                  <input
+                    type="date"
+                    value={editForm.entry_date}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, entry_date: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] bg-white focus:outline-none focus:border-[#1D4ED8]"
+                  />
+                </div>
+                {editingEntry.entry_type === "manual" && (
+                  <div className="sm:col-span-2 lg:col-span-4">
+                    <label className="block font-semibold text-gray-700 mb-1">Remarks / Notes</label>
+                    <input
+                      type="text"
                       value={editForm.remarks}
                       onChange={(e) => setEditForm((prev) => ({ ...prev, remarks: e.target.value }))}
-                      className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8]"
+                      placeholder="Remarks or notes..."
+                      className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] bg-white focus:outline-none focus:border-[#1D4ED8]"
                     />
                   </div>
-                </>
-              ) : (
-                <>
-                  {editingEntry.entry_type === "purchase" && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block font-semibold text-gray-700 mb-1">Supplier Name *</label>
-                        <input
-                          type="text"
-                          required
-                          value={editForm.supplier_name}
-                          onChange={(e) => setEditForm((prev) => ({ ...prev, supplier_name: e.target.value }))}
-                          className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8]"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-gray-700 mb-1">PO / Reference Number</label>
-                        <input
-                          type="text"
-                          value={editForm.reference_number}
-                          onChange={(e) => setEditForm((prev) => ({ ...prev, reference_number: e.target.value }))}
-                          className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8] font-mono"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-gray-700 mb-1">Invoice Number</label>
-                        <input
-                          type="text"
-                          value={editForm.invoice_number}
-                          onChange={(e) => setEditForm((prev) => ({ ...prev, invoice_number: e.target.value }))}
-                          className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8] font-mono"
-                        />
-                      </div>
-                      <div>
-                        <label className="block font-semibold text-gray-700 mb-1">Purchase Date</label>
-                        <input
-                          type="date"
-                          value={editForm.entry_date}
-                          onChange={(e) => setEditForm((prev) => ({ ...prev, entry_date: e.target.value }))}
-                          className="w-full px-3 py-2 rounded-xl border border-[#E5E7EB] focus:outline-none focus:border-[#1D4ED8]"
-                        />
-                      </div>
-                    </div>
-                  )}
+                )}
+              </div>
 
-                  <div className="space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-[#0B1F4A] uppercase text-[11px]">
-                        Line Items ({editLineItems.length})
-                      </span>
-                      <span className="text-[11px] text-gray-500">
-                        Total Delta:{" "}
-                        <strong className="font-mono text-[#0B1F4A]">
-                          {editLineItems.reduce((s, li) => s + (Number(li.quantity) - li.orig_quantity), 0) >= 0 ? "+" : ""}
-                          {editLineItems.reduce((s, li) => s + (Number(li.quantity) - li.orig_quantity), 0)} units
-                        </strong>
-                      </span>
-                    </div>
-                    <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                      {editLineItems.map((li, idx) => (
-                        <div key={li.id || idx} className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
-                          <div className="sm:col-span-4">
-                            <label className="block text-[10px] font-semibold text-gray-600 mb-0.5">Component</label>
+              {/* Standardized Complete Line Items Editor */}
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-[#0B1F4A] uppercase text-[11px]">
+                    Component &amp; Stock Details ({editLineItems.length} {editLineItems.length === 1 ? "item" : "items"})
+                  </span>
+                  <div className="flex items-center gap-4 text-[11px]">
+                    <span className="text-gray-600">
+                      Total Stock Delta:{" "}
+                      <strong className="font-mono text-[#0B1F4A]">
+                        {editLineItems.reduce((s, li) => s + (Number(li.quantity) - li.orig_quantity), 0) >= 0 ? "+" : ""}
+                        {editLineItems.reduce((s, li) => s + (Number(li.quantity) - li.orig_quantity), 0)} units
+                      </strong>
+                    </span>
+                    <span className="text-gray-600">
+                      Total Value:{" "}
+                      <strong className="font-mono text-emerald-700">
+                        ₹
+                        {editLineItems
+                          .reduce((s, li) => {
+                            const sub = Number(li.quantity) * Number(li.unit_cost || 0);
+                            return s + sub * (1 + Math.max(0, Number(li.tax_rate || 0)) / 100);
+                          }, 0)
+                          .toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </strong>
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-3 max-h-[46vh] overflow-y-auto pr-1">
+                  {editLineItems.map((li, idx) => {
+                    const lineTotal = (Number(li.quantity) * Number(li.unit_cost || 0) * (1 + Math.max(0, Number(li.tax_rate || 0)) / 100)).toFixed(2);
+                    const delta = Number(li.quantity) - li.orig_quantity;
+                    return (
+                      <div key={li.id || idx} className="p-4 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] space-y-3">
+                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E5E7EB]">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {hasValidImageUrl(li.image_url) ? (
+                              <img
+                                src={li.image_url}
+                                alt={li.component_name}
+                                className="w-9 h-9 rounded-lg object-cover border border-[#E5E7EB] shrink-0"
+                              />
+                            ) : (
+                              <div className="w-9 h-9 rounded-lg bg-white border border-[#E5E7EB] flex items-center justify-center text-[10px] font-bold text-[#0B1F4A] shrink-0">
+                                {(li.component_name || "C").slice(0, 2).toUpperCase()}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="font-bold text-[#111827] truncate">
+                                #{idx + 1} · {li.component_name || "Component"}
+                              </p>
+                              <p className="text-[10px] font-mono text-gray-500">
+                                ID: {li.component_id || li.id} · Delta: {delta >= 0 ? "+" : ""}{delta} · Line Total: ₹{lineTotal}
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] font-semibold text-gray-600 mb-0.5">Component Name *</label>
                             <input
                               type="text"
                               required
@@ -1613,7 +1704,18 @@ export const StockEntryHistory: React.FC = () => {
                               className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs"
                             />
                           </div>
-                          <div className="sm:col-span-3">
+                          <div>
+                            <label className="block text-[10px] font-semibold text-gray-600 mb-0.5">Code / SKU</label>
+                            <input
+                              type="text"
+                              value={li.sku}
+                              onChange={(e) =>
+                                setEditLineItems((prev) => prev.map((row, i) => (i === idx ? { ...row, sku: e.target.value } : row)))
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs font-mono"
+                            />
+                          </div>
+                          <div>
                             <label className="block text-[10px] font-semibold text-gray-600 mb-0.5">Category</label>
                             <input
                               type="text"
@@ -1624,8 +1726,53 @@ export const StockEntryHistory: React.FC = () => {
                               className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs"
                             />
                           </div>
-                          <div className="sm:col-span-2">
-                            <label className="block text-[10px] font-semibold text-gray-600 mb-0.5">Qty</label>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-gray-600 mb-0.5">HSN Code</label>
+                            <input
+                              type="text"
+                              value={li.hsn_code}
+                              onChange={(e) =>
+                                setEditLineItems((prev) => prev.map((row, i) => (i === idx ? { ...row, hsn_code: e.target.value } : row)))
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-gray-600 mb-0.5">Manufacturer</label>
+                            <input
+                              type="text"
+                              value={li.manufacturer}
+                              onChange={(e) =>
+                                setEditLineItems((prev) => prev.map((row, i) => (i === idx ? { ...row, manufacturer: e.target.value } : row)))
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-gray-600 mb-0.5">Model Number</label>
+                            <input
+                              type="text"
+                              value={li.model_number}
+                              onChange={(e) =>
+                                setEditLineItems((prev) => prev.map((row, i) => (i === idx ? { ...row, model_number: e.target.value } : row)))
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-gray-600 mb-0.5">Storage Location</label>
+                            <input
+                              type="text"
+                              value={li.location}
+                              onChange={(e) =>
+                                setEditLineItems((prev) => prev.map((row, i) => (i === idx ? { ...row, location: e.target.value } : row)))
+                              }
+                              placeholder="Cabinet, Shelf"
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-gray-600 mb-0.5">Quantity *</label>
                             <input
                               type="number"
                               min={1}
@@ -1638,24 +1785,73 @@ export const StockEntryHistory: React.FC = () => {
                               className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs font-mono"
                             />
                           </div>
-                          <div className="sm:col-span-3">
-                            <label className="block text-[10px] font-semibold text-gray-600 mb-0.5">Location</label>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-gray-600 mb-0.5">Unit</label>
                             <input
                               type="text"
-                              value={li.location}
+                              value={li.unit}
                               onChange={(e) =>
-                                setEditLineItems((prev) => prev.map((row, i) => (i === idx ? { ...row, location: e.target.value } : row)))
+                                setEditLineItems((prev) => prev.map((row, i) => (i === idx ? { ...row, unit: e.target.value } : row)))
                               }
-                              placeholder="Cabinet, Shelf"
                               className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs"
                             />
                           </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-gray-600 mb-0.5">Unit Price (₹)</label>
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={li.unit_cost}
+                              onChange={(e) =>
+                                setEditLineItems((prev) => prev.map((row, i) => (i === idx ? { ...row, unit_cost: Number(e.target.value) } : row)))
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs font-mono"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-gray-600 mb-0.5">Min Stock</label>
+                            <input
+                              type="number"
+                              min={0}
+                              step={1}
+                              value={li.min_stock}
+                              onChange={(e) =>
+                                setEditLineItems((prev) => prev.map((row, i) => (i === idx ? { ...row, min_stock: Number(e.target.value) } : row)))
+                              }
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs font-mono"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] font-semibold text-gray-600 mb-0.5">Description</label>
+                            <input
+                              type="text"
+                              value={li.description}
+                              onChange={(e) =>
+                                setEditLineItems((prev) => prev.map((row, i) => (i === idx ? { ...row, description: e.target.value } : row)))
+                              }
+                              placeholder="Component specifications / description"
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="block text-[10px] font-semibold text-gray-600 mb-0.5">Image URL</label>
+                            <input
+                              type="text"
+                              value={li.image_url}
+                              onChange={(e) =>
+                                setEditLineItems((prev) => prev.map((row, i) => (i === idx ? { ...row, image_url: e.target.value } : row)))
+                              }
+                              placeholder="https://..."
+                              className="w-full px-2.5 py-1.5 rounded-lg border border-[#E5E7EB] bg-white text-xs font-mono"
+                            />
+                          </div>
                         </div>
-                      ))}
-                    </div>
-                  </div>
-                </>
-              )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
 
               <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E7EB]">
                 <button

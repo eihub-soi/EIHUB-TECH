@@ -359,16 +359,37 @@ assert.equal((await callWorker("DELETE", `/api/stock-entries/${encodeURIComponen
 assert.equal((await callWorker("PUT", `/api/stock-entries/${encodeURIComponent(multiPo.id)}`, admToken, { quantity: 10, reference_number: "PO-X" })).status, 400);
 assert.equal((await callWorker("DELETE", `/api/stock-entries/${encodeURIComponent(multiPo.id)}`, admToken)).status, 400);
 
-// Admin edits quantity 50 -> 70: only +20 delta is applied, original transaction updated
+// Admin edits quantity 50 -> 70 + full component metadata: only +20 delta is applied, original transaction updated
 const editEntryRes = await callWorker("PUT", `/api/stock-entries/${encodeURIComponent(stxEntryId)}`, admToken, {
   quantity: 70,
   reference_number: "MAN-CRUD-70",
   supplier_name: "Updated Lab Supply",
   entry_date: "2026-12-27",
   remarks: "Adjusted to 70 units",
+  sku: "STM32-NUC-70",
+  manufacturer: "STMicroelectronics",
+  model_number: "NUCLEO-F446RE",
+  description: "ARM Cortex-M4 dev board",
+  min_stock: 8,
+  unit_cost: 950,
+  location: "Cabinet B, Shelf 2",
+  image_url: "https://example.com/stm32.png",
 });
 assert.equal(editEntryRes.status, 200);
 assert.equal(editEntryRes.json.total_quantity, 70);
+assert.equal(editEntryRes.json.items[0].manufacturer, "STMicroelectronics");
+assert.equal(editEntryRes.json.items[0].model_number, "NUCLEO-F446RE");
+assert.equal(editEntryRes.json.items[0].component_image_url, "https://example.com/stm32.png");
+assert.equal(editEntryRes.json.items[0].min_stock, 8);
+
+// Blank image_url on subsequent edit must preserve existing valid image_url
+const editKeepImg = await callWorker("PUT", `/api/stock-entries/${encodeURIComponent(stxEntryId)}`, admToken, {
+  quantity: 70,
+  reference_number: "MAN-CRUD-70",
+  image_url: "",
+});
+assert.equal(editKeepImg.status, 200);
+assert.equal(editKeepImg.json.items[0].component_image_url, "https://example.com/stm32.png");
 const stmAfterEdit = db.prepare("SELECT total_stock, available_stock FROM components WHERE id = ?").get(compId);
 assert.equal(Number(stmAfterEdit.total_stock), Number(stmBefore.total_stock) + 70);
 assert.ok(db.prepare("SELECT id FROM audit_logs WHERE action = 'stock_entry.update' AND entity_id = ?").get(stxEntryId.slice(4)));

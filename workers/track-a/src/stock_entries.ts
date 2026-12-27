@@ -1,19 +1,28 @@
-import { AppDB, HttpError } from "./db.ts";
+import { AppDB, HttpError, buildComponentMetadataUpdate, getComponentsColumnSet } from "./db.ts";
 
 export interface StockEntryItemDetail {
   id: string;
   component_id: string;
   component_name: string;
   component_code: string;
+  sku?: string;
+  barcode?: string;
+  description?: string;
   component_category: string;
   component_image_url: string;
   hsn_code?: string;
+  manufacturer?: string;
+  model_number?: string;
+  part_number?: string;
   unit?: string;
   quantity_entered: number;
   previous_stock: number;
   updated_stock: number;
+  min_stock?: number;
   unit_cost: number | null;
   total_cost: number | null;
+  tax_rate?: number;
+  gst_amount?: number;
   location: string;
   cabinet: string;
   shelf: string;
@@ -140,17 +149,25 @@ interface RawImportJobItemRow {
 interface RawComponentRow {
   id: string;
   sku?: string;
+  barcode?: string;
   name: string;
   category?: string;
+  description?: string;
   hsn_code?: string;
+  manufacturer?: string;
+  model_number?: string;
+  part_number?: string;
   unit?: string;
   total_stock?: number;
   available_stock?: number;
+  min_stock?: number;
   unit_cost?: number | null;
   location?: string;
   cabinet?: string;
   shelf?: string;
   image_url?: string;
+  created_by?: string;
+  updated_by?: string;
   created_at?: string;
   updated_at?: string;
 }
@@ -406,15 +423,24 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
             component_id: cid,
             component_name: String(poi.component_name || comp?.name || "Component"),
             component_code: String(comp?.sku || (cid ? `COMP-${cid.slice(0, 4).toUpperCase()}` : "—")),
+            sku: String(comp?.sku || ""),
+            barcode: String(comp?.barcode || ""),
+            description: String((poi as any).description || comp?.description || ""),
             component_category: String(poi.component_category || comp?.category || "General"),
             component_image_url: String(comp?.image_url || ""),
             hsn_code: String(poi.hsn_code || ""),
+            manufacturer: String(comp?.manufacturer || ""),
+            model_number: String(comp?.model_number || ""),
+            part_number: String(comp?.part_number || ""),
             unit: String(poi.unit || comp?.unit || "pcs"),
             quantity_entered: qty,
             previous_stock: 0,
             updated_stock: Number(comp?.total_stock ?? qty),
+            min_stock: Number(comp?.min_stock ?? 0),
             unit_cost: Number.isFinite(uCost) ? uCost : 0,
             total_cost: Number.isFinite(tCost) ? tCost : 0,
+            tax_rate: Number((poi as any).tax_rate ?? 0),
+            gst_amount: Number((poi as any).gst_amount ?? 0),
             location: loc.location,
             cabinet: loc.cabinet,
             shelf: loc.shelf,
@@ -434,13 +460,20 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
           component_id: cid,
           component_name: String(po.component_name || comp?.name || "Component"),
           component_code: String(comp?.sku || (cid ? `COMP-${cid.slice(0, 4).toUpperCase()}` : "—")),
+          sku: String(comp?.sku || ""),
+          barcode: String(comp?.barcode || ""),
+          description: String(comp?.description || ""),
           component_category: String(po.component_category || comp?.category || "General"),
           component_image_url: String(comp?.image_url || ""),
           hsn_code: "",
+          manufacturer: String(comp?.manufacturer || ""),
+          model_number: String(comp?.model_number || ""),
+          part_number: String(comp?.part_number || ""),
           unit: String(comp?.unit || "pcs"),
           quantity_entered: qty,
           previous_stock: 0,
           updated_stock: Number(comp?.total_stock ?? qty),
+          min_stock: Number(comp?.min_stock ?? 0),
           unit_cost: Number.isFinite(uCost) ? uCost : 0,
           total_cost: Number.isFinite(tCost) ? tCost : 0,
           location: loc.location,
@@ -506,13 +539,20 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
         component_id: cid,
         component_name: String(iji.component_name || comp?.name || "Component"),
         component_code: String(comp?.sku || (cid ? `COMP-${cid.slice(0, 4).toUpperCase()}` : "—")),
+        sku: String(comp?.sku || ""),
+        barcode: String(comp?.barcode || ""),
+        description: String((iji as any).description || comp?.description || ""),
         component_category: String(iji.category || comp?.category || "General"),
         component_image_url: String(comp?.image_url || ""),
         hsn_code: String(iji.hsn_code || ""),
+        manufacturer: String(comp?.manufacturer || ""),
+        model_number: String(comp?.model_number || ""),
+        part_number: String(comp?.part_number || ""),
         unit: String(iji.unit || comp?.unit || "pcs"),
         quantity_entered: qty,
         previous_stock: Number(iji.previous_stock ?? 0),
         updated_stock: Number(iji.new_stock ?? comp?.total_stock ?? qty),
+        min_stock: Number(comp?.min_stock ?? 0),
         unit_cost: uCost,
         total_cost: tCost,
         location: loc.location,
@@ -603,13 +643,20 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
           component_id: cid,
           component_name: String(comp?.name || "Component"),
           component_code: compCode,
+          sku: String(comp?.sku || ""),
+          barcode: String(comp?.barcode || ""),
+          description: String(comp?.description || ""),
           component_category: String(comp?.category || "General"),
           component_image_url: String(comp?.image_url || ""),
           hsn_code: String(comp?.hsn_code || ""),
+          manufacturer: String(comp?.manufacturer || ""),
+          model_number: String(comp?.model_number || ""),
+          part_number: String(comp?.part_number || ""),
           unit: String(comp?.unit || "pcs"),
           quantity_entered: qty,
           previous_stock: Number(mtx.balance_before ?? 0),
           updated_stock: Number(mtx.balance_after ?? comp?.total_stock ?? qty),
+          min_stock: Number(comp?.min_stock ?? 0),
           unit_cost: uCost !== null ? Number(uCost) : null,
           total_cost: tCost,
           location: loc.location,
@@ -667,13 +714,20 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
           component_id: cid,
           component_name: String(comp.name || "Component"),
           component_code: compCode,
+          sku: String(comp.sku || ""),
+          barcode: String(comp.barcode || ""),
+          description: String(comp.description || ""),
           component_category: String(comp.category || "General"),
           component_image_url: String(comp.image_url || ""),
           hsn_code: String(comp.hsn_code || ""),
+          manufacturer: String(comp.manufacturer || ""),
+          model_number: String(comp.model_number || ""),
+          part_number: String(comp.part_number || ""),
           unit: String(comp.unit || "pcs"),
           quantity_entered: qty,
           previous_stock: 0,
           updated_stock: totalStock,
+          min_stock: Number(comp.min_stock ?? 0),
           unit_cost: uCost,
           total_cost: tCost,
           location: loc.location,
@@ -706,7 +760,7 @@ export async function handleStockEntriesRoute(opts: {
   isFacultyOrAdmin: boolean;
   cors: Record<string, string>;
 }): Promise<Response | null> {
-  const { path, method, url, request, appDb, user, isAdmin, isFacultyOrAdmin, cors } = opts;
+  const { path, method, url, request, appDb, db, user, isFacultyOrAdmin, cors } = opts;
   if (path !== "/api/stock-entries" && !path.startsWith("/api/stock-entries/")) {
     return null;
   }
@@ -909,6 +963,17 @@ export async function handleStockEntriesRoute(opts: {
       invoice_number?: string;
       entry_date?: string;
       remarks?: string;
+      component_name?: string;
+      sku?: string;
+      category?: string;
+      description?: string;
+      manufacturer?: string;
+      model_number?: string;
+      unit?: string;
+      min_stock?: number;
+      unit_cost?: number | null;
+      location?: string;
+      image_url?: string;
     };
 
     const newQty = Number(body.quantity);
@@ -923,6 +988,27 @@ export async function handleStockEntriesRoute(opts: {
     const invoiceNumber = String(body.invoice_number || "").trim().slice(0, 64);
     const entryDate = String(body.entry_date || "").trim().slice(0, 32);
     const remarks = String(body.remarks || "").trim().slice(0, 400);
+    const compName = body.component_name !== undefined ? String(body.component_name || "").trim().slice(0, 120) : null;
+    if (body.component_name !== undefined && !compName) throw new HttpError(400, "Component name cannot be empty.");
+    const compSku = body.sku !== undefined ? String(body.sku || "").trim().slice(0, 64) : null;
+    const compCat = body.category !== undefined ? String(body.category || "").trim().slice(0, 80) : null;
+    const compDesc = body.description !== undefined ? String(body.description || "").trim().slice(0, 500) : null;
+    const compMfg = body.manufacturer !== undefined ? String(body.manufacturer || "").trim().slice(0, 120) : null;
+    const compModel = body.model_number !== undefined ? String(body.model_number || "").trim().slice(0, 80) : null;
+    const compUnit = body.unit !== undefined ? String(body.unit || "").trim().slice(0, 30) : null;
+    const compMinStock = body.min_stock !== undefined ? Number(body.min_stock) : null;
+    if (compMinStock !== null && (!Number.isFinite(compMinStock) || compMinStock < 0)) {
+      throw new HttpError(400, "Minimum stock cannot be negative.");
+    }
+    const compUnitCost = body.unit_cost === null ? null : body.unit_cost !== undefined ? Number(body.unit_cost) : undefined;
+    if (compUnitCost !== undefined && compUnitCost !== null && (!Number.isFinite(compUnitCost) || compUnitCost < 0)) {
+      throw new HttpError(400, "Unit price cannot be negative.");
+    }
+    const compLoc = body.location !== undefined ? String(body.location || "").trim().slice(0, 120) : null;
+    const rawImg = body.image_url !== undefined ? String(body.image_url || "").trim().slice(0, 500) : null;
+    if (rawImg && !/^(https?:\/\/|data:image\/|\/)/i.test(rawImg)) {
+      throw new HttpError(400, "Image URL must start with https://, http://, /, or data:image/.");
+    }
     const nowIso = new Date().toISOString();
     const actorName = String(user.full_name || user.email || "Admin");
 
@@ -969,14 +1055,29 @@ export async function handleStockEntriesRoute(opts: {
         edited_by: actorName,
       });
 
+      const compCols = await getComponentsColumnSet(db);
       await appDb.batch([
+        buildComponentMetadataUpdate(compCols, {
+          compId: comp.id,
+          qtyDelta: delta,
+          borrowedUnits,
+          name: compName,
+          sku: compSku,
+          category: compCat,
+          description: compDesc,
+          manufacturer: compMfg,
+          model_number: compModel,
+          unit: compUnit,
+          min_stock: compMinStock,
+          unit_cost: compUnitCost,
+          location: compLoc,
+          image_url: rawImg,
+          updated_by: actorName,
+          nowIso,
+        }),
         {
-          sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ? AND total_stock + ? >= ? AND available_stock + ? >= 0",
-          params: [delta, delta, nowIso, comp.id, delta, borrowedUnits, delta],
-        },
-        {
-          sql: "UPDATE stock_transactions SET quantity_delta = ?, balance_after = balance_before + ?, reference_id = ?, notes = ? WHERE id = ?",
-          params: [newQty, newQty, referenceNumber, nextNotes, stxId],
+          sql: "UPDATE stock_transactions SET quantity_delta = ?, balance_after = balance_before + ?, unit_cost = COALESCE(?, unit_cost), reference_id = ?, notes = ? WHERE id = ?",
+          params: [newQty, newQty, compUnitCost ?? null, referenceNumber, nextNotes, stxId],
         },
         {
           sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'stock_entry.update', 'stock_transaction', ?, ?, ?, ?)",
@@ -1016,11 +1117,26 @@ export async function handleStockEntriesRoute(opts: {
         remarks,
         edited_by: actorName,
       });
+      const compCols = await getComponentsColumnSet(db);
       await appDb.batch([
-        {
-          sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, sku = COALESCE(NULLIF(?, ''), sku), updated_at = ? WHERE id = ? AND total_stock + ? >= ? AND available_stock + ? >= 0",
-          params: [delta, delta, referenceNumber, nowIso, comp.id, delta, borrowedUnits, delta],
-        },
+        buildComponentMetadataUpdate(compCols, {
+          compId: comp.id,
+          qtyDelta: delta,
+          borrowedUnits,
+          name: compName,
+          sku: compSku ?? referenceNumber,
+          category: compCat,
+          description: compDesc,
+          manufacturer: compMfg,
+          model_number: compModel,
+          unit: compUnit,
+          min_stock: compMinStock,
+          unit_cost: compUnitCost,
+          location: compLoc,
+          image_url: rawImg,
+          updated_by: actorName,
+          nowIso,
+        }),
         {
           sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'stock_entry.update', 'component', ?, ?, ?, ?)",
           params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, comp.id, auditDetails, auditDetails, nowIso],
