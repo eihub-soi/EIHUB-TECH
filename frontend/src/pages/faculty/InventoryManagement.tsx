@@ -42,7 +42,7 @@ export const InventoryManagement: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
   const [locationFilter, setLocationFilter] = useState<string>("All");
-  const [statusFilter, setStatusFilter] = useState<"All" | "Enabled" | "Disabled">("All");
+  const [statusFilter, setStatusFilter] = useState<"All" | "Enabled" | "Disabled">("Enabled");
   const [availabilityFilter, setAvailabilityFilter] = useState<"All" | "Available" | "Out of Stock">("All");
 
   // Modal states
@@ -180,6 +180,7 @@ export const InventoryManagement: React.FC = () => {
   };
 
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
+  const [archiveFallbackTarget, setArchiveFallbackTarget] = useState<{ id: string; name: string; reason: string } | null>(null);
 
   const handleDeleteComponent = (id: string, name: string) => {
     if (deletingCompId) return;
@@ -195,11 +196,38 @@ export const InventoryManagement: React.FC = () => {
       await mockEngine.deleteComponent(target.id);
       toast.success(`Deleted ${target.name}`);
       setComponents(mockEngine.getComponents());
+      void mockEngine.syncWithD1(true).then(() => setComponents(mockEngine.getComponents())).catch(() => {});
     } catch (err: any) {
       setComponents(mockEngine.getComponents());
-      toast.error(err.message || "Failed to delete component");
+      const canArchive = Boolean(err?.data?.can_archive) || err?.status === 409;
+      if (canArchive) {
+        setArchiveFallbackTarget({
+          id: target.id,
+          name: target.name,
+          reason: err?.data?.detail || err?.message || "Component has historical transaction records.",
+        });
+      } else {
+        toast.error(err?.data?.detail || err.message || "Failed to delete component");
+      }
     } finally {
       setDeletingCompId(null);
+    }
+  };
+
+  const handleArchiveFallbackComponent = async () => {
+    if (!archiveFallbackTarget || isUpdatingStatus) return;
+    const target = archiveFallbackTarget;
+    setIsUpdatingStatus(true);
+    try {
+      await mockEngine.setComponentStatus(target.id, false);
+      toast.success(`${target.name} archived and hidden from active inventory.`);
+      setArchiveFallbackTarget(null);
+      setComponents(mockEngine.getComponents());
+      void mockEngine.syncWithD1(true).then(() => setComponents(mockEngine.getComponents())).catch(() => {});
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to archive component");
+    } finally {
+      setIsUpdatingStatus(false);
     }
   };
 
@@ -306,9 +334,9 @@ export const InventoryManagement: React.FC = () => {
           aria-label="Filter by component status"
           className="px-3 py-2 rounded-2xl glass-input text-xs text-[#111827]"
         >
+          <option value="Enabled">Active (Enabled)</option>
+          <option value="Disabled">Archived (Disabled)</option>
           <option value="All">All Statuses</option>
-          <option value="Enabled">Enabled</option>
-          <option value="Disabled">Disabled</option>
         </select>
 
         <select
@@ -328,10 +356,10 @@ export const InventoryManagement: React.FC = () => {
             setSearchQuery("");
             setCategoryFilter("All");
             setLocationFilter("All");
-            setStatusFilter("All");
+            setStatusFilter("Enabled");
             setAvailabilityFilter("All");
           }}
-          disabled={!searchQuery && categoryFilter === "All" && locationFilter === "All" && statusFilter === "All" && availabilityFilter === "All"}
+          disabled={!searchQuery && categoryFilter === "All" && locationFilter === "All" && statusFilter === "Enabled" && availabilityFilter === "All"}
           className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-[#111827]/12 text-xs font-medium text-[#4B5565] hover:bg-[#ECEFF3] hover:text-[#111827] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
         >
           <Filter className="w-3.5 h-3.5" aria-hidden="true" /> Reset Filters
@@ -834,6 +862,17 @@ export const InventoryManagement: React.FC = () => {
         isSubmitting={Boolean(deletingCompId)}
         onCancel={() => setDeleteTarget(null)}
         onConfirm={handleConfirmDeleteComponent}
+      />
+
+      <ConfirmDialog
+        isOpen={archiveFallbackTarget !== null}
+        title="Archive Component Instead?"
+        description={`${archiveFallbackTarget?.reason || ""} Archiving "${archiveFallbackTarget?.name || ""}" hides it from active inventory and students while preserving all historical purchase, borrow, and return records.`}
+        confirmLabel="Archive Component"
+        variant="danger"
+        isSubmitting={isUpdatingStatus}
+        onCancel={() => setArchiveFallbackTarget(null)}
+        onConfirm={handleArchiveFallbackComponent}
       />
     </div>
   );

@@ -1197,19 +1197,59 @@ function sanitizeImageUrl(val: unknown): string {
 
         if (!compRow) throw new HttpError(404, "Component not found.");
         if (linkedReq && linkedReq.status !== "returned" && linkedReq.status !== "rejected") {
-          throw new HttpError(400, "Cannot delete component: Component is referenced by active or pending borrow requests.");
+          return jsonResponse(
+            {
+              detail: "Cannot delete component: Component is referenced by active or pending borrow requests.",
+              code: "COMPONENT_ACTIVE_BORROW",
+              can_archive: false,
+            },
+            400,
+            cors,
+          );
         }
         if (linkedItem || linkedReq || linkedRet) {
-          throw new HttpError(400, "Cannot delete component: Component has historical borrow or return transaction records.");
+          return jsonResponse(
+            {
+              detail: "Cannot delete component: Component has historical borrow or return transaction records. Archive it instead to hide it from active inventory.",
+              code: "COMPONENT_HAS_HISTORY",
+              can_archive: true,
+            },
+            400,
+            cors,
+          );
         }
         if (linkedPo || linkedPoItem) {
-          throw new HttpError(400, "Cannot delete component: Component is referenced by purchase order history.");
+          return jsonResponse(
+            {
+              detail: "Cannot delete component: Component is referenced by purchase order history. Archive it instead to hide it from active inventory.",
+              code: "COMPONENT_HAS_HISTORY",
+              can_archive: true,
+            },
+            400,
+            cors,
+          );
         }
         if (linkedStx) {
-          throw new HttpError(400, "Cannot delete component: Component has active stock entry transactions. Deactivate it instead.");
+          return jsonResponse(
+            {
+              detail: "Cannot delete component: Component has active stock entry transactions. Archive it instead to hide it from active inventory.",
+              code: "COMPONENT_HAS_HISTORY",
+              can_archive: true,
+            },
+            400,
+            cors,
+          );
         }
         if (linkedImp) {
-          throw new HttpError(400, "Cannot delete component: Component is referenced by active import history. Deactivate it instead.");
+          return jsonResponse(
+            {
+              detail: "Cannot delete component: Component is referenced by active import history. Archive it instead to hide it from active inventory.",
+              code: "COMPONENT_HAS_HISTORY",
+              can_archive: true,
+            },
+            400,
+            cors,
+          );
         }
 
         const audId = `aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;

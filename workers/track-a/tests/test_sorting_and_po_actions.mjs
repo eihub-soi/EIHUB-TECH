@@ -234,4 +234,30 @@ assert.deepEqual(
 );
 assert.equal(afterReturnRes.json.items.find((c) => c.id === "c_z_avail").available_stock, 1);
 
+// 8. Deleting a PO whose component was created exclusively by that PO must remove the orphaned 0-stock component
+db.prepare("INSERT INTO components (id, name, category, total_stock, available_stock, is_active, created_at, updated_at) VALUES ('c_po_orphan', 'PO Only Orphan', 'Sensors', 0, 0, 1, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')").run();
+const orphanPo = await callWorker("POST", "/api/purchase-orders", facToken, {
+  po_number: "PO-ORPHAN-1",
+  supplier_name: "Orphan Supplier",
+  component_id: "c_po_orphan",
+  component_name: "PO Only Orphan",
+  component_category: "Sensors",
+  quantity: 4,
+  unit_cost: 50,
+});
+assert.equal(orphanPo.status, 201);
+const delOrphanPo = await callWorker("DELETE", `/api/purchase-orders/${orphanPo.json.id}`, facToken);
+assert.equal(delOrphanPo.status, 200);
+const checkOrphanComp = await callWorker("GET", "/api/components/c_po_orphan", facToken);
+assert.equal(checkOrphanComp.status, 404, "Orphaned component created solely for deleted PO must be cleaned up");
+
+// 9. Deleting a component with historical borrow records returns 400 can_archive:true; archiving hides it from active listing
+const delWithHist = await callWorker("DELETE", "/api/components/c_z_avail", facToken);
+assert.equal(delWithHist.status, 400);
+assert.equal(delWithHist.json.can_archive, true);
+const archiveRes = await callWorker("PUT", "/api/components/c_z_avail", facToken, { is_active: false });
+assert.equal(archiveRes.status, 200);
+const activeListing = await callWorker("GET", "/api/components?status=enabled", facToken);
+assert.ok(!activeListing.json.items.some((c) => c.id === "c_z_avail"), "Archived component must not appear in active listing");
+
 console.log("PASS: A-Z sorting and Faculty/Admin PO edit/delete stock accuracy verified");

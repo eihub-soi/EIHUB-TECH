@@ -33,6 +33,63 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_CSV_BYTES = 5 * 1024 * 1024;
 
 const auditLogsEnsuredDbs = new WeakSet<object>();
+
+/**
+ * Returns the subset of `candidateIds` that have zero remaining active or historical
+ * references across requests, returns, other purchase orders, manual stock entries,
+ * or non-deleted import items. Safe to delete when their post-reversal stock is <= 0.
+ */
+async function findOrphanedComponents(
+  appDb: AppDB,
+  candidateIds: string[],
+  opts?: { excludePoId?: string; excludeJobId?: string; excludeItemId?: string },
+): Promise<Set<string>> {
+  const uniqueIds = Array.from(new Set(candidateIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return new Set<string>();
+
+  const referenced = new Set<string>();
+  const collect = (rows: Array<{ component_id: string | null }> | null | undefined) => {
+    for (const r of rows || []) {
+      if (r?.component_id) referenced.add(r.component_id);
+    }
+  };
+
+  for (let i = 0; i < uniqueIds.length; i += 80) {
+    const chunk = uniqueIds.slice(i, i + 80);
+    const ph = chunk.map(() => "?").join(", ");
+    const poFilter = opts?.excludePoId ? " AND id != ?" : "";
+    const poParams = opts?.excludePoId ? [...chunk, opts.excludePoId] : chunk;
+    const poiFilter = opts?.excludePoId ? " AND purchase_order_id != ?" : "";
+    const poiParams = opts?.excludePoId ? [...chunk, opts.excludePoId] : chunk;
+    const impJobFilter = opts?.excludeJobId ? " AND job_id != ?" : "";
+    const impItemFilter = opts?.excludeItemId ? " AND id != ?" : "";
+    const impParams = [
+      ...chunk,
+      ...(opts?.excludeJobId ? [opts.excludeJobId] : []),
+      ...(opts?.excludeItemId ? [opts.excludeItemId] : []),
+    ];
+
+    const [reqs, reqItems, retItems, pos, poItems, stxRows, impItems] = await Promise.all([
+      appDb.all<{ component_id: string | null }>(`SELECT DISTINCT component_id FROM requests WHERE component_id IN (${ph})`, chunk).catch(() => []),
+      appDb.all<{ component_id: string | null }>(`SELECT DISTINCT component_id FROM request_items WHERE component_id IN (${ph})`, chunk).catch(() => []),
+      appDb.all<{ component_id: string | null }>(`SELECT DISTINCT component_id FROM return_request_items WHERE component_id IN (${ph})`, chunk).catch(() => []),
+      appDb.all<{ component_id: string | null }>(`SELECT DISTINCT component_id FROM purchase_orders WHERE component_id IN (${ph})${poFilter}`, poParams).catch(() => []),
+      appDb.all<{ component_id: string | null }>(`SELECT DISTINCT component_id FROM purchase_order_items WHERE component_id IN (${ph})${poiFilter}`, poiParams).catch(() => []),
+      appDb.all<{ component_id: string | null }>(`SELECT DISTINCT component_id FROM stock_transactions WHERE component_id IN (${ph}) AND transaction_type IN ('manual_entry', 'stock_correction', 'manual_entry_corrected')`, chunk).catch(() => []),
+      appDb.all<{ component_id: string | null }>(`SELECT DISTINCT component_id FROM import_job_items WHERE component_id IN (${ph}) AND COALESCE(status, 'active') != 'deleted'${impJobFilter}${impItemFilter}`, impParams).catch(() => []),
+    ]);
+
+    collect(reqs);
+    collect(reqItems);
+    collect(retItems);
+    collect(pos);
+    collect(poItems);
+    collect(stxRows);
+    collect(impItems);
+  }
+
+  return new Set(uniqueIds.filter((id) => !referenced.has(id)));
+}
 const importJobsEnsuredDbs = new WeakSet<object>();
 
 async function ensureAuditLogsColumns(db: D1Database): Promise<void> {
@@ -2804,6 +2861,8 @@ export async function handleWorkflowRoute(
       reverseByComp.set(po.component_id, Number(po.quantity));
     }
 
+    const zeroCandidates: string[] = [];
+    const compMap = new Map<string, { id: string; total_stock: number; available_stock: number }>();
     for (const [compId, revQty] of reverseByComp.entries()) {
       const comp = await appDb.getById<{ id: string; total_stock: number; available_stock: number }>("components", compId);
       if (comp) {
@@ -2811,11 +2870,30 @@ export async function handleWorkflowRoute(
         if (Number(comp.total_stock) - revQty < borrowedUnits || Number(comp.available_stock) - revQty < 0) {
           throw new HttpError(400, "Cannot delete purchase order: components are currently borrowed or stock is insufficient.");
         }
+        compMap.set(compId, comp);
+        if (Number(comp.total_stock) - revQty <= 0) {
+          zeroCandidates.push(compId);
+        }
+      }
+    }
+
+    const orphanedIds = await findOrphanedComponents(appDb, zeroCandidates, { excludePoId: poId });
+    const compsToDelete: string[] = [];
+    for (const [compId, revQty] of reverseByComp.entries()) {
+      if (!compMap.has(compId)) continue;
+      if (orphanedIds.has(compId)) {
+        compsToDelete.push(compId);
+      } else {
         batchStmts.push({
           sql: "UPDATE components SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND total_stock >= ? AND available_stock >= ?",
           params: [revQty, revQty, nowIso, compId, revQty, revQty],
         });
       }
+    }
+    for (let i = 0; i < compsToDelete.length; i += 80) {
+      const chunk = compsToDelete.slice(i, i + 80);
+      const ph = chunk.map(() => "?").join(", ");
+      batchStmts.push({ sql: `DELETE FROM components WHERE id IN (${ph})`, params: chunk });
     }
 
     batchStmts.push({ sql: "DELETE FROM purchase_order_items WHERE purchase_order_id = ?", params: [poId] });
@@ -5589,7 +5667,11 @@ export async function handleWorkflowRoute(
       if (curItem.component_id) {
         const comp = await appDb.getById<{ id: string; total_stock: number; available_stock: number }>("components", curItem.component_id);
         if (comp) {
-          if (curItem.action_type === "created" && !analysis.sharedCompIds.has(comp.id) && Number(comp.total_stock) <= qty) {
+          const isOrphanAfterReversal =
+            Number(comp.total_stock) <= qty &&
+            !analysis.sharedCompIds.has(comp.id) &&
+            (await findOrphanedComponents(appDb, [comp.id], { excludeJobId: jobId, excludeItemId: itemId })).has(comp.id);
+          if (isOrphanAfterReversal) {
             stmts.push({ sql: "DELETE FROM components WHERE id = ?", params: [comp.id] });
             deletedComp = true;
           } else {
@@ -5749,12 +5831,21 @@ export async function handleWorkflowRoute(
           }
         }
 
+        const zeroCandidates: string[] = [];
+        for (const [compId, info] of reverseByComp.entries()) {
+          const comp = compMap.get(compId);
+          if (!comp) continue;
+          if (Number(comp.total_stock) <= info.qty && !analysis.sharedCompIds.has(compId)) {
+            zeroCandidates.push(compId);
+          }
+        }
+        const orphanedIds = await findOrphanedComponents(appDb, zeroCandidates, { excludeJobId: jobId });
         const compsToDelete: string[] = [];
         for (const [compId, info] of reverseByComp.entries()) {
           const comp = compMap.get(compId);
           if (!comp) continue;
-          // Only delete components that are exclusively owned by this batch; preserve shared components!
-          if (info.createdHere && !analysis.sharedCompIds.has(compId) && Number(comp.total_stock) <= info.qty) {
+          // Only delete components that are exclusively owned / orphaned after reversal; preserve shared components!
+          if (orphanedIds.has(compId) && Number(comp.total_stock) <= info.qty) {
             compsToDelete.push(compId);
           } else {
             stmts.push({
@@ -5867,11 +5958,31 @@ export async function handleWorkflowRoute(
             reverseByComp.set(it.component_id, (reverseByComp.get(it.component_id) || 0) + qty);
           }
         }
+        const poCompIds = Array.from(reverseByComp.keys());
+        const poCompMap = await fetchComponentsMap(poCompIds);
+        const zeroCandidates: string[] = [];
         for (const [compId, qty] of reverseByComp.entries()) {
-          stmts.push({
-            sql: "UPDATE components SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND total_stock >= ? AND available_stock >= ?",
-            params: [qty, qty, nowIso, compId, qty, qty],
-          });
+          const comp = poCompMap.get(compId);
+          if (comp && Number(comp.total_stock) - qty <= 0) {
+            zeroCandidates.push(compId);
+          }
+        }
+        const orphanedIds = await findOrphanedComponents(appDb, zeroCandidates, { excludePoId: poId });
+        const poCompsToDelete: string[] = [];
+        for (const [compId, qty] of reverseByComp.entries()) {
+          if (orphanedIds.has(compId)) {
+            poCompsToDelete.push(compId);
+          } else {
+            stmts.push({
+              sql: "UPDATE components SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND total_stock >= ? AND available_stock >= ?",
+              params: [qty, qty, nowIso, compId, qty, qty],
+            });
+          }
+        }
+        for (let i = 0; i < poCompsToDelete.length; i += 80) {
+          const chunk = poCompsToDelete.slice(i, i + 80);
+          const ph = chunk.map(() => "?").join(", ");
+          stmts.push({ sql: `DELETE FROM components WHERE id IN (${ph})`, params: chunk });
         }
         stmts.push({ sql: "DELETE FROM purchase_order_items WHERE purchase_order_id = ?", params: [poId] });
         stmts.push({ sql: "DELETE FROM purchase_orders WHERE id = ?", params: [poId] });

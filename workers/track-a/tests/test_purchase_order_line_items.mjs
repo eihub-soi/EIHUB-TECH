@@ -227,6 +227,6 @@ assert.equal(legacyJson.legacy_line_items_unavailable, true);
 const delRes = await callApi("DELETE", `/api/purchase-orders/${po1Json.po_id}`, admTok);
 assert.equal(delRes.status, 200);
 const unoComp = sqlite.prepare("SELECT total_stock FROM components WHERE name = 'Arduino Uno'").get();
-assert.equal(unoComp.total_stock, 0);
+assert.equal(unoComp, undefined, "Orphaned component created exclusively by deleted PO must be cleaned up");
 
 console.log("ALL MULTI-LINE PURCHASE ORDER STORAGE, VIEW, EDIT, STOCK DELTA & RBAC TESTS PASSED");
