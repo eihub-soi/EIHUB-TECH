@@ -1576,7 +1576,7 @@ export async function handleWorkflowRoute(
       100,
       500,
     );
-    const cursorSql = cursor ? " AND (COALESCE(created_at, ''), op_id) < (?, ?)" : "";
+    const cursorSql = cursor ? " WHERE (COALESCE(created_at, ''), op_id) < (?, ?)" : "";
     const cursorParams: unknown[] = cursor ? [cursor.ts, cursor.id] : [];
     const fetched = await appDb.all<Record<string, unknown>>(
       `SELECT * FROM account_deletion_jobs${cursorSql} ORDER BY created_at DESC, op_id DESC LIMIT ?`,

@@ -597,4 +597,12 @@ assert.equal(m100Del.status, 200);
 assert.equal(m100Del.json.stock_reversed, 100);
 assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = 'comp_zero_manual_test'").get().total_stock), 7);
 
+// 13. /api/activity-logs cursor pagination must return 200 (not 500 from missing WHERE)
+const alPage1 = await callWorker("GET", "/api/activity-logs?limit=2", admToken);
+assert.equal(alPage1.status, 200);
+assert.ok(alPage1.json.next_cursor, "Expected next_cursor on /api/activity-logs?limit=2");
+const alPage2 = await callWorker("GET", `/api/activity-logs?limit=2&cursor=${encodeURIComponent(alPage1.json.next_cursor)}`, admToken);
+assert.equal(alPage2.status, 200);
+assert.ok(Array.isArray(alPage2.json.items) && alPage2.json.items.length > 0);
+
 console.log("PASS: unified stock entry history (purchase_orders + components without stock_entries table) verified");

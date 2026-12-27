@@ -2075,7 +2075,7 @@ function sanitizeImageUrl(val: unknown): string {
           200,
           500,
         );
-        const cursorSql = cursor ? " AND (COALESCE(created_at, ''), id) < (?, ?)" : "";
+        const cursorSql = cursor ? " WHERE (COALESCE(created_at, ''), id) < (?, ?)" : "";
         const cursorParams: unknown[] = cursor ? [cursor.ts, cursor.id] : [];
         const fetched = await appDb.all<Record<string, unknown>>(
           `SELECT * FROM audit_logs${cursorSql} ORDER BY created_at DESC, id DESC LIMIT ?`,
@@ -2093,8 +2093,7 @@ function sanitizeImageUrl(val: unknown): string {
                 env,
               )
             : null;
-        const enrichedItems = await enrichPurchaseOrdersWithItems(appDb, env.DB, pageRows);
-        return jsonResponse({ items: enrichedItems, next_cursor: nextCursor, nextCursor, has_more: hasMore, hasMore, limit }, 200, cors);
+        return jsonResponse({ items: pageRows, next_cursor: nextCursor, nextCursor, has_more: hasMore, hasMore, limit }, 200, cors);
       }
 
       // Admin Overview & CSV Export & Email
