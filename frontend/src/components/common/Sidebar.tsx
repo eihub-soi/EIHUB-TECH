@@ -73,7 +73,7 @@ const NAV_BY_ROLE: Record<"student" | "faculty" | "admin", NavGroup[]> = {
       items: [{ to: "/faculty/dashboard", label: "Dashboard", icon: LayoutDashboard }],
     },
     {
-      heading: "INVENTORY",
+      heading: "INVENTORY MANAGEMENT",
       items: [
         { to: "/faculty/inventory", label: "Inventory Management", icon: Boxes },
         { to: "/faculty/purchases", label: "Stock Purchases", icon: ShoppingBag },
@@ -90,12 +90,12 @@ const NAV_BY_ROLE: Record<"student" | "faculty" | "admin", NavGroup[]> = {
       ],
     },
     {
-      heading: "REPORTS",
-      items: [{ to: "/faculty/reports", label: "Reports", icon: FileText }],
+      heading: "REPORTS & ANALYTICS",
+      items: [{ to: "/faculty/reports", label: "Reports & Analytics", icon: FileText }],
     },
     {
-      heading: "SETTINGS",
-      items: [{ to: "/faculty/settings", label: "Settings", icon: Settings }],
+      heading: "SYSTEM CONFIGURATION",
+      items: [{ to: "/faculty/settings", label: "System Settings", icon: Settings }],
     },
     {
       heading: "ACCOUNT",

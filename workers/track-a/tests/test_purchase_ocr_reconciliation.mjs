@@ -322,7 +322,7 @@ const facCommitRes = await worker.fetch(
   }),
   env,
 );
-assert.equal(facCommitRes.status, 403);
+assert.equal(facCommitRes.status, 200);
 
 // 6. Import history endpoint returns committed audit entries
 const histRes = await worker.fetch(

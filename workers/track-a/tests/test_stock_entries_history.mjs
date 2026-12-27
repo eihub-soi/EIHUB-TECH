@@ -348,9 +348,9 @@ assert.equal(Number(stmAfterAdd.total_stock), Number(stmBefore.total_stock) + 50
 const delCompBlocked = await callWorker("DELETE", `/api/components/${compId}`, admToken);
 assert.equal(delCompBlocked.status, 400);
 
-// Faculty cannot edit or delete stock entries (403)
-assert.equal((await callWorker("PUT", `/api/stock-entries/${encodeURIComponent(stxEntryId)}`, facToken, { quantity: 70, reference_number: "MAN-CRUD-70" })).status, 403);
-assert.equal((await callWorker("DELETE", `/api/stock-entries/${encodeURIComponent(stxEntryId)}`, facToken)).status, 403);
+// Student cannot edit or delete stock entries (403); Faculty has full parity with Admin
+assert.equal((await callWorker("PUT", `/api/stock-entries/${encodeURIComponent(stxEntryId)}`, stuToken, { quantity: 70, reference_number: "MAN-CRUD-70" })).status, 403);
+assert.equal((await callWorker("DELETE", `/api/stock-entries/${encodeURIComponent(stxEntryId)}`, stuToken)).status, 403);
 
 // Purchase and Import entries cannot be unsafely edited/deleted via /api/stock-entries/:id
 assert.equal((await callWorker("PUT", `/api/stock-entries/${encodeURIComponent(multiPo.id)}`, admToken, { quantity: 10, reference_number: "PO-X" })).status, 400);

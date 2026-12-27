@@ -10,7 +10,8 @@ type SettingsTab = "system" | "departments" | "years" | "batches";
 
 export const SystemSettings: React.FC = () => {
   const { user } = useAuth();
-  const isAdmin = (user?.role || "").toLowerCase() === "admin";
+  const roleLower = (user?.role || "").toLowerCase();
+  const isAdmin = roleLower === "admin" || roleLower === "faculty";
   const [maxBorrowDays, setMaxBorrowDays] = useState(14);
   const [maxItemsPerStudent, setMaxItemsPerStudent] = useState(3);
   const [autoApproveConsumables, setAutoApproveConsumables] = useState(true);
@@ -257,7 +258,6 @@ export const SystemSettings: React.FC = () => {
           <button
             type="submit"
             disabled={isLoading || isSaving || !isAdmin}
-            title={!isAdmin ? "Only Admins can update laboratory borrowing policies" : undefined}
             className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-xs sm:text-sm transition-colors disabled:opacity-50"
           >
             <Save className="w-4 h-4" /> {isSaving ? "Saving..." : "Save System Settings"}

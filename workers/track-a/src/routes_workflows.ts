@@ -2104,7 +2104,7 @@ export async function handleWorkflowRoute(
   }
 
   if (path.startsWith("/api/purchase-orders/") && method === "PUT") {
-    if (!isAdmin) throw new HttpError(403, "Admin privileges required to edit purchase orders.");
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required to edit purchase orders.");
     await ensurePurchaseOrderItemsTable(db);
     await ensureAuditLogsColumns(db);
     const poId = sanitizeText(path.slice("/api/purchase-orders/".length), 80);
@@ -2482,7 +2482,7 @@ export async function handleWorkflowRoute(
   }
 
   if (path.startsWith("/api/purchase-orders/") && method === "DELETE") {
-    if (!isAdmin) throw new HttpError(403, "Admin privileges required to delete purchase orders.");
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required to delete purchase orders.");
     await ensurePurchaseOrderItemsTable(db);
     await ensureAuditLogsColumns(db);
     const poId = sanitizeText(path.slice("/api/purchase-orders/".length), 80);
@@ -2582,7 +2582,7 @@ export async function handleWorkflowRoute(
   }
 
   if (path === "/api/system-settings" && method === "PUT") {
-    if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
     await db
       .prepare("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at TEXT NOT NULL)")
       .run();
@@ -4683,7 +4683,7 @@ export async function handleWorkflowRoute(
 
     // DELETE /api/imports/history/:id/items/:itemId (single imported item safe delete)
     if (parts.length === 3 && parts[1] === "items" && method === "DELETE") {
-      if (isPurchaseBatch && !isAdmin) throw new HttpError(403, "Admin privileges required to delete purchase order items.");
+      if (isPurchaseBatch && !isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required to delete purchase order items.");
       const itemId = sanitizeText(decodeURIComponent(parts[2] || ""), 100);
       const nowIso = new Date().toISOString();
 
@@ -4758,7 +4758,7 @@ export async function handleWorkflowRoute(
 
     // POST /api/imports/history/:id/archive (safe non-destructive alternative)
     if (parts.length === 2 && parts[1] === "archive" && method === "POST") {
-      if (isPurchaseBatch && !isAdmin) throw new HttpError(403, "Admin privileges required to archive purchase batches.");
+      if (isPurchaseBatch && !isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required to archive purchase batches.");
       const nowIso = new Date().toISOString();
       const nextDetails = JSON.stringify({ ...details, status: "archived", archived_by: user.full_name, archived_at: nowIso });
       const stmts: Array<{ sql: string; params: unknown[] }> = [
@@ -4782,7 +4782,7 @@ export async function handleWorkflowRoute(
       (parts.length === 2 && parts[1] === "permanent" && method === "DELETE") ||
       (parts.length === 1 && method === "DELETE" && reqUrlObj.searchParams.get("permanent") === "true");
     if (isPermanentDelete) {
-      if (!isAdmin) throw new HttpError(403, "Admin privileges required to permanently delete import records.");
+      if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required to permanently delete import records.");
       const jobRow =
         !isPurchaseBatch && !isManualComp
           ? await appDb.first<{ status: string }>("SELECT status FROM import_jobs WHERE id = ? LIMIT 1", [jobId]).catch(() => null)
@@ -4824,7 +4824,7 @@ export async function handleWorkflowRoute(
 
     // DELETE /api/imports/history/:id (entire import batch safe delete)
     if (parts.length === 1 && method === "DELETE") {
-      if (isPurchaseBatch && !isAdmin) throw new HttpError(403, "Admin privileges required to delete purchase batches.");
+      if (isPurchaseBatch && !isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required to delete purchase batches.");
       const nowIso = new Date().toISOString();
       if (details.status === "deleted") {
         return json({ deleted: true, already_deleted: true, stock_reversed: 0 }, 200);
@@ -4988,10 +4988,8 @@ export async function handleWorkflowRoute(
   }
 
   if ((path === "/api/purchases/import/confirm" || path === "/api/imports/purchase/verify" || path === "/api/imports/purchase/confirm") && method === "POST") {
-    if (path.endsWith("/verify")) {
-      if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
-    } else if (!isAdmin) {
-      throw new HttpError(403, "Admin privileges required to commit imports.");
+    if (!isFacultyOrAdmin) {
+      throw new HttpError(403, "Faculty or admin privileges required.");
     }
     const body = (await request.json().catch(() => ({}))) as {
       supplier_name?: string;

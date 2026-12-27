@@ -192,6 +192,7 @@ export const AppRoutes: React.FC = () => {
           <Route path="stock-entry-history" element={<StockEntryHistory />} />
           <Route path="reports" element={<ReportsAnalytics />} />
           <Route path="reports/email" element={<EmailSendingPage />} />
+          <Route path="requests" element={<PendingRequests />} />
           <Route path="imports" element={<ImportManager />} />
           <Route path="settings" element={<SystemSettings />} />
           <Route path="notifications" element={<StudentNotifications />} />

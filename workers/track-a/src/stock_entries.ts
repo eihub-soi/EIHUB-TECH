@@ -886,7 +886,7 @@ export async function handleStockEntriesRoute(opts: {
   }
 
   if (path.startsWith("/api/stock-entries/") && method === "PUT") {
-    if (!isAdmin) throw new HttpError(403, "Admin privileges required to edit stock entries.");
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required to edit stock entries.");
     const rawId = decodeURIComponent(path.slice("/api/stock-entries/".length)).trim();
     if (!rawId) throw new HttpError(400, "Stock entry transaction ID is required.");
     if (rawId.startsWith("po:") || rawId.startsWith("imp:")) {
@@ -1025,7 +1025,7 @@ export async function handleStockEntriesRoute(opts: {
   }
 
   if (path.startsWith("/api/stock-entries/") && method === "DELETE") {
-    if (!isAdmin) throw new HttpError(403, "Admin privileges required to delete stock entries.");
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required to delete stock entries.");
     const rawId = decodeURIComponent(path.slice("/api/stock-entries/".length)).trim();
     if (!rawId) throw new HttpError(400, "Stock entry transaction ID is required.");
     if (rawId.startsWith("po:") || rawId.startsWith("imp:")) {

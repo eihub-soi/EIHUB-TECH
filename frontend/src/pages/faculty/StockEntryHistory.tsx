@@ -110,7 +110,8 @@ function getEntryTypeMeta(entryType: string) {
 
 export const StockEntryHistory: React.FC = () => {
   const { user } = useAuth();
-  const isAdmin = String(user?.role || "").toLowerCase() === "admin";
+  const roleLower = String(user?.role || "").toLowerCase();
+  const isAdmin = roleLower === "admin" || roleLower === "faculty";
   const cachedPreview = mockEngine.getStockEntriesPreview();
   const initialCachedItems: StockEntryTransaction[] = Array.isArray(cachedPreview?.items)
     ? (cachedPreview.items as StockEntryTransaction[]).slice(0, 10)

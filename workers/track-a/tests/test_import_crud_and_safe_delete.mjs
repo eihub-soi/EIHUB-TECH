@@ -263,9 +263,9 @@ assert.equal(
   false,
 );
 
-// Faculty cannot permanently delete a deleted import record (403)
-const permFacFail = await callApi("DELETE", `/api/imports/history/${reimportBatchId}?permanent=true`, facTok);
-assert.equal(permFacFail.status, 403);
+// Student cannot permanently delete a deleted import record (403); Faculty has parity with Admin
+const permStuFail = await callApi("DELETE", `/api/imports/history/${reimportBatchId}?permanent=true`, stuTok);
+assert.equal(permStuFail.status, 403);
 
 // Admin permanently deletes the Deleted import record
 const permAdmOk = await callApi("DELETE", `/api/imports/history/${reimportBatchId}?permanent=true`, admTok);

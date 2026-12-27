@@ -175,10 +175,9 @@ assert.equal(detailRes.status, 200);
 const detailJson = await detailRes.json();
 assert.equal(detailJson.line_items.length, 10);
 
-// 5. RBAC: Student & Faculty -> 403 on PUT & DELETE /api/purchase-orders/:id
+// 5. RBAC: Student -> 403 on PUT & DELETE /api/purchase-orders/:id (Faculty shares Admin parity)
 assert.equal((await callApi("PUT", `/api/purchase-orders/${po10Json.po_id}`, stuTok, { supplier_name: "Hack" })).status, 403);
-assert.equal((await callApi("PUT", `/api/purchase-orders/${po10Json.po_id}`, facTok, { supplier_name: "Fac" })).status, 403);
-assert.equal((await callApi("DELETE", `/api/purchase-orders/${po10Json.po_id}`, facTok)).status, 403);
+assert.equal((await callApi("DELETE", `/api/purchase-orders/${po10Json.po_id}`, stuTok)).status, 403);
 
 // 6. Edit 1 component's quantity (+2 on M-F JUMPER: 40 -> 42) and unit_price on another (without changing its stock)
 const jumperLine = detailJson.line_items.find((l) => l.component_name === "M-F JUMPER");
