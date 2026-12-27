@@ -235,18 +235,20 @@ export const InventoryManagement: React.FC = () => {
         <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"
-            onClick={() => navigate(user?.role === 'admin' ? '/admin/stock-entry-history' : '/faculty/stock-entry-history')}
+            onClick={() => navigate(user?.role === 'admin' ? '/admin/imports' : '/faculty/imports')}
             className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white border border-[#E5E7EB] hover:bg-gray-50 text-[#111827] font-bold text-xs transition-colors"
           >
-            <History className="w-4 h-4 text-[#1D4ED8]" /> Stock Entry History
+            <History className="w-4 h-4 text-[#1D4ED8]" /> Data Imports
           </button>
           <button
-            onClick={() => navigate(user?.role === 'admin' ? '/admin/imports' : '/faculty/imports')}
+            type="button"
+            onClick={() => navigate(user?.role === 'admin' ? '/admin/imports?tab=csv' : '/faculty/imports?tab=csv')}
             className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white border border-[#E5E7EB] hover:bg-gray-50 text-[#111827] font-bold text-xs transition-colors"
           >
             <UploadCloud className="w-4 h-4 text-blue-600" /> Import CSV
           </button>
           <button
+            type="button"
             onClick={handleOpenAddModal}
             className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs transition-colors"
           >

@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useAuth } from '../../contexts/AuthContext';
 import { ComponentImport } from '../../components/import/ComponentImport';
 import { PurchaseBillImport } from '../../components/import/PurchaseBillImport';
-import { FileSpreadsheet, ScanText, History, RefreshCw, Eye, X, Search, Pencil, Trash2, Archive, AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react';
+import { FileSpreadsheet, ScanText, History, RefreshCw, Eye, X, Search, Pencil, Trash2, Archive, AlertTriangle, ChevronLeft, ChevronRight, ArrowLeft } from 'lucide-react';
 import { apiRequest } from '../../utils/api';
 import { mockEngine } from '../../services/mockEngine';
 import { toast } from 'sonner';
@@ -54,6 +55,8 @@ interface ImportBatchChildItem {
 }
 
 export const ImportManager: React.FC = () => {
+  const navigate = useNavigate();
+  const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialParam = searchParams.get('tab');
   const initialTab: 'ocr' | 'csv' | 'history' =
@@ -300,18 +303,28 @@ export const ImportManager: React.FC = () => {
                 Import supplier purchase bills via PDF/image OCR or bulk-update component inventory from CSV and Excel workbooks
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => handleTabChange('history')}
-              className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium border transition-colors self-start sm:self-auto ${
-                activeTab === 'history'
-                  ? 'bg-[#0B1F4A] text-white border-[#0B1F4A]'
-                  : 'bg-white text-[#374151] border-[#E5E7EB] hover:bg-[#F3F4F6]'
-              }`}
-            >
-              <History className="w-4 h-4" strokeWidth={1.5} />
-              <span>Import History</span>
-            </button>
+            <div className="flex items-center gap-2 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() => navigate(user?.role === 'admin' ? '/admin/inventory' : '/faculty/inventory')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium border bg-white text-[#374151] border-[#E5E7EB] hover:bg-[#F3F4F6] transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" strokeWidth={1.5} />
+                <span>Back to Inventory</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleTabChange('history')}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-xs font-medium border transition-colors ${
+                  activeTab === 'history'
+                    ? 'bg-[#0B1F4A] text-white border-[#0B1F4A]'
+                    : 'bg-white text-[#374151] border-[#E5E7EB] hover:bg-[#F3F4F6]'
+                }`}
+              >
+                <History className="w-4 h-4" strokeWidth={1.5} />
+                <span>Import History</span>
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
