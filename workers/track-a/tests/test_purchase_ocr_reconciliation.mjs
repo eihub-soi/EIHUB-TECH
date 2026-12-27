@@ -52,6 +52,7 @@ sqlite.exec(`
   CREATE TABLE purchase_orders (id TEXT PRIMARY KEY, po_number TEXT NOT NULL UNIQUE, supplier_name TEXT NOT NULL, component_id TEXT, quantity INTEGER NOT NULL, total_cost REAL NOT NULL, purchased_by TEXT, purchased_by_name TEXT, status TEXT NOT NULL, purchased_at TEXT NOT NULL, created_at TEXT NOT NULL);
   INSERT INTO profiles (id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES
     ('p_adm', 'uid_adm', 'admin@kgkite.ac.in', 'Admin User', 'admin', 1, '2026-01-01', '2026-01-01'),
+    ('p_adm2', 'uid_adm2', 'admin2@kgkite.ac.in', 'Admin User 2', 'admin', 1, '2026-01-01', '2026-01-01'),
     ('p_fac', 'uid_fac', 'faculty@kgkite.ac.in', 'Faculty User', 'faculty', 1, '2026-01-01', '2026-01-01'),
     ('p_stu', 'uid_stu', 'student@kgkite.ac.in', 'Student User', 'student', 1, '2026-01-01', '2026-01-01');
   INSERT INTO components (id, name, category, total_stock, available_stock, created_at, updated_at) VALUES
@@ -80,6 +81,7 @@ const env = {
 };
 
 const admTok = makeJwt("uid_adm", "admin@kgkite.ac.in");
+const admTok2 = makeJwt("uid_adm2", "admin2@kgkite.ac.in");
 const facTok = makeJwt("uid_fac", "faculty@kgkite.ac.in");
 const stuTok = makeJwt("uid_stu", "student@kgkite.ac.in");
 
@@ -334,5 +336,34 @@ assert.equal(histRes.status, 200);
 const histJson = await histRes.json();
 assert.ok(Array.isArray(histJson.items) && histJson.items.length >= 1);
 assert.equal(histJson.items[0].import_type, "purchase_ocr");
+
+// 7. Purchase confirmation idempotency & invalid component rollback
+const poCountBefore = sqlite.prepare("SELECT COUNT(*) AS cnt FROM purchase_orders").get().cnt;
+const unoBefore = sqlite.prepare("SELECT total_stock FROM components WHERE id = 'comp_uno'").get().total_stock;
+
+const badCompRes = await postJson("/api/imports/purchase/confirm", {
+  idempotency_key: "po_bad_1",
+  metadata: { supplier_name: "MAJESTRONICZ COIMBATORE", invoice_number: "5691-BAD", calculated_grand_total: 43 },
+  line_items: [{ component_id: "comp_missing", item_name: "Ghost Part", category: "General", quantity: 5, unit_price: 8.6 }],
+}, { authorization: `Bearer ${admTok2}`, "cf-connecting-ip": "203.0.113.77" });
+assert.equal(badCompRes.status, 404);
+assert.equal(sqlite.prepare("SELECT COUNT(*) AS cnt FROM purchase_orders").get().cnt, poCountBefore, "Failed confirm must not insert PO");
+assert.equal(sqlite.prepare("SELECT total_stock FROM components WHERE id = 'comp_uno'").get().total_stock, unoBefore);
+
+const idempRes1 = await postJson("/api/imports/purchase/confirm", {
+  idempotency_key: "po_5691_key",
+  metadata: { supplier_name: "MAJESTRONICZ COIMBATORE", invoice_number: "5691", calculated_grand_total: 43 },
+  line_items: [{ component_id: "comp_uno", item_name: "Arduino Uno R3", category: "Microcontrollers", quantity: 2, unit_price: 21.5 }],
+}, { authorization: `Bearer ${admTok2}`, "cf-connecting-ip": "203.0.113.78" });
+assert.equal(idempRes1.status, 200);
+const idempRes2 = await postJson("/api/imports/purchase/confirm", {
+  idempotency_key: "po_5691_key",
+  metadata: { supplier_name: "MAJESTRONICZ COIMBATORE", invoice_number: "5691", calculated_grand_total: 43 },
+  line_items: [{ component_id: "comp_uno", item_name: "Arduino Uno R3", category: "Microcontrollers", quantity: 2, unit_price: 21.5 }],
+}, { authorization: `Bearer ${admTok2}`, "cf-connecting-ip": "203.0.113.79" });
+assert.equal(idempRes2.status, 200);
+const idempJson2 = await idempRes2.json();
+assert.equal(idempJson2.already_committed, true);
+assert.equal(sqlite.prepare("SELECT total_stock FROM components WHERE id = 'comp_uno'").get().total_stock, unoBefore + 2, "Idempotent retry must increment stock only once");
 
 console.log("ALL PURCHASE OCR RECONCILIATION & REGISTER TESTS PASSED");

@@ -3860,6 +3860,38 @@ export async function handleWorkflowRoute(
       throw new HttpError(400, "Incompatible GST structures: cannot apply IGST simultaneously with CGST/SGST.");
     }
 
+    await ensureAuditLogsColumns(db);
+    await ensureImportJobsTable(db);
+
+    const reqIdempotencyKey = sanitizeText(
+      (body as any).idempotency_key || body.metadata?.idempotency_key || "",
+      128,
+    );
+    const effectivePurchaseKey = reqIdempotencyKey ? `po_key_${reqIdempotencyKey}` : "";
+    const now = new Date().toISOString();
+
+    if (effectivePurchaseKey) {
+      const prevJob = await appDb.first<{ id: string; status: string; result_json: string }>(
+        "SELECT id, status, result_json FROM import_jobs WHERE idempotency_key = ? LIMIT 1",
+        [effectivePurchaseKey],
+      );
+      if (prevJob) {
+        if (prevJob.status === "completed") {
+          let parsedRes: Record<string, unknown> = {};
+          try {
+            parsedRes = prevJob.result_json ? (JSON.parse(prevJob.result_json) as Record<string, unknown>) : {};
+          } catch {}
+          return json({ ...parsedRes, already_committed: true, job_id: prevJob.id, job_status: "completed" }, 200);
+        }
+        if (prevJob.status === "processing") {
+          return json(
+            { status: "processing", job_status: "processing", job_id: prevJob.id, detail: "Purchase confirmation is in progress." },
+            202,
+          );
+        }
+      }
+    }
+
     const dupPo = await appDb.first<{ id: string }>(
       "SELECT id FROM purchase_orders WHERE po_number = ? LIMIT 1",
       [poNum],
@@ -3869,7 +3901,16 @@ export async function handleWorkflowRoute(
     }
 
     const poId = `po_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
-    const now = new Date().toISOString();
+    const purchaseJobId = `pojob_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    if (effectivePurchaseKey) {
+      await appDb.run(
+        `INSERT INTO import_jobs (id, idempotency_key, import_hash, actor_id, status, total_rows, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'processing', ?, ?, ?)
+         ON CONFLICT(idempotency_key) DO UPDATE SET id = excluded.id, status = 'processing', error_message = '', updated_at = excluded.updated_at`,
+        [purchaseJobId, effectivePurchaseKey, poNum, user.id, items.length, now, now],
+      );
+    }
+
     const existingAll = await appDb.all<{ id: string; name: string }>("SELECT id, name FROM components", []);
     const existingById = new Map(existingAll.map((r) => [r.id, r]));
     const existingByName = new Map(existingAll.map((r) => [r.name.trim().toLowerCase(), r]));
@@ -3894,6 +3935,13 @@ export async function handleWorkflowRoute(
         const cid = sanitizeText(it.component_id, 64);
         const comp = existingById.get(cid);
         if (!comp) {
+          if (effectivePurchaseKey) {
+            await appDb.run("UPDATE import_jobs SET status = 'failed', error_message = ?, updated_at = ? WHERE id = ?", [
+              `Component '${cid}' not found.`,
+              new Date().toISOString(),
+              purchaseJobId,
+            ]).catch(() => {});
+          }
           throw new HttpError(404, `Component '${cid}' not found.`);
         }
         stmts.push({
@@ -3926,85 +3974,111 @@ export async function handleWorkflowRoute(
       }
     }
 
-    await ensureAuditLogsColumns(db);
+    const purchaseDetailsObj = {
+      po_number: poNum,
+      invoice_number: sanitizeText(body.metadata?.invoice_number || poNum, 64),
+      invoice_date: sanitizeText(body.metadata?.invoice_date || "", 32),
+      due_date: sanitizeText(body.metadata?.due_date || "", 32),
+      supplier_name: supplier,
+      supplier_gst: sanitizeText(body.metadata?.supplier_gst || "", 20),
+      taxable_amount: Number(body.metadata?.taxable_amount ?? totalCost),
+      cgst: Number(body.metadata?.cgst ?? 0),
+      sgst: Number(body.metadata?.sgst ?? 0),
+      igst: Number(body.metadata?.igst ?? 0),
+      grand_total: grandTotalForPo,
+      discrepancy_acknowledged: Boolean(body.metadata?.acknowledge_mismatch),
+      discrepancy_reason: sanitizeText(body.metadata?.discrepancy_reason || "", 300),
+      confirmed_by: sanitizeText(user.email || user.id, 120),
+      confirmed_at: now,
+      correction_audit: Array.isArray(body.metadata?.correction_audit)
+        ? body.metadata.correction_audit.slice(0, 100).map((c: any) => ({
+            field: sanitizeText(c?.field || "", 40),
+            item_name: sanitizeText(c?.item_name || "", 120),
+            row_id: sanitizeText(c?.row_id || "", 64),
+            original_value: c?.original_value ?? null,
+            corrected_value: c?.corrected_value ?? null,
+            corrected_by: sanitizeText(c?.corrected_by || user.email || user.id, 120),
+            corrected_at: sanitizeText(c?.corrected_at || now, 40),
+            source_mode: c?.source_mode === "manual_verified" ? "manual_verified" : "ocr",
+          }))
+        : [],
+      item_provenance: Array.isArray(body.metadata?.item_provenance)
+        ? body.metadata.item_provenance.slice(0, 100).map((p: any) => ({
+            id: sanitizeText(p?.id || "", 64),
+            item_name: sanitizeText(p?.item_name || "", 120),
+            original_item_name: sanitizeText(p?.original_item_name || "", 160),
+            source_mode: p?.source_mode === "manual_verified" ? "manual_verified" : "ocr",
+          }))
+        : [],
+      items_count: items.length,
+      new_components: newCompsCreated,
+      updated_components: existingCompsUpdated,
+    };
+    const purchaseDetailsStr = JSON.stringify(purchaseDetailsObj);
+
     stmts.push({
-      sql: "INSERT INTO audit_logs (id, actor_id, action, entity_type, entity_id, details_json, created_at) VALUES (?, ?, 'purchase.import.confirm', 'purchase_order', ?, ?, ?)",
+      sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'purchase.import.confirm', 'purchase_order', ?, ?, ?, ?)",
       params: [
         `aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
         user.id,
+        user.id,
         poId,
-        JSON.stringify({
-          po_number: poNum,
-          invoice_number: sanitizeText(body.metadata?.invoice_number || poNum, 64),
-          invoice_date: sanitizeText(body.metadata?.invoice_date || "", 32),
-          due_date: sanitizeText(body.metadata?.due_date || "", 32),
-          supplier_name: supplier,
-          supplier_gst: sanitizeText(body.metadata?.supplier_gst || "", 20),
-          taxable_amount: Number(body.metadata?.taxable_amount ?? totalCost),
-          cgst: Number(body.metadata?.cgst ?? 0),
-          sgst: Number(body.metadata?.sgst ?? 0),
-          igst: Number(body.metadata?.igst ?? 0),
-          grand_total: grandTotalForPo,
-          discrepancy_acknowledged: Boolean(body.metadata?.acknowledge_mismatch),
-          discrepancy_reason: sanitizeText(body.metadata?.discrepancy_reason || "", 300),
-          confirmed_by: sanitizeText(user.email || user.id, 120),
-          confirmed_at: now,
-          correction_audit: Array.isArray(body.metadata?.correction_audit)
-            ? body.metadata.correction_audit.slice(0, 100).map((c: any) => ({
-                field: sanitizeText(c?.field || "", 40),
-                item_name: sanitizeText(c?.item_name || "", 120),
-                row_id: sanitizeText(c?.row_id || "", 64),
-                original_value: c?.original_value ?? null,
-                corrected_value: c?.corrected_value ?? null,
-                corrected_by: sanitizeText(c?.corrected_by || user.email || user.id, 120),
-                corrected_at: sanitizeText(c?.corrected_at || now, 40),
-                source_mode: c?.source_mode === "manual_verified" ? "manual_verified" : "ocr",
-              }))
-            : [],
-          item_provenance: Array.isArray(body.metadata?.item_provenance)
-            ? body.metadata.item_provenance.slice(0, 100).map((p: any) => ({
-                id: sanitizeText(p?.id || "", 64),
-                item_name: sanitizeText(p?.item_name || "", 120),
-                original_item_name: sanitizeText(p?.original_item_name || "", 160),
-                source_mode: p?.source_mode === "manual_verified" ? "manual_verified" : "ocr",
-              }))
-            : [],
-          items_count: items.length,
-          new_components: newCompsCreated,
-          updated_components: existingCompsUpdated,
-        }),
+        purchaseDetailsStr,
+        purchaseDetailsStr,
         now,
       ],
     });
+
+    const purchaseResultPayload = {
+      status: "success",
+      po_id: poId,
+      po_number: poNum,
+      items_count: items.length,
+      total_cost: grandTotalForPo,
+      metrics: {
+        po_id: poId,
+        po_number: poNum,
+        supplier_name: supplier,
+        items_processed: items.length,
+        new_components: newCompsCreated,
+        updated_components: existingCompsUpdated,
+        stock_units_added: totalQty,
+        total_amount: grandTotalForPo,
+      },
+    };
+
+    if (effectivePurchaseKey) {
+      stmts.push({
+        sql: "UPDATE import_jobs SET status = 'completed', imported_count = ?, updated_count = ?, stock_units_added = ?, result_json = ?, updated_at = ? WHERE id = ?",
+        params: [newCompsCreated, existingCompsUpdated, totalQty, JSON.stringify(purchaseResultPayload), now, purchaseJobId],
+      });
+    }
 
     try {
       await appDb.batch(stmts);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      console.error("[PurchaseImportConfirm] failed", {
+        poNum,
+        actorId: user.id,
+        itemCount: items.length,
+        error: msg,
+      });
+      if (effectivePurchaseKey) {
+        await appDb
+          .run("UPDATE import_jobs SET status = 'failed', error_message = ?, updated_at = ? WHERE id = ?", [
+            sanitizeText(msg, 300),
+            new Date().toISOString(),
+            purchaseJobId,
+          ])
+          .catch(() => {});
+      }
       if (/unique/i.test(msg) && /po_number|purchase_orders/i.test(msg)) {
         throw new HttpError(409, `Duplicate purchase order / invoice number '${poNum}'.`);
       }
-      throw err;
+      throw new HttpError(500, "Purchase confirmation failed. No inventory stock was modified. Please review and retry.");
     }
-    return json(
-      {
-        status: "success",
-        po_id: poId,
-        po_number: poNum,
-        items_count: items.length,
-        total_cost: grandTotalForPo,
-        metrics: {
-          po_id: poId,
-          po_number: poNum,
-          supplier_name: supplier,
-          items_processed: items.length,
-          new_components: newCompsCreated,
-          updated_components: existingCompsUpdated,
-          total_amount: grandTotalForPo,
-        },
-      },
-      200,
-    );
+    return json(purchaseResultPayload, 200);
   }
 
   if (path === "/api/categories" && method === "GET") {

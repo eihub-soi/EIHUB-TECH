@@ -44,6 +44,11 @@ import { mockEngine } from '../../services/mockEngine';
 import { useAuth } from '../../contexts/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
+import {
+  reconcileRerunOcrResults,
+  validatePurchaseInvoiceState,
+  type RerunDiffSummary,
+} from '../../utils/purchaseValidation';
 
 interface InvoiceMetadata {
   supplier_name: string;
@@ -164,6 +169,8 @@ interface ComponentRow {
     stock?: number;
   } | null;
   accepted_as_new?: boolean;
+  needs_review?: boolean;
+  ocr_conflict?: boolean;
 }
 
 /**
@@ -351,6 +358,9 @@ export const PurchaseBillImport: React.FC = () => {
   const [ocrError, setOcrError] = useState<string | null>(null);
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
   const [isConfirming, setIsConfirming] = useState<boolean>(false);
+  const [rerunDiff, setRerunDiff] = useState<RerunDiffSummary | null>(null);
+  const [purchaseConfirmKey, setPurchaseConfirmKey] = useState<string>('');
+  const [confirmError, setConfirmError] = useState<string | null>(null);
   const [acknowledgeMismatch, setAcknowledgeMismatch] = useState<boolean>(false);
   const [discrepancyReason, setDiscrepancyReason] = useState<string>('');
   const [allowDuplicateCommit, setAllowDuplicateCommit] = useState<boolean>(false);
@@ -812,16 +822,25 @@ export const PurchaseBillImport: React.FC = () => {
         }
       } catch {}
 
-      const manuallyCorrectedById = new Map(
-        [...savedDraftItems, ...lineItems]
-          .filter((it: any) => it?.manually_corrected)
-          .map((it: any) => [it.id, it]),
-      );
-      const mergedItems = parsedItems.map((it: any) => {
-        const preserved = manuallyCorrectedById.get(it.id);
-        return preserved ? { ...it, ...preserved, manually_corrected: true } : it;
-      });
+      const existingBaselineItems = [...savedDraftItems, ...lineItems];
+      const hasPriorSession = lineItems.length > 0 || savedDraftItems.length > 0;
+      const reconciled = hasPriorSession
+        ? reconcileRerunOcrResults(metadata as any, existingBaselineItems as any, meta as any, parsedItems as any)
+        : { metadata: meta, lineItems: parsedItems, diff: null };
 
+      if (hasPriorSession && reconciled.diff) {
+        setMetadata(prev => ({ ...prev, ...(reconciled.metadata as any) }));
+        setRerunDiff(reconciled.diff);
+        if (reconciled.diff.conflicts > 0 || reconciled.diff.newlyDetected > 0 || reconciled.diff.preservedManual > 0) {
+          toast.info(
+            `Re-run OCR complete: ${reconciled.diff.preservedManual} manual correction(s) preserved, ${reconciled.diff.newlyDetected} new row(s), ${reconciled.diff.conflicts} conflict(s) flagged.`,
+          );
+        }
+      } else {
+        setRerunDiff(null);
+      }
+
+      const mergedItems = reconciled.lineItems as any[];
       setLineItems(mergedItems);
       if (import.meta.env?.DEV) {
         console.debug('[PurchaseOCR:dev] Mapped parsedItems:', parsedItems.map((it: any) => ({
@@ -1123,25 +1142,17 @@ export const PurchaseBillImport: React.FC = () => {
   };
 
   const handleVerify = async () => {
+    if (isVerifying) return;
     setIsVerifying(true);
+    setConfirmError(null);
     try {
-      if (import.meta.env?.DEV) {
-        console.debug('[PurchaseOCR:dev] /verify payload line_items:', lineItems.map((it) => ({
-          id: it.id,
-          item_name: it.item_name,
-          quantity: it.quantity,
-          unit: it.unit,
-          unit_price: it.unit_price,
-          total: it.total,
-          status: it.status,
-        })));
-      }
       const response = await apiRequest(`/api/imports/purchase/verify`, {
         method: 'POST',
         body: JSON.stringify({
           metadata,
           line_items: lineItems
-        })
+        }),
+        timeout: 60000,
       });
       if (response?.is_duplicate !== undefined || response?.supplier_match !== undefined) {
         setMetadata(prev => ({
@@ -1151,8 +1162,40 @@ export const PurchaseBillImport: React.FC = () => {
           supplier_match: response.supplier_match || prev.supplier_match,
         }));
       }
-      setLineItems(response.line_items || lineItems);
-      toast.success("Verification complete: Inventory master and stock levels re-checked!");
+      const nextItems = Array.isArray(response?.line_items)
+        ? lineItems.map((orig, idx) => {
+            const srv = response.line_items[idx];
+            if (!srv) return orig;
+            // Preserve extracted/manually-edited financial values; only update catalog match & stock status
+            return {
+              ...orig,
+              matched_component_id: srv.matched_component_id ?? orig.matched_component_id,
+              is_existing: Boolean(srv.is_existing),
+              is_new: Boolean(srv.is_new),
+              possible_match: srv.possible_match ?? null,
+              old_stock: typeof srv.old_stock === 'number' ? srv.old_stock : orig.old_stock,
+              new_stock: typeof srv.new_stock === 'number' ? srv.new_stock : orig.new_stock,
+              status: orig.needs_review ? orig.status : (srv.status || orig.status),
+            };
+          })
+        : lineItems;
+      setLineItems(nextItems);
+
+      const summary = validatePurchaseInvoiceState(metadata as any, nextItems as any, {
+        pagesProcessed: extractionCoverage?.pages_processed || 1,
+        tableRowsDetected: extractionCoverage?.detected_table_rows || nextItems.length,
+        extractionFailed: extractionStatus === 'failed',
+        hasFinancialMismatch: hasTotalMismatch,
+        printedGrandTotal: printedGrandTotal,
+        calculatedGrandTotal: calculatedGrandTotal,
+      });
+      if (summary.missing_required_fields.length > 0 || summary.invalid_values.length > 0) {
+        toast.warning(
+          `${summary.overall_status}: ${summary.missing_required_fields.length + summary.invalid_values.length} required field(s) need attention.`,
+        );
+      } else {
+        toast.success(`Verification complete (${summary.overall_status}): ${summary.exact_catalog_matches} catalog match(es), ${summary.unmatched_items} new.`);
+      }
     } catch (error: any) {
       toast.error(`Verification Failed: ${error.message}`);
     } finally {
@@ -1160,7 +1203,30 @@ export const PurchaseBillImport: React.FC = () => {
     }
   };
 
+  const pollPurchaseStatus = async (jobKey: string): Promise<any | null> => {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      await new Promise((r) => setTimeout(r, 1500));
+      try {
+        const st = await apiRequest(`/api/imports/components/status/${encodeURIComponent(`po_key_${jobKey}`)}`, {
+          method: 'GET',
+          timeout: 15000,
+        });
+        if (st?.job_status === 'completed') return st;
+        if (st?.job_status === 'failed') {
+          throw new Error(st?.error_message || 'Purchase confirmation failed on the server.');
+        }
+      } catch (pollErr: any) {
+        if (pollErr?.message && /failed on the server/i.test(pollErr.message)) {
+          throw pollErr;
+        }
+      }
+    }
+    return null;
+  };
+
   const handleConfirmPurchase = async () => {
+    if (isConfirming) return;
+    setConfirmError(null);
     const selectedItems = lineItems.filter(r => r.selected);
     const missingCatItem = selectedItems.find(
       r => !r.category || !r.category.trim() || r.category === 'Select Category'
@@ -1174,13 +1240,21 @@ export const PurchaseBillImport: React.FC = () => {
       return;
     }
 
+    const sessionKey =
+      purchaseConfirmKey ||
+      `po_${(metadata.invoice_number || 'inv').replace(/[^a-zA-Z0-9_-]/g, '')}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+    if (!purchaseConfirmKey) setPurchaseConfirmKey(sessionKey);
+
     setIsConfirming(true);
     try {
-      const response = await apiRequest(`/api/imports/purchase/confirm`, {
+      let response = await apiRequest(`/api/imports/purchase/confirm`, {
         method: 'POST',
+        timeout: 60000,
         body: JSON.stringify({
+          idempotency_key: sessionKey,
           metadata: {
             ...metadata,
+            idempotency_key: sessionKey,
             taxable_amount: calculatedTaxableAmount,
             printed_taxable_amount: printedTaxableAmount,
             calculated_taxable_amount: calculatedTaxableAmount,
@@ -1211,13 +1285,48 @@ export const PurchaseBillImport: React.FC = () => {
         })
       });
 
+      if (response?.job_status === 'processing') {
+        const recovered = await pollPurchaseStatus(sessionKey);
+        if (!recovered) {
+          throw new Error('Confirmation is still processing on the server. Click Retry to check status without duplicating stock.');
+        }
+        response = recovered;
+      }
+
       setImportSummary(response.metrics);
       setStep(5);
+      setPurchaseConfirmKey('');
       try { localStorage.removeItem(draftStorageKey); } catch {}
       void mockEngine.syncWithD1(true);
-      toast.success("Purchase bill committed successfully! Inventory stocks and register updated.");
+      toast.success(
+        response?.already_committed
+          ? "Recovered completed purchase confirmation without duplicating stock."
+          : "Purchase bill committed successfully! Inventory stocks and register updated.",
+      );
     } catch (error: any) {
-      toast.error(`Commit Failed: ${error.message}`);
+      const msg = String(error?.message || 'Unknown error');
+      const mayHaveCommitted = /timed out|network|failed to fetch|abort/i.test(msg);
+      if (mayHaveCommitted) {
+        try {
+          const recovered = await pollPurchaseStatus(sessionKey);
+          if (recovered) {
+            setImportSummary(recovered.metrics);
+            setStep(5);
+            setPurchaseConfirmKey('');
+            try { localStorage.removeItem(draftStorageKey); } catch {}
+            void mockEngine.syncWithD1(true);
+            toast.success("Purchase confirmation completed on server and recovered safely.");
+            return;
+          }
+        } catch (recErr: any) {
+          const recMsg = recErr?.message || msg;
+          setConfirmError(recMsg);
+          toast.error(`Commit Failed: ${recMsg}`);
+          return;
+        }
+      }
+      setConfirmError(msg);
+      toast.error(`Commit Failed: ${msg}`);
     } finally {
       setIsConfirming(false);
     }
@@ -1830,8 +1939,57 @@ export const PurchaseBillImport: React.FC = () => {
       {/* ========================================================================= */}
       {/* STEP 3: Professional Split-Screen Verification Interface */}
       {/* ========================================================================= */}
-      {step === 3 && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      {step === 3 && (() => {
+        const validationSummary = validatePurchaseInvoiceState(metadata as any, lineItems as any, {
+          pagesProcessed: extractionCoverage?.pages_processed || 1,
+          tableRowsDetected: extractionCoverage?.detected_table_rows || lineItems.length,
+          extractionFailed: extractionStatus === 'failed',
+          hasFinancialMismatch: hasTotalMismatch,
+          printedGrandTotal: printedGrandTotal,
+          calculatedGrandTotal: calculatedGrandTotal,
+        });
+        const statusTone =
+          validationSummary.overall_status === 'Ready for Confirmation'
+            ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+            : validationSummary.overall_status === 'Incomplete Information' || validationSummary.overall_status === 'Processing Failed'
+              ? 'bg-red-50 text-red-800 border-red-200'
+              : 'bg-amber-50 text-amber-900 border-amber-200';
+        return (
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+            {/* Validation Summary Bar */}
+            <div className="xl:col-span-12 bg-white rounded-xl border border-[#E5E7EB] p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <span className="text-xs font-semibold text-[#111827]">Invoice Validation Summary</span>
+                  <span className={`px-2.5 py-0.5 rounded-md border text-[11px] font-semibold ${statusTone}`}>
+                    {validationSummary.overall_status}
+                  </span>
+                  {rerunDiff && (
+                    <span className="px-2 py-0.5 rounded-md bg-[#EFF6FF] border border-blue-200 text-[#0B1F4A] text-[11px] font-medium">
+                      Re-run OCR: {rerunDiff.preservedManual} preserved · {rerunDiff.newlyDetected} new · {rerunDiff.conflicts} conflict(s)
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-[11px] text-gray-600 tabular-nums">
+                  <span>Pages: <strong className="text-[#111827]">{validationSummary.total_pages_processed}</strong></span>
+                  <span>Rows: <strong className="text-[#111827]">{validationSummary.total_extracted_items}</strong></span>
+                  <span>Valid: <strong className="text-emerald-700">{validationSummary.valid_items}</strong></span>
+                  <span>Catalog: <strong className="text-[#0B1F4A]">{validationSummary.exact_catalog_matches}</strong></span>
+                  <span>Possible: <strong className="text-amber-700">{validationSummary.possible_matches}</strong></span>
+                  <span>New: <strong className="text-sky-700">{validationSummary.unmatched_items}</strong></span>
+                  <span>Unresolved: <strong className={validationSummary.unresolved_items > 0 ? 'text-red-600' : 'text-[#111827]'}>{validationSummary.unresolved_items}</strong></span>
+                </div>
+              </div>
+              {(validationSummary.missing_required_fields.length > 0 || validationSummary.invalid_values.length > 0) && (
+                <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                  <span className="font-semibold">Action required: </span>
+                  {[...validationSummary.missing_required_fields, ...validationSummary.invalid_values].slice(0, 4).join(' · ')}
+                  {validationSummary.missing_required_fields.length + validationSummary.invalid_values.length > 4
+                    ? ` (+${validationSummary.missing_required_fields.length + validationSummary.invalid_values.length - 4} more)`
+                    : ''}
+                </div>
+              )}
+            </div>
           {/* ------------------------------------------------------------- */}
           {/* LEFT PANEL: Document Preview (5 cols on xl) */}
           {/* ------------------------------------------------------------- */}
@@ -3221,7 +3379,8 @@ export const PurchaseBillImport: React.FC = () => {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* STEP 4: Confirmation Checklist & Metrics Modal */}
@@ -3342,6 +3501,16 @@ export const PurchaseBillImport: React.FC = () => {
                     <p className="text-[11px] text-amber-800">
                       One or more selected components require a category selection before confirmation. Please click &quot;Back to Side-by-Side Editor&quot; to assign categories.
                     </p>
+                  </div>
+                </div>
+              )}
+
+              {confirmError && (
+                <div className="p-3.5 rounded-2xl border border-red-300 bg-red-50 flex items-start gap-2.5">
+                  <AlertTriangle className="w-4 h-4 text-red-600 mt-0.5 shrink-0" />
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold text-red-950">Confirmation Failed — Draft Preserved</span>
+                    <p className="text-[11px] text-red-800 break-words mt-0.5">{confirmError}</p>
                   </div>
                 </div>
               )}
