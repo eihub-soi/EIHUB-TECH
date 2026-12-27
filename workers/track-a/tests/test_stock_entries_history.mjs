@@ -227,4 +227,92 @@ assert.equal(details.status, 200);
 assert.equal(details.json.reference, "PO-MULTI-99");
 assert.equal(details.json.items.length, 2);
 
+// 8. Deleting a CSV import batch removes it from Stock Entry History while preserving audit logs & unrelated entries
+const bulkCommitRes = await callWorker("POST", "/api/imports/components/commit", facToken, {
+  filename: "stock_entry_del_test.csv",
+  idempotency_key: "stock_entry_del_test_key_1",
+  rows: [
+    { name: "ESP8266 NodeMCU", category: "Microcontrollers", quantity: 6, unit: "pcs", unit_cost: 120, selected: true },
+  ],
+});
+assert.equal(bulkCommitRes.status, 200);
+const bulkJobId = bulkCommitRes.json.job_id;
+assert.ok(bulkJobId);
+
+const beforeDelList = await callWorker("GET", "/api/stock-entries?limit=50", admToken);
+assert.equal(beforeDelList.status, 200);
+const impEntryBefore = beforeDelList.json.items.find(
+  (e) => e.entry_type === "import" && e.import_job_id === bulkJobId,
+);
+assert.ok(impEntryBefore, "Committed bulk CSV import must appear in stock entries before deletion");
+
+const histRes = await callWorker("GET", "/api/imports/history?page=1&limit=20", admToken);
+assert.equal(histRes.status, 200);
+const impHistRow = histRes.json.items.find((h) => h.filename === "stock_entry_del_test.csv");
+assert.ok(impHistRow, "stock_entry_del_test.csv must appear in import history");
+
+const delImpRes = await callWorker("DELETE", `/api/imports/history/${encodeURIComponent(impHistRow.id)}`, admToken);
+assert.equal(delImpRes.status, 200);
+assert.equal(delImpRes.json.deleted, true);
+
+const afterDelList = await callWorker("GET", "/api/stock-entries?limit=50", facToken);
+assert.equal(afterDelList.status, 200);
+assert.equal(
+  afterDelList.json.items.some((e) => e.import_job_id === impEntryBefore.import_job_id || e.entry_code === impEntryBefore.entry_code),
+  false,
+  "Deleted import batch must NOT appear in active stock entry history",
+);
+assert.ok(afterDelList.json.items.some((e) => e.reference === "PO-MULTI-99"), "Unrelated purchase order must remain");
+assert.ok(
+  afterDelList.json.items.some((e) => e.entry_type === "manual" && e.items.some((i) => i.component_name === "STM32 Nucleo")),
+  "Unrelated manual entry must remain",
+);
+const delAudit = db.prepare("SELECT action FROM audit_logs WHERE action = 'import.batch.delete' AND entity_id = ?").get(impHistRow.id);
+assert.ok(delAudit, "Audit log for deleted import batch must be preserved");
+
+// 9. Purchase Bill OCR import (with idempotency_key -> pojob_*) must NOT create duplicate IMP-POJOB_* entry,
+//    and deleting the PO must mark pojob_* as deleted and remove it from stock entries
+const poOcrRes = await callWorker("POST", "/api/purchases/import/confirm", admToken, {
+  idempotency_key: "ocr_idem_test_991",
+  metadata: {
+    supplier_name: "Majestronics",
+    po_number: "PO-OCR-DEL-1",
+    invoice_number: "INV-OCR-DEL-1",
+    invoice_date: "2026-12-27",
+    calculated_grand_total: 250,
+  },
+  items: [
+    { name: "OCR Test Relay", category: "Modules", quantity: 5, unit: "pcs", unit_price: 50, total: 250 },
+  ],
+});
+assert.equal(poOcrRes.status, 200);
+const poOcrId = poOcrRes.json.po_id;
+assert.ok(poOcrId);
+
+const afterPoOcrList = await callWorker("GET", "/api/stock-entries?limit=50", admToken);
+assert.equal(afterPoOcrList.status, 200);
+assert.equal(
+  afterPoOcrList.json.items.some((e) => e.entry_type === "import" && String(e.import_job_id || "").startsWith("pojob_")),
+  false,
+  "Purchase Bill OCR pojob_* must never appear as a duplicate import entry in stock entry history",
+);
+assert.ok(
+  afterPoOcrList.json.items.some((e) => e.entry_type === "purchase" && e.reference === "PO-OCR-DEL-1"),
+  "Purchase Bill OCR entry must appear as purchase entry",
+);
+
+const delPoRes = await callWorker("DELETE", `/api/purchase-orders/${encodeURIComponent(poOcrId)}`, admToken);
+assert.equal(delPoRes.status, 200);
+
+const poJobRow = db.prepare("SELECT status FROM import_jobs WHERE id LIKE 'pojob_%' AND import_hash = ?").get("PO-OCR-DEL-1");
+assert.equal(poJobRow?.status, "deleted", "Deleting PO must mark its pojob_* import_jobs row as deleted");
+
+const afterPoDelList = await callWorker("GET", "/api/stock-entries?limit=50", facToken);
+assert.equal(afterPoDelList.status, 200);
+assert.equal(
+  afterPoDelList.json.items.some((e) => e.reference === "PO-OCR-DEL-1" || String(e.import_job_id || "").startsWith("pojob_")),
+  false,
+  "Deleted Purchase Bill OCR entry must not appear in stock entry history",
+);
+
 console.log("PASS: unified stock entry history (purchase_orders + components without stock_entries table) verified");

@@ -2522,6 +2522,32 @@ export async function handleWorkflowRoute(
 
     batchStmts.push({ sql: "DELETE FROM purchase_order_items WHERE purchase_order_id = ?", params: [poId] });
     batchStmts.push({ sql: "DELETE FROM purchase_orders WHERE id = ?", params: [poId] });
+    batchStmts.push({
+      sql: "UPDATE import_jobs SET status = 'deleted', updated_at = ? WHERE (id LIKE 'pojob_%' OR COALESCE(idempotency_key, '') LIKE 'po_key_%') AND (import_hash = ? OR result_json LIKE ?)",
+      params: [nowIso, String(po.po_number || ""), `%"po_id":"${poId}"%`],
+    });
+    const confirmAuditRow = await appDb
+      .first<{ id: string; details_json: string | null; details: string | null }>(
+        "SELECT id, details_json, details FROM audit_logs WHERE action = 'purchase.import.confirm' AND entity_id = ? LIMIT 1",
+        [poId],
+      )
+      .catch(() => null);
+    if (confirmAuditRow) {
+      let prevDetails: Record<string, unknown> = {};
+      try {
+        prevDetails = JSON.parse(confirmAuditRow.details_json || confirmAuditRow.details || "{}") as Record<string, unknown>;
+      } catch {}
+      const nextConfirmDetails = JSON.stringify({
+        ...prevDetails,
+        status: "deleted",
+        deleted_by: user.full_name,
+        deleted_at: nowIso,
+      });
+      batchStmts.push({
+        sql: "UPDATE audit_logs SET details = ?, details_json = ? WHERE id = ?",
+        params: [nextConfirmDetails, nextConfirmDetails, confirmAuditRow.id],
+      });
+    }
     const delDetails = JSON.stringify({ po_number: po.po_number, reversed_by_component: Object.fromEntries(reverseByComp) });
     batchStmts.push({
       sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'po.delete', 'purchase_order', ?, ?, ?, ?)",
@@ -4822,8 +4848,17 @@ export async function handleWorkflowRoute(
         }
         stmts.push({ sql: "DELETE FROM purchase_order_items WHERE purchase_order_id = ?", params: [poId] });
         stmts.push({ sql: "DELETE FROM purchase_orders WHERE id = ?", params: [poId] });
+        stmts.push({
+          sql: "UPDATE import_jobs SET status = 'deleted', updated_at = ? WHERE (id LIKE 'pojob_%' OR COALESCE(idempotency_key, '') LIKE 'po_key_%') AND (import_hash = ? OR result_json LIKE ?)",
+          params: [nowIso, poNum, `%"po_id":"${poId}"%`],
+        });
         const nextDetails = JSON.stringify({ ...details, status: "deleted", deleted_by: user.full_name, deleted_at: nowIso });
         stmts.push({ sql: "UPDATE audit_logs SET details = ?, details_json = ? WHERE id = ?", params: [nextDetails, nextDetails, auditRow.id] });
+        const delLog = JSON.stringify({ history_id: auditRow.id, po_id: poId, po_number: poNum, items_affected: poItems.length, stock_reversed: totalReversed, deleted_by: user.full_name });
+        stmts.push({
+          sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'import.batch.delete', 'import_batch', ?, ?, ?, ?)",
+          params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, auditRow.id, delLog, delLog, nowIso],
+        });
         await appDb.batch(stmts);
         return json({ deleted: true, id: auditRow.id, items_affected: poItems.length, stock_reversed: totalReversed }, 200);
       }

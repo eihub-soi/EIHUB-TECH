@@ -183,7 +183,7 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
     ),
     appDb
       .all<RawImportJobRow>(
-        "SELECT * FROM import_jobs WHERE status IN ('completed', 'archived') ORDER BY created_at DESC",
+        "SELECT * FROM import_jobs WHERE status IN ('completed', 'archived') AND id NOT LIKE 'pojob_%' AND COALESCE(idempotency_key, '') NOT LIKE 'po_key_%' ORDER BY created_at DESC",
         [],
       )
       .catch(() => []),
@@ -212,11 +212,15 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
 
   const actorByComp = new Map<string, { actor_id: string; name: string; role: string }>();
   const importAuditByJobId = new Map<string, { filename?: string; actor_name?: string; details?: Record<string, unknown> }>();
+  const deletedImportJobIds = new Set<string>();
   for (const a of auditRows) {
     if (a.action === "component.import.commit" && a.details_json) {
       try {
         const parsed = JSON.parse(a.details_json) as Record<string, unknown>;
         const jid = String(parsed.job_id || "");
+        if (jid && String(parsed.status || "").toLowerCase() === "deleted") {
+          deletedImportJobIds.add(jid);
+        }
         if (jid && !importAuditByJobId.has(jid)) {
           importAuditByJobId.set(jid, {
             filename: String(parsed.filename || ""),
@@ -409,6 +413,7 @@ async function buildUnifiedTransactions(appDb: AppDB): Promise<UnifiedStockEntry
   // 2. Bulk CSV/Excel import transactions from import_jobs + import_job_items
   for (const job of importJobs) {
     const jid = String(job.id);
+    if (deletedImportJobIds.has(jid)) continue;
     const childItems = importItemsByJobId.get(jid) || [];
     const aud = importAuditByJobId.get(jid);
     const prof = profMap.get(String(job.actor_id || ""));
