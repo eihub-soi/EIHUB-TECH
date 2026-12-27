@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { mockEngine } from "../../services/mockEngine";
+import { useD1SyncState } from "../../hooks/useD1SyncState";
+import { PageErrorBanner } from "../../components/common/PageDataStatus";
 import { StatCard } from "../../components/common/StatCard";
 import { BorrowRequest, ComponentItem, Profile } from "../../types";
 import { formatDateOnly, parseUTCDate } from "../../utils/timestamp";
@@ -82,11 +84,7 @@ export const OutstandingComponents: React.FC = () => {
     setProfiles(mockEngine.getProfiles());
   }, []);
 
-  useEffect(() => {
-    syncLocalState();
-    const unsub = mockEngine.subscribe(syncLocalState);
-    return () => unsub();
-  }, [syncLocalState]);
+  const { isLoading: isSyncLoading, error: syncError, retry: retrySync } = useD1SyncState(syncLocalState);
 
   useEffect(() => {
     if (!selectedRow) return;
@@ -293,6 +291,7 @@ export const OutstandingComponents: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <PageErrorBanner error={syncError} onRetry={retrySync} isRetrying={isSyncLoading} />
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-[#111827]">

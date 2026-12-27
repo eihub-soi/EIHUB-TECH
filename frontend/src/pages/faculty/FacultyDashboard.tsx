@@ -137,7 +137,7 @@ export const FacultyDashboard: React.FC = () => {
   useEffect(() => {
     setRequests(mockEngine.getRequests());
     setSyncState(mockEngine.getSyncState());
-    mockEngine.syncWithD1(false);
+    mockEngine.syncWithD1(true);
 
     const unsubscribe = mockEngine.subscribe(() => {
       setRequests(mockEngine.getRequests());

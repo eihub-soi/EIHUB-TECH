@@ -3,6 +3,8 @@ import { mockEngine } from "../../services/mockEngine";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { AddComponentModal, ComponentFormPayload } from "../../components/inventory/AddComponentModal";
 import { useAuth } from "../../contexts/AuthContext";
+import { useD1SyncState } from "../../hooks/useD1SyncState";
+import { PageErrorBanner } from "../../components/common/PageDataStatus";
 import { useNavigate } from "react-router-dom";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { usePagination } from "../../hooks/usePagination";
@@ -34,15 +36,9 @@ export const InventoryManagement: React.FC = () => {
   const [components, setComponents] = useState<ComponentItem[]>(
     mockEngine.getComponents(),
   );
-
-  React.useEffect(() => {
+  const { isLoading: isSyncLoading, error: syncError, retry: retrySync } = useD1SyncState(() => {
     setComponents(mockEngine.getComponents());
-    mockEngine.syncWithD1(false);
-    const unsub = mockEngine.subscribe(() => {
-      setComponents(mockEngine.getComponents());
-    });
-    return unsub;
-  }, []);
+  });
   const [searchQuery, setSearchQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
   const [locationFilter, setLocationFilter] = useState<string>("All");
@@ -221,6 +217,8 @@ export const InventoryManagement: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <PageErrorBanner error={syncError} onRetry={retrySync} isRetrying={isSyncLoading} />
+
       {/* Header & Controls */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -336,10 +334,16 @@ export const InventoryManagement: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5 text-xs">
-              {filteredComponents.length === 0 ? (
+              {isSyncLoading && components.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-gray-500">
+                    Loading inventory components...
+                  </td>
+                </tr>
+              ) : filteredComponents.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-10 text-center text-gray-600">
-                    No inventory components found matching your filter.
+                    {syncError ? "Unable to load inventory components." : "No inventory components found matching your filter."}
                   </td>
                 </tr>
               ) : (

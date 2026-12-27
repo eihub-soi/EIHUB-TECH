@@ -2,6 +2,8 @@ import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { mockEngine } from "../../services/mockEngine";
 import { useAuth } from "../../contexts/AuthContext";
+import { useD1SyncState } from "../../hooks/useD1SyncState";
+import { PageErrorBanner } from "../../components/common/PageDataStatus";
 import { formatDateOnly, parseUTCDate } from "../../utils/timestamp";
 import { PurchaseOrder, PurchaseOrderLineItem, ComponentCategory } from "../../types";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
@@ -94,17 +96,10 @@ export const PurchaseOrders: React.FC = () => {
     mockEngine.getPurchases(),
   );
   const [components, setComponents] = useState(mockEngine.getComponents());
-
-  React.useEffect(() => {
+  const { isLoading: isSyncLoading, error: syncError, retry: retrySync } = useD1SyncState(() => {
     setPurchases(mockEngine.getPurchases());
     setComponents(mockEngine.getComponents());
-    mockEngine.syncWithD1(false);
-    const unsub = mockEngine.subscribe(() => {
-      setPurchases(mockEngine.getPurchases());
-      setComponents(mockEngine.getComponents());
-    });
-    return unsub;
-  }, []);
+  });
 
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<PurchaseStatusFilter>("all");
@@ -671,6 +666,7 @@ export const PurchaseOrders: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <PageErrorBanner error={syncError} onRetry={retrySync} isRetrying={isSyncLoading} />
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>

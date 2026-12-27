@@ -1,5 +1,7 @@
 import React, { useState } from "react";
 import { mockEngine } from "../../services/mockEngine";
+import { useD1SyncState } from "../../hooks/useD1SyncState";
+import { PageErrorBanner } from "../../components/common/PageDataStatus";
 import { BorrowRequest } from "../../types";
 import { RequestDetailsModal } from "../../components/common/RequestDetailsModal";
 import { ApprovalInfoSection } from "../../components/common/ApprovalInfoSection";
@@ -149,15 +151,9 @@ const getEffectiveStatus = (req: BorrowRequest): string => {
 
 export const ApprovalHistory: React.FC = () => {
   const [requests, setRequests] = useState<BorrowRequest[]>(mockEngine.getRequests());
-
-  React.useEffect(() => {
+  const { isLoading: isSyncLoading, error: syncError, retry: retrySync } = useD1SyncState(() => {
     setRequests(mockEngine.getRequests());
-    mockEngine.syncWithD1(false);
-    const unsub = mockEngine.subscribe(() => {
-      setRequests(mockEngine.getRequests());
-    });
-    return unsub;
-  }, []);
+  });
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [selectedGuide, setSelectedGuide] = useState("all");
@@ -245,6 +241,7 @@ export const ApprovalHistory: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <PageErrorBanner error={syncError} onRetry={retrySync} isRetrying={isSyncLoading} />
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -358,15 +355,21 @@ export const ApprovalHistory: React.FC = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5 text-xs">
-              {historyRequests.length === 0 ? (
+              {isSyncLoading && requests.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="py-12 text-center text-gray-500">
+                    Loading approval history...
+                  </td>
+                </tr>
+              ) : historyRequests.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-gray-700">
                     <CheckCircle2 className="w-10 h-10 text-[#6B7280] mx-auto mb-2 opacity-40" />
                     <p className="font-bold text-[#111827] text-sm">
-                      No History Records
+                      {syncError ? "Unable to Load History Records" : "No History Records"}
                     </p>
                     <p className="text-xs text-[#6B7280] mt-1">
-                      No completed component transactions found.
+                      {syncError ? "Please retry fetching the latest transactions." : "No completed component transactions found."}
                     </p>
                   </td>
                 </tr>

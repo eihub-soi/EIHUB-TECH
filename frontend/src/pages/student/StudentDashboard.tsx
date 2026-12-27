@@ -72,7 +72,7 @@ export const StudentDashboard: React.FC = () => {
   const [syncState, setSyncState] = useState(() => mockEngine.getSyncState());
 
   useEffect(() => {
-    mockEngine.syncWithD1(false);
+    mockEngine.syncWithD1(true);
 
     const updateDashboardData = () => {
       setSyncState(mockEngine.getSyncState());

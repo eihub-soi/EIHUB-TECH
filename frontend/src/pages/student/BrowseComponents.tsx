@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { mockEngine } from "../../services/mockEngine";
+import { useD1SyncState } from "../../hooks/useD1SyncState";
+import { PageErrorBanner } from "../../components/common/PageDataStatus";
 import { useAuth } from "../../contexts/AuthContext";
 import { useCart } from "../../contexts/CartContext";
 import { ComponentItem, ComponentCategory } from "../../types";
@@ -70,15 +72,9 @@ export const BrowseComponents: React.FC = () => {
   const [components, setComponents] = useState<ComponentItem[]>(
     mockEngine.getComponents(),
   );
-
-  React.useEffect(() => {
+  const { isLoading: isSyncLoading, error: syncError, retry: retrySync } = useD1SyncState(() => {
     setComponents(mockEngine.getComponents());
-    mockEngine.syncWithD1(false);
-    const unsub = mockEngine.subscribe(() => {
-      setComponents(mockEngine.getComponents());
-    });
-    return unsub;
-  }, []);
+  });
   const [selectedCategory, setSelectedCategory] = useState<
     ComponentCategory | "All"
   >("All");
@@ -200,6 +196,7 @@ export const BrowseComponents: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <PageErrorBanner error={syncError} onRetry={retrySync} isRetrying={isSyncLoading} />
       {/* Header & Search Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>

@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { mockEngine } from "../../services/mockEngine";
+import { useD1SyncState } from "../../hooks/useD1SyncState";
+import { PageErrorBanner } from "../../components/common/PageDataStatus";
 import { useAuth } from "../../contexts/AuthContext";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import {
@@ -106,18 +108,13 @@ export const MyRequests: React.FC = () => {
       ),
   );
 
-  React.useEffect(() => {
-    const refresh = () => {
-      setRequests(
-        mockEngine
-          .getRequests()
-          .filter((r) => (user?.id ? r.student_id === user.id : r.student_id === "usr-student-1")),
-      );
-    };
-    refresh();
-    mockEngine.syncWithD1(false);
-    return mockEngine.subscribe(refresh);
-  }, [user?.id]);
+  const { isLoading: isSyncLoading, error: syncError, retry: retrySync } = useD1SyncState(() => {
+    setRequests(
+      mockEngine
+        .getRequests()
+        .filter((r) => (user?.id ? r.student_id === user.id : r.student_id === "usr-student-1")),
+    );
+  });
   const [statusFilter, setStatusFilter] = useState<NormalizedStudentStatus | "All">(
     "All",
   );
@@ -266,6 +263,7 @@ export const MyRequests: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <PageErrorBanner error={syncError} onRetry={retrySync} isRetrying={isSyncLoading} />
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>

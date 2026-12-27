@@ -91,7 +91,7 @@ export const AdminDashboard: React.FC = () => {
   React.useEffect(() => {
     if (!isAuthLoading && user) {
       fetchOverview(true);
-      mockEngine.syncWithD1(false);
+      mockEngine.syncWithD1(true);
 
       const unsubscribe = mockEngine.subscribe(() => {
         setSyncTick((t) => t + 1);

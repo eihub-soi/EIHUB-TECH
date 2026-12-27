@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { mockEngine } from "../../services/mockEngine";
+import { useD1SyncState } from "../../hooks/useD1SyncState";
+import { PageErrorBanner } from "../../components/common/PageDataStatus";
 import { useAuth } from "../../contexts/AuthContext";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { usePagination } from "../../hooks/usePagination";
@@ -93,14 +95,9 @@ export const ReturnPortal: React.FC = () => {
   const [description, setDescription] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  useEffect(() => {
+  const { isLoading: isSyncLoading, error: syncError, retry: retrySync } = useD1SyncState(() => {
     setActiveLoans(filterStudentReturnable());
-    mockEngine.syncWithD1(false);
-    const unsubscribe = mockEngine.subscribe(() => {
-      setActiveLoans(filterStudentReturnable());
-    });
-    return unsubscribe;
-  }, [user?.id]);
+  });
 
   useEscapeKey(() => setSelectedReq(null), !!selectedReq);
 
@@ -189,6 +186,7 @@ export const ReturnPortal: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <PageErrorBanner error={syncError} onRetry={retrySync} isRetrying={isSyncLoading} />
       {/* Header */}
       <div>
         <h1 className="text-2xl font-semibold text-[#111827] tracking-tight">

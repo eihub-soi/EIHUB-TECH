@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { mockEngine } from "../../services/mockEngine";
+import { useD1SyncState } from "../../hooks/useD1SyncState";
+import { PageErrorBanner } from "../../components/common/PageDataStatus";
 import { useAuth } from "../../contexts/AuthContext";
 import { formatTimestamp, parseUTCDate } from "../../utils/timestamp";
 import { NotificationItem } from "../../types";
@@ -50,15 +52,10 @@ export const StudentNotifications: React.FC = () => {
   const [pushBusy, setPushBusy] = useState(false);
   const pushSupport = getPushSupportState();
 
-  useEffect(() => {
+  const { isLoading: isSyncLoading, error: syncError, retry: retrySync } = useD1SyncState(() => {
     if (!user) return;
     setNotifications(mockEngine.getNotifications(user.id));
-    mockEngine.syncWithD1(false);
-    const unsub = mockEngine.subscribe(() => {
-      setNotifications(mockEngine.getNotifications(user.id));
-    });
-    return unsub;
-  }, [user?.id]);
+  });
 
   useEffect(() => {
     if (!user) return;
@@ -172,6 +169,7 @@ export const StudentNotifications: React.FC = () => {
 
   return (
     <div className="space-y-6 max-w-4xl">
+      <PageErrorBanner error={syncError} onRetry={retrySync} isRetrying={isSyncLoading} />
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>

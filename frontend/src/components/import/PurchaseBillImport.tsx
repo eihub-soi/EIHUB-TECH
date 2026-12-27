@@ -1254,6 +1254,9 @@ export const PurchaseBillImport: React.FC = () => {
           idempotency_key: sessionKey,
           metadata: {
             ...metadata,
+            filename: file?.name || metadata.invoice_number || undefined,
+            total_uploaded_rows: lineItems.length,
+            skipped: Math.max(0, lineItems.length - selectedItems.length),
             idempotency_key: sessionKey,
             taxable_amount: calculatedTaxableAmount,
             printed_taxable_amount: printedTaxableAmount,

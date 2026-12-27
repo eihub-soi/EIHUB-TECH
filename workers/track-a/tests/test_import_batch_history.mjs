@@ -206,4 +206,47 @@ const legJson = await legRes.json();
 assert.equal(legJson.legacy_items_unavailable, true);
 assert.equal(legJson.items.length, 0);
 
-console.log("ALL BULK IMPORT BATCH HISTORY (1, 7, 50, 100), STOCK DELTA, NO-INVENTED-PRICE & RBAC TESTS PASSED");
+// 6. OCR purchase.import.confirm must persist total_quantity and fall back to purchase_order_items for legacy rows
+const ocrConfirmRes = await callApi("POST", "/api/imports/purchase/confirm", admTok, {
+  idempotency_key: "ocr_stock_added_hist_1",
+  metadata: {
+    supplier_name: "Majestronicz",
+    invoice_number: "INV-OCR-HIST-1",
+    filename: "bill-hist-1.pdf",
+    total_uploaded_rows: 3,
+    skipped: 1,
+  },
+  line_items: [
+    { name: "ESP32 DevKit", quantity: 10, unit_price: 350, category: "Microcontrollers", hsn_code: "8542", location: "Cab A" },
+    { name: "DHT22 Sensor", quantity: 15, unit_price: 150, category: "Sensors", hsn_code: "9025", location: "Cab B" },
+  ],
+});
+assert.equal(ocrConfirmRes.status, 200);
+
+const ocrHistRes = await callApi("GET", "/api/imports/history?type=pdf", admTok);
+assert.equal(ocrHistRes.status, 200);
+const ocrHistJson = await ocrHistRes.json();
+const ocrRow = ocrHistJson.items.find((it) => it.invoice_number === "INV-OCR-HIST-1");
+assert.ok(ocrRow, "OCR row should appear in Import Audit History");
+assert.equal(ocrRow.total_quantity, 25, "OCR Stock Added must be 25 (10 + 15)");
+assert.equal(ocrRow.total_uploaded_rows, 3);
+assert.equal(ocrRow.skipped, 1);
+
+// Simulate legacy OCR audit_logs row without total_quantity in details_json
+sqlite.prepare(
+  "UPDATE audit_logs SET details_json = json_remove(details_json, '$.total_quantity', '$.stock_units_added') WHERE id = ?",
+).run(ocrRow.id);
+const legacyOcrHistRes = await callApi("GET", "/api/imports/history?type=pdf", admTok);
+assert.equal(legacyOcrHistRes.status, 200);
+const legacyOcrHistJson = await legacyOcrHistRes.json();
+const legacyOcrRow = legacyOcrHistJson.items.find((it) => it.id === ocrRow.id);
+assert.equal(legacyOcrRow.total_quantity, 25, "Legacy OCR row must fall back to purchase_order_items SUM(quantity)");
+
+const ocrDetailRes = await callApi("GET", `/api/imports/history/${encodeURIComponent(ocrRow.id)}`, admTok);
+assert.equal(ocrDetailRes.status, 200);
+const ocrDetailJson = await ocrDetailRes.json();
+assert.equal(ocrDetailJson.batch.total_quantity, 25);
+assert.equal(ocrDetailJson.items.length, 2);
+assert.equal(ocrDetailJson.items[0].supplier_name, "Majestronicz");
+
+console.log("ALL BULK IMPORT BATCH HISTORY (1, 7, 50, 100), OCR STOCK ADDED, STOCK DELTA, NO-INVENTED-PRICE & RBAC TESTS PASSED");

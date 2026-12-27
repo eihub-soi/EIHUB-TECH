@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { useCart } from "../../contexts/CartContext";
 import { mockEngine } from "../../services/mockEngine";
+import { useD1SyncState } from "../../hooks/useD1SyncState";
+import { PageErrorBanner } from "../../components/common/PageDataStatus";
 import { ComponentItem } from "../../types";
 import { toast } from "sonner";
 import {
@@ -30,13 +32,9 @@ export const CartPage: React.FC = () => {
   const [selectedCompId, setSelectedCompId] = useState("");
   const [selectedQty, setSelectedQty] = useState(1);
 
-  useEffect(() => {
+  const { isLoading: isSyncLoading, error: syncError, retry: retrySync } = useD1SyncState(() => {
     setInventory(mockEngine.getComponents());
-    mockEngine.syncWithD1(false);
-    return mockEngine.subscribe(() => {
-      setInventory(mockEngine.getComponents());
-    });
-  }, []);
+  });
 
   // Requirements Form Fields
   const [purpose, setPurpose] = useState("");
@@ -176,6 +174,7 @@ export const CartPage: React.FC = () => {
 
   return (
     <div className="space-y-6">
+      <PageErrorBanner error={syncError} onRetry={retrySync} isRetrying={isSyncLoading} />
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">

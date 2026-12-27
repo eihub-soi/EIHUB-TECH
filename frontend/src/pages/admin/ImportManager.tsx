@@ -47,6 +47,8 @@ interface ImportBatchChildItem {
   unit_cost?: number | null;
   total_cost?: number | null;
   location?: string;
+  image_url?: string | null;
+  supplier_name?: string;
   previous_stock?: number;
   new_stock?: number;
   source_ref?: string;
@@ -67,6 +69,8 @@ export const ImportManager: React.FC = () => {
     Array.isArray(cachedHist?.items) ? cachedHist.items : [],
   );
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const historyAbortRef = React.useRef<AbortController | null>(null);
   const [historySearch, setHistorySearch] = useState('');
   const [historyTypeFilter, setHistoryTypeFilter] = useState('all');
   const [historyStatusFilter, setHistoryStatusFilter] = useState('all');
@@ -118,7 +122,11 @@ export const ImportManager: React.FC = () => {
   }, [searchParams]);
 
   const loadHistory = useCallback(async () => {
+    historyAbortRef.current?.abort();
+    const controller = new AbortController();
+    historyAbortRef.current = controller;
     setHistoryLoading(true);
+    setHistoryError(null);
     try {
       const qs = new URLSearchParams({
         search: historySearch,
@@ -128,14 +136,20 @@ export const ImportManager: React.FC = () => {
         page: String(historyPage),
         limit: '15',
       });
-      const res = await apiRequest(`/api/imports/history?${qs.toString()}`);
+      const res = await apiRequest(`/api/imports/history?${qs.toString()}`, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
       setHistoryItems(Array.isArray(res?.items) ? res.items : []);
       setHistoryTotal(Number(res?.total ?? (Array.isArray(res?.items) ? res.items.length : 0)));
       setHistoryTotalPages(Math.max(1, Number(res?.total_pages ?? 1)));
-    } catch {
-      setHistoryItems([]);
+    } catch (err: any) {
+      if (err?.name === 'AbortError' || controller.signal.aborted) return;
+      setHistoryError(err?.message || 'Failed to load import history from database.');
     } finally {
-      setHistoryLoading(false);
+      if (!controller.signal.aborted) {
+        setHistoryLoading(false);
+      }
     }
   }, [historySearch, historyTypeFilter, historyStatusFilter, historySort, historyPage]);
 
@@ -282,6 +296,9 @@ export const ImportManager: React.FC = () => {
     if (activeTab === 'history') {
       void loadHistory();
     }
+    return () => {
+      historyAbortRef.current?.abort();
+    };
   }, [activeTab, loadHistory]);
 
   const handleTabChange = (tab: 'ocr' | 'csv' | 'history') => {
@@ -460,6 +477,22 @@ export const ImportManager: React.FC = () => {
               </select>
             </div>
 
+            {historyError && (
+              <div className="bg-red-50 border border-red-200 rounded-xl px-4 py-3 flex items-center justify-between gap-3 text-xs text-red-700">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-red-600" />
+                  <span>{historyError}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadHistory()}
+                  className="px-3 py-1 rounded-lg bg-white border border-red-300 text-red-700 hover:bg-red-100 font-medium shrink-0"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
             <div className="bg-white rounded-xl border border-gray-200 overflow-x-auto">
               <table className="min-w-full divide-y divide-gray-200 text-xs">
                 <thead className="bg-gray-50">
@@ -475,10 +508,23 @@ export const ImportManager: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
-                  {historyItems.length === 0 ? (
+                  {historyLoading && historyItems.length === 0 ? (
+                    Array.from({ length: 5 }).map((_, idx) => (
+                      <tr key={`skel-${idx}`} className="animate-pulse">
+                        <td className="px-4 py-3"><div className="h-3.5 w-36 bg-gray-200 rounded mb-1" /><div className="h-2.5 w-24 bg-gray-100 rounded" /></td>
+                        <td className="px-3 py-3"><div className="h-3.5 w-12 bg-gray-200 rounded" /></td>
+                        <td className="px-3 py-3"><div className="h-3.5 w-24 bg-gray-200 rounded mb-1" /><div className="h-2.5 w-28 bg-gray-100 rounded" /></td>
+                        <td className="px-3 py-3 text-right"><div className="h-3.5 w-8 bg-gray-200 rounded ml-auto" /></td>
+                        <td className="px-3 py-3 text-right"><div className="h-3.5 w-20 bg-gray-200 rounded ml-auto" /></td>
+                        <td className="px-3 py-3 text-right"><div className="h-3.5 w-10 bg-gray-200 rounded ml-auto" /></td>
+                        <td className="px-3 py-3"><div className="h-4 w-16 bg-gray-200 rounded-full" /></td>
+                        <td className="px-4 py-3 text-right"><div className="h-6 w-20 bg-gray-200 rounded ml-auto" /></td>
+                      </tr>
+                    ))
+                  ) : historyItems.length === 0 ? (
                     <tr>
                       <td colSpan={8} className="px-4 py-8 text-center text-gray-500">
-                        {historyLoading ? 'Loading import history...' : 'No import records match the current filters.'}
+                        {historyError ? 'Unable to load import records.' : 'No import records match the current filters.'}
                       </td>
                     </tr>
                   ) : (
@@ -616,52 +662,87 @@ export const ImportManager: React.FC = () => {
                     </button>
                   </div>
 
-                  <div className="px-5 py-3 bg-gray-50 border-b border-gray-200 flex flex-wrap items-center justify-between gap-3 shrink-0">
-                    <div className="flex flex-wrap items-center gap-4 text-xs">
-                      <span>
-                        Distinct Components:{' '}
-                        <strong className="font-mono text-gray-900">
-                          {selectedBatch.batch.distinct_components ?? selectedBatch.items.length}
-                        </strong>
-                      </span>
-                      <span>
-                        Total Quantity Added:{' '}
-                        <strong className="font-mono text-emerald-700">
-                          +{selectedBatch.batch.total_quantity ?? selectedBatch.items.reduce((s, i) => s + Number(i.quantity_added || 0), 0)}
-                        </strong>
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium text-[11px]">
-                        {selectedBatch.batch.status || 'Committed'}
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <div className="relative">
-                        <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                        <input
-                          type="text"
-                          value={batchSearch}
-                          onChange={(e) => setBatchSearch(e.target.value)}
-                          placeholder="Search components..."
-                          className="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-gray-300 bg-white w-52"
-                        />
+                  <div className="px-5 py-3 bg-gray-50 border-b border-gray-200 space-y-3 shrink-0">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+                      <div className="bg-white rounded-lg border border-gray-200 px-3 py-2">
+                        <div className="text-[10px] uppercase tracking-wide text-gray-500">Import ID</div>
+                        <div className="font-mono font-semibold text-gray-900 truncate" title={selectedBatch.batch.batch_ref || selectedBatch.batch.id}>
+                          {selectedBatch.batch.batch_ref || selectedBatch.batch.id}
+                        </div>
                       </div>
-                      {selectedBatch.batch.status !== 'deleted' ? (
-                        <button
-                          type="button"
-                          onClick={() => openDeletePrompt('batch', selectedBatch.batch)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-700 text-xs font-medium"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" /> Delete Batch
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => openDeletePrompt('permanent', selectedBatch.batch)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-300 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-medium"
-                        >
-                          <Trash2 className="w-3.5 h-3.5 text-red-600" /> Permanently Delete
-                        </button>
-                      )}
+                      <div className="bg-white rounded-lg border border-gray-200 px-3 py-2">
+                        <div className="text-[10px] uppercase tracking-wide text-gray-500">Document / File</div>
+                        <div className="font-medium text-gray-900 truncate" title={selectedBatch.batch.filename || selectedBatch.batch.invoice_number || 'Not available'}>
+                          {selectedBatch.batch.filename || selectedBatch.batch.invoice_number || 'Not available'}
+                        </div>
+                      </div>
+                      <div className="bg-white rounded-lg border border-gray-200 px-3 py-2">
+                        <div className="text-[10px] uppercase tracking-wide text-gray-500">Type / Status</div>
+                        <div className="font-medium text-gray-900">
+                          {selectedBatch.batch.import_type_label || selectedBatch.batch.import_type || 'Not available'} ·{' '}
+                          <span className="text-emerald-700 capitalize">{selectedBatch.batch.status || 'Committed'}</span>
+                        </div>
+                      </div>
+                      <div className="bg-white rounded-lg border border-gray-200 px-3 py-2">
+                        <div className="text-[10px] uppercase tracking-wide text-gray-500">Uploaded Rows</div>
+                        <div className="font-mono font-semibold text-gray-900">
+                          {selectedBatch.batch.total_uploaded_rows ?? selectedBatch.batch.distinct_components ?? selectedBatch.items.length}
+                        </div>
+                      </div>
+                      <div className="bg-white rounded-lg border border-gray-200 px-3 py-2">
+                        <div className="text-[10px] uppercase tracking-wide text-gray-500">New / Upd / Skip / Fail</div>
+                        <div className="font-mono font-semibold text-gray-900">
+                          <span className="text-emerald-700">{selectedBatch.batch.imported ?? selectedBatch.batch.new_components ?? 0}</span> /{' '}
+                          <span>{selectedBatch.batch.updated ?? selectedBatch.batch.updated_components ?? 0}</span> /{' '}
+                          <span className="text-gray-500">{selectedBatch.batch.skipped ?? 0}</span> /{' '}
+                          <span className="text-red-600">{selectedBatch.batch.failed_rows ?? 0}</span>
+                        </div>
+                      </div>
+                      <div className="bg-white rounded-lg border border-gray-200 px-3 py-2">
+                        <div className="text-[10px] uppercase tracking-wide text-gray-500">Total Qty Added</div>
+                        <div className="font-mono font-semibold text-emerald-700">
+                          {(() => {
+                            const qty = selectedBatch.batch.total_quantity ?? selectedBatch.items.reduce((s, i) => s + Number(i.quantity_added || 0), 0);
+                            return qty > 0 ? `+${qty}` : '0';
+                          })()}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="text-xs text-gray-600">
+                        Imported by <strong className="text-gray-900">{selectedBatch.batch.actor_name || 'System'}</strong> on{' '}
+                        <strong className="text-gray-900">{new Date(selectedBatch.batch.created_at).toLocaleString()}</strong>
+                        {selectedBatch.batch.supplier_name ? ` · Supplier: ${selectedBatch.batch.supplier_name}` : ''}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <div className="relative">
+                          <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                          <input
+                            type="text"
+                            value={batchSearch}
+                            onChange={(e) => setBatchSearch(e.target.value)}
+                            placeholder="Search components..."
+                            className="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-gray-300 bg-white w-52"
+                          />
+                        </div>
+                        {selectedBatch.batch.status !== 'deleted' ? (
+                          <button
+                            type="button"
+                            onClick={() => openDeletePrompt('batch', selectedBatch.batch)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-200 bg-white hover:bg-red-50 text-red-700 text-xs font-medium"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" /> Delete Batch
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openDeletePrompt('permanent', selectedBatch.batch)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-red-300 bg-red-50 hover:bg-red-100 text-red-700 text-xs font-medium"
+                          >
+                            <Trash2 className="w-3.5 h-3.5 text-red-600" /> Permanently Delete
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
 
@@ -679,7 +760,7 @@ export const ImportManager: React.FC = () => {
                         <table className="min-w-full divide-y divide-gray-200 text-xs">
                           <thead className="bg-gray-50 sticky top-0">
                             <tr className="text-gray-600 font-semibold">
-                              <th className="px-3 py-2.5 text-left">Source</th>
+                              <th className="px-3 py-2.5 text-left">Source / ID</th>
                               <th className="px-3 py-2.5 text-left">Component &amp; Description</th>
                               <th className="px-3 py-2.5 text-left">Category</th>
                               <th className="px-3 py-2.5 text-left">HSN</th>
@@ -688,6 +769,8 @@ export const ImportManager: React.FC = () => {
                               <th className="px-3 py-2.5 text-right">Unit Price</th>
                               <th className="px-3 py-2.5 text-right">Total Price</th>
                               <th className="px-3 py-2.5 text-left">Location</th>
+                              <th className="px-3 py-2.5 text-left">Supplier</th>
+                              <th className="px-3 py-2.5 text-left">Image</th>
                               <th className="px-3 py-2.5 text-left">Type / Status</th>
                               <th className="px-3 py-2.5 text-right">Actions</th>
                             </tr>
@@ -699,6 +782,7 @@ export const ImportManager: React.FC = () => {
                                 const q = batchSearch.toLowerCase();
                                 return (
                                   it.component_name.toLowerCase().includes(q) ||
+                                  (it.component_id || '').toLowerCase().includes(q) ||
                                   (it.category || '').toLowerCase().includes(q) ||
                                   (it.description || '').toLowerCase().includes(q) ||
                                   (it.hsn_code || '').toLowerCase().includes(q) ||
@@ -708,28 +792,41 @@ export const ImportManager: React.FC = () => {
                               .map((it) => {
                                 const isDeleted = it.status === 'deleted';
                                 const canMutateItem = selectedBatch.batch.import_type === 'components' && !isDeleted;
+                                const supplierText = it.supplier_name || selectedBatch.batch.supplier_name || 'Not available';
                                 return (
                                   <tr key={it.id} className={`hover:bg-gray-50/70 ${isDeleted ? 'opacity-50' : ''}`}>
                                     <td className="px-3 py-2 font-mono text-gray-500 whitespace-nowrap">
-                                      {it.source_ref || `Row #${it.row_number}`}
+                                      <div>{it.source_ref || `Row #${it.row_number}`}</div>
+                                      <div className="text-[10px] text-gray-400">{it.component_id || 'Not available'}</div>
                                     </td>
                                     <td className="px-3 py-2">
                                       <div className="font-medium text-gray-900">{it.component_name}</div>
-                                      {it.description && <div className="text-[11px] text-gray-500">{it.description}</div>}
+                                      <div className="text-[11px] text-gray-500">{it.description || 'Not available'}</div>
                                     </td>
                                     <td className="px-3 py-2 text-gray-600">{it.category || 'General'}</td>
-                                    <td className="px-3 py-2 font-mono text-gray-500">{it.hsn_code || '—'}</td>
+                                    <td className="px-3 py-2 font-mono text-gray-500">{it.hsn_code || 'Not available'}</td>
                                     <td className="px-3 py-2 text-right font-mono font-semibold text-emerald-700 tabular-nums">
                                       +{it.quantity_added}
                                     </td>
                                     <td className="px-3 py-2 text-center text-gray-600">{it.unit || 'pcs'}</td>
                                     <td className="px-3 py-2 text-right font-mono text-gray-700 tabular-nums">
-                                      {it.unit_cost !== null && it.unit_cost !== undefined ? `₹${Number(it.unit_cost).toFixed(2)}` : '—'}
+                                      {it.unit_cost !== null && it.unit_cost !== undefined ? `₹${Number(it.unit_cost).toFixed(2)}` : 'Not available'}
                                     </td>
                                     <td className="px-3 py-2 text-right font-mono text-gray-900 tabular-nums">
-                                      {it.total_cost !== null && it.total_cost !== undefined ? `₹${Number(it.total_cost).toFixed(2)}` : '—'}
+                                      {it.total_cost !== null && it.total_cost !== undefined ? `₹${Number(it.total_cost).toFixed(2)}` : 'Not available'}
                                     </td>
-                                    <td className="px-3 py-2 text-gray-600">{it.location || '—'}</td>
+                                    <td className="px-3 py-2 text-gray-600">{it.location || 'Not available'}</td>
+                                    <td className="px-3 py-2 text-gray-600">{supplierText}</td>
+                                    <td className="px-3 py-2 whitespace-nowrap">
+                                      {it.image_url ? (
+                                        <a href={it.image_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-blue-600 hover:underline">
+                                          <img src={it.image_url} alt={it.component_name} className="w-6 h-6 rounded object-cover border border-gray-200" />
+                                          <span>View</span>
+                                        </a>
+                                      ) : (
+                                        <span className="text-gray-400">Not available</span>
+                                      )}
+                                    </td>
                                     <td className="px-3 py-2 whitespace-nowrap">
                                       <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium border ${
                                         isDeleted
