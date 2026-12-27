@@ -724,7 +724,7 @@ export async function handleWorkflowRoute(
   env: Record<string, string | undefined>,
   json: (data: unknown, status?: number) => Response,
   cors: Record<string, string> = {},
-  ctx?: ExecutionContext,
+  ctx?: { waitUntil(promise: Promise<unknown>): void },
 ): Promise<Response | null> {
   const isFacultyOrAdmin = user.role === "faculty" || user.role === "admin";
   const isAdmin = user.role === "admin";
@@ -3619,10 +3619,10 @@ export async function handleWorkflowRoute(
           let jobResult: Record<string, unknown> = {};
           try {
             auditDetails = prevAudit?.details_json ? (JSON.parse(prevAudit.details_json) as Record<string, unknown>) : {};
-          } catch {}
+          } catch { }
           try {
             jobResult = prevHashJob?.result_json ? (JSON.parse(prevHashJob.result_json) as Record<string, unknown>) : {};
-          } catch {}
+          } catch { }
 
           return json(
             {
@@ -3706,8 +3706,8 @@ export async function handleWorkflowRoute(
           }
           const stockInt = Math.floor(stock);
           const matchedId =
-            (r.existing_id && existingById.get(String(r.existing_id))) ||
-            (sku && existingById.get(sku)) ||
+            (r.existing_id ? existingById.get(String(r.existing_id)) : undefined) ||
+            (sku ? existingById.get(sku) : undefined) ||
             existingByName.get(name.toLowerCase()) ||
             null;
 
@@ -4077,6 +4077,9 @@ export async function handleWorkflowRoute(
         acknowledge_mismatch?: boolean;
         discrepancy_reason?: string;
         allow_duplicate?: boolean;
+        idempotency_key?: string;
+        correction_audit?: unknown[];
+        item_provenance?: unknown[];
       };
       items?: Array<{ component_id?: string; name?: string; quantity?: number; unit_cost?: number }>;
       line_items?: Array<{
