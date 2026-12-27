@@ -21,6 +21,57 @@ const OTP_RE = /^\d{6}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_CSV_BYTES = 5 * 1024 * 1024;
 
+const auditLogsEnsuredDbs = new WeakSet<object>();
+const importJobsEnsuredDbs = new WeakSet<object>();
+
+async function ensureAuditLogsColumns(db: D1Database): Promise<void> {
+  if (auditLogsEnsuredDbs.has(db)) return;
+  try {
+    const info = await db.prepare("PRAGMA table_info(audit_logs)").all<{ name: string }>();
+    const cols = new Set((info.results || []).map((c) => String(c.name || "").toLowerCase()));
+    const missingCols: Array<[string, string]> = [
+      ["actor_id", "TEXT NOT NULL DEFAULT ''"],
+      ["entity_type", "TEXT DEFAULT 'system'"],
+      ["entity_id", "TEXT"],
+      ["details", "TEXT DEFAULT '{}'"],
+      ["details_json", "TEXT DEFAULT '{}'"],
+    ];
+    for (const [col, def] of missingCols) {
+      if (!cols.has(col)) {
+        await db.prepare(`ALTER TABLE audit_logs ADD COLUMN ${col} ${def}`).run().catch(() => {});
+      }
+    }
+    auditLogsEnsuredDbs.add(db);
+  } catch (err) {
+    console.error("[ensureAuditLogsColumns] failed:", err instanceof Error ? err.message : String(err));
+  }
+}
+
+async function ensureImportJobsTable(db: D1Database): Promise<void> {
+  if (importJobsEnsuredDbs.has(db)) return;
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS import_jobs (
+        id TEXT PRIMARY KEY,
+        idempotency_key TEXT NOT NULL UNIQUE,
+        import_hash TEXT DEFAULT '',
+        actor_id TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'processing',
+        total_rows INTEGER NOT NULL DEFAULT 0,
+        imported_count INTEGER NOT NULL DEFAULT 0,
+        updated_count INTEGER NOT NULL DEFAULT 0,
+        skipped_count INTEGER NOT NULL DEFAULT 0,
+        stock_units_added INTEGER NOT NULL DEFAULT 0,
+        result_json TEXT DEFAULT '{}',
+        error_message TEXT DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+    )
+    .run();
+  importJobsEnsuredDbs.add(db);
+}
+
 async function hmacOtpHex(secret: string, email: string, code: string): Promise<string> {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
@@ -3267,23 +3318,108 @@ export async function handleWorkflowRoute(
     );
   }
 
+  if (path.startsWith("/api/imports/components/status/") && method === "GET") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    await ensureImportJobsTable(db);
+    const jobKey = sanitizeText(decodeURIComponent(path.slice("/api/imports/components/status/".length)), 128);
+    if (!jobKey) throw new HttpError(400, "Job identifier is required.");
+    const job = await appDb.first<{
+      id: string;
+      idempotency_key: string;
+      actor_id: string;
+      status: string;
+      total_rows: number;
+      imported_count: number;
+      updated_count: number;
+      skipped_count: number;
+      stock_units_added: number;
+      result_json: string;
+      error_message: string;
+      created_at: string;
+      updated_at: string;
+    }>("SELECT * FROM import_jobs WHERE id = ? OR idempotency_key = ? LIMIT 1", [jobKey, jobKey]);
+    if (!job) throw new HttpError(404, "Import job not found.");
+    let parsedResult: Record<string, unknown> = {};
+    try {
+      parsedResult = job.result_json ? (JSON.parse(job.result_json) as Record<string, unknown>) : {};
+    } catch {}
+    return json(
+      {
+        job_id: job.id,
+        idempotency_key: job.idempotency_key,
+        job_status: job.status,
+        status: job.status === "completed" ? "success" : job.status,
+        imported: job.imported_count,
+        updated: job.updated_count,
+        skipped: job.skipped_count,
+        stock_units_added: job.stock_units_added,
+        error_message: job.error_message || undefined,
+        ...parsedResult,
+      },
+      200,
+    );
+  }
+
   if ((path === "/api/admin/components/import/confirm" || path === "/api/imports/components/commit") && method === "POST") {
-    if (!isAdmin) throw new HttpError(403, "Admin privileges required to commit imports.");
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required to commit imports.");
+    await ensureAuditLogsColumns(db);
+    await ensureImportJobsTable(db);
+
     const body = (await request.json().catch(() => ({}))) as {
       filename?: string;
       import_hash?: string;
+      idempotency_key?: string;
+      job_id?: string;
       items?: Array<{ name?: string; category?: string; total_stock?: number; location?: string }>;
       rows?: Array<Record<string, unknown>>;
     };
 
     if (Array.isArray(body.rows)) {
       const importHash = sanitizeText(body.import_hash || "", 128);
+      const idempotencyKey = sanitizeText(body.idempotency_key || body.job_id || "", 128) || (importHash ? `hash_${importHash}` : "");
+      const now = new Date().toISOString();
+
+      if (idempotencyKey) {
+        const existingJob = await appDb.first<{
+          id: string;
+          status: string;
+          result_json: string;
+          error_message: string;
+        }>("SELECT id, status, result_json, error_message FROM import_jobs WHERE idempotency_key = ? LIMIT 1", [idempotencyKey]);
+        if (existingJob) {
+          if (existingJob.status === "completed") {
+            let parsedResult: Record<string, unknown> = {};
+            try {
+              parsedResult = existingJob.result_json ? (JSON.parse(existingJob.result_json) as Record<string, unknown>) : {};
+            } catch {}
+            return json({ ...parsedResult, already_committed: true, job_id: existingJob.id, job_status: "completed" }, 200);
+          }
+          if (existingJob.status === "processing") {
+            return json(
+              {
+                status: "processing",
+                job_status: "processing",
+                job_id: existingJob.id,
+                detail: "Import commit is currently in progress.",
+              },
+              202,
+            );
+          }
+        }
+      }
+
       if (importHash) {
-        const prevImport = await appDb.first<{ id: string }>(
-          "SELECT id FROM audit_logs WHERE action = 'component.import.commit' AND entity_id = ? LIMIT 1",
-          [importHash],
-        );
-        if (prevImport) {
+        const [prevAudit, prevHashJob] = await Promise.all([
+          appDb.first<{ id: string }>(
+            "SELECT id FROM audit_logs WHERE action = 'component.import.commit' AND entity_id = ? LIMIT 1",
+            [importHash],
+          ),
+          appDb.first<{ id: string }>(
+            "SELECT id FROM import_jobs WHERE import_hash = ? AND status = 'completed' LIMIT 1",
+            [importHash],
+          ),
+        ]);
+        if (prevAudit || prevHashJob) {
           throw new HttpError(409, "This exact file has already been imported. Upload a modified file to avoid duplicate stock additions.");
         }
       }
@@ -3296,82 +3432,86 @@ export async function handleWorkflowRoute(
         throw new HttpError(400, "Maximum 500 components allowed per import batch.");
       }
 
-      const now = new Date().toISOString();
-      const existing = await appDb.all<{ id: string; name: string }>("SELECT id, name FROM components", []);
-      const existingByName = new Map(existing.map((c) => [c.name.trim().toLowerCase(), c.id]));
-      const existingById = new Map(existing.map((c) => [c.id.trim(), c.id]));
-      const stmts: Array<{ sql: string; params: unknown[] }> = [];
-      let imported = 0;
-      let updated = 0;
-      let stockUnitsAdded = 0;
-      let skipped = 0;
+      const jobId = `imp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+      const effectiveKey = idempotencyKey || jobId;
+      await appDb.run(
+        `INSERT INTO import_jobs (id, idempotency_key, import_hash, actor_id, status, total_rows, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'processing', ?, ?, ?)
+         ON CONFLICT(idempotency_key) DO UPDATE SET id = excluded.id, status = 'processing', error_message = '', updated_at = excluded.updated_at`,
+        [jobId, effectiveKey, importHash, user.id, selectedRows.length, now, now],
+      );
 
-      for (const r of selectedRows) {
-        const d = (r.data && typeof r.data === "object" ? r.data : r) as Record<string, unknown>;
-        const name = sanitizeText(d.name, 120);
-        const cat = sanitizeText(d.category || "General", 80) || "General";
-        const desc = sanitizeText(d.description || "", 500);
-        const loc = sanitizeText(d.location || "", 80);
-        const unit = sanitizeText(d.unit || "pcs", 30) || "pcs";
-        const imgUrl = sanitizeText(d.image_url || "", 500);
-        const sku = sanitizeText(d.sku || d.component_id || "", 64);
-        const stock = Number(d.total_stock ?? 0);
-        if (!name || !Number.isFinite(stock) || stock < 0) {
-          skipped++;
-          continue;
+      try {
+        const existing = await appDb.all<{ id: string; name: string }>("SELECT id, name FROM components", []);
+        const existingByName = new Map(existing.map((c) => [c.name.trim().toLowerCase(), c.id]));
+        const existingById = new Map(existing.map((c) => [c.id.trim(), c.id]));
+        const stmts: Array<{ sql: string; params: unknown[] }> = [];
+        let imported = 0;
+        let updated = 0;
+        let stockUnitsAdded = 0;
+        let skipped = 0;
+
+        for (const r of selectedRows) {
+          const d = (r.data && typeof r.data === "object" ? r.data : r) as Record<string, unknown>;
+          const name = sanitizeText(d.name, 120);
+          const cat = sanitizeText(d.category || "General", 80) || "General";
+          const desc = sanitizeText(d.description || "", 500);
+          const loc = sanitizeText(d.location || "", 80);
+          const unit = sanitizeText(d.unit || "pcs", 30) || "pcs";
+          const imgUrl = sanitizeText(d.image_url || "", 500);
+          const sku = sanitizeText(d.sku || d.component_id || "", 64);
+          const stock = Number(d.total_stock ?? 0);
+          if (!name || !Number.isFinite(stock) || stock < 0) {
+            skipped++;
+            continue;
+          }
+          const stockInt = Math.floor(stock);
+          const matchedId =
+            (r.existing_id && existingById.get(String(r.existing_id))) ||
+            (sku && existingById.get(sku)) ||
+            existingByName.get(name.toLowerCase()) ||
+            null;
+
+          if (matchedId) {
+            stmts.push({
+              sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ?",
+              params: [stockInt, stockInt, now, matchedId],
+            });
+            updated++;
+            stockUnitsAdded += stockInt;
+          } else {
+            const compId = sku && !existingById.has(sku) ? sku : `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+            existingByName.set(name.toLowerCase(), compId);
+            existingById.set(compId, compId);
+            stmts.push({
+              sql: "INSERT INTO components (id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              params: [compId, name, cat, desc, stockInt, stockInt, loc, imgUrl, unit, now, now],
+            });
+            imported++;
+            stockUnitsAdded += stockInt;
+          }
         }
-        const stockInt = Math.floor(stock);
-        const matchedId =
-          (r.existing_id && existingById.get(String(r.existing_id))) ||
-          (sku && existingById.get(sku)) ||
-          existingByName.get(name.toLowerCase()) ||
-          null;
 
-        if (matchedId) {
-          stmts.push({
-            sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ?",
-            params: [stockInt, stockInt, now, matchedId],
-          });
-          updated++;
-          stockUnitsAdded += stockInt;
-        } else {
-          const compId = sku && !existingById.has(sku) ? sku : `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
-          existingByName.set(name.toLowerCase(), compId);
-          existingById.set(compId, compId);
-          stmts.push({
-            sql: "INSERT INTO components (id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            params: [compId, name, cat, desc, stockInt, stockInt, loc, imgUrl, unit, now, now],
-          });
-          imported++;
-          stockUnitsAdded += stockInt;
+        if (imported === 0 && updated === 0) {
+          throw new HttpError(400, "No valid component rows remained after validation.");
         }
-      }
 
-      stmts.push({
-        sql: "INSERT INTO audit_logs (id, actor_id, action, entity_type, entity_id, details_json, created_at) VALUES (?, ?, 'component.import.commit', 'import', ?, ?, ?)",
-        params: [
-          `log_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
-          user.id,
-          importHash || `batch_${Date.now()}`,
-          JSON.stringify({
-            filename: sanitizeText(body.filename || "import.csv", 120),
-            import_type: "components",
-            imported,
-            updated,
-            skipped,
-            stockUnitsAdded,
-          }),
-          now,
-        ],
-      });
+        const detailsObj = {
+          filename: sanitizeText(body.filename || "import.csv", 120),
+          import_type: "components",
+          imported,
+          updated,
+          skipped,
+          stockUnitsAdded,
+          job_id: jobId,
+        };
+        const detailsStr = JSON.stringify(detailsObj);
 
-      if (stmts.length > 0) {
-        await appDb.batch(stmts);
-      }
-
-      return json(
-        {
+        const responsePayload = {
           status: "success",
+          job_id: jobId,
+          idempotency_key: effectiveKey,
+          job_status: "completed",
           imported,
           updated,
           skipped,
@@ -3381,9 +3521,54 @@ export async function handleWorkflowRoute(
             stock_units_added: stockUnitsAdded,
             skipped,
           },
-        },
-        200,
-      );
+        };
+
+        stmts.push({
+          sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'component.import.commit', 'import', ?, ?, ?, ?)",
+          params: [
+            `log_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
+            user.id,
+            user.id,
+            importHash || jobId,
+            detailsStr,
+            detailsStr,
+            now,
+          ],
+        });
+
+        stmts.push({
+          sql: "UPDATE import_jobs SET status = 'completed', imported_count = ?, updated_count = ?, skipped_count = ?, stock_units_added = ?, result_json = ?, updated_at = ? WHERE id = ?",
+          params: [imported, updated, skipped, stockUnitsAdded, JSON.stringify(responsePayload), now, jobId],
+        });
+
+        if (stmts.length <= 250) {
+          await appDb.batch(stmts);
+        } else {
+          const CHUNK = 200;
+          for (let i = 0; i < stmts.length; i += CHUNK) {
+            await appDb.batch(stmts.slice(i, i + CHUNK));
+          }
+        }
+
+        return json(responsePayload, 200);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error("[ComponentImportCommit] failed", {
+          jobId,
+          actorId: user.id,
+          rowCount: selectedRows.length,
+          error: msg,
+        });
+        await appDb
+          .run("UPDATE import_jobs SET status = 'failed', error_message = ?, updated_at = ? WHERE id = ?", [
+            sanitizeText(msg, 300),
+            new Date().toISOString(),
+            jobId,
+          ])
+          .catch(() => {});
+        if (err instanceof HttpError) throw err;
+        throw new HttpError(500, `Import commit failed: ${msg}`);
+      }
     }
 
     const items = Array.isArray(body.items) ? body.items : [];
@@ -3431,6 +3616,7 @@ export async function handleWorkflowRoute(
 
   if (path === "/api/imports/history" && method === "GET") {
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    await ensureAuditLogsColumns(db);
     const rows = await appDb.all<{
       id: string;
       actor_id: string | null;
@@ -3740,6 +3926,7 @@ export async function handleWorkflowRoute(
       }
     }
 
+    await ensureAuditLogsColumns(db);
     stmts.push({
       sql: "INSERT INTO audit_logs (id, actor_id, action, entity_type, entity_id, details_json, created_at) VALUES (?, ?, 'purchase.import.confirm', 'purchase_order', ?, ?, ?)",
       params: [

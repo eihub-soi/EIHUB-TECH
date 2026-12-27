@@ -114,6 +114,8 @@ export const ComponentImport: React.FC = () => {
   const [columnMapping, setColumnMapping] = useState<Record<number, ImportSystemField | ''>>({});
   const [showManualMapping, setShowManualMapping] = useState(false);
   const [importHash, setImportHash] = useState<string>('');
+  const [commitIdempotencyKey, setCommitIdempotencyKey] = useState<string>('');
+  const [commitError, setCommitError] = useState<string | null>(null);
   
   // Cleaned and filtered rows currently shown in step 4
   const [rows, setRows] = useState<ComponentRow[]>([]);
@@ -240,6 +242,7 @@ export const ComponentImport: React.FC = () => {
           filename: file?.name || 'import.csv',
           import_hash: fileHash,
         }),
+        timeout: 60000,
       });
       setAnalysisResult(result);
       setShowManualMapping(false);
@@ -394,13 +397,20 @@ export const ComponentImport: React.FC = () => {
 
   const handleVerify = async () => {
     setIsVerifying(true);
+    setCommitError(null);
     try {
       const response = await apiRequest(`/api/imports/components/verify`, {
         method: 'POST',
-        body: JSON.stringify({ rows })
+        body: JSON.stringify({ rows }),
+        timeout: 60000,
       });
       setRows(response.rows);
       setVerifyStats(response.stats);
+      if (!commitIdempotencyKey) {
+        setCommitIdempotencyKey(
+          `imp_${importHash ? importHash.slice(0, 16) : 'sess'}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+        );
+      }
       setStep(5); // Go to Verify step
     } catch (error: any) {
       toast.error(`Verification failed: ${error.message}`);
@@ -409,25 +419,96 @@ export const ComponentImport: React.FC = () => {
     }
   };
 
+  const pollImportJobStatus = async (jobKey: string): Promise<any | null> => {
+    for (let attempt = 0; attempt < 8; attempt++) {
+      await new Promise((r) => setTimeout(r, 1500));
+      try {
+        const st = await apiRequest(`/api/imports/components/status/${encodeURIComponent(jobKey)}`, {
+          method: 'GET',
+          timeout: 15000,
+        });
+        if (st?.job_status === 'completed') return st;
+        if (st?.job_status === 'failed') {
+          throw new Error(st?.error_message || 'Import job failed on the server.');
+        }
+      } catch (pollErr: any) {
+        if (pollErr?.message && /failed on the server/i.test(pollErr.message)) {
+          throw pollErr;
+        }
+      }
+    }
+    return null;
+  };
+
   const handleCommit = async () => {
+    if (isCommitting) return;
     setShowConfirmModal(false);
+    setCommitError(null);
     setIsCommitting(true);
+    const sessionKey =
+      commitIdempotencyKey ||
+      `imp_${importHash ? importHash.slice(0, 16) : 'sess'}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    if (!commitIdempotencyKey) setCommitIdempotencyKey(sessionKey);
+
     try {
-      const response = await apiRequest(`/api/imports/components/commit`, {
+      let response = await apiRequest(`/api/imports/components/commit`, {
         method: 'POST',
-        body: JSON.stringify({ 
+        body: JSON.stringify({
           rows: rows,
           filename: file?.name || '',
           import_hash: importHash,
-          options: { mode: 'add' }
-        })
+          idempotency_key: sessionKey,
+          options: { mode: 'add' },
+        }),
+        timeout: 60000,
       });
-      setImportSummary(response.metrics);
+      if (response?.job_status === 'processing') {
+        const recovered = await pollImportJobStatus(response.job_id || sessionKey);
+        if (!recovered) {
+          throw new Error('Import is still processing on the server. Click Retry to check completion safely.');
+        }
+        response = recovered;
+      }
+      setImportSummary(response.metrics || {
+        imported: response.imported || 0,
+        updated: response.updated || 0,
+        stock_units_added: response.stock_units_added || 0,
+        skipped: response.skipped || 0,
+      });
       setStep(6); // Success step
       void mockEngine.syncWithD1(true);
-      toast.success("Bulk import committed successfully!");
+      toast.success(
+        response?.already_committed
+          ? 'Recovered completed import without duplicating records.'
+          : 'Bulk import committed successfully!',
+      );
     } catch (error: any) {
-      toast.error(`Import failed: ${error.message}`);
+      const msg = String(error?.message || 'Unknown error');
+      const mayHaveCommitted = /timed out|network|failed to fetch|abort/i.test(msg);
+      if (mayHaveCommitted) {
+        try {
+          const recovered = await pollImportJobStatus(sessionKey);
+          if (recovered) {
+            setImportSummary(recovered.metrics || {
+              imported: recovered.imported || 0,
+              updated: recovered.updated || 0,
+              stock_units_added: recovered.stock_units_added || 0,
+              skipped: recovered.skipped || 0,
+            });
+            setStep(6);
+            void mockEngine.syncWithD1(true);
+            toast.success('Import completed on server and recovered safely.');
+            return;
+          }
+        } catch (recoverErr: any) {
+          const recMsg = recoverErr?.message || msg;
+          setCommitError(recMsg);
+          toast.error(`Import failed: ${recMsg}`);
+          return;
+        }
+      }
+      setCommitError(msg);
+      toast.error(`Import failed: ${msg}`);
     } finally {
       setIsCommitting(false);
     }
@@ -447,6 +528,8 @@ export const ComponentImport: React.FC = () => {
     setColumnMapping({});
     setShowManualMapping(false);
     setImportHash('');
+    setCommitIdempotencyKey('');
+    setCommitError(null);
     setShowCancelModal(false);
   };
 
@@ -1324,11 +1407,33 @@ export const ComponentImport: React.FC = () => {
               </div>
 
               <div className="p-6 bg-gray-50 border-t border-gray-100 space-y-3">
-                <button 
-                  onClick={() => setShowConfirmModal(true)} 
-                  className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm rounded-2xl shadow-md hover:shadow-lg transition flex items-center justify-center gap-2"
+                {commitError && (
+                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-xs space-y-2">
+                    <div className="font-bold flex items-center gap-1.5">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>Import failed</span>
+                    </div>
+                    <p className="break-words">{commitError}</p>
+                  </div>
+                )}
+                <button
+                  onClick={() => (commitError ? handleCommit() : setShowConfirmModal(true))}
+                  disabled={isCommitting}
+                  className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-semibold text-sm rounded-2xl shadow-md hover:shadow-lg transition flex items-center justify-center gap-2"
                 >
-                  <CheckCircle2 className="w-4 h-4" /> Confirm Import
+                  {isCommitting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" /> Importing...
+                    </>
+                  ) : commitError ? (
+                    <>
+                      <CheckCircle2 className="w-4 h-4" /> Retry Import
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4" /> Confirm Import
+                    </>
+                  )}
                 </button>
               </div>
             </div>
