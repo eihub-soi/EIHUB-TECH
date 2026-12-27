@@ -2,6 +2,7 @@ import type { AuthenticatedUser } from "./auth.ts";
 import {
   AppDB,
   enrichPurchaseOrdersWithItems,
+  ensureImportJobItemsTable,
   ensurePurchaseOrderItemsTable,
   HttpError,
   parseJsonBody,
@@ -3531,6 +3532,7 @@ export async function handleWorkflowRoute(
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required to commit imports.");
     await ensureAuditLogsColumns(db);
     await ensureImportJobsTable(db);
+    await ensureImportJobItemsTable(db);
     await ensurePurchaseOrderItemsTable(db);
 
     const body = (await request.json().catch(() => ({}))) as {
@@ -3610,16 +3612,22 @@ export async function handleWorkflowRoute(
       );
 
       try {
-        const existing = await appDb.all<{ id: string; name: string }>("SELECT id, name FROM components", []);
+        const existing = await appDb.all<{ id: string; name: string; total_stock: number }>(
+          "SELECT id, name, total_stock FROM components",
+          [],
+        );
         const existingByName = new Map(existing.map((c) => [c.name.trim().toLowerCase(), c.id]));
         const existingById = new Map(existing.map((c) => [c.id.trim(), c.id]));
+        const stockById = new Map(existing.map((c) => [c.id.trim(), Number(c.total_stock ?? 0)]));
         const stmts: Array<{ sql: string; params: unknown[] }> = [];
         let imported = 0;
         let updated = 0;
         let stockUnitsAdded = 0;
         let skipped = 0;
+        let rowSeq = 0;
 
         for (const r of selectedRows) {
+          rowSeq++;
           const d = (r.data && typeof r.data === "object" ? r.data : r) as Record<string, unknown>;
           const name = sanitizeText(d.name, 120);
           const cat = sanitizeText(d.category || "General", 80) || "General";
@@ -3628,6 +3636,16 @@ export async function handleWorkflowRoute(
           const unit = sanitizeText(d.unit || "pcs", 30) || "pcs";
           const imgUrl = sanitizeText(d.image_url || "", 500);
           const sku = sanitizeText(d.sku || d.component_id || "", 64);
+          const hsnCode = sanitizeText(d.hsn_code || d.hsn || "", 32);
+          const rawUnitCost = d.unit_cost ?? d.unit_price ?? d.price;
+          const parsedUnitCost =
+            rawUnitCost !== undefined && rawUnitCost !== null && rawUnitCost !== "" && Number.isFinite(Number(rawUnitCost)) && Number(rawUnitCost) >= 0
+              ? Number(rawUnitCost)
+              : null;
+          const rowNumber = Number.isInteger(Number(r.row_number ?? r.rowIndex)) && Number(r.row_number ?? r.rowIndex) > 0
+            ? Number(r.row_number ?? r.rowIndex)
+            : rowSeq;
+          const sourceRef = sanitizeText(String(r.source_ref || d.source_ref || `Row #${rowNumber}`), 120);
           const stock = Number(d.total_stock ?? 0);
           if (!name || !Number.isFinite(stock) || stock < 0) {
             skipped++;
@@ -3641,9 +3659,31 @@ export async function handleWorkflowRoute(
             null;
 
           if (matchedId) {
+            const prevStock = stockById.get(matchedId) ?? 0;
+            const nextStock = prevStock + stockInt;
+            stockById.set(matchedId, nextStock);
             stmts.push({
               sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ?",
               params: [stockInt, stockInt, now, matchedId],
+            });
+            stmts.push({
+              sql: "INSERT INTO import_job_items (id, job_id, row_number, component_id, component_name, category, hsn_code, quantity_added, unit, unit_cost, previous_stock, new_stock, source_ref, action_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'updated', ?)",
+              params: [
+                `iji_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
+                jobId,
+                rowNumber,
+                matchedId,
+                name,
+                cat,
+                hsnCode,
+                stockInt,
+                unit,
+                parsedUnitCost,
+                prevStock,
+                nextStock,
+                sourceRef,
+                now,
+              ],
             });
             updated++;
             stockUnitsAdded += stockInt;
@@ -3651,9 +3691,29 @@ export async function handleWorkflowRoute(
             const compId = sku && !existingById.has(sku) ? sku : `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
             existingByName.set(name.toLowerCase(), compId);
             existingById.set(compId, compId);
+            stockById.set(compId, stockInt);
             stmts.push({
               sql: "INSERT INTO components (id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
               params: [compId, name, cat, desc, stockInt, stockInt, loc, imgUrl, unit, now, now],
+            });
+            stmts.push({
+              sql: "INSERT INTO import_job_items (id, job_id, row_number, component_id, component_name, category, hsn_code, quantity_added, unit, unit_cost, previous_stock, new_stock, source_ref, action_type, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'created', ?)",
+              params: [
+                `iji_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
+                jobId,
+                rowNumber,
+                compId,
+                name,
+                cat,
+                hsnCode,
+                stockInt,
+                unit,
+                parsedUnitCost,
+                0,
+                stockInt,
+                sourceRef,
+                now,
+              ],
             });
             imported++;
             stockUnitsAdded += stockInt;
@@ -3667,6 +3727,10 @@ export async function handleWorkflowRoute(
         const detailsObj = {
           filename: sanitizeText(body.filename || "import.csv", 120),
           import_type: "components",
+          batch_ref: jobId,
+          actor_name: user.full_name,
+          distinct_components: imported + updated,
+          total_quantity: stockUnitsAdded,
           imported,
           updated,
           skipped,
@@ -3785,6 +3849,7 @@ export async function handleWorkflowRoute(
   if (path === "/api/imports/history" && method === "GET") {
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
     await ensureAuditLogsColumns(db);
+    await ensureImportJobItemsTable(db);
     const rows = await appDb.all<{
       id: string;
       actor_id: string | null;
@@ -3797,22 +3862,139 @@ export async function handleWorkflowRoute(
       "SELECT id, actor_id, action, entity_type, entity_id, details_json, created_at FROM audit_logs WHERE action IN ('component.import.commit', 'purchase.import.confirm') ORDER BY created_at DESC LIMIT 50",
       [],
     );
+    const actorIds = Array.from(new Set(rows.map((r) => r.actor_id).filter(Boolean))) as string[];
+    const actorNameById = new Map<string, string>();
+    for (let i = 0; i < actorIds.length; i += 80) {
+      const chunk = actorIds.slice(i, i + 80);
+      const placeholders = chunk.map(() => "?").join(", ");
+      const profs = await appDb.all<{ id: string; full_name: string }>(
+        `SELECT id, full_name FROM profiles WHERE id IN (${placeholders})`,
+        chunk,
+      );
+      for (const p of profs) actorNameById.set(p.id, p.full_name);
+    }
+
     const items = rows.map((r) => {
       let details: Record<string, unknown> = {};
       try {
         details = r.details_json ? (JSON.parse(r.details_json) as Record<string, unknown>) : {};
       } catch {}
+      const importType = r.action === "purchase.import.confirm" ? "purchase_ocr" : "components";
+      const distinctComponents = Number(
+        details.distinct_components ??
+          details.items_count ??
+          (Number(details.imported ?? 0) + Number(details.updated ?? 0) ||
+            Number(details.new_components ?? 0) + Number(details.updated_components ?? 0)),
+      );
+      const totalQuantity = Number(details.total_quantity ?? details.stockUnitsAdded ?? details.total_qty ?? 0);
       return {
         id: r.id,
         actor_id: r.actor_id,
+        actor_name: String(details.actor_name || (r.actor_id ? actorNameById.get(r.actor_id) : "") || "System"),
         action: r.action,
-        import_type: r.action === "purchase.import.confirm" ? "purchase_ocr" : "components",
+        import_type: importType,
         entity_id: r.entity_id,
+        batch_ref: String(details.batch_ref || details.job_id || details.po_number || r.entity_id || r.id),
+        distinct_components: distinctComponents,
+        total_quantity: totalQuantity,
+        status: "committed",
         created_at: r.created_at,
         ...details,
       };
     });
     return json({ items }, 200);
+  }
+
+  if (path.startsWith("/api/imports/history/") && method === "GET") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    await ensureAuditLogsColumns(db);
+    await ensureImportJobItemsTable(db);
+    await ensurePurchaseOrderItemsTable(db);
+    const historyId = sanitizeText(decodeURIComponent(path.slice("/api/imports/history/".length)), 100);
+    const auditRow = await appDb.first<{
+      id: string;
+      actor_id: string | null;
+      action: string;
+      entity_type: string | null;
+      entity_id: string | null;
+      details_json: string | null;
+      created_at: string;
+    }>(
+      "SELECT id, actor_id, action, entity_type, entity_id, details_json, created_at FROM audit_logs WHERE id = ? OR entity_id = ? LIMIT 1",
+      [historyId, historyId],
+    );
+    if (!auditRow) throw new HttpError(404, "Import batch record not found.");
+    let details: Record<string, unknown> = {};
+    try {
+      details = auditRow.details_json ? (JSON.parse(auditRow.details_json) as Record<string, unknown>) : {};
+    } catch {}
+    const actorProf = auditRow.actor_id
+      ? await appDb.first<{ full_name: string }>("SELECT full_name FROM profiles WHERE id = ? LIMIT 1", [auditRow.actor_id])
+      : null;
+    const actorName = String(details.actor_name || actorProf?.full_name || "System");
+    const importType = auditRow.action === "purchase.import.confirm" ? "purchase_ocr" : "components";
+
+    if (importType === "components") {
+      const jobId = String(details.job_id || auditRow.entity_id || historyId);
+      const childItems = await appDb.all<Record<string, unknown>>(
+        "SELECT id, job_id, row_number, component_id, component_name, category, hsn_code, quantity_added, unit, unit_cost, previous_stock, new_stock, source_ref, action_type, created_at FROM import_job_items WHERE job_id = ? ORDER BY row_number ASC, created_at ASC",
+        [jobId],
+      );
+      return json(
+        {
+          batch: {
+            id: auditRow.id,
+            job_id: jobId,
+            import_type: "components",
+            filename: String(details.filename || "import.csv"),
+            batch_ref: String(details.batch_ref || jobId),
+            actor_name: actorName,
+            created_at: auditRow.created_at,
+            distinct_components: childItems.length > 0 ? childItems.length : Number(details.distinct_components ?? (Number(details.imported ?? 0) + Number(details.updated ?? 0))),
+            total_quantity: childItems.length > 0 ? childItems.reduce((s, it) => s + Number(it.quantity_added ?? 0), 0) : Number(details.total_quantity ?? details.stockUnitsAdded ?? 0),
+            status: "committed",
+          },
+          items: childItems,
+          legacy_items_unavailable: childItems.length === 0,
+        },
+        200,
+      );
+    } else {
+      const poId = String(details.po_id || auditRow.entity_id || "");
+      const poNum = String(details.po_number || "");
+      const poItems = poId
+        ? await appDb.all<Record<string, unknown>>(
+            "SELECT id, line_index as row_number, component_id, component_name, component_category as category, hsn_code, quantity as quantity_added, unit, unit_cost, total_cost, location, created_at FROM purchase_order_items WHERE purchase_order_id = ? ORDER BY line_index ASC, created_at ASC",
+            [poId],
+          )
+        : poNum
+          ? await appDb.all<Record<string, unknown>>(
+              "SELECT id, line_index as row_number, component_id, component_name, component_category as category, hsn_code, quantity as quantity_added, unit, unit_cost, total_cost, location, created_at FROM purchase_order_items WHERE po_number = ? ORDER BY line_index ASC, created_at ASC",
+              [poNum],
+            )
+          : [];
+      return json(
+        {
+          batch: {
+            id: auditRow.id,
+            po_id: poId,
+            po_number: poNum,
+            import_type: "purchase_ocr",
+            filename: String(details.invoice_number || poNum || "Purchase Bill"),
+            supplier_name: String(details.supplier_name || ""),
+            batch_ref: poNum || poId,
+            actor_name: actorName,
+            created_at: auditRow.created_at,
+            distinct_components: poItems.length > 0 ? poItems.length : Number(details.items_count ?? 0),
+            total_quantity: poItems.length > 0 ? poItems.reduce((s, it) => s + Number(it.quantity_added ?? 0), 0) : Number(details.total_qty ?? 0),
+            status: "committed",
+          },
+          items: poItems,
+          legacy_items_unavailable: poItems.length === 0,
+        },
+        200,
+      );
+    }
   }
 
   if ((path === "/api/purchases/import/confirm" || path === "/api/imports/purchase/verify" || path === "/api/imports/purchase/confirm") && method === "POST") {
@@ -3872,6 +4054,10 @@ export async function handleWorkflowRoute(
       quantity: it.quantity,
       unit_cost: it.unit_cost ?? (it as { unit_price?: number }).unit_price ?? 0,
       discount: Number((it as { discount?: number }).discount ?? 0),
+      tax_rate: Number((it as { tax_rate?: number }).tax_rate ?? 0),
+      gst_amount: Number((it as { gst_amount?: number }).gst_amount ?? 0),
+      total: (it as { total?: number }).total,
+      location: (it as { location?: string }).location || "",
     }));
     if (items.length === 0) throw new HttpError(400, "At least one purchase item is required.");
     if (!path.endsWith("/verify") && items.length > 250) {
@@ -4030,6 +4216,7 @@ export async function handleWorkflowRoute(
 
     await ensureAuditLogsColumns(db);
     await ensureImportJobsTable(db);
+    await ensureImportJobItemsTable(db);
     await ensurePurchaseOrderItemsTable(db);
 
     const reqIdempotencyKey = sanitizeText(
@@ -4102,13 +4289,15 @@ export async function handleWorkflowRoute(
     for (const it of items) {
       lineIndex++;
       const qty = Number(it.quantity ?? 0);
-      const unitCostVal = Number((it as any).unit_price ?? 0);
+      const unitCostVal = Number(it.unit_cost ?? (it as any).unit_price ?? 0);
       const hsnVal = sanitizeText((it as any).hsn_code || "", 32);
       const unitVal = sanitizeText(it.unit || "pcs", 30) || "pcs";
       const discVal = Number((it as any).discount ?? 0) || 0;
       const taxRateVal = Number((it as any).tax_rate ?? 0) || 0;
       const gstAmtVal = Number((it as any).gst_amount ?? 0) || 0;
-      const lineTotalVal = Number((it as any).total ?? qty * unitCostVal) || Number((qty * unitCostVal).toFixed(2));
+      const discountedBase = qty * unitCostVal * (1 - Math.max(0, Math.min(100, discVal)) / 100);
+      const rawLineTotal = (it as any).total !== undefined && (it as any).total !== null ? Number((it as any).total) : discountedBase + gstAmtVal;
+      const lineTotalVal = Number.isFinite(rawLineTotal) ? Number(rawLineTotal.toFixed(2)) : Number(discountedBase.toFixed(2));
       const catVal = sanitizeText(it.category || "General", 80) || "General";
       const locVal = sanitizeText((it as any).location || "", 80);
 

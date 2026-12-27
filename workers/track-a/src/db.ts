@@ -196,6 +196,38 @@ export async function ensurePurchaseOrderItemsTable(db: D1Database): Promise<voi
   poItemsEnsuredDbs.add(db);
 }
 
+const importJobItemsEnsuredDbs = new WeakSet<object>();
+
+export async function ensureImportJobItemsTable(db: D1Database): Promise<void> {
+  if (importJobItemsEnsuredDbs.has(db)) return;
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS import_job_items (
+        id TEXT PRIMARY KEY,
+        job_id TEXT NOT NULL,
+        row_number INTEGER NOT NULL DEFAULT 1,
+        component_id TEXT,
+        component_name TEXT NOT NULL,
+        category TEXT DEFAULT 'General',
+        hsn_code TEXT DEFAULT '',
+        quantity_added INTEGER NOT NULL DEFAULT 0,
+        unit TEXT DEFAULT 'pcs',
+        unit_cost REAL,
+        previous_stock INTEGER NOT NULL DEFAULT 0,
+        new_stock INTEGER NOT NULL DEFAULT 0,
+        source_ref TEXT DEFAULT '',
+        action_type TEXT DEFAULT 'created',
+        created_at TEXT NOT NULL
+      )`,
+    )
+    .run();
+  await db
+    .prepare("CREATE INDEX IF NOT EXISTS idx_import_job_items_job_id ON import_job_items (job_id)")
+    .run()
+    .catch(() => {});
+  importJobItemsEnsuredDbs.add(db);
+}
+
 /**
  * Batch-enriches purchase_orders rows with their line_items from purchase_order_items
  * (plus component metadata fallback for legacy single-row POs) in 1-2 queries total (zero N+1).

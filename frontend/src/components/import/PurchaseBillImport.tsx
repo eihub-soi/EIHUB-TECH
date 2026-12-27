@@ -1594,6 +1594,40 @@ export const PurchaseBillImport: React.FC = () => {
     !hasGstMismatch &&
     !(extractionCoverage && (extractionCoverage.failed_pages.length > 0 || extractionCoverage.serial_gaps.length > 0));
 
+  const liveCoverage = useMemo(() => {
+    const totalPages = extractionCoverage?.total_pages ?? 1;
+    const pagesProcessed = extractionCoverage?.pages_processed ?? totalPages;
+    const detectedRows = Math.max(extractionCoverage?.detected_table_rows ?? 0, lineItems.length);
+    const extractedRows = lineItems.length;
+    const unresolvedCount = lineItems.filter(
+      (r) =>
+        (r.status || '').includes('UNRESOLVED') ||
+        (r.status || '').includes('NEEDS EDIT') ||
+        r.quantity === null ||
+        r.quantity === undefined ||
+        r.quantity <= 0 ||
+        r.unit_price === null ||
+        r.unit_price === undefined ||
+        r.unit_price < 0 ||
+        (r.errors && r.errors.length > 0),
+    ).length;
+    const validCount = Math.max(0, extractedRows - unresolvedCount);
+    const excludedCount = excludedItems.length + lineItems.filter((r) => !r.selected).length;
+    const missingCount = Math.max(0, detectedRows - extractedRows);
+    const serialGaps = extractionCoverage?.serial_gaps ?? [];
+    return {
+      total_pages: totalPages,
+      pages_processed: pagesProcessed,
+      detected_table_rows: detectedRows,
+      extracted_rows: extractedRows,
+      valid_items: validCount,
+      unresolved_rows: unresolvedCount,
+      excluded_non_item_rows: excludedCount,
+      missing_or_unaccounted_rows: missingCount,
+      serial_gaps: serialGaps,
+    };
+  }, [extractionCoverage, lineItems, excludedItems]);
+
   // Validation checks
   const getCriticalErrorsList = (): string[] => {
     const errs: string[] = [];
@@ -1689,7 +1723,7 @@ export const PurchaseBillImport: React.FC = () => {
         </div>
 
         {step === 3 && (
-          <div className="flex items-center gap-2 self-start md:self-auto">
+          <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
             {file && (
               <button
                 onClick={() => processOCR(file)}
@@ -2228,7 +2262,7 @@ export const PurchaseBillImport: React.FC = () => {
           {/* ------------------------------------------------------------- */}
           {/* RIGHT PANEL: Extracted & Editable Information (7 cols on xl) */}
           {/* ------------------------------------------------------------- */}
-          <div className="xl:col-span-7 space-y-5">
+          <div className="xl:col-span-7 min-w-0 space-y-5">
             {/* Duplicate Invoice Warning Alert Banner */}
             {metadata.is_duplicate && (
               <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 flex items-start gap-3 shadow-xs">
@@ -2517,17 +2551,17 @@ export const PurchaseBillImport: React.FC = () => {
                   <h3 className="text-sm font-semibold text-gray-900">
                     Extracted Line Items
                   </h3>
-                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-50 text-sky-800 border border-sky-200 tabular-nums">
                     {lineItems.length} items
                   </span>
-                  {extractionCoverage && extractionCoverage.detected_table_rows > 0 && (
-                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      {extractionCoverage.parsed_rows + extractionCoverage.unresolved_rows} of {extractionCoverage.detected_table_rows} source rows accounted for ({extractionCoverage.pages_processed}/{extractionCoverage.total_pages} pages)
+                  {liveCoverage.detected_table_rows > 0 && (
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 tabular-nums">
+                      {liveCoverage.extracted_rows} of {liveCoverage.detected_table_rows} source rows accounted for ({liveCoverage.pages_processed}/{liveCoverage.total_pages} pages)
                     </span>
                   )}
-                  {extractionCoverage && extractionCoverage.unresolved_rows > 0 && (
-                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                      {extractionCoverage.unresolved_rows} need review
+                  {liveCoverage.unresolved_rows > 0 && (
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 tabular-nums">
+                      {liveCoverage.unresolved_rows} need review
                     </span>
                   )}
                 </div>
@@ -2554,185 +2588,145 @@ export const PurchaseBillImport: React.FC = () => {
                 </div>
               </div>
 
-              {/* Scrollable table container supporting 40+ items with sticky header */}
-              <div className="overflow-x-auto max-h-[460px] overflow-y-auto">
-                <table className="min-w-[1050px] w-full divide-y divide-gray-200 text-xs">
-                  <thead className="bg-gray-50/95 backdrop-blur-xs sticky top-0 z-10 border-b border-gray-200">
-                    <tr className="text-gray-500 font-bold uppercase tracking-wider text-[10px]">
-                      <th className="px-3 py-2.5 text-center w-10">
-                        <input
-                          type="checkbox"
-                          checked={lineItems.length > 0 && lineItems.every(r => r.selected)}
-                          onChange={(e) => {
-                            const val = e.target.checked;
-                            setLineItems(prev => prev.map(r => ({ ...r, selected: val })));
-                          }}
-                          className="rounded border-gray-300 text-sky-600 focus:ring-sky-500 w-3.5 h-3.5"
-                          title="Select all / Deselect all"
-                        />
-                      </th>
-                      <th className="px-2 py-2.5 text-center w-12 text-gray-500 font-bold">S.No.</th>
-                      <th className="px-3 py-2.5 text-left min-w-[280px]">Item Name &amp; Description</th>
-                      <th className="px-2 py-2.5 text-left min-w-[140px] w-36">Category</th>
-                      <th className="px-2 py-2.5 text-center w-24">HSN</th>
-                      <th className="px-2 py-2.5 text-right w-20">Qty</th>
-                      <th className="px-2 py-2.5 text-center w-20">Unit</th>
-                      <th className="px-2 py-2.5 text-right w-24">Rate (₹)</th>
-                      <th className="px-2 py-2.5 text-right w-20">Disc (%)</th>
-                      <th className="px-2 py-2.5 text-right w-20">Tax (%)</th>
-                      <th className="px-2 py-2.5 text-right w-28">Amount (₹)</th>
-                      <th className="px-3 py-2.5 text-center min-w-[160px]">Master Matching</th>
-                      <th className="px-2 py-2.5 text-center w-10">Del</th>
-                    </tr>
-                  </thead>
-                  <tbody className="bg-white divide-y divide-gray-100">
-                    {filteredLineItems.map((item) => {
-                      const actualIdx = lineItems.findIndex(r => r.id === item.id);
-                      return (
-                        <tr
-                          key={item.id}
-                          onClick={() => {
-                            setSelectedSourceRowId(item.id);
-                            if ((item as any).source_page) {
-                              setCurrentPage((item as any).source_page);
-                            }
-                          }}
-                          className={`cursor-pointer hover:bg-sky-50/30 transition-colors ${
-                            selectedSourceRowId === item.id ? 'bg-sky-50/60 ring-1 ring-inset ring-sky-300' : !item.selected ? 'opacity-40 bg-gray-50' : ''
-                          }`}
-                        >
-                          <td className="px-3 py-2 text-center whitespace-nowrap w-10">
+              {/* Select-all header bar + Structured Two-Level Item Records (no broken horizontal scrolling) */}
+              <div className="px-4 py-2 bg-gray-50 border-b border-gray-200 flex items-center justify-between text-[11px] font-medium text-gray-600">
+                <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={lineItems.length > 0 && lineItems.every(r => r.selected)}
+                    onChange={(e) => {
+                      const val = e.target.checked;
+                      setLineItems(prev => prev.map(r => ({ ...r, selected: val })));
+                    }}
+                    className="rounded border-gray-300 text-sky-600 focus:ring-sky-500 w-3.5 h-3.5"
+                    title="Select all / Deselect all"
+                  />
+                  <span>Select all items ({lineItems.filter(r => r.selected).length}/{lineItems.length} selected)</span>
+                </label>
+                <span className="hidden sm:inline text-gray-400">Click any item to jump to its source page</span>
+              </div>
+
+              <div className="divide-y divide-gray-200 max-h-[560px] overflow-y-auto bg-white" data-testid="extracted-line-items-list">
+                {filteredLineItems.map((item) => {
+                  const actualIdx = lineItems.findIndex(r => r.id === item.id);
+                  const isRowSelected = selectedSourceRowId === item.id;
+                  const isUnresolved =
+                    (item.status || '').includes('UNRESOLVED') ||
+                    (item.status || '').includes('NEEDS EDIT') ||
+                    item.quantity === null ||
+                    item.quantity === undefined ||
+                    item.quantity <= 0 ||
+                    item.unit_price === null ||
+                    item.unit_price === undefined;
+                  return (
+                    <div
+                      key={item.id}
+                      data-testid={`line-item-row-${actualIdx + 1}`}
+                      onClick={() => {
+                        setSelectedSourceRowId(item.id);
+                        if ((item as any).source_page) {
+                          setCurrentPage((item as any).source_page);
+                        }
+                      }}
+                      className={`p-3 sm:p-4 cursor-pointer transition-colors space-y-2.5 ${
+                        isRowSelected
+                          ? 'bg-sky-50/60 ring-1 ring-inset ring-sky-300'
+                          : !item.selected
+                            ? 'opacity-50 bg-gray-50'
+                            : isUnresolved
+                              ? 'bg-amber-50/30 hover:bg-amber-50/50'
+                              : 'hover:bg-gray-50/70'
+                      }`}
+                    >
+                      {/* Level 1: Primary Row — Checkbox, S.No., Item Name, Category, Qty, Unit, Rate, Amount, Delete */}
+                      <div className="flex flex-col 2xl:flex-row 2xl:items-start gap-2.5">
+                        <div className="flex items-start gap-2.5 flex-1 min-w-0">
+                          <div className="flex items-center gap-2 pt-1.5 shrink-0">
                             <input
                               type="checkbox"
                               checked={!!item.selected}
-                              onChange={() => {
+                              onChange={(e) => {
+                                e.stopPropagation();
                                 const updated = [...lineItems];
                                 updated[actualIdx].selected = !updated[actualIdx].selected;
                                 setLineItems(updated);
                               }}
+                              onClick={(e) => e.stopPropagation()}
                               className="rounded border-gray-300 text-sky-600 focus:ring-sky-500 w-3.5 h-3.5"
-                              title={item.selected ? "Item included for inventory update" : "Item excluded from inventory update"}
+                              title={item.selected ? 'Item included for inventory update' : 'Item excluded from inventory update'}
                             />
-                          </td>
+                            <span className="font-mono text-xs font-semibold text-gray-500 w-7 text-center tabular-nums">
+                              #{actualIdx + 1}
+                            </span>
+                          </div>
 
-                          {/* S.No. */}
-                          <td className="px-2 py-2 text-center font-mono text-gray-400 font-bold whitespace-nowrap w-12">
-                            {actualIdx + 1}
-                          </td>
-
-                          {/* Item Name & Description */}
-                          <td className="px-3 py-2 min-w-[280px]">
+                          <div className="flex-1 min-w-0 space-y-1">
                             <input
                               type="text"
                               value={item.item_name}
                               onChange={e => handleCellEdit(actualIdx, 'item_name', e.target.value)}
+                              onClick={e => e.stopPropagation()}
                               placeholder="Component Name"
-                              className={`w-full px-2 py-1 rounded-lg border text-xs font-semibold text-gray-900 ${
+                              aria-label={`Row ${actualIdx + 1} Component Name`}
+                              className={`w-full px-2.5 py-1.5 rounded-lg border text-xs font-semibold text-gray-900 ${
                                 !item.item_name?.trim()
                                   ? 'border-red-300 bg-red-50/50 focus:border-red-500'
                                   : (item.field_confidences?.item_name ?? 100) < 60
                                     ? 'border-amber-300 bg-amber-50/50 focus:border-amber-500'
-                                    : 'border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white'
+                                    : 'border-gray-200 focus:border-sky-500 bg-white'
                               }`}
                             />
-                            <input
-                              type="text"
-                              value={item.description || ''}
-                              onChange={e => handleCellEdit(actualIdx, 'description', e.target.value)}
-                              placeholder="Description / Specs"
-                              className="w-full px-2 py-0.5 mt-0.5 rounded border border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white text-[11px] text-gray-600"
-                            />
-                            {item.original_item_name && (
-                              <p className="text-[10px] text-gray-400 font-mono px-2 mt-0.5 whitespace-normal break-words leading-tight" title={item.original_item_name}>
-                                <span className="text-gray-400 font-sans font-medium">Source:</span> {item.original_item_name}
-                              </p>
-                            )}
-                            {(item as any).source_page && (
-                              <p className="text-[10px] text-gray-400 px-2 mt-0.5 truncate max-w-[260px]" title={item.original_item_name || ''}>
-                                p.{(item as any).source_page} row {(item as any).source_row_index ?? '-'}: {item.original_item_name}
-                              </p>
-                            )}
-                            {(item as any).manually_corrected && (
-                              <span className="inline-block ml-2 mt-0.5 px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 text-[9px] font-bold">
-                                ✎ Manually Corrected
-                              </span>
-                            )}
-                            {item.errors && item.errors.length > 0 && (
-                              <p className="text-[10px] text-red-600 font-semibold px-2 mt-0.5 whitespace-normal break-words">
-                                {item.errors.join("; ")}
-                              </p>
-                            )}
-                            {item.warnings && item.warnings.length > 0 && (
-                              <p className="text-[10px] text-amber-600 font-medium px-2 mt-0.5 whitespace-normal break-words">
-                                {item.warnings.join(", ")}
-                              </p>
-                            )}
-                          </td>
+                          </div>
+                        </div>
 
-                          {/* Category Selection Dropdown */}
-                          <td className="px-2 py-2 min-w-[140px] w-36">
+                        {/* Financial & Category Grid (wraps cleanly at 1440/1366/1024/768/390 without horizontal overflow) */}
+                        <div className="grid grid-cols-2 sm:grid-cols-6 2xl:flex 2xl:items-center gap-2 shrink-0 min-w-0" onClick={e => e.stopPropagation()}>
+                          <div className="col-span-2 sm:col-span-2 2xl:w-36">
+                            <label className="block text-[10px] text-gray-500 mb-0.5 2xl:hidden">Category</label>
                             <select
                               value={item.category || 'Select Category'}
                               onChange={e => handleCellEdit(actualIdx, 'category', e.target.value)}
-                              className={`w-full px-1.5 py-1 rounded-lg border text-xs font-medium transition-colors ${
+                              aria-label={`Row ${actualIdx + 1} Category`}
+                              className={`w-full px-2 py-1.5 rounded-lg border text-xs font-medium ${
                                 !item.category || item.category === 'Select Category'
-                                  ? 'border-amber-400 bg-amber-50/80 text-amber-900 font-bold focus:border-amber-500 focus:ring-1 focus:ring-amber-500'
-                                  : 'border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white text-gray-900'
+                                  ? 'border-amber-400 bg-amber-50/80 text-amber-900 font-semibold'
+                                  : 'border-gray-200 focus:border-sky-500 bg-white text-gray-900'
                               }`}
                               title={item.category === 'Select Category' ? 'Category selection required' : item.category}
                             >
-                              <option value="Select Category" disabled>
-                                -- Select Category --
-                              </option>
+                              <option value="Select Category" disabled>-- Select Category --</option>
                               {availableCategories.map(cat => (
-                                <option key={cat} value={cat}>
-                                  {cat}
-                                </option>
+                                <option key={cat} value={cat}>{cat}</option>
                               ))}
                             </select>
-                            {(!item.category || item.category === 'Select Category') && (
-                              <p className="text-[10px] text-amber-600 font-semibold px-1 mt-0.5 whitespace-nowrap flex items-center gap-0.5">
-                                <AlertTriangle className="w-2.5 h-2.5 shrink-0" />
-                                <span>Required</span>
-                              </p>
-                            )}
-                          </td>
+                          </div>
 
-                          {/* HSN Code */}
-                          <td className="px-2 py-2 w-24">
-                            <input
-                              type="text"
-                              value={item.hsn_code || ''}
-                              onChange={e => handleCellEdit(actualIdx, 'hsn_code', e.target.value)}
-                              placeholder="HSN"
-                              className="w-full px-1.5 py-1 rounded-lg border border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white text-xs text-center font-mono"
-                            />
-                          </td>
-
-                          {/* Quantity */}
-                          <td className="px-2 py-2 w-20 text-right">
+                          <div className="2xl:w-16">
+                            <label className="block text-[10px] text-gray-500 mb-0.5 2xl:hidden">Qty</label>
                             <input
                               type="number"
                               min="1"
-                              placeholder="Qty?"
+                              placeholder="Qty"
+                              aria-label={`Row ${actualIdx + 1} Quantity`}
                               value={item.quantity === null || item.quantity === undefined ? '' : item.quantity}
                               onChange={e => handleCellEdit(actualIdx, 'quantity', e.target.value)}
-                              className={`w-full px-1.5 py-1 rounded-lg border text-xs text-right font-bold font-mono ${
+                              className={`w-full px-2 py-1.5 rounded-lg border text-xs text-right font-semibold font-mono tabular-nums ${
                                 item.quantity === null || item.quantity === undefined || item.quantity <= 0
                                   ? 'border-red-300 bg-red-50/50 focus:border-red-500'
                                   : (item.field_confidences?.quantity ?? 100) < 60
                                     ? 'border-amber-300 bg-amber-50/50 focus:border-amber-500'
-                                    : 'border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white'
+                                    : 'border-gray-200 focus:border-sky-500 bg-white'
                               }`}
                             />
-                          </td>
+                          </div>
 
-                          {/* Unit dropdown */}
-                          <td className="px-2 py-2 w-20 text-center">
+                          <div className="2xl:w-16">
+                            <label className="block text-[10px] text-gray-500 mb-0.5 2xl:hidden">Unit</label>
                             <select
                               value={item.unit || 'pcs'}
                               onChange={e => handleCellEdit(actualIdx, 'unit', e.target.value)}
-                              className="w-full px-1 py-1 rounded-lg border border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white text-xs text-center"
+                              aria-label={`Row ${actualIdx + 1} Unit`}
+                              className="w-full px-1.5 py-1.5 rounded-lg border border-gray-200 focus:border-sky-500 bg-white text-xs text-center"
                             >
                               <option value="pcs">pcs</option>
                               <option value="nos">nos</option>
@@ -2742,131 +2736,177 @@ export const PurchaseBillImport: React.FC = () => {
                               <option value="box">box</option>
                               <option value="set">set</option>
                             </select>
-                          </td>
+                          </div>
 
-                          {/* Rate */}
-                          <td className="px-2 py-2 text-right w-24">
+                          <div className="2xl:w-24">
+                            <label className="block text-[10px] text-gray-500 mb-0.5 2xl:hidden">Rate (₹)</label>
                             <input
                               type="number"
                               step="0.01"
-                              placeholder="Rate?"
+                              placeholder="Rate"
+                              aria-label={`Row ${actualIdx + 1} Rate`}
                               value={item.unit_price === null || item.unit_price === undefined ? '' : item.unit_price}
                               onChange={e => handleCellEdit(actualIdx, 'unit_price', e.target.value)}
-                              className={`w-full px-1.5 py-1 rounded-lg border text-xs text-right font-mono ${
+                              className={`w-full px-2 py-1.5 rounded-lg border text-xs text-right font-mono tabular-nums ${
                                 item.unit_price === null || item.unit_price === undefined || item.unit_price < 0
                                   ? 'border-red-300 bg-red-50/50 focus:border-red-500'
                                   : (item.field_confidences?.unit_price ?? 100) < 60
                                     ? 'border-amber-300 bg-amber-50/50 focus:border-amber-500'
-                                    : 'border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white'
+                                    : 'border-gray-200 focus:border-sky-500 bg-white'
                               }`}
                             />
-                          </td>
+                          </div>
 
-                          {/* Discount % */}
-                          <td className="px-2 py-2 text-right w-20">
-                            <input
-                              type="number"
-                              step="0.5"
-                              min="0"
-                              max="100"
-                              value={item.discount || 0}
-                              onChange={e => handleCellEdit(actualIdx, 'discount', e.target.value)}
-                              className="w-full px-1 py-1 rounded-lg border border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white text-xs text-right font-mono"
-                            />
-                          </td>
-
-                          {/* Tax % */}
-                          <td className="px-2 py-2 text-right w-20">
-                            <input
-                              type="number"
-                              step="0.5"
-                              min="0"
-                              max="100"
-                              value={item.tax_rate ?? 0}
-                              onChange={e => handleCellEdit(actualIdx, 'tax_rate', e.target.value)}
-                              className="w-full px-1 py-1 rounded-lg border border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white text-xs text-right font-mono"
-                            />
-                          </td>
-
-                          {/* Amount */}
-                          <td className="px-2 py-2 text-right font-mono font-bold text-gray-900 w-28 whitespace-nowrap">
+                          <div className="2xl:w-24">
+                            <label className="block text-[10px] text-gray-500 mb-0.5 2xl:hidden">Amount (₹)</label>
                             <input
                               type="number"
                               step="0.01"
                               min="0"
-                              placeholder="Amt?"
+                              placeholder="Amt"
+                              aria-label={`Row ${actualIdx + 1} Amount`}
                               value={item.quantity === null || item.unit_price === null ? (item.total > 0 ? item.total : '') : (item.total ?? 0)}
                               onChange={e => handleCellEdit(actualIdx, 'total', e.target.value)}
-                              className={`w-full px-1.5 py-1 rounded-lg border text-xs text-right font-mono font-bold ${
+                              className={`w-full px-2 py-1.5 rounded-lg border text-xs text-right font-mono font-semibold tabular-nums ${
                                 item.quantity === null || item.unit_price === null
                                   ? 'border-red-300 bg-red-50/50 focus:border-red-500 text-red-700'
-                                  : 'border-transparent hover:border-gray-200 focus:border-sky-500 bg-transparent focus:bg-white text-gray-900'
+                                  : 'border-gray-200 focus:border-sky-500 bg-white text-gray-900'
                               }`}
                             />
-                          </td>
+                          </div>
 
-                          {/* Master Matching Status */}
-                          <td className="px-3 py-2 text-center whitespace-nowrap min-w-[175px]">
+                          <div className="flex items-end justify-end 2xl:items-center">
+                            <button
+                              type="button"
+                              onClick={() => deleteRow(actualIdx)}
+                              className="text-gray-400 hover:text-red-600 transition p-1.5 rounded-lg hover:bg-red-50"
+                              title="Exclude item"
+                              aria-label={`Delete Row ${actualIdx + 1}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Level 2: Secondary Row — Description, HSN, Disc %, Tax %, Source OCR trace & Inline Master Matching */}
+                      <div className="pl-0 sm:pl-9 space-y-2" onClick={e => e.stopPropagation()}>
+                        <div className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-center">
+                          <div className="col-span-2 sm:col-span-6">
+                            <input
+                              type="text"
+                              value={item.description || ''}
+                              onChange={e => handleCellEdit(actualIdx, 'description', e.target.value)}
+                              placeholder="Description / Specs"
+                              aria-label={`Row ${actualIdx + 1} Description`}
+                              className="w-full px-2 py-1 rounded-lg border border-gray-200 focus:border-sky-500 bg-gray-50/60 focus:bg-white text-[11px] text-gray-700"
+                            />
+                          </div>
+                          <div className="col-span-2 sm:col-span-2">
+                            <div className="flex items-center gap-1">
+                              <span className="text-[10px] text-gray-400 shrink-0">HSN</span>
+                              <input
+                                type="text"
+                                value={item.hsn_code || ''}
+                                onChange={e => handleCellEdit(actualIdx, 'hsn_code', e.target.value)}
+                                placeholder="HSN"
+                                aria-label={`Row ${actualIdx + 1} HSN`}
+                                className="w-full px-1.5 py-1 rounded-lg border border-gray-200 focus:border-sky-500 bg-white text-[11px] text-center font-mono"
+                              />
+                            </div>
+                          </div>
+                          <div className="col-span-1 sm:col-span-2">
+                            <div className="flex items-center gap-1">
+                              <span className="text-[10px] text-gray-400 shrink-0">Disc%</span>
+                              <input
+                                type="number"
+                                step="0.5"
+                                min="0"
+                                max="100"
+                                value={item.discount || 0}
+                                onChange={e => handleCellEdit(actualIdx, 'discount', e.target.value)}
+                                aria-label={`Row ${actualIdx + 1} Discount %`}
+                                className="w-full px-1.5 py-1 rounded-lg border border-gray-200 focus:border-sky-500 bg-white text-[11px] text-right font-mono tabular-nums"
+                              />
+                            </div>
+                          </div>
+                          <div className="col-span-1 sm:col-span-2">
+                            <div className="flex items-center gap-1">
+                              <span className="text-[10px] text-gray-400 shrink-0">Tax%</span>
+                              <input
+                                type="number"
+                                step="0.5"
+                                min="0"
+                                max="100"
+                                value={item.tax_rate ?? 0}
+                                onChange={e => handleCellEdit(actualIdx, 'tax_rate', e.target.value)}
+                                aria-label={`Row ${actualIdx + 1} Tax %`}
+                                className="w-full px-1.5 py-1 rounded-lg border border-gray-200 focus:border-sky-500 bg-white text-[11px] text-right font-mono tabular-nums"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Inline Master Matching Panel — Item Name stays visible right above */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2 rounded-xl bg-gray-50 border border-gray-200/80">
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                            <span className="text-[10px] font-semibold text-gray-500">Catalog Match:</span>
                             {(item.status || '').includes('✓ VERIFIED EXISTING') ? (
-                              <div className="flex flex-col items-center gap-1">
-                                <span className="bg-emerald-50 text-emerald-700 text-[10px] px-2 py-0.5 rounded-full font-bold border border-emerald-200 flex items-center gap-1">
-                                  <Check className="w-2.5 h-2.5" /> Existing ({item.old_stock} &rarr; {item.new_stock})
-                                </span>
-                              </div>
+                              <span className="bg-emerald-50 text-emerald-700 text-[10px] px-2 py-0.5 rounded-full font-semibold border border-emerald-200 inline-flex items-center gap-1">
+                                <Check className="w-2.5 h-2.5" /> Existing ({item.old_stock} &rarr; {item.new_stock})
+                              </span>
                             ) : (item.status || '').includes('POSSIBLE MATCH') && !item.accepted_as_new ? (
-                              <div className="flex flex-col items-center gap-1">
-                                <span className="bg-amber-50 text-amber-800 text-[10px] px-2 py-0.5 rounded-full font-bold border border-amber-200">
-                                  Possible Match ({item.possible_match?.similarity}%)
+                              <>
+                                <span className="bg-amber-50 text-amber-800 text-[10px] px-2 py-0.5 rounded-full font-semibold border border-amber-200">
+                                  Possible Match ({item.possible_match?.similarity}%) — {item.possible_match?.name}
                                 </span>
-                                <span className="text-[10px] text-gray-500 truncate max-w-[130px]">
-                                  {item.possible_match?.name}
-                                </span>
-                                <div className="flex items-center gap-1">
-                                  <button
-                                    onClick={() => {
-                                      const updated = [...lineItems];
-                                      updated[actualIdx] = {
-                                        ...updated[actualIdx],
-                                        matched_component_id: item.possible_match?.id || null,
-                                        item_name: item.possible_match!.name,
-                                        status: '✓ VERIFIED EXISTING',
-                                        is_existing: true,
-                                        is_new: false,
-                                        possible_match: null
-                                      };
-                                      setLineItems(updated);
-                                      setTimeout(handleVerify, 100);
-                                    }}
-                                    className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[9px] font-bold rounded shadow-2xs"
-                                    title="Link to existing inventory catalog component"
-                                  >
-                                    Link Catalog
-                                  </button>
-                                  <button
-                                    onClick={() => {
-                                      const updated = [...lineItems];
-                                      updated[actualIdx] = {
-                                        ...updated[actualIdx],
-                                        accepted_as_new: true,
-                                        status: '✓ VERIFIED NEW'
-                                      };
-                                      setLineItems(updated);
-                                    }}
-                                    className="px-2 py-0.5 bg-gray-500 hover:bg-gray-600 text-white text-[9px] font-bold rounded shadow-2xs"
-                                    title="Keep verbatim invoice description as a new component"
-                                  >
-                                    Keep Description
-                                  </button>
-                                </div>
-                              </div>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const updated = [...lineItems];
+                                    updated[actualIdx] = {
+                                      ...updated[actualIdx],
+                                      matched_component_id: item.possible_match?.id || null,
+                                      item_name: item.possible_match!.name,
+                                      status: '✓ VERIFIED EXISTING',
+                                      is_existing: true,
+                                      is_new: false,
+                                      possible_match: null
+                                    };
+                                    setLineItems(updated);
+                                    setTimeout(handleVerify, 100);
+                                  }}
+                                  className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-semibold rounded"
+                                >
+                                  Link Catalog
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const updated = [...lineItems];
+                                    updated[actualIdx] = {
+                                      ...updated[actualIdx],
+                                      accepted_as_new: true,
+                                      status: '✓ VERIFIED NEW'
+                                    };
+                                    setLineItems(updated);
+                                  }}
+                                  className="px-2 py-0.5 bg-gray-600 hover:bg-gray-700 text-white text-[10px] font-semibold rounded"
+                                >
+                                  Keep Description
+                                </button>
+                              </>
                             ) : (
-                              <span className="bg-sky-50 text-sky-700 text-[10px] px-2 py-0.5 rounded-full font-bold border border-sky-200">
-                                + New Item
+                              <span className="bg-sky-50 text-sky-700 text-[10px] px-2 py-0.5 rounded-full font-semibold border border-sky-200">
+                                + New Component
                               </span>
                             )}
-                            {availableComponents.length > 0 && (
+                          </div>
+
+                          {availableComponents.length > 0 && (
+                            <div className="sm:w-60 shrink-0">
                               <select
-                                aria-label="Match existing component"
+                                aria-label={`Row ${actualIdx + 1} Match existing component`}
                                 value={item.matched_component_id || ''}
                                 onChange={e => {
                                   const selectedId = e.target.value;
@@ -2899,7 +2939,7 @@ export const PurchaseBillImport: React.FC = () => {
                                   }
                                   setLineItems(updated);
                                 }}
-                                className="mt-1 w-full max-w-[165px] px-1.5 py-0.5 rounded border border-gray-200 bg-white text-[10px] text-gray-700"
+                                className="w-full px-2 py-1 rounded-lg border border-gray-200 bg-white text-[11px] text-gray-700"
                               >
                                 <option value="">+ Create as New Component</option>
                                 {availableComponents.map(c => (
@@ -2908,32 +2948,47 @@ export const PurchaseBillImport: React.FC = () => {
                                   </option>
                                 ))}
                               </select>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Source OCR & Validation Messages */}
+                        {(item.original_item_name || (item as any).manually_corrected || (item.errors && item.errors.length > 0) || (item.warnings && item.warnings.length > 0) || (!item.category || item.category === 'Select Category')) && (
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] px-0.5">
+                            {item.original_item_name && (
+                              <span className="text-gray-400 font-mono break-all">
+                                <span className="font-sans font-medium">Source:</span> {item.original_item_name}
+                                {(item as any).source_page ? ` (p.${(item as any).source_page} row ${(item as any).source_row_index ?? '-'})` : ''}
+                              </span>
                             )}
-                          </td>
+                            {(item as any).manually_corrected && (
+                              <span className="px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 font-semibold">
+                                Manually Corrected
+                              </span>
+                            )}
+                            {(!item.category || item.category === 'Select Category') && (
+                              <span className="text-amber-700 font-semibold inline-flex items-center gap-0.5">
+                                <AlertTriangle className="w-2.5 h-2.5 shrink-0" /> Category required
+                              </span>
+                            )}
+                            {item.errors && item.errors.length > 0 && (
+                              <span className="text-red-600 font-semibold">{item.errors.join('; ')}</span>
+                            )}
+                            {item.warnings && item.warnings.length > 0 && (
+                              <span className="text-amber-600 font-medium">{item.warnings.join(', ')}</span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
 
-                          {/* Delete Action */}
-                          <td className="px-2 py-2 text-center w-10">
-                            <button
-                              onClick={() => deleteRow(actualIdx)}
-                              className="text-gray-400 hover:text-red-500 transition p-1 rounded-lg hover:bg-red-50"
-                              title="Exclude item"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-
-                    {filteredLineItems.length === 0 && (
-                      <tr>
-                        <td colSpan={12} className="px-4 py-8 text-center text-xs text-gray-400">
-                          {lineItems.length === 0 ? "No line items extracted. Click '+ Add Item' above." : "No matching items found for search query."}
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
+                {filteredLineItems.length === 0 && (
+                  <div className="px-4 py-8 text-center text-xs text-gray-400">
+                    {lineItems.length === 0 ? "No line items extracted. Click '+ Add Item' above." : "No matching items found for search query."}
+                  </div>
+                )}
               </div>
 
               {/* Table Selection Status Bar */}
@@ -2959,18 +3014,16 @@ export const PurchaseBillImport: React.FC = () => {
 
               {/* Integrated Compact Tax Breakdown & Financial Totals Summary */}
               <div className="border-t border-gray-200 bg-gray-50/50 p-4 sm:p-5 space-y-3.5">
-                {extractionCoverage && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 p-3 bg-white rounded-xl border border-gray-200 text-[11px]">
-                    <div><span className="text-gray-400 block text-[10px] uppercase font-bold">Pages</span><span className="font-mono font-bold text-gray-800">{extractionCoverage.pages_processed}/{extractionCoverage.total_pages}</span></div>
-                    <div><span className="text-gray-400 block text-[10px] uppercase font-bold">Table Rows</span><span className="font-mono font-bold text-gray-800">{extractionCoverage.detected_table_rows}</span></div>
-                    <div><span className="text-gray-400 block text-[10px] uppercase font-bold">Valid Items</span><span className="font-mono font-bold text-emerald-700">{extractionCoverage.valid_items}</span></div>
-                    <div><span className="text-gray-400 block text-[10px] uppercase font-bold">Unresolved</span><span className="font-mono font-bold text-amber-700">{extractionCoverage.unresolved_rows}</span></div>
-                    <div><span className="text-gray-400 block text-[10px] uppercase font-bold">Excluded</span><span className="font-mono font-bold text-gray-600">{extractionCoverage.excluded_non_item_rows}</span></div>
-                    <div><span className="text-gray-400 block text-[10px] uppercase font-bold">Missing</span><span className="font-mono font-bold text-red-700">{extractionCoverage.missing_or_unaccounted_rows}</span></div>
-                    <div><span className="text-gray-400 block text-[10px] uppercase font-bold">Serial Gaps</span><span className="font-mono font-bold text-amber-700">{extractionCoverage.serial_gaps.length}</span></div>
-                    <div><span className="text-gray-400 block text-[10px] uppercase font-bold">Status</span><span className={`font-bold ${isReconciled ? 'text-emerald-700' : 'text-amber-700'}`}>{isReconciled ? 'Reconciled' : 'Review'}</span></div>
-                  </div>
-                )}
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 p-3 bg-white rounded-xl border border-gray-200 text-[11px]">
+                  <div><span className="text-gray-500 block text-[10px] font-medium">Pages</span><span className="font-mono font-semibold text-gray-800 tabular-nums">{liveCoverage.pages_processed}/{liveCoverage.total_pages}</span></div>
+                  <div><span className="text-gray-500 block text-[10px] font-medium">Source Rows</span><span className="font-mono font-semibold text-gray-800 tabular-nums">{liveCoverage.detected_table_rows}</span></div>
+                  <div><span className="text-gray-500 block text-[10px] font-medium">Valid Items</span><span className="font-mono font-semibold text-emerald-700 tabular-nums">{liveCoverage.valid_items}</span></div>
+                  <div><span className="text-gray-500 block text-[10px] font-medium">Unresolved</span><span className="font-mono font-semibold text-amber-700 tabular-nums">{liveCoverage.unresolved_rows}</span></div>
+                  <div><span className="text-gray-500 block text-[10px] font-medium">Excluded</span><span className="font-mono font-semibold text-gray-600 tabular-nums">{liveCoverage.excluded_non_item_rows}</span></div>
+                  <div><span className="text-gray-500 block text-[10px] font-medium">Missing</span><span className="font-mono font-semibold text-red-700 tabular-nums">{liveCoverage.missing_or_unaccounted_rows}</span></div>
+                  <div><span className="text-gray-500 block text-[10px] font-medium">Serial Gaps</span><span className="font-mono font-semibold text-amber-700 tabular-nums">{liveCoverage.serial_gaps.length}</span></div>
+                  <div><span className="text-gray-500 block text-[10px] font-medium">Status</span><span className={`font-semibold ${isReconciled ? 'text-emerald-700' : 'text-amber-700'}`}>{isReconciled ? 'Reconciled' : 'Review'}</span></div>
+                </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200/60 pb-2.5">
                   <div className="flex items-center gap-2">
                     <DollarSign className="w-4 h-4 text-emerald-600" />
@@ -3402,23 +3455,46 @@ export const PurchaseBillImport: React.FC = () => {
 
             {/* Summary Cards Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="bg-gray-50 p-3.5 rounded-2xl border border-gray-100 text-center">
-                <span className="text-xs text-gray-500 font-semibold">Invoice #</span>
-                <p className="text-sm font-bold text-gray-900 font-mono mt-0.5 truncate">{metadata.invoice_number}</p>
+              <div className="bg-gray-50 p-3 rounded-xl border border-gray-200">
+                <span className="text-[11px] text-gray-500 font-medium">Invoice #</span>
+                <p className="text-sm font-semibold text-gray-900 font-mono mt-0.5 truncate">{metadata.invoice_number}</p>
               </div>
-              <div className="bg-gray-50 p-3.5 rounded-2xl border border-gray-100 text-center">
-                <span className="text-xs text-gray-500 font-semibold">Supplier</span>
-                <p className="text-sm font-bold text-gray-900 truncate mt-0.5">{metadata.supplier_name}</p>
+              <div className="bg-gray-50 p-3 rounded-xl border border-gray-200">
+                <span className="text-[11px] text-gray-500 font-medium">Supplier</span>
+                <p className="text-sm font-semibold text-gray-900 truncate mt-0.5">{metadata.supplier_name}</p>
               </div>
-              <div className="bg-gray-50 p-3.5 rounded-2xl border border-gray-100 text-center">
-                <span className="text-xs text-gray-500 font-semibold">Total Stock Units</span>
-                <p className="text-sm font-semibold text-emerald-600 mt-0.5">
-                  +{lineItems.filter(r => r.selected).reduce((acc, r) => acc + r.quantity, 0)} units
+              <div className="bg-gray-50 p-3 rounded-xl border border-gray-200">
+                <span className="text-[11px] text-gray-500 font-medium">Distinct Components</span>
+                <p className="text-sm font-semibold text-gray-900 font-mono tabular-nums mt-0.5">
+                  {lineItems.filter(r => r.selected).length} items
                 </p>
               </div>
-              <div className="bg-gray-50 p-3.5 rounded-2xl border border-gray-100 text-center">
-                <span className="text-xs text-gray-500 font-semibold">Grand Total</span>
-                <p className="text-sm font-semibold text-sky-600 font-mono mt-0.5">₹{metadata.grand_total.toFixed(2)}</p>
+              <div className="bg-gray-50 p-3 rounded-xl border border-gray-200">
+                <span className="text-[11px] text-gray-500 font-medium">Total Stock Units</span>
+                <p className="text-sm font-semibold text-emerald-700 font-mono tabular-nums mt-0.5">
+                  +{lineItems.filter(r => r.selected).reduce((acc, r) => acc + Number(r.quantity || 0), 0)} units
+                </p>
+              </div>
+              <div className="bg-gray-50 p-3 rounded-xl border border-gray-200">
+                <span className="text-[11px] text-gray-500 font-medium">Item Subtotal</span>
+                <p className="text-sm font-semibold text-gray-900 font-mono tabular-nums mt-0.5">₹{calculatedTaxableAmount.toFixed(2)}</p>
+              </div>
+              <div className="bg-gray-50 p-3 rounded-xl border border-gray-200">
+                <span className="text-[11px] text-gray-500 font-medium">Discount</span>
+                <p className="text-sm font-semibold text-gray-900 font-mono tabular-nums mt-0.5">₹{(metadata.discount || 0).toFixed(2)}</p>
+              </div>
+              <div className="bg-gray-50 p-3 rounded-xl border border-gray-200">
+                <span className="text-[11px] text-gray-500 font-medium">Tax / GST</span>
+                <p className="text-sm font-semibold text-gray-900 font-mono tabular-nums mt-0.5">₹{calculatedTotalGst.toFixed(2)}</p>
+              </div>
+              <div className="bg-gray-50 p-3 rounded-xl border border-gray-200">
+                <span className="text-[11px] text-gray-500 font-medium">Other Charges &amp; Grand Total</span>
+                <p className="text-sm font-semibold text-sky-700 font-mono tabular-nums mt-0.5">
+                  ₹{calculatedGrandTotal.toFixed(2)}
+                  {(metadata.other_charges || 0) !== 0 && (
+                    <span className="text-[10px] text-gray-500 font-normal ml-1">(incl. ₹{(metadata.other_charges || 0).toFixed(2)})</span>
+                  )}
+                </p>
               </div>
             </div>
 
