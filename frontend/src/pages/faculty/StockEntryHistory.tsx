@@ -656,7 +656,7 @@ export const StockEntryHistory: React.FC = () => {
             ? deleteTarget.purchase_order_ids
             : [deleteTarget.purchase_order_id || deleteTarget.id.replace(/^po:/, "")];
         for (const pid of poIds) {
-          await apiRequest(`/api/purchase-orders/${encodeURIComponent(pid)}`, { method: "DELETE" });
+          await apiRequest(`/api/purchase-orders/${encodeURIComponent(pid)}`, { method: "DELETE", timeout: 60000 });
         }
       } else if (deleteTarget.entry_type === "import") {
         const histId = deleteTarget.import_history_id || deleteTarget.import_job_id || deleteTarget.id.replace(/^imp:/, "");
@@ -664,11 +664,12 @@ export const StockEntryHistory: React.FC = () => {
           deleteScope === "item" && deleteItemId
             ? `/api/imports/history/${encodeURIComponent(histId)}/items/${encodeURIComponent(deleteItemId)}`
             : `/api/imports/history/${encodeURIComponent(histId)}`;
-        const res = await apiRequest(url, { method: "DELETE" });
+        const res = await apiRequest(url, { method: "DELETE", timeout: 60000 });
         if (typeof res?.stock_reversed === "number") reversedUnits = res.stock_reversed;
       } else {
         const res = await apiRequest(`/api/stock-entries/${encodeURIComponent(deleteTarget.id)}`, {
           method: "DELETE",
+          timeout: 60000,
         });
         if (typeof res?.stock_reversed === "number") reversedUnits = res.stock_reversed;
       }

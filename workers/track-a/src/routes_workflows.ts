@@ -4899,6 +4899,23 @@ export async function handleWorkflowRoute(
     const poId = String(details.po_id || auditRow.entity_id || "");
     const poNum = String(details.po_number || "");
 
+    type SafeReversalComp = { id: string; name: string; total_stock: number; available_stock: number };
+    const fetchComponentsMap = async (compIds: string[]): Promise<Map<string, SafeReversalComp>> => {
+      const compMap = new Map<string, SafeReversalComp>();
+      for (let i = 0; i < compIds.length; i += 80) {
+        const chunk = compIds.slice(i, i + 80);
+        const placeholders = chunk.map(() => "?").join(", ");
+        const rows = await appDb
+          .all<SafeReversalComp>(
+            `SELECT id, name, total_stock, available_stock FROM components WHERE id IN (${placeholders})`,
+            chunk,
+          )
+          .catch(() => []);
+        for (const c of rows) compMap.set(c.id, c);
+      }
+      return compMap;
+    };
+
     const checkSafeReversal = async (
       targetItems: Array<{
         id: string;
@@ -4910,16 +4927,121 @@ export async function handleWorkflowRoute(
       }>,
       excludeJobId?: string,
       excludePoId?: string,
+      preloadedComps?: Map<string, SafeReversalComp>,
     ) => {
       const blockers: Array<{ component_id: string | null; component_name: string; reason: string }> = [];
+      const aggByComp = new Map<string, { qty: number; name: string; minCreatedAt: string; createdHere: boolean }>();
       for (const item of targetItems) {
-        const qty = Number(item.quantity_added ?? 0);
         if (!item.component_id) continue;
-        const comp = await appDb.getById<{ id: string; name: string; total_stock: number; available_stock: number }>(
-          "components",
-          item.component_id,
+        const qty = Number(item.quantity_added ?? 0);
+        const createdAt = item.created_at || auditRow.created_at;
+        const existing = aggByComp.get(item.component_id);
+        if (existing) {
+          existing.qty += qty;
+          if (createdAt < existing.minCreatedAt) existing.minCreatedAt = createdAt;
+          if (item.action_type === "created") existing.createdHere = true;
+        } else {
+          aggByComp.set(item.component_id, {
+            qty,
+            name: item.component_name,
+            minCreatedAt: createdAt,
+            createdHere: item.action_type === "created",
+          });
+        }
+      }
+
+      const uniqueCompIds = Array.from(aggByComp.keys());
+      if (uniqueCompIds.length === 0) return blockers;
+
+      const compMap = preloadedComps ?? (await fetchComponentsMap(uniqueCompIds));
+      if (preloadedComps) {
+        const missing = uniqueCompIds.filter((id) => !compMap.has(id));
+        if (missing.length > 0) {
+          const fetched = await fetchComponentsMap(missing);
+          for (const [k, v] of fetched.entries()) compMap.set(k, v);
+        }
+      }
+
+      const existingCompIds = uniqueCompIds.filter((id) => compMap.has(id));
+      const reqBlockedIds = new Set<string>();
+      const maxStxByComp = new Map<string, string>();
+      const otherPoBlockedIds = new Set<string>();
+      const otherJobBlockedIds = new Set<string>();
+
+      const createdCompIds = existingCompIds.filter((id) => aggByComp.get(id)?.createdHere);
+
+      // Run chunked IN(...) queries in parallel instead of N+1 sequential per-row queries
+      const chunkPromises: Promise<void>[] = [];
+      for (let i = 0; i < existingCompIds.length; i += 80) {
+        const chunk = existingCompIds.slice(i, i + 80);
+        const placeholders = chunk.map(() => "?").join(", ");
+        chunkPromises.push(
+          appDb
+            .all<{ component_id: string }>(`SELECT DISTINCT component_id FROM requests WHERE component_id IN (${placeholders})`, chunk)
+            .then((rows) => { for (const r of rows) reqBlockedIds.add(r.component_id); })
+            .catch(() => {}),
         );
-        if (!comp) continue;
+        chunkPromises.push(
+          appDb
+            .all<{ component_id: string }>(`SELECT DISTINCT component_id FROM request_items WHERE component_id IN (${placeholders})`, chunk)
+            .then((rows) => { for (const r of rows) reqBlockedIds.add(r.component_id); })
+            .catch(() => {}),
+        );
+        chunkPromises.push(
+          appDb
+            .all<{ component_id: string; max_created_at: string }>(
+              `SELECT component_id, MAX(created_at) as max_created_at FROM stock_transactions WHERE component_id IN (${placeholders}) GROUP BY component_id`,
+              chunk,
+            )
+            .then((rows) => {
+              for (const r of rows) {
+                const prev = maxStxByComp.get(r.component_id);
+                if (!prev || r.max_created_at > prev) maxStxByComp.set(r.component_id, r.max_created_at);
+              }
+            })
+            .catch(() => {}),
+        );
+      }
+
+      for (let i = 0; i < createdCompIds.length; i += 80) {
+        const chunk = createdCompIds.slice(i, i + 80);
+        const placeholders = chunk.map(() => "?").join(", ");
+        chunkPromises.push(
+          (excludePoId
+            ? appDb.all<{ component_id: string }>(
+                `SELECT DISTINCT component_id FROM purchase_order_items WHERE component_id IN (${placeholders}) AND purchase_order_id != ?`,
+                [...chunk, excludePoId],
+              )
+            : appDb.all<{ component_id: string }>(
+                `SELECT DISTINCT component_id FROM purchase_order_items WHERE component_id IN (${placeholders})`,
+                chunk,
+              )
+          )
+            .then((rows) => { for (const r of rows) otherPoBlockedIds.add(r.component_id); })
+            .catch(() => {}),
+        );
+        chunkPromises.push(
+          (excludeJobId
+            ? appDb.all<{ component_id: string }>(
+                `SELECT DISTINCT component_id FROM import_job_items WHERE component_id IN (${placeholders}) AND job_id != ? AND status != 'deleted'`,
+                [...chunk, excludeJobId],
+              )
+            : appDb.all<{ component_id: string }>(
+                `SELECT DISTINCT component_id FROM import_job_items WHERE component_id IN (${placeholders}) AND status != 'deleted'`,
+                chunk,
+              )
+          )
+            .then((rows) => { for (const r of rows) otherJobBlockedIds.add(r.component_id); })
+            .catch(() => {}),
+        );
+      }
+
+      await Promise.all(chunkPromises);
+
+      for (const compId of existingCompIds) {
+        const comp = compMap.get(compId)!;
+        const info = aggByComp.get(compId)!;
+        const qty = info.qty;
 
         if (qty > 0 && (Number(comp.total_stock) < qty || Number(comp.available_stock) < qty)) {
           blockers.push({
@@ -4929,14 +5051,7 @@ export async function handleWorkflowRoute(
           });
           continue;
         }
-
-        const reqRef = await appDb
-          .first<{ id: string }>("SELECT id FROM requests WHERE component_id = ? LIMIT 1", [comp.id])
-          .catch(() => null);
-        const reqItemRef = await appDb
-          .first<{ id: string }>("SELECT id FROM request_items WHERE component_id = ? LIMIT 1", [comp.id])
-          .catch(() => null);
-        if (reqRef || reqItemRef) {
+        if (reqBlockedIds.has(comp.id)) {
           blockers.push({
             component_id: comp.id,
             component_name: comp.name,
@@ -4944,14 +5059,8 @@ export async function handleWorkflowRoute(
           });
           continue;
         }
-
-        const stxRef = await appDb
-          .first<{ id: string }>(
-            "SELECT id FROM stock_transactions WHERE component_id = ? AND created_at > ? LIMIT 1",
-            [comp.id, item.created_at || auditRow.created_at],
-          )
-          .catch(() => null);
-        if (stxRef) {
+        const maxStx = maxStxByComp.get(comp.id);
+        if (maxStx && maxStx > info.minCreatedAt) {
           blockers.push({
             component_id: comp.id,
             component_name: comp.name,
@@ -4959,38 +5068,12 @@ export async function handleWorkflowRoute(
           });
           continue;
         }
-
-        if (item.action_type === "created") {
-          const otherPoRef = excludePoId
-            ? await appDb
-                .first<{ id: string }>(
-                  "SELECT id FROM purchase_order_items WHERE component_id = ? AND purchase_order_id != ? LIMIT 1",
-                  [comp.id, excludePoId],
-                )
-                .catch(() => null)
-            : await appDb
-                .first<{ id: string }>("SELECT id FROM purchase_order_items WHERE component_id = ? LIMIT 1", [comp.id])
-                .catch(() => null);
-          const otherJobRef = excludeJobId
-            ? await appDb
-                .first<{ id: string }>(
-                  "SELECT id FROM import_job_items WHERE component_id = ? AND job_id != ? AND status != 'deleted' LIMIT 1",
-                  [comp.id, excludeJobId],
-                )
-                .catch(() => null)
-            : await appDb
-                .first<{ id: string }>(
-                  "SELECT id FROM import_job_items WHERE component_id = ? AND status != 'deleted' LIMIT 1",
-                  [comp.id],
-                )
-                .catch(() => null);
-          if (otherPoRef || otherJobRef) {
-            blockers.push({
-              component_id: comp.id,
-              component_name: comp.name,
-              reason: "Newly created component is referenced by another purchase order or import batch.",
-            });
-          }
+        if (info.createdHere && (otherPoBlockedIds.has(comp.id) || otherJobBlockedIds.has(comp.id))) {
+          blockers.push({
+            component_id: comp.id,
+            component_name: comp.name,
+            reason: "Newly created component is referenced by another purchase order or import batch.",
+          });
         }
       }
       return blockers;
@@ -5484,7 +5567,9 @@ export async function handleWorkflowRoute(
           [jobId],
         );
 
-        const blockers = await checkSafeReversal(activeItems, jobId, undefined);
+        const compIds = Array.from(new Set(activeItems.map((it) => it.component_id).filter(Boolean) as string[]));
+        const compMap = await fetchComponentsMap(compIds);
+        const blockers = await checkSafeReversal(activeItems, jobId, undefined, compMap);
         if (blockers.length > 0) {
           return json(
             {
@@ -5512,17 +5597,23 @@ export async function handleWorkflowRoute(
           }
         }
 
+        const compsToDelete: string[] = [];
         for (const [compId, info] of reverseByComp.entries()) {
-          const comp = await appDb.getById<{ id: string; total_stock: number; available_stock: number }>("components", compId);
+          const comp = compMap.get(compId);
           if (!comp) continue;
           if (info.createdHere && Number(comp.total_stock) <= info.qty) {
-            stmts.push({ sql: "DELETE FROM components WHERE id = ?", params: [compId] });
+            compsToDelete.push(compId);
           } else {
             stmts.push({
               sql: "UPDATE components SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND total_stock >= ? AND available_stock >= ?",
               params: [info.qty, info.qty, nowIso, compId, info.qty, info.qty],
             });
           }
+        }
+        for (let i = 0; i < compsToDelete.length; i += 80) {
+          const chunk = compsToDelete.slice(i, i + 80);
+          const placeholders = chunk.map(() => "?").join(", ");
+          stmts.push({ sql: `DELETE FROM components WHERE id IN (${placeholders})`, params: chunk });
         }
 
         stmts.push({ sql: "UPDATE import_job_items SET status = 'deleted', updated_at = ? WHERE job_id = ?", params: [nowIso, jobId] });
@@ -5595,16 +5686,20 @@ export async function handleWorkflowRoute(
           );
         }
         const stmts: Array<{ sql: string; params: unknown[] }> = [];
+        const reverseByComp = new Map<string, number>();
         let totalReversed = 0;
         for (const it of poItems) {
           const qty = Number(it.quantity ?? 0);
           totalReversed += qty;
           if (it.component_id && qty > 0) {
-            stmts.push({
-              sql: "UPDATE components SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND total_stock >= ? AND available_stock >= ?",
-              params: [qty, qty, nowIso, it.component_id, qty, qty],
-            });
+            reverseByComp.set(it.component_id, (reverseByComp.get(it.component_id) || 0) + qty);
           }
+        }
+        for (const [compId, qty] of reverseByComp.entries()) {
+          stmts.push({
+            sql: "UPDATE components SET total_stock = total_stock - ?, available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND total_stock >= ? AND available_stock >= ?",
+            params: [qty, qty, nowIso, compId, qty, qty],
+          });
         }
         stmts.push({ sql: "DELETE FROM purchase_order_items WHERE purchase_order_id = ?", params: [poId] });
         stmts.push({ sql: "DELETE FROM purchase_orders WHERE id = ?", params: [poId] });

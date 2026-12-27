@@ -349,7 +349,7 @@ export const ImportManager: React.FC = () => {
           : deleteTarget.mode === 'item' && deleteTarget.item
             ? `/api/imports/history/${encodeURIComponent(deleteTarget.batch.id)}/items/${encodeURIComponent(deleteTarget.item.id)}`
             : `/api/imports/history/${encodeURIComponent(deleteTarget.batch.id)}`;
-      const res = await apiRequest(url, { method: 'DELETE' });
+      const res = await apiRequest(url, { method: 'DELETE', timeout: 60000 });
       toast.success(
         deleteTarget.mode === 'permanent'
           ? 'Import record permanently deleted.'

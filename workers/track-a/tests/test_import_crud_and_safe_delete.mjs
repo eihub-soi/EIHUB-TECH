@@ -351,4 +351,65 @@ assert.equal(repeatClick.status, 200);
 assert.equal((await repeatClick.json()).already_committed, true);
 assert.equal(Number(sqlite.prepare("SELECT total_stock FROM components WHERE name = 'Reimport Sensor X'").get().total_stock), 8);
 
+// 10. 99-component batch deletion (including repeated component updates) must complete fast without N+1 timeout,
+//     reverse exact stock quantities, preserve unrelated stock, and handle concurrent duplicate delete safely.
+clearRateLimitBucketsForTests();
+const bulk99Rows = Array.from({ length: 99 }, (_, idx) => ({
+  row_number: idx + 1,
+  data: {
+    name: idx === 98 ? "Existing Resistor 10K" : `Bulk99 DeletePart ${idx + 1}`,
+    category: "Passives",
+    total_stock: 5,
+    location: "Cab Z",
+  },
+}));
+// Ensure Existing Resistor 10K exists with stock 20 before the 99-row import
+sqlite.prepare(
+  "INSERT OR IGNORE INTO components (id, name, category, total_stock, available_stock, location, created_at, updated_at) VALUES ('comp_res_99', 'Existing Resistor 10K', 'Passives', 20, 20, 'Cab Z', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+).run();
+const beforeRes99Stock = Number(sqlite.prepare("SELECT total_stock FROM components WHERE name = 'Existing Resistor 10K'").get().total_stock);
+
+const commit99Res = await callApi("POST", "/api/imports/components/commit", admTok, {
+  filename: "bulk_99_delete_test.csv",
+  import_hash: "sha256_bulk_99_delete_test_001",
+  idempotency_key: "bulk_99_delete_idem_1",
+  rows: bulk99Rows,
+});
+assert.equal(commit99Res.status, 200);
+assert.equal(
+  Number(sqlite.prepare("SELECT total_stock FROM components WHERE name = 'Existing Resistor 10K'").get().total_stock),
+  beforeRes99Stock + 5,
+);
+
+const hist99 = await (await callApi("GET", "/api/imports/history?search=bulk_99_delete_test", admTok)).json();
+const batch99Id = hist99.items[0]?.id;
+assert.ok(batch99Id);
+
+const t0 = Date.now();
+const [del99First, del99Concurrent] = await Promise.all([
+  callApi("DELETE", `/api/imports/history/${batch99Id}`, admTok),
+  callApi("DELETE", `/api/imports/history/${batch99Id}`, admTok),
+]);
+const del99Ms = Date.now() - t0;
+assert.equal(del99First.status, 200);
+assert.equal(del99Concurrent.status, 200);
+const del99FirstJson = await del99First.json();
+const del99ConcJson = await del99Concurrent.json();
+assert.equal(del99FirstJson.deleted, true);
+assert.equal(del99FirstJson.stock_reversed, 99 * 5);
+assert.equal(del99ConcJson.already_deleted, true);
+assert.equal(del99ConcJson.stock_reversed, 0);
+assert.ok(del99Ms < 5000, `99-item batch delete took too long: ${del99Ms}ms`);
+
+// Pre-existing component stock must be restored to exact pre-import stock (not deleted or negative)
+assert.equal(
+  Number(sqlite.prepare("SELECT total_stock FROM components WHERE name = 'Existing Resistor 10K'").get().total_stock),
+  beforeRes99Stock,
+);
+// Newly created components in the 99-item batch must be removed cleanly
+assert.equal(
+  Number(sqlite.prepare("SELECT COUNT(*) as cnt FROM components WHERE name LIKE 'Bulk99 DeletePart %'").get().cnt),
+  0,
+);
+
 console.log("ALL IMPORT CRUD, SAFE STOCK-REVERSAL DELETION, BLOCKER, ARCHIVE, IDEMPOTENCY & RBAC TESTS PASSED");
