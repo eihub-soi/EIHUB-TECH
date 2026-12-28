@@ -6,6 +6,7 @@ import { formatTimestamp } from "../../utils/timestamp";
 import { useAuth } from "../../contexts/AuthContext";
 import { AcademicSettingsPanels } from "../../components/common/AcademicSettingsPanels";
 import { InventoryTaxonomyPanels } from "../../components/common/InventoryTaxonomyPanels";
+import { useRealtimeSubscription } from "../../hooks/useRealtimeSubscription";
 
 type SettingsTab = "system" | "departments" | "years" | "batches" | "categories" | "units";
 
@@ -23,9 +24,17 @@ export const SystemSettings: React.FC = () => {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<SettingsTab>("system");
 
-  const loadSettings = useCallback(async () => {
-    setIsLoading(true);
-    setLoadError(null);
+  useRealtimeSubscription(["settings"], () => {
+    if (activeTab === "system" && !isSaving) {
+      void loadSettings(true);
+    }
+  });
+
+  const loadSettings = useCallback(async (silent = false) => {
+    if (!silent) {
+      setIsLoading(true);
+      setLoadError(null);
+    }
     try {
       const data = await apiRequest("/api/system-settings");
       if (data) {
@@ -36,9 +45,13 @@ export const SystemSettings: React.FC = () => {
         setUpdatedAt(data.updated_at || null);
       }
     } catch (err: any) {
-      setLoadError(err?.message || "Failed to load system settings from Cloudflare D1");
+      if (!silent) {
+        setLoadError(err?.message || "Failed to load system settings from Cloudflare D1");
+      }
     } finally {
-      setIsLoading(false);
+      if (!silent) {
+        setIsLoading(false);
+      }
     }
   }, []);
 

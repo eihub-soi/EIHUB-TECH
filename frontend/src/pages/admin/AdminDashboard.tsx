@@ -31,6 +31,7 @@ import {
 
 import { apiRequest } from "../../utils/api";
 import { getCachedAdminProfiles } from "../../services/adminProfilesCache";
+import { useRealtimeSubscription } from "../../hooks/useRealtimeSubscription";
 
 export const AdminDashboard: React.FC = () => {
   const { user, isLoading: isAuthLoading } = useAuth();
@@ -87,6 +88,12 @@ export const AdminDashboard: React.FC = () => {
   }, []);
 
   const [, setSyncTick] = React.useState(0);
+
+  useRealtimeSubscription(["users", "dashboard", "inventory", "requests", "returns"], () => {
+    if (!isAuthLoading && user) {
+      void fetchOverview(false);
+    }
+  });
 
   React.useEffect(() => {
     if (!isAuthLoading && user) {
@@ -193,6 +200,13 @@ export const AdminDashboard: React.FC = () => {
       </div>
 
       {/* Stock Metrics Panel */}
+      {!syncState.hasSyncedOnce && components.length === 0 ? (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3" aria-busy="true">
+          {[1, 2, 3, 4, 5, 6].map((idx) => (
+            <div key={idx} className="h-[74px] rounded-2xl bg-white border border-slate-200/80 animate-pulse" />
+          ))}
+        </div>
+      ) : (
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
           <p className="text-[10px] text-gray-700 font-bold uppercase">
@@ -248,6 +262,7 @@ export const AdminDashboard: React.FC = () => {
           </h4>
         </div>
       </div>
+      )}
 
       {/* Sync error banner with retry */}
       {(isReconnecting || syncState.lastSyncError) && (

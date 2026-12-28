@@ -1,4 +1,5 @@
 import { AppDB } from "./db.ts";
+import { publishRealtimeEvent } from "./realtime.ts";
 
 export interface NotificationEnv {
   FILES_KV?: KVNamespace;
@@ -716,6 +717,15 @@ export async function notifyUsers(params: {
           [notifId, uid, title, message, nowIso],
         );
         inserted++;
+
+        await publishRealtimeEvent(appDb, {
+          eventType: eventType || "notification.created",
+          entity: category === "request" ? "request" : category === "return" ? "return" : "notification",
+          entityId: requestId || returnId || notifId,
+          targetScope: "user",
+          targetUserId: uid,
+          actorId: "system",
+        });
 
         if (env.FILES_KV) {
           const meta: NotificationMetadata = {

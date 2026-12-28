@@ -1,4 +1,9 @@
 import { authenticateRequest } from "./auth.ts";
+import {
+  fetchRealtimeEventsForUser,
+  inferRealtimeEventFromRoute,
+  publishRealtimeEvent,
+} from "./realtime.ts";
 import { runScheduledD1Cleanup } from "./cleanup.ts";
 import {
   AppDB,
@@ -223,6 +228,8 @@ export default {
     }
 
     let isUnhandledException = false;
+    let authedUserIdForRealtime: string | null = null;
+    let appDbForRealtime: AppDB | null = null;
     const response = await (async (): Promise<Response> => {
     try {
       const rl = checkPreAuthRateLimit(request, env);
@@ -495,6 +502,15 @@ export default {
       }
       const isFacultyOrAdmin = user.role === "faculty" || user.role === "admin";
       const isAdmin = user.role === "admin";
+      authedUserIdForRealtime = user.id;
+      appDbForRealtime = appDb;
+
+      if (path === "/api/realtime/events" && request.method === "GET") {
+        const sinceRaw = new URL(request.url).searchParams.get("since") || "0";
+        const sinceSeq = Math.max(0, Number.parseInt(sinceRaw, 10) || 0);
+        const feed = await fetchRealtimeEventsForUser(appDb, user, sinceSeq);
+        return jsonResponse(feed, 200, { ...cors, "cache-control": "no-store" });
+      }
 
       if (path === "/api/auth/me" && request.method === "GET") {
         return jsonResponse({ ...user, is_active: true, user }, 200, cors);
@@ -2443,6 +2459,28 @@ function sanitizeImageUrl(val: unknown): string {
       return jsonResponse({ detail: "Internal server error." }, 500, cors);
     }
     })();
+
+    const reqPathForRt = new URL(request.url).pathname;
+    if (
+      authedUserIdForRealtime &&
+      appDbForRealtime &&
+      response.status >= 200 &&
+      response.status < 300 &&
+      ["POST", "PUT", "PATCH", "DELETE"].includes(request.method.toUpperCase())
+    ) {
+      const rtDesc = inferRealtimeEventFromRoute(reqPathForRt, request.method, authedUserIdForRealtime);
+      if (rtDesc) {
+        const rtPromise = publishRealtimeEvent(appDbForRealtime, {
+          ...rtDesc,
+          actorId: authedUserIdForRealtime,
+        });
+        if (ctx?.waitUntil) {
+          ctx.waitUntil(rtPromise);
+        } else {
+          await rtPromise;
+        }
+      }
+    }
 
     recordApiTelemetry(response.status, Date.now() - reqStart, {
       isException: isUnhandledException,

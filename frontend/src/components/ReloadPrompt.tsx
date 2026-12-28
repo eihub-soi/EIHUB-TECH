@@ -27,9 +27,6 @@ export const ReloadPrompt: React.FC = () => {
         onNeedRefresh() {
           globalNeedRefresh = true;
           reloadListeners.forEach((l) => l(true));
-          if (globalUpdateSW) {
-            void globalUpdateSW(true);
-          }
         },
         onOfflineReady() {
           if (import.meta.env.DEV) {

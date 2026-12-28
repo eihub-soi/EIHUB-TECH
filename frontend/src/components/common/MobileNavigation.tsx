@@ -80,6 +80,11 @@ export const MobileNavigation: React.FC<MobileNavigationProps> = ({ onOpenSearch
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [, setSyncTick] = useState(0);
+
+  useEffect(() => {
+    return mockEngine.subscribe(() => setSyncTick((t) => t + 1));
+  }, []);
 
   // Close More sheet on route change
   useEffect(() => {

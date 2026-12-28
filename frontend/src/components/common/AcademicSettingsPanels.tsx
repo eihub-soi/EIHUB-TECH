@@ -20,6 +20,7 @@ import { mockEngine } from "../../services/mockEngine";
 import { invalidateAdminProfilesCache } from "../../services/adminProfilesCache";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { useRealtimeSubscription } from "../../hooks/useRealtimeSubscription";
 
 export interface DepartmentRecord {
   id: string;
@@ -122,9 +123,11 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
 
   useEscapeKey(() => setViewBatchDetails(null), !!viewBatchDetails);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
+  const loadAll = useCallback(async (silent = false) => {
+    if (!silent) {
+      setLoading(true);
+      setLoadError(null);
+    }
     try {
       const [deptRes, yearRes, batchRes] = await Promise.all([
         apiRequest("/api/departments"),
@@ -135,15 +138,23 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
       setYears(Array.isArray(yearRes) ? yearRes : []);
       setBatches(Array.isArray(batchRes) ? batchRes : []);
     } catch (err: any) {
-      setLoadError(err?.message || "Failed to load departments and academic years");
+      if (!silent) {
+        setLoadError(err?.message || "Failed to load departments and academic years");
+      }
     } finally {
-      setLoading(false);
+      if (!silent) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useRealtimeSubscription(["academic"], () => {
+    void loadAll(true);
+  });
 
   const handleAddDepartment = async (e: React.FormEvent) => {
     e.preventDefault();

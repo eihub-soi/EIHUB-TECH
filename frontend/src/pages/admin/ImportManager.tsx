@@ -7,6 +7,7 @@ import { FileSpreadsheet, ScanText, History, RefreshCw, Eye, X, Search, Pencil, 
 import { apiRequest } from '../../utils/api';
 import { mockEngine } from '../../services/mockEngine';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
+import { useRealtimeSubscription } from '../../hooks/useRealtimeSubscription';
 import { toast } from 'sonner';
 
 interface ImportHistoryEntry {
@@ -146,11 +147,13 @@ export const ImportManager: React.FC = () => {
     }
   }, [searchParams]);
 
-  const loadHistory = useCallback(async () => {
+  const loadHistory = useCallback(async (silent = false) => {
     historyAbortRef.current?.abort();
     const controller = new AbortController();
     historyAbortRef.current = controller;
-    setHistoryLoading(true);
+    if (!silent) {
+      setHistoryLoading(true);
+    }
     setHistoryError(null);
     try {
       const qs = new URLSearchParams({
@@ -180,9 +183,11 @@ export const ImportManager: React.FC = () => {
       setHistoryTotalPages(Math.max(1, Number(res?.total_pages ?? 1)));
     } catch (err: any) {
       if (err?.name === 'AbortError' || controller.signal.aborted) return;
-      setHistoryError(err?.message || 'Failed to load import history from database.');
+      if (!silent) {
+        setHistoryError(err?.message || 'Failed to load import history from database.');
+      }
     } finally {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && !silent) {
         setHistoryLoading(false);
       }
     }
@@ -398,12 +403,18 @@ export const ImportManager: React.FC = () => {
 
   useEffect(() => {
     if (activeTab === 'history') {
-      void loadHistory();
+      void loadHistory(false);
     }
     return () => {
       historyAbortRef.current?.abort();
     };
   }, [activeTab, loadHistory]);
+
+  useRealtimeSubscription(['imports'], () => {
+    if (activeTab === 'history') {
+      void loadHistory(true);
+    }
+  });
 
   const handleTabChange = (tab: 'ocr' | 'csv' | 'history') => {
     setActiveTab(tab);

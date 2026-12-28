@@ -16,6 +16,7 @@ import {
   updateProfile,
 } from "firebase/auth";
 import { apiRequest } from "../utils/api";
+import { realtimeClient } from "../services/realtimeClient";
 import { validateEmail } from "../utils/emailValidation";
 import { toast } from "sonner";
 
@@ -60,11 +61,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     }
   };
 
-  // Load saved user from localStorage only if a verified Firebase user or explicit dev mock session exists
+  // Hydrate cached user profile on initial load so browser refresh keeps layout visible
+  // while Firebase onAuthStateChanged verifies the active session in the background.
   const getSavedUser = (): Profile | null => {
-    if (!firebaseAuth?.currentUser && !mockEngine.isMockEnabled()) {
-      return null;
-    }
+    if (typeof window === "undefined") return null;
     const savedId = localStorage.getItem("ei_hub_active_user_id");
     if (savedId) {
       const savedProfileStr = localStorage.getItem(
@@ -73,7 +73,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       if (savedProfileStr) {
         try {
           const parsed = JSON.parse(savedProfileStr);
-          return parsed;
+          if (parsed && typeof parsed.id === "string" && parsed.id === savedId && typeof parsed.role === "string") {
+            return parsed;
+          }
         } catch (e) {
           // ignore
         }
@@ -87,6 +89,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   const [user, setUser] = useState<Profile | null>(getSavedUser());
+  const userRef = React.useRef<Profile | null>(user);
+  userRef.current = user;
   const [isLoading, setIsLoading] = useState<boolean>(() => !getSavedUser());
   const [authError, setAuthError] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
@@ -200,7 +204,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     isMountedRef.current = true;
     
     if (isFirebaseConfigured && firebaseAuth) {
-      if (!user) setIsLoading(true);
+      if (!userRef.current) setIsLoading(true);
       const unsubscribe = onAuthStateChanged(firebaseAuth, async (fbUser) => {
         // Cancel any existing request
         if (activeFetchControllerRef.current) {
@@ -227,7 +231,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
               }
               return;
             }
-            if (verifiedSessionUidRef.current === fbUser.uid && user) {
+            if (verifiedSessionUidRef.current === fbUser.uid && userRef.current) {
               if (isMountedRef.current) {
                 setAuthError(null);
                 setIsLoading(false);
@@ -937,8 +941,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     };
 
     const unsubscribe = mockEngine.subscribe(handleProfilesChange);
+    const unsubscribeRealtime = realtimeClient.subscribe(["users", "academic"], () => {
+      const current = userRef.current;
+      if (!current || localStorage.getItem("ei_hub_demo_mode") === "true") return;
+      void fetchCurrentUserProfile().then(({ data }) => {
+        if (!data) return;
+        const latest = userRef.current;
+        if (!latest || data.id !== latest.id) return;
+        const changed =
+          data.role !== latest.role ||
+          data.full_name !== latest.full_name ||
+          data.email !== latest.email ||
+          data.department !== latest.department ||
+          data.phone !== latest.phone ||
+          data.is_active !== latest.is_active;
+        if (changed) {
+          const merged = { ...latest, ...data };
+          setUser(merged);
+          localStorage.setItem("ei_hub_active_user_profile", JSON.stringify(merged));
+        }
+      }).catch(() => {});
+    });
     return () => {
       unsubscribe();
+      unsubscribeRealtime();
     };
   }, [user?.id, user?.role, user?.full_name, user?.email, user?.department, user?.is_active]);
 

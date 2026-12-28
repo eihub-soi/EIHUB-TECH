@@ -21,7 +21,9 @@ export function useD1SyncState(onUpdate?: () => void): D1SyncHookState {
   onUpdateRef.current = onUpdate;
 
   const runSync = useCallback((force = true) => {
-    setMountPending(true);
+    if (!mockEngine.getSyncState().hasSyncedOnce) {
+      setMountPending(true);
+    }
     void mockEngine.syncWithD1(force).finally(() => {
       if (!mountedRef.current) return;
       setSyncState(mockEngine.getSyncState());

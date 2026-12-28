@@ -42,6 +42,13 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
   useEscapeKey(() => setShowProfileMenu(false), showProfileMenu);
 
   useEffect(() => {
+    const unsub = mockEngine.subscribe(() => {
+      setRefreshTick((t) => t + 1);
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       const target = event.target as Node;
       if (profileMenuRef.current && !profileMenuRef.current.contains(target)) {

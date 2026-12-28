@@ -14,6 +14,7 @@ import {
 import { apiRequest } from "../../utils/api";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { useRealtimeSubscription } from "../../hooks/useRealtimeSubscription";
 
 export interface InventoryCategoryRecord {
   id: string;
@@ -77,27 +78,27 @@ export const InventoryTaxonomyPanels: React.FC<InventoryTaxonomyPanelsProps> = (
   useEscapeKey(() => { if (!catSaving) setCatModalOpen(false); }, catModalOpen);
   useEscapeKey(() => { if (!unitSaving) setUnitModalOpen(false); }, unitModalOpen);
 
-  const loadCategories = useCallback(async () => {
-    setCatLoading(true);
+  const loadCategories = useCallback(async (silent = false) => {
+    if (!silent) setCatLoading(true);
     try {
       const res = await apiRequest("/api/categories");
       setCategories(Array.isArray(res?.records) ? res.records : []);
     } catch (err: any) {
-      toast.error(err?.message || "Failed to load categories");
+      if (!silent) toast.error(err?.message || "Failed to load categories");
     } finally {
-      setCatLoading(false);
+      if (!silent) setCatLoading(false);
     }
   }, []);
 
-  const loadUnits = useCallback(async () => {
-    setUnitLoading(true);
+  const loadUnits = useCallback(async (silent = false) => {
+    if (!silent) setUnitLoading(true);
     try {
       const res = await apiRequest("/api/units");
       setUnits(Array.isArray(res?.records) ? res.records : []);
     } catch (err: any) {
-      toast.error(err?.message || "Failed to load units");
+      if (!silent) toast.error(err?.message || "Failed to load units");
     } finally {
-      setUnitLoading(false);
+      if (!silent) setUnitLoading(false);
     }
   }, []);
 
@@ -105,6 +106,11 @@ export const InventoryTaxonomyPanels: React.FC<InventoryTaxonomyPanelsProps> = (
     void loadCategories();
     void loadUnits();
   }, [loadCategories, loadUnits]);
+
+  useRealtimeSubscription(["inventory"], () => {
+    void loadCategories(true);
+    void loadUnits(true);
+  });
 
   const filteredCategories = useMemo(() => {
     const q = catSearch.trim().toLowerCase();

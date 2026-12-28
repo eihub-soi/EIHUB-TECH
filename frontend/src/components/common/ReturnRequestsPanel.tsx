@@ -16,6 +16,7 @@ import { StudentPhoneLink } from "./StudentPhoneLink";
 import { ReturnApprovalInfoSection } from "./ReturnApprovalInfoSection";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { usePagination } from "../../hooks/usePagination";
+import { useRealtimeSubscription } from "../../hooks/useRealtimeSubscription";
 import { toast } from "sonner";
 import {
   AlertCircle,
@@ -97,8 +98,10 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
   const [remarks, setRemarks] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const refreshFromServer = useCallback(async () => {
-    setIsRefreshing(true);
+  const refreshFromServer = useCallback(async (silent = false) => {
+    if (!silent) {
+      setIsRefreshing(true);
+    }
     setSyncError(null);
     try {
       const [_, returnRows] = await Promise.all([
@@ -113,9 +116,13 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
       setPartialReturnRecords(returnRows.filter((r) => r.is_partial_return_record));
       setHasLoadedReturns(true);
     } catch (err: any) {
-      setSyncError(err?.message || "Failed to refresh return requests");
+      if (!silent) {
+        setSyncError(err?.message || "Failed to refresh return requests");
+      }
     } finally {
-      setIsRefreshing(false);
+      if (!silent) {
+        setIsRefreshing(false);
+      }
     }
   }, []);
 
@@ -141,13 +148,13 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
 
   useEffect(() => {
     setRequests(mockEngine.getRequests());
-    refreshFromServer();
+    void refreshFromServer(false);
 
     const unsubscribe = mockEngine.subscribe(() => {
       setRequests(mockEngine.getRequests());
     });
     const onFocus = () => {
-      refreshFromServer();
+      void refreshFromServer(true);
     };
     window.addEventListener("focus", onFocus);
 
@@ -156,6 +163,10 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
       window.removeEventListener("focus", onFocus);
     };
   }, [refreshFromServer]);
+
+  useRealtimeSubscription(["returns", "requests"], () => {
+    void refreshFromServer(true);
+  });
 
   const partialParentIds = new Set(
     partialReturnRecords
@@ -414,7 +425,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
 
         <button
           type="button"
-          onClick={refreshFromServer}
+          onClick={() => void refreshFromServer(false)}
           disabled={isRefreshing}
           className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-[#111827]/12 hover:bg-[#ECEFF3] text-xs font-medium text-[#111827] transition-colors disabled:opacity-50 self-start sm:self-auto"
         >
@@ -431,7 +442,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
           </span>
           <button
             type="button"
-            onClick={refreshFromServer}
+            onClick={() => void refreshFromServer(false)}
             className="font-semibold underline hover:no-underline shrink-0"
           >
             Retry

@@ -12,6 +12,7 @@ import { calculateOutstandingStock, calculateOutstandingStockBreakdown } from ".
 import { auth as firebaseAuth } from "../firebase/client";
 import { generateStudentReceiptPdf } from "../utils/pdfGenerator";
 import { invalidateAdminProfilesCache } from "./adminProfilesCache";
+import { realtimeClient } from "./realtimeClient";
 
 const DEFAULT_SYNC_POLL_INTERVAL_MS = 30_000;
 
@@ -194,9 +195,20 @@ class MockEngine {
     if (options.runImmediately !== false) {
       runIfVisibleAndAuthed(!this.hasSyncedOnce);
     }
+
+    realtimeClient.configureSyncHandler((topics) => {
+      if (topics.has("academic") || topics.has("settings") || topics.has("inventory")) {
+        this.invalidateMetadataCache();
+      }
+      if (this.hasAuthSession()) {
+        void this.syncWithD1(true);
+      }
+    });
+    realtimeClient.start();
   }
 
   public stopAutoSync(): void {
+    realtimeClient.stop();
     if (this.pollTimer !== null) {
       clearInterval(this.pollTimer);
       this.pollTimer = null;

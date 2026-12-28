@@ -5,6 +5,7 @@ import { apiRequest } from "../../utils/api";
 import { mockEngine } from "../../services/mockEngine";
 import { useAuth } from "../../contexts/AuthContext";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { useRealtimeSubscription } from "../../hooks/useRealtimeSubscription";
 import { PaginationBar } from "../../components/common/PaginationBar";
 import { SearchableSelect } from "../../components/common/SearchableSelect";
 import { hasValidImageUrl } from "../student/BrowseComponents";
@@ -405,6 +406,12 @@ export const StockEntryHistory: React.FC = () => {
   useEffect(() => {
     setPage(1);
   }, [searchQuery, entryTypeFilter, categoryFilter, fromDate, toDate]);
+
+  useRealtimeSubscription(["stock_entries", "purchases", "inventory"], () => {
+    if (!isFullyCached && !mockEngine.getSyncState().isSyncing) {
+      void fetchEntries(true);
+    }
+  });
 
   const handleOpenDetails = async (entry: StockEntryTransaction) => {
     setSelectedEntry(entry);

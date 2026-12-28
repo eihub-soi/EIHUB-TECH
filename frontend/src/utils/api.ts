@@ -182,6 +182,13 @@ export const apiRequest = async (
 
       // Attempt to parse JSON, if it fails return text or null
       const text = await response.text();
+      if (
+        typeof window !== "undefined" &&
+        ["POST", "PUT", "PATCH", "DELETE"].includes(method) &&
+        !url.includes("/api/realtime/")
+      ) {
+        window.dispatchEvent(new CustomEvent("ei_hub_local_mutation", { detail: { url, method } }));
+      }
       try {
         return text ? JSON.parse(text) : null;
       } catch {

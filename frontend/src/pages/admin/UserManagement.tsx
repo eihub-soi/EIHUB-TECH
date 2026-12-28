@@ -22,6 +22,7 @@ import {
 import { normalizeListResponse } from "../../utils/apiResponse";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { usePagination } from "../../hooks/usePagination";
+import { useRealtimeSubscription } from "../../hooks/useRealtimeSubscription";
 import { PaginationBar } from "../../components/common/PaginationBar";
 import {
   firebaseConfig,
@@ -230,6 +231,10 @@ export const UserManagement: React.FC = () => {
       void loadProfiles(false);
     }
   }, [roleFilter, adminScope, loadProfiles]);
+
+  useRealtimeSubscription(["users", "academic"], () => {
+    void loadProfiles(false);
+  });
 
   const filteredUsers = React.useMemo(
     () =>
