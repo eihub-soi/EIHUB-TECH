@@ -1,9 +1,11 @@
 import type { AuthenticatedUser } from "./auth.ts";
 import {
   AppDB,
+  buildCategoryCode,
   buildComponentMetadataUpdate,
   enrichPurchaseOrdersWithItems,
   ensureImportJobItemsTable,
+  ensureInventoryTaxonomyTables,
   ensurePurchaseOrderItemsTable,
   getComponentsColumnSet,
   HttpError,
@@ -387,6 +389,9 @@ const CSV_HEADER_MAP: Record<string, string> = {
   desc: "description",
   notes: "description",
   "image url": "image_url",
+  imageurl: "image_url",
+  "photo url": "image_url",
+  photourl: "image_url",
   image: "image_url",
   photo: "image_url",
 };
@@ -4350,6 +4355,16 @@ export async function handleWorkflowRoute(
           const loc = sanitizeText(d.location || "", 80);
           const unit = sanitizeText(d.unit || "pcs", 30) || "pcs";
           const imgUrl = sanitizeText(d.image_url || "", 500);
+          if (imgUrl && !imgUrl.startsWith("/api/storage/files/")) {
+            let validImg = false;
+            try {
+              const u = new URL(imgUrl);
+              validImg = (u.protocol === "http:" || u.protocol === "https:") && Boolean(u.hostname);
+            } catch {}
+            if (!validImg) {
+              throw new HttpError(400, `Row #${rowSeq} (${name || "Item"}): Image URL must be a valid HTTP or HTTPS URL.`);
+            }
+          }
           const sku = sanitizeText(d.sku || d.component_id || "", 64);
           const hsnCode = sanitizeText(d.hsn_code || d.hsn || "", 32);
           const rawUnitCost = d.unit_cost ?? d.unit_price ?? d.price;
@@ -4377,10 +4392,17 @@ export async function handleWorkflowRoute(
             const prevStock = stockById.get(matchedId) ?? 0;
             const nextStock = prevStock + stockInt;
             stockById.set(matchedId, nextStock);
-            stmts.push({
-              sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ?",
-              params: [stockInt, stockInt, now, matchedId],
-            });
+            if (imgUrl) {
+              stmts.push({
+                sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, image_url = ?, updated_at = ? WHERE id = ?",
+                params: [stockInt, stockInt, imgUrl, now, matchedId],
+              });
+            } else {
+              stmts.push({
+                sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ?",
+                params: [stockInt, stockInt, now, matchedId],
+              });
+            }
             stmts.push({
               sql: "INSERT INTO import_job_items (id, job_id, row_number, component_id, component_name, category, hsn_code, quantity_added, unit, unit_cost, previous_stock, new_stock, source_ref, action_type, description, location, status, updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'updated', ?, ?, 'active', ?, ?)",
               params: [
@@ -6362,21 +6384,57 @@ export async function handleWorkflowRoute(
         }
         resolvedCompId = cid;
         resolvedCompName = resolvedCompName || comp.name;
-        stmts.push({
-          sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ?",
-          params: [qty, qty, now, cid],
-        });
+        const rawItemImg = sanitizeText((it as any).image_url || "", 500);
+        if (rawItemImg && !rawItemImg.startsWith("/api/storage/files/")) {
+          let validImg = false;
+          try {
+            const u = new URL(rawItemImg);
+            validImg = (u.protocol === "http:" || u.protocol === "https:") && Boolean(u.hostname);
+          } catch {}
+          if (!validImg) {
+            throw new HttpError(400, `Line #${lineIndex} (${resolvedCompName || "Item"}): Image URL must be a valid HTTP or HTTPS URL.`);
+          }
+        }
+        if (rawItemImg) {
+          stmts.push({
+            sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, image_url = ?, updated_at = ? WHERE id = ?",
+            params: [qty, qty, rawItemImg, now, cid],
+          });
+        } else {
+          stmts.push({
+            sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ?",
+            params: [qty, qty, now, cid],
+          });
+        }
         existingCompsUpdated++;
       } else if (isLineItemsMode && it.name) {
         const cleanName = sanitizeText(it.name, 120);
+        const rawItemImg = sanitizeText((it as any).image_url || "", 500);
+        if (rawItemImg && !rawItemImg.startsWith("/api/storage/files/")) {
+          let validImg = false;
+          try {
+            const u = new URL(rawItemImg);
+            validImg = (u.protocol === "http:" || u.protocol === "https:") && Boolean(u.hostname);
+          } catch {}
+          if (!validImg) {
+            throw new HttpError(400, `Line #${lineIndex} (${cleanName || "Item"}): Image URL must be a valid HTTP or HTTPS URL.`);
+          }
+        }
         const matchedByName = existingByName.get(cleanName.toLowerCase());
         if (matchedByName) {
           resolvedCompId = matchedByName.id;
           resolvedCompName = matchedByName.name;
-          stmts.push({
-            sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ?",
-            params: [qty, qty, now, matchedByName.id],
-          });
+          if (rawItemImg) {
+            stmts.push({
+              sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, image_url = ?, updated_at = ? WHERE id = ?",
+              params: [qty, qty, rawItemImg, now, matchedByName.id],
+            });
+          } else {
+            stmts.push({
+              sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ?",
+              params: [qty, qty, now, matchedByName.id],
+            });
+          }
           existingCompsUpdated++;
         } else {
           const newCompId = `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
@@ -6386,8 +6444,8 @@ export async function handleWorkflowRoute(
           resolvedCompId = newCompId;
           resolvedCompName = cleanName;
           stmts.push({
-            sql: "INSERT INTO components (id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, '', '', ?, ?, ?)",
-            params: [newCompId, cleanName, catVal, desc, qty, qty, unitVal, now, now],
+            sql: "INSERT INTO components (id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?)",
+            params: [newCompId, cleanName, catVal, desc, qty, qty, rawItemImg, unitVal, now, now],
           });
           newCompsCreated++;
         }
@@ -6544,109 +6602,339 @@ export async function handleWorkflowRoute(
   }
 
   if (path === "/api/categories" && method === "GET") {
-    const [compCats, settingsRow] = await Promise.all([
-      appDb.all<{ category?: string }>(
-        "SELECT DISTINCT category FROM components WHERE TRIM(COALESCE(category, '')) != ''",
-        [],
-      ),
-      db
-        .prepare("SELECT value_json FROM app_settings WHERE key = 'component_categories' LIMIT 1")
-        .first<{ value_json?: string }>()
-        .catch(() => null),
+    await ensureInventoryTaxonomyTables(db);
+    const reqUrl = new URL(request.url);
+    const activeOnly = reqUrl.searchParams.get("active_only") === "true";
+    const search = (reqUrl.searchParams.get("search") || "").trim().toLowerCase();
+    const [catRows, compCounts] = await Promise.all([
+      appDb.all<{
+        id: string;
+        name: string;
+        normalized_name: string;
+        code: string;
+        description: string;
+        is_active: number;
+        created_at: string;
+        updated_at: string;
+      }>("SELECT * FROM inventory_categories ORDER BY LOWER(name) ASC", []),
+      appDb
+        .all<{ norm_cat: string; cnt: number }>(
+          "SELECT LOWER(TRIM(COALESCE(category, ''))) AS norm_cat, COUNT(*) AS cnt FROM components WHERE TRIM(COALESCE(category, '')) != '' GROUP BY LOWER(TRIM(COALESCE(category, '')))",
+          [],
+        )
+        .catch(() => []),
     ]);
-    const byLower = new Map<string, string>();
-    const addCat = (raw: unknown) => {
-      const clean = sanitizeText(raw, 80);
-      if (!clean) return;
-      const key = clean.toLowerCase();
-      if (!byLower.has(key)) byLower.set(key, clean);
-    };
-    if (settingsRow?.value_json) {
-      try {
-        const parsed = JSON.parse(settingsRow.value_json);
-        if (Array.isArray(parsed)) parsed.forEach(addCat);
-      } catch {
-        // Ignore malformed JSON
-      }
-    }
-    for (const row of compCats) addCat(row.category);
-    const categories = Array.from(byLower.values()).sort((a, b) =>
-      a.localeCompare(b, undefined, { sensitivity: "base" }),
-    );
-    return json({ items: categories, categories }, 200);
+    const countMap = new Map(compCounts.map((r) => [r.norm_cat, Number(r.cnt ?? 0)]));
+    const records = catRows
+      .filter((r) => (!activeOnly || Number(r.is_active ?? 1) === 1))
+      .filter((r) => !search || r.name.toLowerCase().includes(search) || r.code.toLowerCase().includes(search))
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        code: r.code,
+        description: r.description || "",
+        is_active: Number(r.is_active ?? 1) === 1,
+        component_count: countMap.get(r.normalized_name) ?? 0,
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+      }));
+    const categories = records.map((r) => r.name);
+    return json({ items: categories, categories, records }, 200);
   }
 
   if (path === "/api/categories" && method === "POST") {
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
-    let body: { name?: string } = {};
-    try {
-      body = (await parseJsonBody(request)) as { name?: string };
-    } catch {
-      throw new HttpError(400, "Invalid JSON payload.");
-    }
+    await ensureInventoryTaxonomyTables(db);
+    const body = (await parseJsonBody(request)) as {
+      name?: string;
+      code?: string;
+      description?: string;
+      is_active?: boolean;
+    };
     const name = sanitizeText(body.name, 80);
-    if (!name) throw new HttpError(400, "Category name cannot be empty.");
+    if (!name || name.length < 2) throw new HttpError(400, "Category name must be at least 2 characters.");
+    const norm = name.toLowerCase();
+    const dup = await appDb.first<{ id: string }>(
+      "SELECT id FROM inventory_categories WHERE normalized_name = ? LIMIT 1",
+      [norm],
+    );
+    if (dup) throw new HttpError(409, `Category "${name}" already exists.`);
 
-    await db
-      .prepare("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at TEXT NOT NULL)")
-      .run();
+    const code = sanitizeText(body.code || "", 32).toUpperCase() || buildCategoryCode(name);
+    const dupCode = await appDb.first<{ id: string }>(
+      "SELECT id FROM inventory_categories WHERE UPPER(code) = UPPER(?) LIMIT 1",
+      [code],
+    );
+    if (dupCode) throw new HttpError(409, `Category code "${code}" already exists.`);
 
-    const [compCats, settingsRow] = await Promise.all([
-      appDb.all<{ category?: string }>(
-        "SELECT DISTINCT category FROM components WHERE TRIM(COALESCE(category, '')) != ''",
-        [],
-      ),
-      db
-        .prepare("SELECT value_json FROM app_settings WHERE key = 'component_categories' LIMIT 1")
-        .first<{ value_json?: string }>()
-        .catch(() => null),
-    ]);
-
-    const storedList: string[] = [];
-    if (settingsRow?.value_json) {
-      try {
-        const parsed = JSON.parse(settingsRow.value_json);
-        if (Array.isArray(parsed)) {
-          for (const v of parsed) {
-            const c = sanitizeText(v, 80);
-            if (c) storedList.push(c);
-          }
-        }
-      } catch {
-        // Ignore malformed JSON
-      }
-    }
-
-    const byLower = new Map<string, string>();
-    for (const c of storedList) byLower.set(c.toLowerCase(), c);
-    for (const row of compCats) {
-      const c = sanitizeText(row.category, 80);
-      if (c && !byLower.has(c.toLowerCase())) byLower.set(c.toLowerCase(), c);
-    }
-
-    if (byLower.has(name.toLowerCase())) {
-      throw new HttpError(409, `Category "${byLower.get(name.toLowerCase())}" already exists.`);
-    }
-
-    const nextStored = [...storedList, name];
+    const description = sanitizeText(body.description || "", 300);
+    const isActive = body.is_active === false ? 0 : 1;
+    const id = `cat_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`;
     const nowIso = new Date().toISOString();
-    await db
-      .prepare("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('component_categories', ?, ?)")
-      .bind(JSON.stringify(nextStored), nowIso)
-      .run();
-
+    await appDb.run(
+      "INSERT INTO inventory_categories (id, name, normalized_name, code, description, is_active, created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [id, name, norm, code, description, isActive, nowIso, nowIso, user.id, user.id],
+    );
     await appDb
       .run(
-        "INSERT INTO audit_logs (id, actor_id, action, entity_type, entity_id, details_json, created_at) VALUES (?, ?, 'category.create', 'category', ?, ?, ?)",
-        [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, name.toLowerCase(), JSON.stringify({ name }), nowIso],
+        "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'category.create', 'category', ?, ?, ?, ?)",
+        [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, id, JSON.stringify({ name, code }), JSON.stringify({ name, code }), nowIso],
       )
       .catch(() => 0);
 
-    byLower.set(name.toLowerCase(), name);
-    const categories = Array.from(byLower.values()).sort((a, b) =>
-      a.localeCompare(b, undefined, { sensitivity: "base" }),
+    const allCats = await appDb.all<{ name: string; is_active: number }>(
+      "SELECT name, is_active FROM inventory_categories WHERE is_active = 1 ORDER BY LOWER(name) ASC",
+      [],
     );
-    return json({ name, categories, items: categories }, 201);
+    const categories = allCats.map((c) => c.name);
+    return json(
+      {
+        id,
+        name,
+        code,
+        description,
+        is_active: isActive === 1,
+        component_count: 0,
+        created_at: nowIso,
+        updated_at: nowIso,
+        categories,
+        items: categories,
+      },
+      201,
+    );
+  }
+
+  if (path.startsWith("/api/categories/") && (method === "PUT" || method === "PATCH")) {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    await ensureInventoryTaxonomyTables(db);
+    const catId = decodeURIComponent(path.slice("/api/categories/".length)).trim();
+    const existing = await appDb.getById<{ id: string; name: string; code: string; description: string; is_active: number }>("inventory_categories", catId);
+    if (!existing) throw new HttpError(404, "Category not found.");
+
+    const body = (await parseJsonBody(request)) as {
+      name?: string;
+      code?: string;
+      description?: string;
+      is_active?: boolean;
+    };
+    const nextName = body.name !== undefined ? sanitizeText(body.name, 80) : existing.name;
+    if (!nextName || nextName.length < 2) throw new HttpError(400, "Category name must be at least 2 characters.");
+    const nextNorm = nextName.toLowerCase();
+    const dup = await appDb.first<{ id: string }>(
+      "SELECT id FROM inventory_categories WHERE normalized_name = ? AND id != ? LIMIT 1",
+      [nextNorm, catId],
+    );
+    if (dup) throw new HttpError(409, `Category "${nextName}" already exists.`);
+
+    const nextCode = body.code !== undefined ? (sanitizeText(body.code, 32).toUpperCase() || existing.code) : existing.code;
+    const dupCode = await appDb.first<{ id: string }>(
+      "SELECT id FROM inventory_categories WHERE UPPER(code) = UPPER(?) AND id != ? LIMIT 1",
+      [nextCode, catId],
+    );
+    if (dupCode) throw new HttpError(409, `Category code "${nextCode}" already exists.`);
+
+    const nextDesc = body.description !== undefined ? sanitizeText(body.description, 300) : existing.description;
+    const nextActive = body.is_active !== undefined ? (body.is_active ? 1 : 0) : existing.is_active;
+    const nowIso = new Date().toISOString();
+    await appDb.run(
+      "UPDATE inventory_categories SET name = ?, normalized_name = ?, code = ?, description = ?, is_active = ?, updated_at = ?, updated_by = ? WHERE id = ?",
+      [nextName, nextNorm, nextCode, nextDesc, nextActive, nowIso, user.id, catId],
+    );
+    await appDb
+      .run(
+        "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'category.update', 'category', ?, ?, ?, ?)",
+        [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, catId, JSON.stringify({ name: nextName, code: nextCode, is_active: nextActive === 1 }), JSON.stringify({ name: nextName, code: nextCode, is_active: nextActive === 1 }), nowIso],
+      )
+      .catch(() => 0);
+
+    return json({ id: catId, name: nextName, code: nextCode, description: nextDesc, is_active: nextActive === 1, updated_at: nowIso }, 200);
+  }
+
+  if (path.startsWith("/api/categories/") && method === "DELETE") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    await ensureInventoryTaxonomyTables(db);
+    const catId = decodeURIComponent(path.slice("/api/categories/".length)).trim();
+    const existing = await appDb.getById<{ id: string; name: string; normalized_name: string }>("inventory_categories", catId);
+    if (!existing) throw new HttpError(404, "Category not found.");
+
+    const [compRef, poRef, impRef] = await Promise.all([
+      appDb.first<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM components WHERE LOWER(TRIM(COALESCE(category, ''))) = ?", [existing.normalized_name]).catch(() => ({ cnt: 0 })),
+      appDb.first<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM purchase_order_items WHERE LOWER(TRIM(COALESCE(component_category, ''))) = ?", [existing.normalized_name]).catch(() => ({ cnt: 0 })),
+      appDb.first<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM import_job_items WHERE COALESCE(status, 'active') != 'deleted' AND LOWER(TRIM(COALESCE(category, ''))) = ?", [existing.normalized_name]).catch(() => ({ cnt: 0 })),
+    ]);
+    const totalRefs = Number(compRef?.cnt ?? 0) + Number(poRef?.cnt ?? 0) + Number(impRef?.cnt ?? 0);
+    if (totalRefs > 0) {
+      throw new HttpError(
+        409,
+        `Cannot delete category "${existing.name}": it is referenced by ${totalRefs} existing component or transaction record(s). Deactivate it instead.`,
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    await appDb.run("DELETE FROM inventory_categories WHERE id = ?", [catId]);
+    await appDb
+      .run(
+        "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'category.delete', 'category', ?, ?, ?, ?)",
+        [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, catId, JSON.stringify({ name: existing.name }), JSON.stringify({ name: existing.name }), nowIso],
+      )
+      .catch(() => 0);
+    return json({ deleted: true, id: catId }, 200);
+  }
+
+  if (path === "/api/units" && method === "GET") {
+    await ensureInventoryTaxonomyTables(db);
+    const reqUrl = new URL(request.url);
+    const activeOnly = reqUrl.searchParams.get("active_only") === "true";
+    const search = (reqUrl.searchParams.get("search") || "").trim().toLowerCase();
+    const [unitRows, compCounts] = await Promise.all([
+      appDb.all<{
+        id: string;
+        name: string;
+        normalized_name: string;
+        symbol: string;
+        normalized_symbol: string;
+        description: string;
+        is_active: number;
+        created_at: string;
+        updated_at: string;
+      }>("SELECT * FROM inventory_units ORDER BY LOWER(name) ASC", []),
+      appDb
+        .all<{ norm_unit: string; cnt: number }>(
+          "SELECT LOWER(TRIM(COALESCE(unit, ''))) AS norm_unit, COUNT(*) AS cnt FROM components WHERE TRIM(COALESCE(unit, '')) != '' GROUP BY LOWER(TRIM(COALESCE(unit, '')))",
+          [],
+        )
+        .catch(() => []),
+    ]);
+    const countMap = new Map(compCounts.map((r) => [r.norm_unit, Number(r.cnt ?? 0)]));
+    const records = unitRows
+      .filter((r) => (!activeOnly || Number(r.is_active ?? 1) === 1))
+      .filter((r) => !search || r.name.toLowerCase().includes(search) || r.symbol.toLowerCase().includes(search))
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        symbol: r.symbol,
+        description: r.description || "",
+        is_active: Number(r.is_active ?? 1) === 1,
+        component_count: (countMap.get(r.normalized_symbol) ?? 0) + (countMap.get(r.normalized_name) ?? 0),
+        created_at: r.created_at,
+        updated_at: r.updated_at,
+      }));
+    const units = records.map((r) => r.symbol);
+    return json({ items: records, records, units }, 200);
+  }
+
+  if (path === "/api/units" && method === "POST") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    await ensureInventoryTaxonomyTables(db);
+    const body = (await parseJsonBody(request)) as {
+      name?: string;
+      symbol?: string;
+      description?: string;
+      is_active?: boolean;
+    };
+    const name = sanitizeText(body.name, 60);
+    const symbol = sanitizeText(body.symbol, 24);
+    if (!name) throw new HttpError(400, "Unit name is required.");
+    if (!symbol) throw new HttpError(400, "Unit symbol / abbreviation is required.");
+
+    const normName = name.toLowerCase();
+    const normSym = symbol.toLowerCase();
+    const dup = await appDb.first<{ id: string }>(
+      "SELECT id FROM inventory_units WHERE normalized_name = ? OR normalized_symbol = ? LIMIT 1",
+      [normName, normSym],
+    );
+    if (dup) throw new HttpError(409, `Unit "${name}" or symbol "${symbol}" already exists.`);
+
+    const description = sanitizeText(body.description || "", 300);
+    const isActive = body.is_active === false ? 0 : 1;
+    const id = `unit_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`;
+    const nowIso = new Date().toISOString();
+    await appDb.run(
+      "INSERT INTO inventory_units (id, name, normalized_name, symbol, normalized_symbol, description, is_active, created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [id, name, normName, symbol, normSym, description, isActive, nowIso, nowIso, user.id, user.id],
+    );
+    await appDb
+      .run(
+        "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'unit.create', 'unit', ?, ?, ?, ?)",
+        [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, id, JSON.stringify({ name, symbol }), JSON.stringify({ name, symbol }), nowIso],
+      )
+      .catch(() => 0);
+
+    return json({ id, name, symbol, description, is_active: isActive === 1, component_count: 0, created_at: nowIso, updated_at: nowIso }, 201);
+  }
+
+  if (path.startsWith("/api/units/") && (method === "PUT" || method === "PATCH")) {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    await ensureInventoryTaxonomyTables(db);
+    const unitId = decodeURIComponent(path.slice("/api/units/".length)).trim();
+    const existing = await appDb.getById<{ id: string; name: string; symbol: string; description: string; is_active: number }>("inventory_units", unitId);
+    if (!existing) throw new HttpError(404, "Unit not found.");
+
+    const body = (await parseJsonBody(request)) as {
+      name?: string;
+      symbol?: string;
+      description?: string;
+      is_active?: boolean;
+    };
+    const nextName = body.name !== undefined ? sanitizeText(body.name, 60) : existing.name;
+    const nextSym = body.symbol !== undefined ? sanitizeText(body.symbol, 24) : existing.symbol;
+    if (!nextName) throw new HttpError(400, "Unit name is required.");
+    if (!nextSym) throw new HttpError(400, "Unit symbol / abbreviation is required.");
+
+    const normName = nextName.toLowerCase();
+    const normSym = nextSym.toLowerCase();
+    const dup = await appDb.first<{ id: string }>(
+      "SELECT id FROM inventory_units WHERE (normalized_name = ? OR normalized_symbol = ?) AND id != ? LIMIT 1",
+      [normName, normSym, unitId],
+    );
+    if (dup) throw new HttpError(409, `Unit "${nextName}" or symbol "${nextSym}" already exists.`);
+
+    const nextDesc = body.description !== undefined ? sanitizeText(body.description, 300) : existing.description;
+    const nextActive = body.is_active !== undefined ? (body.is_active ? 1 : 0) : existing.is_active;
+    const nowIso = new Date().toISOString();
+    await appDb.run(
+      "UPDATE inventory_units SET name = ?, normalized_name = ?, symbol = ?, normalized_symbol = ?, description = ?, is_active = ?, updated_at = ?, updated_by = ? WHERE id = ?",
+      [nextName, normName, nextSym, normSym, nextDesc, nextActive, nowIso, user.id, unitId],
+    );
+    await appDb
+      .run(
+        "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'unit.update', 'unit', ?, ?, ?, ?)",
+        [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, unitId, JSON.stringify({ name: nextName, symbol: nextSym, is_active: nextActive === 1 }), JSON.stringify({ name: nextName, symbol: nextSym, is_active: nextActive === 1 }), nowIso],
+      )
+      .catch(() => 0);
+
+    return json({ id: unitId, name: nextName, symbol: nextSym, description: nextDesc, is_active: nextActive === 1, updated_at: nowIso }, 200);
+  }
+
+  if (path.startsWith("/api/units/") && method === "DELETE") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    await ensureInventoryTaxonomyTables(db);
+    const unitId = decodeURIComponent(path.slice("/api/units/".length)).trim();
+    const existing = await appDb.getById<{ id: string; name: string; symbol: string; normalized_name: string; normalized_symbol: string }>("inventory_units", unitId);
+    if (!existing) throw new HttpError(404, "Unit not found.");
+
+    const [compRef, poRef, impRef] = await Promise.all([
+      appDb.first<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM components WHERE LOWER(TRIM(COALESCE(unit, ''))) IN (?, ?)", [existing.normalized_symbol, existing.normalized_name]).catch(() => ({ cnt: 0 })),
+      appDb.first<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM purchase_order_items WHERE LOWER(TRIM(COALESCE(unit, ''))) IN (?, ?)", [existing.normalized_symbol, existing.normalized_name]).catch(() => ({ cnt: 0 })),
+      appDb.first<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM import_job_items WHERE COALESCE(status, 'active') != 'deleted' AND LOWER(TRIM(COALESCE(unit, ''))) IN (?, ?)", [existing.normalized_symbol, existing.normalized_name]).catch(() => ({ cnt: 0 })),
+    ]);
+    const totalRefs = Number(compRef?.cnt ?? 0) + Number(poRef?.cnt ?? 0) + Number(impRef?.cnt ?? 0);
+    if (totalRefs > 0) {
+      throw new HttpError(
+        409,
+        `Cannot delete unit "${existing.name} (${existing.symbol})": it is referenced by ${totalRefs} existing component or transaction record(s). Deactivate it instead.`,
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    await appDb.run("DELETE FROM inventory_units WHERE id = ?", [unitId]);
+    await appDb
+      .run(
+        "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'unit.delete', 'unit', ?, ?, ?, ?)",
+        [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, unitId, JSON.stringify({ name: existing.name, symbol: existing.symbol }), JSON.stringify({ name: existing.name, symbol: existing.symbol }), nowIso],
+      )
+      .catch(() => 0);
+    return json({ deleted: true, id: unitId }, 200);
   }
 
   return null;

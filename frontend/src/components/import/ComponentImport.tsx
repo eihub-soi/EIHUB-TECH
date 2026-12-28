@@ -1256,14 +1256,25 @@ export const ComponentImport: React.FC = () => {
                             />
                           </td>
                           <td className="px-3 py-1.5 whitespace-nowrap">
-                            <input 
-                              type="text" 
-                              value={row.data.image_url} 
-                              onChange={(e) => handleCellEdit(idx, 'image_url', e.target.value)}
-                              className={`w-full px-2.5 py-1 rounded-xl text-sm border ${
-                                isError && row.data.image_url && !row.data.image_url.trim().startsWith('http') ? 'border-red-400 bg-red-50 focus:ring-red-500' : 'border-transparent focus:border-blue-500 bg-transparent hover:bg-gray-100/50 focus:bg-white'
-                              }`}
-                            />
+                            <div className="flex items-center gap-2">
+                              {row.data.image_url && (row.data.image_url.trim().startsWith('http://') || row.data.image_url.trim().startsWith('https://')) ? (
+                                <img
+                                  src={row.data.image_url.trim()}
+                                  alt={row.data.name || 'Preview'}
+                                  className="w-7 h-7 rounded-lg object-cover border border-gray-200 shrink-0 bg-gray-50"
+                                  onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                                />
+                              ) : null}
+                              <input 
+                                type="text" 
+                                value={row.data.image_url} 
+                                onChange={(e) => handleCellEdit(idx, 'image_url', e.target.value)}
+                                placeholder="https://..."
+                                className={`w-full px-2.5 py-1 rounded-xl text-sm border ${
+                                  isError && row.data.image_url && !row.data.image_url.trim().startsWith('http') ? 'border-red-400 bg-red-50 focus:ring-red-500' : 'border-transparent focus:border-blue-500 bg-transparent hover:bg-gray-100/50 focus:bg-white'
+                                }`}
+                              />
+                            </div>
                           </td>
                           <td className="px-4 py-3 whitespace-nowrap">
                             {row.status === 'error' ? (

@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { ComponentImage } from "../../components/common/ComponentImage";
 import { useNavigate } from "react-router-dom";
 import { mockEngine } from "../../services/mockEngine";
 import { useD1SyncState } from "../../hooks/useD1SyncState";
@@ -302,29 +303,14 @@ export const BrowseComponents: React.FC = () => {
             >
               <div className="space-y-3">
                 {/* Image Showcase Box */}
-                <div
-                  className={`relative h-44 rounded-lg overflow-hidden bg-[#F6F7F9] border border-[#111827]/6 flex items-center justify-center ${
-                    showImage ? "p-4" : "px-4 py-8"
-                  }`}
-                >
-                  {showImage ? (
-                    <img
-                      src={comp.image_url}
-                      alt={comp.name}
-                      onError={() =>
-                        setBrokenImages((prev) =>
-                          prev[imgKey] ? prev : { ...prev, [imgKey]: true },
-                        )
-                      }
-                      className="h-full object-contain filter shadow-sm"
-                    />
-                  ) : (
-                    <div className="flex items-center justify-center text-center w-full h-full px-2">
-                      <h3 className="text-sm font-bold text-[#0B1F4A] leading-snug break-words line-clamp-3">
-                        {comp.name}
-                      </h3>
-                    </div>
-                  )}
+                <div className="relative h-44 rounded-lg overflow-hidden bg-[#F6F7F9] border border-[#111827]/6">
+                  <ComponentImage
+                    src={comp.image_url}
+                    name={comp.name}
+                    className="w-full h-full bg-[#F6F7F9] p-4"
+                    imgClassName="w-full h-full object-contain filter shadow-sm"
+                    textClassName="text-sm font-bold text-[#0B1F4A] line-clamp-3"
+                  />
                   <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-xl text-[10px] font-bold bg-white border border-[#E5E7EB] text-[#111827] ">
                     {comp.category}
                   </span>

@@ -229,4 +229,75 @@ assert.equal(delRes.status, 200);
 const unoComp = sqlite.prepare("SELECT total_stock FROM components WHERE name = 'Arduino Uno'").get();
 assert.equal(unoComp, undefined, "Orphaned component created exclusively by deleted PO must be cleaned up");
 
+// 10. Multi-component POST /api/purchase-orders with description, image_url, cabinet, shelf & idempotency
+const badImgPo = await callApi("POST", "/api/purchase-orders", admTok, {
+  po_number: "PO-MULTI-BADIMG",
+  supplier_name: "Mouser",
+  items: [
+    {
+      component_name: "Bad Img Sensor",
+      quantity: 2,
+      unit_cost: 50,
+      image_url: "ftp://invalid.example.com/img.png",
+    },
+  ],
+});
+assert.equal(badImgPo.status, 400);
+
+const multiCreateRes = await callApi("POST", "/api/purchase-orders", admTok, {
+  po_number: "PO-MULTI-CREATE-1",
+  supplier_name: "Element14",
+  invoice_number: "INV-EL14-99",
+  purchase_date: "2026-12-28",
+  idempotency_key: "po_create_idem_1",
+  items: [
+    {
+      component_id: jumperBefore.id,
+      component_name: "M-M Jumper",
+      component_category: "Cables",
+      quantity: 5,
+      unit_cost: 3,
+      cabinet: "Cab Z",
+      shelf: "Shelf 9",
+      description: "Updated M-M jumper spec",
+      image_url: "https://example.com/jumper.png",
+    },
+    {
+      component_name: "Raspberry Pi Pico W",
+      component_category: "Microcontrollers",
+      quantity: 4,
+      unit_cost: 550,
+      cabinet: "Cab A",
+      shelf: "Shelf 1",
+      description: "RP2040 with CYW43439 Wi-Fi",
+      image_url: "https://example.com/pico-w.png",
+    },
+  ],
+});
+assert.equal(multiCreateRes.status, 201);
+const multiCreateJson = await multiCreateRes.json();
+assert.equal(multiCreateJson.quantity, 9);
+assert.equal(multiCreateJson.total_cost, 2215);
+assert.equal(multiCreateJson.line_items.length, 2);
+
+// Idempotency repeat does not double-add stock
+const multiRepeatRes = await callApi("POST", "/api/purchase-orders", admTok, {
+  po_number: "PO-MULTI-CREATE-1",
+  supplier_name: "Element14",
+  idempotency_key: "po_create_idem_1",
+  items: [
+    { component_name: "Raspberry Pi Pico W", quantity: 4, unit_cost: 550 },
+  ],
+});
+assert.equal(multiRepeatRes.status, 200);
+const multiRepeatJson = await multiRepeatRes.json();
+assert.equal(multiRepeatJson.already_committed, true);
+
+const picoRow = sqlite.prepare("SELECT total_stock, available_stock, description, image_url, location FROM components WHERE name = 'Raspberry Pi Pico W'").get();
+assert.equal(picoRow.total_stock, 4);
+assert.equal(picoRow.available_stock, 4);
+assert.equal(picoRow.description, "RP2040 with CYW43439 Wi-Fi");
+assert.equal(picoRow.image_url, "https://example.com/pico-w.png");
+assert.equal(picoRow.location, "Cab A, Shelf 1");
+
 console.log("ALL MULTI-LINE PURCHASE ORDER STORAGE, VIEW, EDIT, STOCK DELTA & RBAC TESTS PASSED");

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { ComponentImage } from "../../components/common/ComponentImage";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { useCart } from "../../contexts/CartContext";
@@ -292,10 +293,12 @@ export const CartPage: React.FC = () => {
                 className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 rounded-2xl bg-white border border-white/5 gap-4"
               >
                 <div className="flex items-center gap-4">
-                  <img
+                  <ComponentImage
                     src={item.component.image_url}
-                    alt={item.component.name}
-                    className="w-14 h-14 rounded-xl object-cover bg-white p-1 border border-white/5"
+                    name={item.component.name}
+                    className="w-14 h-14 rounded-xl bg-[#F8FAFC] border border-[#E5E7EB] p-1 shrink-0"
+                    imgClassName="w-full h-full object-contain"
+                    textClassName="text-[10px] font-semibold text-[#334155] line-clamp-2"
                   />
                   <div>
                     <h3 className="text-xs font-bold text-[#111827]">

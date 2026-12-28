@@ -2,6 +2,7 @@ import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { mockEngine } from "../../services/mockEngine";
 import { useAuth } from "../../contexts/AuthContext";
+import { CategoryDropdown } from "../../components/common/CategoryDropdown";
 import { useD1SyncState } from "../../hooks/useD1SyncState";
 import { PageErrorBanner } from "../../components/common/PageDataStatus";
 import { formatDateOnly, parseUTCDate } from "../../utils/timestamp";
@@ -137,19 +138,51 @@ export const PurchaseOrders: React.FC = () => {
   );
   useEscapeKey(() => setShowEditModal(false), showEditModal);
 
-  // Create Form State (Start empty so user enters their own data manually)
-  const [selectedComponentId, setSelectedComponentId] =
-    useState<string>("custom");
-  const [customComponentName, setCustomComponentName] = useState("");
+  // Create Form State (Multi-Component Purchase Order)
+  interface CreatePOLine {
+    rowId: string;
+    selectedComponentId: string;
+    customComponentName: string;
+    category: ComponentCategory;
+    quantity: number;
+    unitCost: number;
+    cabinet: string;
+    shelf: string;
+    description: string;
+    imageUrl: string;
+    imageError: boolean;
+  }
+  const makeBlankCreateLine = (): CreatePOLine => ({
+    rowId: `line_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    selectedComponentId: "custom",
+    customComponentName: "",
+    category: "Microcontrollers",
+    quantity: 1,
+    unitCost: 0,
+    cabinet: "",
+    shelf: "",
+    description: "",
+    imageUrl: "",
+    imageError: false,
+  });
+  const [createPoNumber, setCreatePoNumber] = useState("");
+  const [createPurchaseDate, setCreatePurchaseDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [createIdempotencyKey, setCreateIdempotencyKey] = useState("");
+  const [createLines, setCreateLines] = useState<CreatePOLine[]>(() => [makeBlankCreateLine()]);
   const [supplierName, setSupplierName] = useState("");
-  const [category, setCategory] =
-    useState<ComponentCategory>("Microcontrollers");
-  const [quantity, setQuantity] = useState(1);
-  const [unitCost, setUnitCost] = useState(0);
   const [invoiceRef, setInvoiceRef] = useState("");
-  const [cabinet, setCabinet] = useState("");
-  const [shelf, setShelf] = useState("");
   const [isSubmittingPO, setIsSubmittingPO] = useState(false);
+
+  const isValidHttpUrl = (val: string): boolean => {
+    const trimmed = val.trim();
+    if (!trimmed) return true;
+    try {
+      const u = new URL(trimmed);
+      return (u.protocol === "http:" || u.protocol === "https:") && Boolean(u.hostname);
+    } catch {
+      return false;
+    }
+  };
 
   // Group all component rows by Purchase Order Number (or unique id if PO number is blank)
   const groupedPurchases = useMemo<GroupedPurchaseOrder[]>(() => {
@@ -579,54 +612,125 @@ export const PurchaseOrders: React.FC = () => {
     }
   };
 
-  const handleComponentSelectChange = (compId: string) => {
-    setSelectedComponentId(compId);
-    if (compId !== "custom") {
-      const found = components.find((c) => c.id === compId);
-      if (found) {
-        setCategory(found.category);
-        setUnitCost(found.unit_cost);
-        setCabinet(found.cabinet);
-        setShelf(found.shelf);
-      }
-    }
+  const handleCreateLineComponentChange = (rowId: string, compId: string) => {
+    setCreateLines((prev) =>
+      prev.map((line) => {
+        if (line.rowId !== rowId) return line;
+        if (compId === "custom") {
+          return { ...line, selectedComponentId: "custom", imageError: false };
+        }
+        const found = components.find((c) => c.id === compId);
+        if (!found) return { ...line, selectedComponentId: compId };
+        return {
+          ...line,
+          selectedComponentId: compId,
+          customComponentName: found.name,
+          category: found.category,
+          unitCost: Number(found.unit_cost ?? 0),
+          cabinet: found.cabinet || "",
+          shelf: found.shelf || "",
+          description: found.description || "",
+          imageUrl: found.image_url || "",
+          imageError: false,
+        };
+      }),
+    );
   };
+
+  const handleCreateLineField = <K extends keyof CreatePOLine>(
+    rowId: string,
+    field: K,
+    value: CreatePOLine[K],
+  ) => {
+    setCreateLines((prev) =>
+      prev.map((line) =>
+        line.rowId === rowId
+          ? { ...line, [field]: value, ...(field === "imageUrl" ? { imageError: false } : {}) }
+          : line,
+      ),
+    );
+  };
+
+  const handleAddCreateLine = () => {
+    setCreateLines((prev) => [...prev, makeBlankCreateLine()]);
+  };
+
+  const handleRemoveCreateLine = (rowId: string) => {
+    setCreateLines((prev) => (prev.length > 1 ? prev.filter((l) => l.rowId !== rowId) : prev));
+  };
+
+  const createTotalUnits = useMemo(
+    () => createLines.reduce((sum, l) => sum + Math.max(0, Number(l.quantity || 0)), 0),
+    [createLines],
+  );
+  const createGrandTotal = useMemo(
+    () => createLines.reduce((sum, l) => sum + Math.max(0, Number(l.quantity || 0)) * Math.max(0, Number(l.unitCost || 0)), 0),
+    [createLines],
+  );
 
   const handleCreatePurchaseSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmittingPO) return;
 
-    let compName = customComponentName;
-    if (selectedComponentId !== "custom") {
-      const found = components.find((c) => c.id === selectedComponentId);
-      if (found) compName = found.name;
+    if (!supplierName.trim()) {
+      toast.error("Supplier Name is required.");
+      return;
     }
 
-    if (!compName.trim()) {
-      toast.error("Please specify component name");
-      return;
+    const preparedItems: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < createLines.length; i++) {
+      const line = createLines[i];
+      const existingComp =
+        line.selectedComponentId !== "custom"
+          ? components.find((c) => c.id === line.selectedComponentId)
+          : null;
+      const compName = existingComp ? existingComp.name : line.customComponentName.trim();
+      if (!compName) {
+        toast.error(`Item #${i + 1}: Please specify component name.`);
+        return;
+      }
+      if (!Number.isInteger(line.quantity) || line.quantity < 1) {
+        toast.error(`Item #${i + 1} (${compName}): Quantity must be at least 1.`);
+        return;
+      }
+      if (!Number.isFinite(line.unitCost) || line.unitCost < 0) {
+        toast.error(`Item #${i + 1} (${compName}): Unit cost cannot be negative.`);
+        return;
+      }
+      if (line.imageUrl.trim() && !isValidHttpUrl(line.imageUrl)) {
+        toast.error(`Item #${i + 1} (${compName}): Image URL must be a valid HTTP or HTTPS URL.`);
+        return;
+      }
+      preparedItems.push({
+        component_id: existingComp ? existingComp.id : "",
+        component_name: compName,
+        component_category: existingComp ? existingComp.category : line.category,
+        quantity: line.quantity,
+        unit_cost: line.unitCost,
+        total_cost: Number((line.quantity * line.unitCost).toFixed(2)),
+        cabinet: line.cabinet.trim(),
+        shelf: line.shelf.trim(),
+        description: line.description.trim(),
+        image_url: line.imageUrl.trim(),
+      });
     }
 
     setIsSubmittingPO(true);
     try {
       await mockEngine.addPurchaseOrder({
-        component_id:
-          selectedComponentId === "custom" ? "" : selectedComponentId,
-        component_name: compName,
-        component_category: category,
-        supplier_name: supplierName,
-        quantity,
-        unit_cost: unitCost,
-        total_cost: quantity * unitCost,
+        po_number: createPoNumber.trim(),
+        purchase_date: createPurchaseDate,
+        supplier_name: supplierName.trim(),
+        invoice_number: invoiceRef.trim(),
+        invoice_ref: invoiceRef.trim(),
         purchased_by: user?.id || "usr-faculty-1",
-        purchased_by_name: user?.full_name || "Prof. Robert Chen",
-        invoice_ref: invoiceRef,
-        cabinet,
-        shelf,
+        purchased_by_name: user?.full_name || "Lab Staff",
+        idempotency_key: createIdempotencyKey,
+        items: preparedItems,
       });
 
       toast.success(
-        `Purchase order confirmed! Added ${quantity}x ${compName} directly to stock!`,
+        `Purchase order ${createPoNumber.trim() || "created"} confirmed! Added ${createTotalUnits} units across ${preparedItems.length} component${preparedItems.length === 1 ? "" : "s"}.`,
       );
       setPurchases(mockEngine.getPurchases());
       setShowCreateModal(false);
@@ -696,14 +800,13 @@ export const PurchaseOrders: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              setSelectedComponentId("custom");
-              setCustomComponentName("");
+              const autoPo = `PO-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`;
+              setCreatePoNumber(autoPo);
+              setCreatePurchaseDate(new Date().toISOString().slice(0, 10));
+              setCreateIdempotencyKey(`po_ui_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
               setSupplierName("");
-              setQuantity(1);
-              setUnitCost(0);
               setInvoiceRef("");
-              setCabinet("");
-              setShelf("");
+              setCreateLines([makeBlankCreateLine()]);
               setShowCreateModal(true);
             }}
             className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs transition-colors"
@@ -910,7 +1013,7 @@ export const PurchaseOrders: React.FC = () => {
       {/* Create Purchase Order Modal */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
-          <div className="w-full max-w-lg bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+          <div className="w-full max-w-3xl bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
               <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
                 <ShoppingBag className="w-4 h-4 text-blue-900" /> New Hardware
@@ -929,159 +1032,288 @@ export const PurchaseOrders: React.FC = () => {
               onSubmit={handleCreatePurchaseSubmit}
               className="space-y-4 text-xs"
             >
-              <div>
-                <label className="block text-[#111827] font-semibold mb-1">
-                  Select Hardware Component
-                </label>
-                <select
-                  value={selectedComponentId}
-                  onChange={(e) => handleComponentSelectChange(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
-                >
-                  {components.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.category}) - Current Stock: {c.total_stock}
-                    </option>
-                  ))}
-                  <option value="custom">+ Add New Unlisted Component</option>
-                </select>
-              </div>
-
-              {selectedComponentId === "custom" && (
-                <div>
-                  <label className="block text-[#111827] font-semibold mb-1">
-                    New Component Name
-                  </label>
-                  <input
-                    type="text"
-                    value={customComponentName}
-                    onChange={(e) => setCustomComponentName(e.target.value)}
-                    placeholder="E.g. Raspberry Pi Pico W"
-                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
-                    required
-                  />
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[#111827] font-semibold mb-1">
-                    PO Number
-                  </label>
-                  <input
-                    type="text"
-                    value={editPoNumber}
-                    onChange={(e) => setEditPoNumber(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-mono"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[#111827] font-semibold mb-1">
-                    Purchase Date
-                  </label>
-                  <input
-                    type="date"
-                    value={editPurchaseDate}
-                    onChange={(e) => setEditPurchaseDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[#111827] font-semibold mb-1">
-                    Supplier Name
-                  </label>
-                  <input
-                    type="text"
-                    value={supplierName}
-                    onChange={(e) => setSupplierName(e.target.value)}
-                    placeholder="Element14 / Mouser / RS"
-                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[#111827] font-semibold mb-1">
-                    Invoice Ref / Code
-                  </label>
-                  <input
-                    type="text"
-                    value={invoiceRef}
-                    onChange={(e) => setInvoiceRef(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-mono"
-                  />
+              {/* Common Purchase Order Details */}
+              <div className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#E5E7EB] space-y-3">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#0B1F4A]">
+                  Purchase Order Details (Shared)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[#111827] font-semibold mb-1">
+                      PO Number *
+                    </label>
+                    <input
+                      type="text"
+                      value={createPoNumber}
+                      onChange={(e) => setCreatePoNumber(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-mono"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#111827] font-semibold mb-1">
+                      Purchase Date *
+                    </label>
+                    <input
+                      type="date"
+                      value={createPurchaseDate}
+                      onChange={(e) => setCreatePurchaseDate(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#111827] font-semibold mb-1">
+                      Supplier Name *
+                    </label>
+                    <input
+                      type="text"
+                      value={supplierName}
+                      onChange={(e) => setSupplierName(e.target.value)}
+                      placeholder="Element14 / Mouser / RS"
+                      className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[#111827] font-semibold mb-1">
+                      Invoice Ref / Code
+                    </label>
+                    <input
+                      type="text"
+                      value={invoiceRef}
+                      onChange={(e) => setInvoiceRef(e.target.value)}
+                      placeholder="INV-2026-..."
+                      className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-mono"
+                    />
+                  </div>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[#111827] font-semibold mb-1">
-                    Quantity Purchased
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={quantity}
-                    onChange={(e) => setQuantity(parseInt(e.target.value) || 1)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-bold"
-                    required
-                  />
+              {/* Dynamic Component Rows */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#0B1F4A]">
+                    Purchase Items ({createLines.length})
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleAddCreateLine}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-xs transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Another Component
+                  </button>
                 </div>
 
-                <div>
-                  <label className="block text-[#111827] font-semibold mb-1">
-                    Unit Cost (₹ INR)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={unitCost}
-                    onChange={(e) =>
-                      setUnitCost(parseFloat(e.target.value) || 0)
-                    }
-                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-bold"
-                    required
-                  />
-                </div>
+                {createLines.map((line, index) => {
+                  const rowSubtotal = Math.max(0, Number(line.quantity || 0)) * Math.max(0, Number(line.unitCost || 0));
+                  const hasValidUrl = line.imageUrl.trim() !== "" && isValidHttpUrl(line.imageUrl);
+                  return (
+                    <div
+                      key={line.rowId}
+                      className="p-4 rounded-2xl border border-[#E5E7EB] bg-white shadow-xs space-y-3"
+                    >
+                      <div className="flex items-center justify-between border-b border-[#F3F4F6] pb-2">
+                        <span className="font-bold text-[#0B1F4A]">
+                          Component #{index + 1}
+                        </span>
+                        <div className="flex items-center gap-3">
+                          <span className="font-mono font-semibold text-[#111827]">
+                            Subtotal: ₹{rowSubtotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={createLines.length <= 1}
+                            onClick={() => handleRemoveCreateLine(line.rowId)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" /> Remove Item
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[#111827] font-semibold mb-1">
+                            Select Existing or Unlisted Component *
+                          </label>
+                          <select
+                            value={line.selectedComponentId}
+                            onChange={(e) => handleCreateLineComponentChange(line.rowId, e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
+                          >
+                            <option value="custom">+ Add New Unlisted Component</option>
+                            {components.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name} ({c.category}) — Stock: {c.total_stock}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        {line.selectedComponentId === "custom" ? (
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[#111827] font-semibold mb-1">
+                                Component Name *
+                              </label>
+                              <input
+                                type="text"
+                                value={line.customComponentName}
+                                onChange={(e) => handleCreateLineField(line.rowId, "customComponentName", e.target.value)}
+                                placeholder="E.g. Raspberry Pi Pico W"
+                                className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
+                                required
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[#111827] font-semibold mb-1">
+                                Category
+                              </label>
+                              <CategoryDropdown
+                                value={line.category}
+                                onChange={(nextCat) => handleCreateLineField(line.rowId, "category", nextCat as ComponentCategory)}
+                              />
+                            </div>
+                          </div>
+                        ) : (
+                          <div>
+                            <label className="block text-[#111827] font-semibold mb-1">
+                              Component Name
+                            </label>
+                            <input
+                              type="text"
+                              value={line.customComponentName}
+                              readOnly
+                              className="w-full px-3 py-2 rounded-xl bg-[#F8FAFC] border border-[#E5E7EB] text-[#4B5565] font-semibold"
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <div>
+                          <label className="block text-[#111827] font-semibold mb-1">
+                            Quantity Purchased *
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            value={line.quantity}
+                            onChange={(e) => handleCreateLineField(line.rowId, "quantity", Math.max(1, parseInt(e.target.value, 10) || 1))}
+                            className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-bold font-mono"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[#111827] font-semibold mb-1">
+                            Unit Cost (₹) *
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            step="0.01"
+                            value={line.unitCost}
+                            onChange={(e) => handleCreateLineField(line.rowId, "unitCost", Math.max(0, parseFloat(e.target.value) || 0))}
+                            className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] font-bold font-mono"
+                            required
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[#111827] font-semibold mb-1">
+                            Destination Cabinet
+                          </label>
+                          <input
+                            type="text"
+                            value={line.cabinet}
+                            onChange={(e) => handleCreateLineField(line.rowId, "cabinet", e.target.value)}
+                            placeholder="E.g. Lab A"
+                            className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[#111827] font-semibold mb-1">
+                            Shelf Location
+                          </label>
+                          <input
+                            type="text"
+                            value={line.shelf}
+                            onChange={(e) => handleCreateLineField(line.rowId, "shelf", e.target.value)}
+                            placeholder="E.g. Shelf 2"
+                            className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[#111827] font-semibold mb-1">
+                            Component Description
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={line.description}
+                            onChange={(e) => handleCreateLineField(line.rowId, "description", e.target.value)}
+                            placeholder="Specifications, pinout, voltage ratings, technical details..."
+                            className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] resize-y"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[#111827] font-semibold mb-1">
+                            Image URL (HTTP / HTTPS)
+                          </label>
+                          <div className="flex items-start gap-2.5">
+                            <div className="flex-1 space-y-1">
+                              <input
+                                type="url"
+                                value={line.imageUrl}
+                                onChange={(e) => handleCreateLineField(line.rowId, "imageUrl", e.target.value)}
+                                placeholder="https://example.com/component.jpg"
+                                className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
+                              />
+                              {line.imageUrl.trim() && !isValidHttpUrl(line.imageUrl) && (
+                                <p className="text-[11px] text-rose-600 font-medium">
+                                  Enter a valid http:// or https:// image URL.
+                                </p>
+                              )}
+                            </div>
+                            <div className="w-14 h-14 rounded-xl border border-[#E5E7EB] bg-[#F8FAFC] flex items-center justify-center overflow-hidden shrink-0">
+                              {hasValidUrl && !line.imageError ? (
+                                <img
+                                  src={line.imageUrl.trim()}
+                                  alt={line.customComponentName || "Preview"}
+                                  className="w-full h-full object-cover"
+                                  onError={() => handleCreateLineField(line.rowId, "imageError", true)}
+                                />
+                              ) : (
+                                <span className="text-[10px] text-gray-400 text-center px-1">
+                                  {line.imageUrl.trim() ? "No img" : "Preview"}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-[#111827] font-semibold mb-1">
-                    Destination Cabinet
-                  </label>
-                  <input
-                    type="text"
-                    value={cabinet}
-                    onChange={(e) => setCabinet(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
-                  />
+              <div className="p-3.5 rounded-2xl bg-emerald-950/10 border border-emerald-500/30 text-emerald-950 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-4 text-xs">
+                  <span>
+                    Components: <strong className="font-mono">{createLines.length}</strong>
+                  </span>
+                  <span>
+                    Total Units: <strong className="font-mono">{createTotalUnits}</strong>
+                  </span>
                 </div>
-
-                <div>
-                  <label className="block text-[#111827] font-semibold mb-1">
-                    Shelf Location
-                  </label>
-                  <input
-                    type="text"
-                    value={shelf}
-                    onChange={(e) => setShelf(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
-                  />
+                <div className="text-xs">
+                  Grand Total:{" "}
+                  <strong className="font-mono text-sm">
+                    ₹{createGrandTotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+                  </strong>
                 </div>
-              </div>
-
-              <div className="p-3 rounded-2xl bg-emerald-950/40 border border-emerald-500/30 text-emerald-900 flex items-center justify-between text-[11px]">
-                <span>Total Purchase Order Cost:</span>
-                <span className="font-semibold text-sm">
-                  ₹
-                  {(quantity * unitCost).toLocaleString("en-IN", {
-                    minimumFractionDigits: 2,
-                  })}
-                </span>
               </div>
 
               <div className="flex items-center justify-end gap-3 pt-2 border-t border-[#E5E7EB]">

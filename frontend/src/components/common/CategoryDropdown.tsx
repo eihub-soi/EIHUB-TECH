@@ -70,7 +70,7 @@ export const CategoryDropdown: React.FC<CategoryDropdownProps> = ({
     setLoading(true);
     setLoadError(null);
     try {
-      const res = await apiRequest("/api/categories");
+      const res = await apiRequest("/api/categories?active_only=true");
       const list = Array.isArray(res?.categories)
         ? res.categories
         : Array.isArray(res?.items)

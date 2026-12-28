@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { ComponentImage } from "../../components/common/ComponentImage";
 import { toast } from "sonner";
 import { apiRequest } from "../../utils/api";
 import { mockEngine } from "../../services/mockEngine";
@@ -1387,17 +1388,13 @@ export const StockEntryHistory: React.FC = () => {
                           <tr key={item.id} className="hover:bg-slate-50/70 align-top">
                             <td className="py-2.5 px-3">
                               <div className="flex items-center gap-2">
-                                {hasValidImageUrl(item.component_image_url) ? (
-                                  <img
-                                    src={item.component_image_url}
-                                    alt={item.component_name}
-                                    className="w-8 h-8 rounded-lg object-cover border border-[#E5E7EB] shrink-0"
-                                  />
-                                ) : (
-                                  <div className="w-8 h-8 rounded-lg bg-[#F6F7F9] border border-[#E5E7EB] flex items-center justify-center text-[9px] font-bold text-[#0B1F4A] shrink-0">
-                                    {(item.component_name || "C").slice(0, 2).toUpperCase()}
-                                  </div>
-                                )}
+                                <ComponentImage
+                                  src={item.component_image_url}
+                                  name={item.component_name || "Component"}
+                                  className="w-8 h-8 rounded-lg bg-[#F6F7F9] border border-[#E5E7EB] shrink-0"
+                                  imgClassName="w-full h-full object-contain"
+                                  textClassName="text-[8px] font-semibold text-[#0B1F4A] line-clamp-2"
+                                />
                                 <div>
                                   <p className="font-semibold text-[#111827]">{item.component_name}</p>
                                   {selectedEntry.entry_type === "import" && item.item_status && (
@@ -1811,17 +1808,13 @@ export const StockEntryHistory: React.FC = () => {
                       <div key={li.id || idx} className="p-4 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] space-y-3">
                         <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#E5E7EB]">
                           <div className="flex items-center gap-2.5 min-w-0">
-                            {hasValidImageUrl(li.image_url) ? (
-                              <img
-                                src={li.image_url}
-                                alt={li.component_name}
-                                className="w-9 h-9 rounded-lg object-cover border border-[#E5E7EB] shrink-0"
-                              />
-                            ) : (
-                              <div className="w-9 h-9 rounded-lg bg-white border border-[#E5E7EB] flex items-center justify-center text-[10px] font-bold text-[#0B1F4A] shrink-0">
-                                {(li.component_name || "C").slice(0, 2).toUpperCase()}
-                              </div>
-                            )}
+                            <ComponentImage
+                              src={li.image_url}
+                              name={li.component_name || "Component"}
+                              className="w-9 h-9 rounded-lg bg-white border border-[#E5E7EB] shrink-0"
+                              imgClassName="w-full h-full object-contain"
+                              textClassName="text-[8px] font-semibold text-[#0B1F4A] line-clamp-2"
+                            />
                             <div className="min-w-0">
                               <p className="font-bold text-[#111827] truncate">
                                 #{idx + 1} · {li.component_name || "Component"}

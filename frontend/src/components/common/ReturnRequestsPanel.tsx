@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { ComponentImage } from "./ComponentImage";
 import { mockEngine } from "../../services/mockEngine";
 import { useAuth } from "../../contexts/AuthContext";
 import { BorrowRequest } from "../../types";
@@ -538,17 +539,13 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                     </td>
                     <td className="py-3.5 px-4 min-w-[240px]">
                       <div className="flex items-start gap-2.5">
-                        {req.component_image ? (
-                          <img
-                            src={req.component_image}
-                            alt=""
-                            className="w-8 h-8 rounded-lg object-cover border border-[#111827]/8 shrink-0 mt-0.5"
-                          />
-                        ) : (
-                          <div className="w-8 h-8 rounded-lg bg-[#ECEFF3] flex items-center justify-center text-[#6B7280] shrink-0 mt-0.5">
-                            <Boxes className="w-4 h-4" aria-hidden="true" />
-                          </div>
-                        )}
+                        <ComponentImage
+                          src={req.component_image}
+                          name={req.component_name || "Component"}
+                          className="w-8 h-8 rounded-lg border border-[#111827]/8 bg-[#F6F7F9] shrink-0 mt-0.5"
+                          imgClassName="w-full h-full object-contain"
+                          textClassName="text-[8px] font-semibold text-[#334155] line-clamp-2"
+                        />
                         <div className="min-w-0 space-y-1.5">
                           {req.return_items && req.return_items.length > 0 ? (
                             req.return_items.map((ri) => (

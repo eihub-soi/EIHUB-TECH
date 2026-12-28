@@ -99,6 +99,9 @@ export const HEADER_ALIAS_MAP: Record<string, ImportSystemField> = {
   "unit cost": "unit_cost",
   // image_url
   "image url": "image_url",
+  imageurl: "image_url",
+  "photo url": "image_url",
+  photourl: "image_url",
   image: "image_url",
   photo: "image_url",
 };

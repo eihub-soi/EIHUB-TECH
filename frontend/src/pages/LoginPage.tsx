@@ -36,6 +36,26 @@ import {
   BarChart3
 } from 'lucide-react';
 
+const REMEMBER_ME_STORAGE_KEY = 'eihub_remember_me';
+
+function readRememberedLogin(): { enabled: boolean; email: string; role?: UserRole } {
+  try {
+    const raw = localStorage.getItem(REMEMBER_ME_STORAGE_KEY);
+    if (!raw) return { enabled: false, email: '' };
+    const parsed = JSON.parse(raw) as { enabled?: boolean; email?: string; role?: UserRole };
+    if (parsed?.enabled && typeof parsed.email === 'string' && parsed.email.trim()) {
+      const savedRole =
+        parsed.role === 'student' || parsed.role === 'faculty' || parsed.role === 'admin'
+          ? parsed.role
+          : 'student';
+      return { enabled: true, email: parsed.email.trim(), role: savedRole };
+    }
+  } catch {
+    // Ignore malformed storage
+  }
+  return { enabled: false, email: '' };
+}
+
 export const LoginPage: React.FC = () => {
   const { user, role, isLoading: authLoading, switchRole, loginWithEmail } = useAuth();
   const navigate = useNavigate();
@@ -51,9 +71,11 @@ export const LoginPage: React.FC = () => {
   // Mode: 'login' or 'register'
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
 
-  // Login Form State
-  const [activeTab, setActiveTab] = useState<UserRole>('student');
-  const [email, setEmail] = useState('');
+  // Login Form State (Remember Me restores email & role preference only, never passwords or tokens)
+  const initialRemembered = readRememberedLogin();
+  const [activeTab, setActiveTab] = useState<UserRole>(initialRemembered.role || 'student');
+  const [email, setEmail] = useState(initialRemembered.email);
+  const [rememberMe, setRememberMe] = useState(initialRemembered.enabled);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
@@ -182,12 +204,17 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  // Clear credentials when switching login tabs
-  const handleTabChange = (role: UserRole) => {
-    setActiveTab(role);
+  // Clear credentials when switching login tabs (restore remembered email if switching back to its role)
+  const handleTabChange = (nextRole: UserRole) => {
+    setActiveTab(nextRole);
     setLoginError('');
-    setEmail('');
     setPassword('');
+    const saved = readRememberedLogin();
+    if (rememberMe && saved.enabled && saved.role === nextRole) {
+      setEmail(saved.email);
+    } else {
+      setEmail('');
+    }
   };
 
   const handleForgotPassword = () => {
@@ -226,6 +253,18 @@ export const LoginPage: React.FC = () => {
     setLoginError("");
     try {
       await loginWithEmail(email, password, activeTab);
+      try {
+        if (rememberMe) {
+          localStorage.setItem(
+            REMEMBER_ME_STORAGE_KEY,
+            JSON.stringify({ enabled: true, email: email.trim(), role: activeTab }),
+          );
+        } else {
+          localStorage.removeItem(REMEMBER_ME_STORAGE_KEY);
+        }
+      } catch {
+        // Ignore storage quota/privacy-mode errors
+      }
       setFailedAttempts(0);
       setLockoutUntil(0);
       toast.success(`Successfully logged in as ${activeTab.toUpperCase()}!`);
@@ -696,7 +735,26 @@ export const LoginPage: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="flex justify-end -mt-1 pb-1">
+                    <div className="flex items-center justify-between -mt-1 pb-1 gap-2">
+                      <label className="inline-flex items-center gap-2 text-xs text-[#475569] font-semibold cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={rememberMe}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setRememberMe(checked);
+                            if (!checked) {
+                              try {
+                                localStorage.removeItem(REMEMBER_ME_STORAGE_KEY);
+                              } catch {
+                                // Ignore storage errors
+                              }
+                            }
+                          }}
+                          className="w-3.5 h-3.5 rounded border-[#D8E4E8] text-[#0B1F4A] focus:ring-[#0B1F4A] accent-[#0B1F4A] cursor-pointer"
+                        />
+                        <span>Remember Me</span>
+                      </label>
                       <button
                         type="button"
                         onClick={handleForgotPassword}

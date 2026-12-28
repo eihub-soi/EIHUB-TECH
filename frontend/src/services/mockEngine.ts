@@ -1156,10 +1156,7 @@ class MockEngine {
   }
 
   public async addPurchaseOrder(
-    poData: Omit<
-      PurchaseOrder,
-      "id" | "po_number" | "status" | "purchased_at" | "created_at"
-    >,
+    poData: Record<string, unknown>,
   ): Promise<PurchaseOrder> {
     this.requireAuthSession();
 

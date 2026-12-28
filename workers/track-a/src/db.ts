@@ -523,3 +523,117 @@ export async function enrichPurchaseOrdersWithItems(
     };
   });
 }
+
+const taxonomyEnsuredDbs = new WeakSet<object>();
+
+export function buildCategoryCode(name: string): string {
+  const clean = String(name || "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "")
+    .slice(0, 4) || "GEN";
+  const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 4).toUpperCase();
+  return `CAT-${clean}-${suffix}`;
+}
+
+export async function ensureInventoryTaxonomyTables(db: D1Database): Promise<void> {
+  if (taxonomyEnsuredDbs.has(db)) return;
+  const stmts = [
+    `CREATE TABLE IF NOT EXISTS inventory_categories (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      normalized_name TEXT NOT NULL UNIQUE,
+      code TEXT NOT NULL UNIQUE,
+      description TEXT NOT NULL DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      created_by TEXT,
+      updated_by TEXT
+    )`,
+    `CREATE TABLE IF NOT EXISTS inventory_units (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      normalized_name TEXT NOT NULL UNIQUE,
+      symbol TEXT NOT NULL UNIQUE,
+      normalized_symbol TEXT NOT NULL UNIQUE,
+      description TEXT NOT NULL DEFAULT '',
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      created_by TEXT,
+      updated_by TEXT
+    )`,
+    "CREATE INDEX IF NOT EXISTS idx_inv_categories_active ON inventory_categories(is_active, name)",
+    "CREATE INDEX IF NOT EXISTS idx_inv_units_active ON inventory_units(is_active, name)",
+  ];
+  for (const sql of stmts) {
+    await db.prepare(sql).run();
+  }
+
+  const nowIso = new Date().toISOString();
+  const catCountRow = await db.prepare("SELECT COUNT(*) AS cnt FROM inventory_categories").first<{ cnt?: number }>().catch(() => null);
+  if (Number(catCountRow?.cnt ?? 0) === 0) {
+    const initialCats: Array<{ name: string; code: string; desc: string }> = [
+      { name: "Microcontrollers", code: "CAT-MIC-0001", desc: "MCU boards and programmable controllers" },
+      { name: "Sensors", code: "CAT-SEN-0002", desc: "Environmental, motion, and biometric sensors" },
+      { name: "Power", code: "CAT-PWR-0003", desc: "Batteries, adapters, and voltage regulators" },
+      { name: "Passive Components", code: "CAT-PAS-0004", desc: "Resistors, capacitors, inductors, and diodes" },
+      { name: "Communication Modules", code: "CAT-COM-0005", desc: "Wi-Fi, Bluetooth, LoRa, RF, and GSM modules" },
+      { name: "Development Boards", code: "CAT-DEV-0006", desc: "SBCs and prototyping boards" },
+      { name: "Connectors", code: "CAT-CON-0007", desc: "Headers, jumpers, cables, and terminals" },
+      { name: "General", code: "CAT-GEN-0008", desc: "General laboratory hardware and accessories" },
+    ];
+    const seenNorm = new Set<string>();
+    const seedStmts: D1PreparedStatement[] = [];
+    for (const c of initialCats) {
+      const norm = c.name.toLowerCase();
+      seenNorm.add(norm);
+      seedStmts.push(
+        db
+          .prepare("INSERT OR IGNORE INTO inventory_categories (id, name, normalized_name, code, description, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)")
+          .bind(`cat_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`, c.name, norm, c.code, c.desc, nowIso, nowIso),
+      );
+    }
+    const compCats = await db
+      .prepare("SELECT DISTINCT category FROM components WHERE TRIM(COALESCE(category, '')) != ''")
+      .all<{ category?: string }>()
+      .catch(() => ({ results: [] as Array<{ category?: string }> }));
+    for (const row of compCats.results || []) {
+      const clean = String(row.category || "").trim().slice(0, 80);
+      if (!clean) continue;
+      const norm = clean.toLowerCase();
+      if (seenNorm.has(norm)) continue;
+      seenNorm.add(norm);
+      seedStmts.push(
+        db
+          .prepare("INSERT OR IGNORE INTO inventory_categories (id, name, normalized_name, code, description, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, '', 1, ?, ?)")
+          .bind(`cat_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`, clean, norm, buildCategoryCode(clean), nowIso, nowIso),
+      );
+    }
+    if (seedStmts.length > 0) await db.batch(seedStmts);
+  }
+
+  const unitCountRow = await db.prepare("SELECT COUNT(*) AS cnt FROM inventory_units").first<{ cnt?: number }>().catch(() => null);
+  if (Number(unitCountRow?.cnt ?? 0) === 0) {
+    const initialUnits: Array<{ name: string; symbol: string; desc: string }> = [
+      { name: "Pieces", symbol: "pcs", desc: "Individual countable units" },
+      { name: "Sets", symbol: "set", desc: "Matched multi-part kits or sets" },
+      { name: "Boxes", symbol: "box", desc: "Boxed component assortments" },
+      { name: "Meters", symbol: "m", desc: "Length in meters" },
+      { name: "Centimeters", symbol: "cm", desc: "Length in centimeters" },
+      { name: "Kilograms", symbol: "kg", desc: "Weight in kilograms" },
+      { name: "Grams", symbol: "g", desc: "Weight in grams" },
+      { name: "Litres", symbol: "L", desc: "Volume in litres" },
+      { name: "Rolls", symbol: "roll", desc: "Spools, tape, or wire rolls" },
+      { name: "Packs", symbol: "pack", desc: "Packaged bundles" },
+    ];
+    const seedUnits: D1PreparedStatement[] = initialUnits.map((u) =>
+      db
+        .prepare("INSERT OR IGNORE INTO inventory_units (id, name, normalized_name, symbol, normalized_symbol, description, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)")
+        .bind(`unit_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`, u.name, u.name.toLowerCase(), u.symbol, u.symbol.toLowerCase(), u.desc, nowIso, nowIso),
+    );
+    if (seedUnits.length > 0) await db.batch(seedUnits);
+  }
+
+  taxonomyEnsuredDbs.add(db);
+}

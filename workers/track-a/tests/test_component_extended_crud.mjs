@@ -87,7 +87,7 @@ async function callApi(method, path, token, body) {
       headers: {
         "content-type": "application/json",
         authorization: `Bearer ${token}`,
-        ...signEdge(method, path),
+        ...signEdge(method, path.split("?")[0]),
       },
       body: body ? JSON.stringify(body) : undefined,
     }),
@@ -170,5 +170,70 @@ const stuCreate = await callApi("POST", "/api/components", stuTok, {
 assert.equal(stuCreate.status, 403);
 const stuTx = await callApi("GET", `/api/components/${created.id}/transactions`, stuTok);
 assert.equal(stuTx.status, 403);
+
+// 6. Category & Unit of Measurement Management CRUD + Reference Protection + RBAC
+const stuCatFail = await callApi("POST", "/api/categories", stuTok, { name: "Unauthorized Cat" });
+assert.equal(stuCatFail.status, 403);
+const stuUnitFail = await callApi("POST", "/api/units", stuTok, { name: "Tube", symbol: "tube" });
+assert.equal(stuUnitFail.status, 403);
+
+const catCreateRes = await callApi("POST", "/api/categories", facTok, {
+  name: "Optoelectronics",
+  description: "LEDs, photodiodes, and IR sensors",
+});
+assert.equal(catCreateRes.status, 201);
+const catCreated = await catCreateRes.json();
+assert.ok(catCreated.code.startsWith("CAT-"));
+
+const catEditRes = await callApi("PUT", `/api/categories/${catCreated.id}`, facTok, {
+  name: "Opto Devices",
+  description: "Updated opto description",
+});
+assert.equal(catEditRes.status, 200);
+
+const unitCreateRes = await callApi("POST", "/api/units", facTok, {
+  name: "Reels",
+  symbol: "reel",
+  description: "SMT component reels",
+});
+assert.equal(unitCreateRes.status, 201);
+const unitCreated = await unitCreateRes.json();
+
+const unitEditRes = await callApi("PUT", `/api/units/${unitCreated.id}`, facTok, {
+  name: "SMD Reels",
+  symbol: "sreel",
+});
+assert.equal(unitEditRes.status, 200);
+
+// Create a component using the newly created category and unit
+const taxCompRes = await callApi("POST", "/api/components", facTok, {
+  name: "IR Emitter LED",
+  category: "Opto Devices",
+  unit: "sreel",
+  total_stock: 5,
+});
+assert.equal(taxCompRes.status, 201);
+
+// Deleting referenced category or unit must fail with 409
+const delRefCat = await callApi("DELETE", `/api/categories/${catCreated.id}`, facTok);
+assert.equal(delRefCat.status, 409);
+const delRefUnit = await callApi("DELETE", `/api/units/${unitCreated.id}`, facTok);
+assert.equal(delRefUnit.status, 409);
+
+// Deactivating category hides it from active_only=true while preserving it in full list
+const deactCat = await callApi("PUT", `/api/categories/${catCreated.id}`, facTok, { is_active: false });
+assert.equal(deactCat.status, 200);
+const activeCatsRes = await callApi("GET", "/api/categories?active_only=true", facTok);
+const activeCatsJson = await activeCatsRes.json();
+assert.ok(!activeCatsJson.categories.includes("Opto Devices"));
+
+// Unreferenced category & unit can be deleted cleanly
+const unusedCat = await (await callApi("POST", "/api/categories", facTok, { name: "Temp Cat" })).json();
+const delUnusedCat = await callApi("DELETE", `/api/categories/${unusedCat.id}`, facTok);
+assert.equal(delUnusedCat.status, 200);
+
+const unusedUnit = await (await callApi("POST", "/api/units", facTok, { name: "Temp Unit", symbol: "tmp" })).json();
+const delUnusedUnit = await callApi("DELETE", `/api/units/${unusedUnit.id}`, facTok);
+assert.equal(delUnusedUnit.status, 200);
 
 console.log("ALL EXTENDED COMPONENT & STOCK TRANSACTION TESTS PASSED");

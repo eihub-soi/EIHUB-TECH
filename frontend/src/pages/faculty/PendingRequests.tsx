@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { ComponentImage } from "../../components/common/ComponentImage";
 import { mockEngine } from "../../services/mockEngine";
 import { useAuth } from "../../contexts/AuthContext";
 import { useD1SyncState } from "../../hooks/useD1SyncState";
@@ -299,13 +300,13 @@ export const PendingRequests: React.FC = () => {
                       </td>
                       <td className="py-4 px-6">
                         <div className="flex items-center gap-2.5">
-                          {req.component_image && (
-                            <img
-                              src={req.component_image}
-                              alt={req.component_name}
-                              className="w-8 h-8 rounded-xl object-cover"
-                            />
-                          )}
+                          <ComponentImage
+                            src={req.component_image}
+                            name={req.component_name || "Component"}
+                            className="w-8 h-8 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] shrink-0"
+                            imgClassName="w-full h-full object-contain"
+                            textClassName="text-[8px] font-semibold text-[#334155] line-clamp-2"
+                          />
                           <div>
                             <p className="font-semibold text-[#111827]">
                               {req.items && req.items.length > 1

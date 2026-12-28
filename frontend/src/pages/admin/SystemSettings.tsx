@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Shield, Database, Save, RefreshCw, AlertCircle, Settings, Building2, Calendar, GraduationCap } from "lucide-react";
+import { Shield, Database, Save, RefreshCw, AlertCircle, Settings, Building2, Calendar, GraduationCap, Layers, Ruler } from "lucide-react";
 import { apiRequest } from "../../utils/api";
 import { formatTimestamp } from "../../utils/timestamp";
 import { useAuth } from "../../contexts/AuthContext";
 import { AcademicSettingsPanels } from "../../components/common/AcademicSettingsPanels";
+import { InventoryTaxonomyPanels } from "../../components/common/InventoryTaxonomyPanels";
 
-type SettingsTab = "system" | "departments" | "years" | "batches";
+type SettingsTab = "system" | "departments" | "years" | "batches" | "categories" | "units";
 
 export const SystemSettings: React.FC = () => {
   const { user } = useAuth();
@@ -113,6 +114,8 @@ export const SystemSettings: React.FC = () => {
               { key: "departments", label: "Department Management", icon: Building2 },
               { key: "years", label: "Academic Year Management", icon: Calendar },
               { key: "batches", label: "Batch Management", icon: GraduationCap },
+              { key: "categories", label: "Category Management", icon: Layers },
+              { key: "units", label: "Unit Management", icon: Ruler },
             ] as const
           ).map((tab) => {
             const Icon = tab.icon;
@@ -268,9 +271,16 @@ export const SystemSettings: React.FC = () => {
       )}
 
       {/* Centralized Department, Academic Year & Batch Management (kept mounted to preserve search state) */}
-      <div className={activeTab === "system" ? "hidden" : ""}>
+      <div className={activeTab === "departments" || activeTab === "years" || activeTab === "batches" ? "" : "hidden"}>
         <AcademicSettingsPanels
-          activeSection={activeTab === "system" ? undefined : activeTab}
+          activeSection={activeTab === "departments" || activeTab === "years" || activeTab === "batches" ? activeTab : undefined}
+        />
+      </div>
+
+      {/* Category & Unit of Measurement Management */}
+      <div className={activeTab === "categories" || activeTab === "units" ? "" : "hidden"}>
+        <InventoryTaxonomyPanels
+          activeSection={activeTab === "categories" || activeTab === "units" ? activeTab : undefined}
         />
       </div>
     </div>

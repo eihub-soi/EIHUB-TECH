@@ -4,6 +4,7 @@ import {
   AppDB,
   enrichPurchaseOrdersWithItems,
   ensurePurchaseOrderItemsTable,
+  getComponentsColumnSet,
   HttpError,
   parseJsonBody,
   sanitizeText,
@@ -1841,91 +1842,276 @@ function sanitizeImageUrl(val: unknown): string {
 
       if (path === "/api/purchase-orders" && request.method === "POST") {
         if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
-        const body = (await parseJsonBody(request)) as {
-          po_number?: string;
-          supplier_name?: string;
+        type PoLineInput = {
           component_id?: string;
           component_name?: string;
           component_category?: string;
+          description?: string;
+          image_url?: string;
+          quantity?: number;
+          unit_cost?: number;
+          total_cost?: number;
+          cabinet?: string;
+          shelf?: string;
+          location?: string;
+        };
+        const body = (await parseJsonBody(request)) as {
+          po_number?: string;
+          supplier_name?: string;
+          invoice_number?: string;
+          invoice_ref?: string;
+          purchased_at?: string;
+          purchase_date?: string;
+          idempotency_key?: string;
+          items?: PoLineInput[];
+          component_id?: string;
+          component_name?: string;
+          component_category?: string;
+          description?: string;
+          image_url?: string;
           quantity?: number;
           unit_cost?: number;
           total_cost?: number;
           total_amount?: number;
           cabinet?: string;
           shelf?: string;
+          location?: string;
         };
         const supplier = sanitizeText(body.supplier_name, 120);
-        const compName = sanitizeText(body.component_name, 120);
-        if (!supplier || !compName) throw new HttpError(400, "supplier_name and component_name are required.");
-        const quantity = Number(body.quantity ?? 1);
-        const unitCost = Number(body.unit_cost ?? 0);
-        if (!Number.isInteger(quantity) || quantity <= 0) throw new HttpError(400, "quantity must be a positive integer.");
-        if (!Number.isFinite(unitCost) || unitCost < 0) throw new HttpError(400, "unit_cost cannot be negative.");
-
-        const poNum = sanitizeText(body.po_number, 64) || `PO-${new Date().getUTCFullYear()}-${String(Date.now()).slice(-4)}`;
-        const category = sanitizeText(body.component_category || "Electronics", 80) || "Electronics";
-        const totalCost = Number.isFinite(Number(body.total_cost)) ? Number(body.total_cost) : quantity * unitCost;
-        const loc = composeComponentLocation({ cabinet: body.cabinet, shelf: body.shelf });
-        const now = new Date().toISOString();
-
-        let targetCompId = sanitizeText(body.component_id || "", 80);
-        let createComponent = false;
-        let prevStock = 0;
-        let compImgUrl = "";
-        let compResolvedLoc = loc;
-        let compResolvedCat = category;
-        if (targetCompId) {
-          const existing = await appDb.getById<{ id: string; total_stock?: number; image_url?: string; location?: string; category?: string }>("components", targetCompId);
-          if (!existing) throw new HttpError(404, "Referenced component not found.");
-          prevStock = Number(existing.total_stock ?? 0);
-          compImgUrl = String(existing.image_url ?? "");
-          compResolvedLoc = String(existing.location ?? loc);
-          compResolvedCat = String(existing.category ?? category);
-        } else {
-          const byName = await appDb.first<{ id: string; total_stock?: number; image_url?: string; location?: string; category?: string }>(
-            "SELECT id, total_stock, image_url, location, category FROM components WHERE LOWER(name) = LOWER(?) LIMIT 1",
-            [compName],
-          );
-          if (byName) {
-            targetCompId = byName.id;
-            prevStock = Number(byName.total_stock ?? 0);
-            compImgUrl = String(byName.image_url ?? "");
-            compResolvedLoc = String(byName.location ?? loc);
-            compResolvedCat = String(byName.category ?? category);
-          } else {
-            targetCompId = `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
-            createComponent = true;
+        if (!supplier) throw new HttpError(400, "supplier_name is required.");
+        const idempotencyKey = sanitizeText(body.idempotency_key || "", 100);
+        if (idempotencyKey) {
+          const existingAud = await appDb
+            .first<{ entity_id: string }>(
+              "SELECT entity_id FROM audit_logs WHERE action = 'po.create' AND (details_json LIKE ? OR details LIKE ?) LIMIT 1",
+              [`%"idempotency_key":"${idempotencyKey}"%`, `%"idempotency_key":"${idempotencyKey}"%`],
+            )
+            .catch(() => null);
+          if (existingAud?.entity_id) {
+            const prevPo = await appDb.getById<Record<string, unknown>>("purchase_orders", existingAud.entity_id);
+            if (prevPo) {
+              const enrichedPrev = (await enrichPurchaseOrdersWithItems(appDb, env.DB, [prevPo]))[0];
+              return jsonResponse({ ...(enrichedPrev ?? prevPo), already_committed: true }, 200, cors);
+            }
           }
         }
 
-        const id = `po_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
-        const poItemId = `poi_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
-        await ensurePurchaseOrderItemsTable(env.DB);
-        const compStmt = createComponent
-          ? {
-              sql: "INSERT INTO components (id, name, category, description, total_stock, available_stock, location, image_url, unit, created_at, updated_at) VALUES (?, ?, ?, '', ?, ?, ?, '', 'pcs', ?, ?)",
-              params: [targetCompId, compName, category, quantity, quantity, loc, now, now],
-            }
-          : {
-              sql: "UPDATE components SET total_stock = total_stock + ?, available_stock = available_stock + ?, updated_at = ? WHERE id = ?",
-              params: [quantity, quantity, now, targetCompId],
-            };
+        const rawLines: PoLineInput[] =
+          Array.isArray(body.items) && body.items.length > 0
+            ? body.items
+            : [
+                {
+                  component_id: body.component_id,
+                  component_name: body.component_name,
+                  component_category: body.component_category,
+                  description: body.description,
+                  image_url: body.image_url,
+                  quantity: body.quantity,
+                  unit_cost: body.unit_cost,
+                  total_cost: body.total_cost,
+                  cabinet: body.cabinet,
+                  shelf: body.shelf,
+                  location: body.location,
+                },
+              ];
 
-        await appDb.batch([
-          {
-            sql: "INSERT INTO purchase_orders (id, po_number, supplier_name, component_id, component_name, component_category, quantity, unit_cost, total_cost, purchased_by, purchased_by_name, status, purchased_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?)",
-            params: [id, poNum, supplier, targetCompId, compName, category, quantity, unitCost, totalCost, user.id, user.full_name, now, now],
-          },
-          {
-            sql: "INSERT INTO purchase_order_items (id, purchase_order_id, po_number, line_index, component_id, component_name, component_category, hsn_code, quantity, unit, unit_cost, discount, tax_rate, gst_amount, total_cost, location, created_at, updated_at) VALUES (?, ?, ?, 1, ?, ?, ?, '', ?, 'pcs', ?, 0, 0, 0, ?, ?, ?, ?)",
-            params: [poItemId, id, poNum, targetCompId, compName, compResolvedCat, quantity, unitCost, totalCost, compResolvedLoc, now, now],
-          },
-          compStmt,
-        ]);
-        await writeAuditLog(appDb, user.id, "po.create", "purchase_order", id);
-        const created = await appDb.getById<Record<string, unknown>>("purchase_orders", id);
+        const poNum = sanitizeText(body.po_number, 64) || `PO-${new Date().getUTCFullYear()}-${String(Date.now()).slice(-4)}`;
+        const invoiceRef = sanitizeText(body.invoice_number || body.invoice_ref || "", 64) || poNum;
+        const rawDate = sanitizeText(body.purchased_at || body.purchase_date || "", 32);
+        const now = new Date().toISOString();
+        const purchasedAt = rawDate ? (rawDate.length === 10 ? `${rawDate}T00:00:00.000Z` : rawDate) : now;
+
+        const validatePoImageUrl = (rawVal: unknown): string => {
+          const raw = typeof rawVal === "string" ? rawVal.trim() : "";
+          if (!raw) return "";
+          if (raw.length > 500 || /[\x00-\x1f\x7f\s]/.test(raw) || raw.startsWith("//")) {
+            throw new HttpError(400, "Invalid image_url format.");
+          }
+          if (raw.startsWith("/api/storage/files/")) return raw;
+          let parsed: URL;
+          try {
+            parsed = new URL(raw);
+          } catch {
+            throw new HttpError(400, "Invalid image_url format.");
+          }
+          if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.hostname || parsed.username || parsed.password) {
+            throw new HttpError(400, "Invalid image_url: must use HTTP or HTTPS.");
+          }
+          return raw;
+        };
+
+        await ensurePurchaseOrderItemsTable(env.DB);
+        const poId = `po_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+        const compCols = await getComponentsColumnSet(env.DB);
+        const hasCabinetCol = compCols.has("cabinet");
+        const hasShelfCol = compCols.has("shelf");
+        const hasUnitCostCol = compCols.has("unit_cost");
+
+        const stmts: Array<{ sql: string; params: unknown[] }> = [];
+        const createdCompCache = new Map<string, { id: string; location: string; category: string }>();
+        const existingCompDelta = new Map<string, { qty: number; unitCost: number; desc: string; img: string; cab: string; shf: string; loc: string }>();
+        const lineInsertStmts: Array<{ sql: string; params: unknown[] }> = [];
+        let totalQtyAll = 0;
+        let grandTotalAll = 0;
+        let firstCompId = "";
+        let firstCompName = "";
+        let firstCompCat = "Electronics";
+
+        for (let idx = 0; idx < rawLines.length; idx++) {
+          const line = rawLines[idx];
+          const compName = sanitizeText(line.component_name, 120);
+          if (!compName) throw new HttpError(400, `Line #${idx + 1}: component_name is required.`);
+          const quantity = Number(line.quantity ?? 1);
+          const unitCost = Number(line.unit_cost ?? 0);
+          if (!Number.isInteger(quantity) || quantity <= 0) {
+            throw new HttpError(400, `Line #${idx + 1} (${compName}): quantity must be a positive integer.`);
+          }
+          if (!Number.isFinite(unitCost) || unitCost < 0) {
+            throw new HttpError(400, `Line #${idx + 1} (${compName}): unit_cost cannot be negative.`);
+          }
+
+          const category = sanitizeText(line.component_category || "Electronics", 80) || "Electronics";
+          const desc = sanitizeText(line.description || "", 1500);
+          const imgUrl = validatePoImageUrl(line.image_url);
+          const cab = sanitizeText(line.cabinet || "", 64);
+          const shf = sanitizeText(line.shelf || "", 64);
+          const explicitLoc = sanitizeText(line.location || "", 120);
+          const loc = explicitLoc || composeComponentLocation({ cabinet: cab, shelf: shf });
+          const lineSubtotal = Number((quantity * unitCost).toFixed(2));
+          totalQtyAll += quantity;
+          grandTotalAll += lineSubtotal;
+
+          let targetCompId = sanitizeText(line.component_id || "", 80);
+          let compResolvedLoc = loc;
+          let compResolvedCat = category;
+          let resolvedCompName = compName;
+
+          if (targetCompId) {
+            const existing = await appDb.getById<{ id: string; name?: string; image_url?: string; description?: string; location?: string; cabinet?: string; shelf?: string; category?: string }>("components", targetCompId);
+            if (!existing) throw new HttpError(404, `Referenced component not found for line #${idx + 1}.`);
+            resolvedCompName = String(existing.name || compName);
+            compResolvedCat = String(existing.category || category);
+            compResolvedLoc = explicitLoc || (cab || shf ? loc : String(existing.location || loc));
+            const prevAcc = existingCompDelta.get(targetCompId) || { qty: 0, unitCost: 0, desc: "", img: "", cab: "", shf: "", loc: "" };
+            existingCompDelta.set(targetCompId, {
+              qty: prevAcc.qty + quantity,
+              unitCost: unitCost > 0 ? unitCost : prevAcc.unitCost,
+              desc: desc || prevAcc.desc,
+              img: imgUrl || prevAcc.img,
+              cab: cab || prevAcc.cab,
+              shf: shf || prevAcc.shf,
+              loc: cab || shf || explicitLoc ? compResolvedLoc : prevAcc.loc,
+            });
+          } else {
+            const nameKey = compName.toLowerCase();
+            const cachedNew = createdCompCache.get(nameKey);
+            if (cachedNew) {
+              targetCompId = cachedNew.id;
+              compResolvedLoc = cachedNew.location;
+              compResolvedCat = cachedNew.category;
+              const prevAcc = existingCompDelta.get(targetCompId) || { qty: 0, unitCost: 0, desc: "", img: "", cab: "", shf: "", loc: "" };
+              existingCompDelta.set(targetCompId, {
+                qty: prevAcc.qty + quantity,
+                unitCost: unitCost > 0 ? unitCost : prevAcc.unitCost,
+                desc: desc || prevAcc.desc,
+                img: imgUrl || prevAcc.img,
+                cab: cab || prevAcc.cab,
+                shf: shf || prevAcc.shf,
+                loc: cab || shf || explicitLoc ? compResolvedLoc : prevAcc.loc,
+              });
+            } else {
+              const byName = await appDb.first<{ id: string; name?: string; location?: string; category?: string }>(
+                "SELECT id, name, location, category FROM components WHERE LOWER(name) = LOWER(?) LIMIT 1",
+                [compName],
+              );
+              if (byName) {
+                targetCompId = byName.id;
+                resolvedCompName = String(byName.name || compName);
+                compResolvedCat = String(byName.category || category);
+                compResolvedLoc = explicitLoc || (cab || shf ? loc : String(byName.location || loc));
+                const prevAcc = existingCompDelta.get(targetCompId) || { qty: 0, unitCost: 0, desc: "", img: "", cab: "", shf: "", loc: "" };
+                existingCompDelta.set(targetCompId, {
+                  qty: prevAcc.qty + quantity,
+                  unitCost: unitCost > 0 ? unitCost : prevAcc.unitCost,
+                  desc: desc || prevAcc.desc,
+                  img: imgUrl || prevAcc.img,
+                  cab: cab || prevAcc.cab,
+                  shf: shf || prevAcc.shf,
+                  loc: cab || shf || explicitLoc ? compResolvedLoc : prevAcc.loc,
+                });
+              } else {
+                targetCompId = `comp_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+                createdCompCache.set(nameKey, { id: targetCompId, location: loc, category });
+                const cols = ["id", "name", "category", "description", "total_stock", "available_stock", "location", "image_url", "unit", "created_at", "updated_at"];
+                const vals: unknown[] = [targetCompId, compName, category, desc, quantity, quantity, loc, imgUrl, "pcs", now, now];
+                if (hasCabinetCol) { cols.push("cabinet"); vals.push(cab); }
+                if (hasShelfCol) { cols.push("shelf"); vals.push(shf); }
+                if (hasUnitCostCol) { cols.push("unit_cost"); vals.push(unitCost); }
+                stmts.push({
+                  sql: `INSERT INTO components (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`,
+                  params: vals,
+                });
+              }
+            }
+          }
+
+          if (idx === 0) {
+            firstCompId = targetCompId;
+            firstCompName = resolvedCompName;
+            firstCompCat = compResolvedCat;
+          }
+
+          const poItemId = `poi_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+          lineInsertStmts.push({
+            sql: "INSERT INTO purchase_order_items (id, purchase_order_id, po_number, line_index, component_id, component_name, component_category, description, hsn_code, quantity, unit, unit_cost, discount, tax_rate, gst_amount, total_cost, location, cabinet, shelf, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', ?, 'pcs', ?, 0, 0, 0, ?, ?, ?, ?, ?, ?)",
+            params: [poItemId, poId, poNum, idx + 1, targetCompId, resolvedCompName, compResolvedCat, desc, quantity, unitCost, lineSubtotal, compResolvedLoc, cab, shf, now, now],
+          });
+        }
+
+        for (const [compId, acc] of existingCompDelta.entries()) {
+          const setParts = ["total_stock = total_stock + ?", "available_stock = available_stock + ?", "updated_at = ?"];
+          const setParams: unknown[] = [acc.qty, acc.qty, now];
+          if (acc.desc) { setParts.push("description = ?"); setParams.push(acc.desc); }
+          if (acc.img) { setParts.push("image_url = ?"); setParams.push(acc.img); }
+          if (acc.loc) { setParts.push("location = ?"); setParams.push(acc.loc); }
+          if (hasCabinetCol && acc.cab) { setParts.push("cabinet = ?"); setParams.push(acc.cab); }
+          if (hasShelfCol && acc.shf) { setParts.push("shelf = ?"); setParams.push(acc.shf); }
+          if (hasUnitCostCol && acc.unitCost > 0) { setParts.push("unit_cost = ?"); setParams.push(acc.unitCost); }
+          setParams.push(compId);
+          stmts.push({
+            sql: `UPDATE components SET ${setParts.join(", ")} WHERE id = ?`,
+            params: setParams,
+          });
+        }
+
+        grandTotalAll = Number(grandTotalAll.toFixed(2));
+        const parentUnitCost = rawLines.length === 1 ? Number(rawLines[0].unit_cost ?? 0) : totalQtyAll > 0 ? Number((grandTotalAll / totalQtyAll).toFixed(2)) : 0;
+        const parentCompName = rawLines.length > 1 ? `${firstCompName} (+${rawLines.length - 1} more)` : firstCompName;
+
+        stmts.unshift({
+          sql: "INSERT INTO purchase_orders (id, po_number, supplier_name, invoice_number, component_id, component_name, component_category, quantity, unit_cost, total_cost, purchased_by, purchased_by_name, status, purchased_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'delivered', ?, ?)",
+          params: [poId, poNum, supplier, invoiceRef, firstCompId, parentCompName, firstCompCat, totalQtyAll, parentUnitCost, grandTotalAll, user.id, user.full_name, purchasedAt, now],
+        });
+        stmts.push(...lineInsertStmts);
+        const poAuditDetails = JSON.stringify({
+          po_id: poId,
+          po_number: poNum,
+          supplier_name: supplier,
+          invoice_number: invoiceRef,
+          line_count: rawLines.length,
+          total_quantity: totalQtyAll,
+          total_cost: grandTotalAll,
+          idempotency_key: idempotencyKey || undefined,
+        });
+        stmts.push({
+          sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'po.create', 'purchase_order', ?, ?, ?, ?)",
+          params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, poId, poAuditDetails, poAuditDetails, now],
+        });
+
+        await appDb.batch(stmts);
+        const created = await appDb.getById<Record<string, unknown>>("purchase_orders", poId);
         const enriched = created ? (await enrichPurchaseOrdersWithItems(appDb, env.DB, [created]))[0] : null;
-        return jsonResponse(enriched ?? { id, po_number: poNum, component_id: targetCompId, status: "delivered" }, 201, cors);
+        return jsonResponse(enriched ?? { id: poId, po_number: poNum, component_id: firstCompId, status: "delivered" }, 201, cors);
       }
 
       const stockEntriesRes = await handleStockEntriesRoute({

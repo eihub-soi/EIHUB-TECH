@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { ComponentImage } from "../../components/common/ComponentImage";
 import { useNavigate } from "react-router-dom";
 import { mockEngine } from "../../services/mockEngine";
 import { useD1SyncState } from "../../hooks/useD1SyncState";
@@ -360,13 +361,12 @@ export const StudentHistory: React.FC = () => {
                       </td>
                       <td className="py-3.5 px-4">
                         <div className="flex items-start gap-2.5">
-                          <img
-                            src={
-                              req.component_image ||
-                              "https://images.unsplash.com/photo-1608564697071-ddf911d81370?w=100&auto=format&fit=crop&q=80"
-                            }
-                            alt={req.component_name || "Component"}
-                            className="w-8 h-8 rounded-lg object-cover shrink-0 mt-0.5"
+                          <ComponentImage
+                            src={req.component_image}
+                            name={req.component_name || "Component"}
+                            className="w-8 h-8 rounded-lg bg-[#F8FAFC] border border-[#E5E7EB] shrink-0 mt-0.5"
+                            imgClassName="w-full h-full object-contain"
+                            textClassName="text-[8px] font-semibold text-[#334155] line-clamp-2"
                           />
                           <div className="min-w-0">
                             <p className="font-bold text-[#111827] leading-snug">

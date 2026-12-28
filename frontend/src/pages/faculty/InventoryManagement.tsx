@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { ComponentImage } from "../../components/common/ComponentImage";
 import { mockEngine } from "../../services/mockEngine";
 import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { AddComponentModal, ComponentFormPayload } from "../../components/inventory/AddComponentModal";
@@ -401,17 +402,13 @@ export const InventoryManagement: React.FC = () => {
                 <tr key={comp.id} className={`hover:bg-white transition-colors ${!isEnabled ? "opacity-75 bg-slate-50/70" : ""}`}>
                   <td className="py-4 px-6">
                     <div className="flex items-center gap-3">
-                      {hasValidImageUrl(comp.image_url) ? (
-                        <img
-                          src={comp.image_url}
-                          alt={comp.name}
-                          className="w-9 h-9 rounded-xl object-cover"
-                        />
-                      ) : (
-                        <div className="w-9 h-9 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] flex items-center justify-center text-[10px] font-bold text-[#0B1F4A]">
-                          {(comp.name || "C").slice(0, 2).toUpperCase()}
-                        </div>
-                      )}
+                      <ComponentImage
+                        src={comp.image_url}
+                        name={comp.name}
+                        className="w-9 h-9 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] shrink-0"
+                        imgClassName="w-full h-full object-contain"
+                        textClassName="text-[8px] font-semibold text-[#0B1F4A] line-clamp-2"
+                      />
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="font-bold text-[#111827]">{comp.name}</p>
@@ -647,23 +644,13 @@ export const InventoryManagement: React.FC = () => {
               {/* Top Section: Image + Basic Information */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-start">
                 {/* Component Image */}
-                <div className="rounded-xl bg-[#F8FAFC] border border-gray-200 flex flex-col items-center justify-center p-4 min-h-[180px]">
-                  {hasValidImageUrl(viewingComp.image_url) && !detailImgBroken ? (
-                    <img
-                      src={viewingComp.image_url}
-                      alt={viewingComp.name}
-                      onError={() => setDetailImgBroken(true)}
-                      className="max-h-40 w-full object-contain rounded-lg"
-                    />
-                  ) : (
-                    <div className="flex flex-col items-center justify-center text-center gap-2 py-4">
-                      <div className="w-12 h-12 rounded-xl bg-[#EFF6FF] border border-blue-200 flex items-center justify-center text-[#1D4ED8]">
-                        <Boxes className="w-6 h-6" />
-                      </div>
-                      <span className="text-xs text-gray-500">No component image</span>
-                    </div>
-                  )}
-                </div>
+                <ComponentImage
+                  src={viewingComp.image_url}
+                  name={viewingComp.name}
+                  className="rounded-xl bg-[#F8FAFC] border border-gray-200 p-4 min-h-[180px] w-full"
+                  imgClassName="max-h-40 w-full object-contain rounded-lg"
+                  textClassName="text-sm font-bold text-[#0B1F4A] line-clamp-4"
+                />
 
                 {/* Basic Information */}
                 <div className="md:col-span-2 rounded-xl border border-gray-200 overflow-hidden">

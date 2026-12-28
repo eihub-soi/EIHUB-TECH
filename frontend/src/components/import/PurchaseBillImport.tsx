@@ -133,6 +133,7 @@ interface ComponentRow {
   part_number: string;
   category: string;
   description: string;
+  image_url?: string;
   features?: string;
   quantity: number;
   raw_quantity?: number | null;
@@ -375,7 +376,7 @@ export const PurchaseBillImport: React.FC = () => {
 
   const [importSummary, setImportSummary] = useState<any>(null);
   const [availableCategories, setAvailableCategories] = useState<string[]>(STANDARD_CATEGORIES);
-  const [availableComponents, setAvailableComponents] = useState<Array<{ id: string; name: string; available_stock: number; total_stock: number }>>([]);
+  const [availableComponents, setAvailableComponents] = useState<Array<{ id: string; name: string; available_stock: number; total_stock: number; image_url?: string; description?: string }>>([]);
 
   useEffect(() => {
     let isMounted = true;
@@ -394,6 +395,8 @@ export const PurchaseBillImport: React.FC = () => {
                   name: String(c.name),
                   available_stock: Number(c.available_stock ?? 0),
                   total_stock: Number(c.total_stock ?? 0),
+                  image_url: String(c.image_url || ''),
+                  description: String(c.description || ''),
                 })),
             );
           }
@@ -2850,6 +2853,46 @@ export const PurchaseBillImport: React.FC = () => {
                           </div>
                         </div>
 
+                        {/* Individual Component Image URL & Preview */}
+                        <div className="flex items-center gap-2">
+                          <div className="flex-1">
+                            <input
+                              type="url"
+                              value={item.image_url || ''}
+                              onChange={e => handleCellEdit(actualIdx, 'image_url', e.target.value)}
+                              placeholder="Component Image URL (https://...)"
+                              aria-label={`Row ${actualIdx + 1} Image URL`}
+                              className={`w-full px-2 py-1 rounded-lg border text-[11px] ${
+                                item.image_url && item.image_url.trim() && !/^https?:\/\/[^/\s]+/i.test(item.image_url.trim()) && !item.image_url.trim().startsWith('/api/storage/files/')
+                                  ? 'border-red-300 bg-red-50 text-red-700'
+                                  : 'border-gray-200 focus:border-sky-500 bg-gray-50/60 focus:bg-white text-gray-700'
+                              }`}
+                            />
+                          </div>
+                          {item.image_url && item.image_url.trim() && (
+                            <button
+                              type="button"
+                              onClick={() => handleCellEdit(actualIdx, 'image_url', '')}
+                              title="Remove image URL"
+                              className="px-2 py-1 rounded-lg border border-gray-200 hover:bg-rose-50 text-[10px] font-semibold text-gray-500 hover:text-rose-700"
+                            >
+                              Clear
+                            </button>
+                          )}
+                          <div className="w-8 h-8 rounded-lg border border-gray-200 bg-gray-50 flex items-center justify-center overflow-hidden shrink-0">
+                            {item.image_url && (/^https?:\/\/[^/\s]+/i.test(item.image_url.trim()) || item.image_url.trim().startsWith('/api/storage/files/')) ? (
+                              <img
+                                src={item.image_url.trim()}
+                                alt={item.item_name || 'Preview'}
+                                className="w-full h-full object-cover"
+                                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
+                              />
+                            ) : (
+                              <span className="text-[9px] text-gray-400">Img</span>
+                            )}
+                          </div>
+                        </div>
+
                         {/* Inline Master Matching Panel — Item Name stays visible right above */}
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2 rounded-xl bg-gray-50 border border-gray-200/80">
                           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -2867,9 +2910,12 @@ export const PurchaseBillImport: React.FC = () => {
                                   type="button"
                                   onClick={() => {
                                     const updated = [...lineItems];
+                                    const matchedComp = availableComponents.find(c => c.id === item.possible_match?.id);
                                     updated[actualIdx] = {
                                       ...updated[actualIdx],
                                       matched_component_id: item.possible_match?.id || null,
+                                      image_url: updated[actualIdx].image_url || matchedComp?.image_url || '',
+                                      description: updated[actualIdx].description || matchedComp?.description || '',
                                       item_name: item.possible_match!.name,
                                       status: '✓ VERIFIED EXISTING',
                                       is_existing: true,
@@ -2931,6 +2977,8 @@ export const PurchaseBillImport: React.FC = () => {
                                         ...updated[actualIdx],
                                         matched_component_id: comp.id,
                                         item_name: comp.name,
+                                        image_url: updated[actualIdx].image_url || comp.image_url || '',
+                                        description: updated[actualIdx].description || comp.description || '',
                                         is_existing: true,
                                         is_new: false,
                                         possible_match: null,

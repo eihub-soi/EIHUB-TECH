@@ -104,6 +104,22 @@ export const AddComponentModal: React.FC<AddComponentModalProps> = ({
   const [qrPreviewUrl, setQrPreviewUrl] = useState<string>("");
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadingDatasheet, setUploadingDatasheet] = useState(false);
+  const [dynamicUnits, setDynamicUnits] = useState<Array<{ name: string; symbol: string }>>([]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    void apiRequest("/api/units?active_only=true")
+      .then((res) => {
+        if (!active) return;
+        const recs = Array.isArray(res?.records) ? res.records : [];
+        if (recs.length > 0) {
+          setDynamicUnits(recs.map((r: any) => ({ name: String(r.name), symbol: String(r.symbol) })));
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [isOpen]);
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const [form, setForm] = useState<ComponentFormPayload>({
@@ -549,6 +565,66 @@ export const AddComponentModal: React.FC<AddComponentModalProps> = ({
                       className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                     />
                   </div>
+
+                  <div>
+                    <label className="block text-[#111827] font-semibold mb-1">Component Image URL</label>
+                    <div className="flex items-center gap-2.5">
+                      <input
+                        type="text"
+                        value={form.image_url}
+                        onChange={(e) => setForm({ ...form, image_url: e.target.value })}
+                        placeholder="https://... or upload PNG/JPG/WEBP"
+                        className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
+                      />
+                      <label className="shrink-0 inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#111827] font-semibold cursor-pointer">
+                        <UploadCloud className="w-3.5 h-3.5" />
+                        <span>{uploadingImage ? "..." : "Upload"}</span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          className="hidden"
+                          disabled={uploadingImage}
+                          onChange={(e) => handleFileUpload(e.target.files?.[0], "image")}
+                        />
+                      </label>
+                      {form.image_url && (
+                        <button
+                          type="button"
+                          onClick={() => setForm({ ...form, image_url: "" })}
+                          className="shrink-0 px-2.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold"
+                          title="Remove Image"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {form.image_url ? (
+                        <img
+                          src={form.image_url}
+                          alt="Component preview"
+                          className="w-10 h-10 rounded-lg object-cover border border-gray-200 shrink-0 bg-gray-50"
+                          onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-lg border border-dashed border-gray-300 flex items-center justify-center text-gray-400 shrink-0">
+                          <ImageIcon className="w-4 h-4" />
+                        </div>
+                      )}
+                    </div>
+                    {form.image_url.trim() &&
+                      !form.image_url.trim().startsWith("/api/storage/files/") &&
+                      !(() => {
+                        try {
+                          const u = new URL(form.image_url.trim());
+                          return (u.protocol === "http:" || u.protocol === "https:") && Boolean(u.hostname);
+                        } catch {
+                          return false;
+                        }
+                      })() && (
+                        <p className="text-[10px] text-red-600 font-semibold mt-1">
+                          Enter a valid HTTP or HTTPS image URL.
+                        </p>
+                      )}
+                  </div>
                 </div>
               )}
             </div>
@@ -566,9 +642,22 @@ export const AddComponentModal: React.FC<AddComponentModalProps> = ({
                         onChange={(e) => setForm({ ...form, unit: e.target.value })}
                         className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
                       >
-                        {UNIT_OPTIONS.map((u) => (
-                          <option key={u} value={u}>{u}</option>
-                        ))}
+                        {dynamicUnits.length > 0 ? (
+                          <>
+                            {!dynamicUnits.some((u) => u.symbol.toLowerCase() === String(form.unit || "").toLowerCase()) && form.unit && (
+                              <option value={form.unit}>{form.unit}</option>
+                            )}
+                            {dynamicUnits.map((u) => (
+                              <option key={u.symbol} value={u.symbol}>
+                                {u.name} ({u.symbol})
+                              </option>
+                            ))}
+                          </>
+                        ) : (
+                          UNIT_OPTIONS.map((u) => (
+                            <option key={u} value={u}>{u}</option>
+                          ))
+                        )}
                       </select>
                     </div>
                     <div>
@@ -607,41 +696,6 @@ export const AddComponentModal: React.FC<AddComponentModalProps> = ({
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-[#111827] font-semibold mb-1">Component Image Upload</label>
-                    <div className="flex items-center gap-3">
-                      <input
-                        type="text"
-                        value={form.image_url}
-                        onChange={(e) => setForm({ ...form, image_url: e.target.value })}
-                        placeholder="https://... or upload PNG/JPG/WEBP"
-                        className="w-full px-3 py-2 rounded-xl glass-input text-[#111827]"
-                      />
-                      <label className="shrink-0 inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-gray-100 hover:bg-gray-200 text-[#111827] font-semibold cursor-pointer">
-                        <UploadCloud className="w-3.5 h-3.5" />
-                        <span>{uploadingImage ? "..." : "Image"}</span>
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp"
-                          className="hidden"
-                          disabled={uploadingImage}
-                          onChange={(e) => handleFileUpload(e.target.files?.[0], "image")}
-                        />
-                      </label>
-                      {form.image_url && (
-                        <img
-                          src={form.image_url}
-                          alt="Preview"
-                          className="w-9 h-9 rounded-lg object-cover border border-gray-200 shrink-0"
-                        />
-                      )}
-                      {!form.image_url && (
-                        <div className="w-9 h-9 rounded-lg border border-dashed border-gray-300 flex items-center justify-center text-gray-400 shrink-0">
-                          <ImageIcon className="w-4 h-4" />
-                        </div>
-                      )}
-                    </div>
-                  </div>
                 </div>
               )}
             </div>

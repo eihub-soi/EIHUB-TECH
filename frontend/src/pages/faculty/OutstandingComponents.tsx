@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { ComponentImage } from "../../components/common/ComponentImage";
 import { mockEngine } from "../../services/mockEngine";
 import { useD1SyncState } from "../../hooks/useD1SyncState";
 import { PageErrorBanner } from "../../components/common/PageDataStatus";
@@ -414,17 +415,13 @@ export const OutstandingComponents: React.FC = () => {
                   <tr key={row.rowKey} className="hover:bg-[#F9FAFB] transition-colors">
                     <td className="py-3 px-3">
                       <div className="flex items-center gap-2.5">
-                        {row.componentImage ? (
-                          <img
-                            src={row.componentImage}
-                            alt=""
-                            className="w-9 h-9 rounded-lg object-cover border border-[#111827]/10 bg-[#F6F7F9] shrink-0"
-                          />
-                        ) : (
-                          <div className="w-9 h-9 rounded-lg bg-[#ECEFF3] flex items-center justify-center text-[#6B7280] shrink-0">
-                            <Boxes className="w-4 h-4" aria-hidden="true" />
-                          </div>
-                        )}
+                        <ComponentImage
+                          src={row.componentImage}
+                          name={row.componentName}
+                          className="w-9 h-9 rounded-lg border border-[#111827]/10 bg-[#F6F7F9] shrink-0"
+                          imgClassName="w-full h-full object-contain"
+                          textClassName="text-[8px] font-semibold text-[#334155] line-clamp-2"
+                        />
                         <div className="min-w-0">
                           <p className="font-semibold text-[#111827] truncate max-w-[200px]">
                             {row.componentName}
