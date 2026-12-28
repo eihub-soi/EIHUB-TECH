@@ -174,7 +174,7 @@ export const CartPage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6 mobile-page-enter">
       <PageErrorBanner error={syncError} onRetry={retrySync} isRetrying={isSyncLoading} />
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -183,16 +183,16 @@ export const CartPage: React.FC = () => {
             type="button"
             onClick={() => navigate("/student/browse")}
             aria-label="Back to Browse Components"
-            className="p-2 rounded-xl bg-white border border-[#E5E7EB] hover:border-[#60A5FA] text-gray-700 hover:text-[#111827] transition-colors"
+            className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-2 rounded-xl bg-white border border-[#E5E7EB] hover:border-[#60A5FA] text-gray-700 hover:text-[#111827] transition-colors shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
           <div>
-            <h1 className="text-2xl font-semibold text-[#111827] tracking-tight flex items-center gap-2.5">
+            <h1 className="text-xl sm:text-2xl font-semibold text-[#111827] tracking-tight flex items-center gap-2">
               <ShoppingBag className="w-5 h-5 text-[#1D4ED8]" aria-hidden="true" />{" "}
               Requirements Cart
             </h1>
-            <p className="text-xs text-gray-700 mt-0.5">
+            <p className="text-xs text-[#4B5565] mt-0.5">
               Add multiple components and submit them under one request code
             </p>
           </div>
@@ -201,7 +201,7 @@ export const CartPage: React.FC = () => {
         <button
           type="button"
           onClick={() => setShowAddPicker((prev) => !prev)}
-          className="px-4 py-2 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white text-xs font-bold inline-flex items-center gap-1.5 self-start sm:self-auto"
+          className="min-h-[44px] sm:min-h-0 px-4 py-2 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 w-full sm:w-auto"
         >
           <Plus className="w-4 h-4" /> Add Component
         </button>
@@ -290,9 +290,9 @@ export const CartPage: React.FC = () => {
             {cart.map((item) => (
               <div
                 key={item.component.id}
-                className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 rounded-2xl bg-white border border-white/5 gap-4"
+                className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-3.5 sm:p-4 rounded-2xl bg-white border border-[#111827]/8 shadow-card gap-3 sm:gap-4"
               >
-                <div className="flex items-center gap-4">
+                <div className="flex items-center gap-3.5 min-w-0">
                   <ComponentImage
                     src={item.component.image_url}
                     name={item.component.name}
@@ -300,32 +300,32 @@ export const CartPage: React.FC = () => {
                     imgClassName="w-full h-full object-contain"
                     textClassName="text-[10px] font-semibold text-[#334155] line-clamp-2"
                   />
-                  <div>
-                    <h3 className="text-xs font-bold text-[#111827]">
+                  <div className="min-w-0">
+                    <h3 className="text-xs sm:text-sm font-semibold text-[#111827] truncate">
                       {item.component.name}
                     </h3>
-                    <p className="text-[10px] text-gray-700 mt-0.5">
+                    <p className="text-[11px] text-[#4B5565] mt-0.5">
                       {item.component.category}
                     </p>
-                    <p className="text-[10px] text-[#6B7280]">
-                      Cabinet: {item.component.cabinet} • SKU:{" "}
+                    <p className="text-[10px] text-[#6B7280] truncate">
+                      Cabinet: {item.component.cabinet} · SKU:{" "}
                       {item.component.sku}
                     </p>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-4 w-full sm:w-auto justify-between sm:justify-end border-t sm:border-t-0 pt-3 sm:pt-0">
+                <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-end border-t sm:border-t-0 border-[#111827]/8 pt-3 sm:pt-0">
                   <div className="flex items-center bg-white border border-[#E5E7EB] rounded-xl overflow-hidden shadow-inner">
                     <button
                       type="button"
                       onClick={() =>
                         updateCartQuantity(item.component.id, item.quantity - 1)
                       }
-                      className="px-3 py-1 text-gray-700 hover:text-[#111827] hover:bg-slate-855 font-semibold text-xs transition-colors"
+                      className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 px-3 py-1 text-gray-700 hover:text-[#111827] font-semibold text-xs transition-colors"
                     >
                       -
                     </button>
-                    <span className="px-2.5 font-semibold text-[#111827] text-xs">
+                    <span className="px-2.5 font-semibold text-[#111827] text-xs tabular-nums">
                       {item.quantity}
                     </span>
                     <button
@@ -334,18 +334,20 @@ export const CartPage: React.FC = () => {
                         updateCartQuantity(item.component.id, item.quantity + 1)
                       }
                       disabled={item.quantity >= item.component.available_stock}
-                      className="px-3 py-1 text-gray-700 hover:text-[#111827] hover:bg-slate-855 font-semibold text-xs transition-colors disabled:opacity-40"
+                      className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 px-3 py-1 text-gray-700 hover:text-[#111827] font-semibold text-xs transition-colors disabled:opacity-40"
                     >
                       +
                     </button>
                   </div>
 
                   <button
+                    type="button"
                     onClick={() => removeFromCart(item.component.id)}
-                    className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-450 border border-rose-500/20 transition-colors"
+                    className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-2 rounded-xl bg-red-50 hover:bg-red-100 text-[#DC2626] border border-red-200 transition-colors"
                     title="Remove from cart"
+                    aria-label={`Remove ${item.component.name} from cart`}
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
               </div>

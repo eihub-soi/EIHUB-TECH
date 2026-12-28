@@ -1171,7 +1171,7 @@ export const LoginPage: React.FC = () => {
                   value={inputOtp}
                   onChange={(e) => setInputOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   placeholder="ENTER 6 DIGIT OTP"
-                  className="w-full text-center tracking-[1em] placeholder:tracking-normal text-xl font-mono py-3 rounded-2xl bg-white border border-[#D8E4E8] text-[#475569] font-semibold placeholder:text-xs placeholder:text-[#475569] placeholder:font-sans focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none"
+                  className="w-full text-center tracking-[0.45em] sm:tracking-[1em] placeholder:tracking-normal text-lg sm:text-xl font-mono py-3 rounded-2xl bg-white border border-[#D8E4E8] text-[#475569] font-semibold placeholder:text-xs placeholder:text-[#475569] placeholder:font-sans focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none"
                   autoFocus
                   required
                 />

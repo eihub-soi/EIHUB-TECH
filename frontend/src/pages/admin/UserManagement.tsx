@@ -785,8 +785,126 @@ export const UserManagement: React.FC = () => {
         </div>
       )}
 
-      {/* Users Data Table matching preview UI */}
-      <div className="glass-card rounded-2xl border border-[#E5E7EB] overflow-hidden ">
+      {/* Mobile Users Card List (< md) */}
+      <div className="md:hidden space-y-3">
+        {isLoadingProfiles && filteredUsers.length === 0 ? (
+          <div className="bg-white rounded-xl border border-[#111827]/8 p-8 text-center text-xs text-[#6B7280]">
+            Loading user records...
+          </div>
+        ) : filteredUsers.length === 0 ? (
+          <div className="bg-white rounded-xl border border-[#111827]/8 p-6 text-center text-xs text-[#6B7280]">
+            No matching users found.
+          </div>
+        ) : (
+          <>
+            {pagedUsers.map((u) => (
+              <div
+                key={u.id}
+                className="bg-white rounded-xl border border-[#111827]/8 p-3.5 shadow-card space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Avatar user={u} size="sm" alt={u.full_name} />
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-[#111827] truncate">{u.full_name}</p>
+                      <p className="text-xs text-[#6B7280] break-all">{u.email}</p>
+                    </div>
+                  </div>
+                  {u.is_active ? (
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-[#16A34A] border border-emerald-200 shrink-0">
+                      Active
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-red-50 text-[#DC2626] border border-red-200 shrink-0">
+                      Suspended
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center flex-wrap gap-2 text-xs">
+                  {renderRoleBadge(u.role)}
+                  <span className="text-[#4B5565]">{u.department}</span>
+                  {u.role === "student" && u.batch_name && (
+                    <span className="font-mono text-[#6B7280]">· {u.batch_name}</span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 pt-2 border-t border-[#111827]/6">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenDetails(u)}
+                    className="flex-1 min-h-[40px] px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] text-[#0B1F4A] text-xs font-semibold flex items-center justify-center gap-1"
+                  >
+                    <Eye className="w-3.5 h-3.5" /> View
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenReset(u)}
+                    aria-label={`Reset password for ${u.full_name}`}
+                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-amber-50 text-[#B45309] border border-amber-200"
+                  >
+                    <KeyRound className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenEdit(u)}
+                    aria-label={`Edit ${u.full_name}`}
+                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-white text-[#111827] border border-[#E5E7EB]"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                  {u.is_active ? (
+                    <button
+                      type="button"
+                      onClick={() => setSuspendTargetUser({ id: u.id, name: u.full_name })}
+                      disabled={statusSubmittingId === u.id || u.id === currentUser?.id}
+                      aria-label={`Suspend ${u.full_name}`}
+                      className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-amber-50 text-[#B45309] border border-amber-200 disabled:opacity-40"
+                    >
+                      <Ban className="w-4 h-4" />
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setActivateTargetUser({ id: u.id, name: u.full_name })}
+                        disabled={statusSubmittingId === u.id || deletingUserId === u.id}
+                        aria-label={`Activate ${u.full_name}`}
+                        className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-emerald-600 text-white disabled:opacity-50"
+                      >
+                        <UserCheck className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteUser(u.id, u.full_name)}
+                        disabled={deletingUserId === u.id || statusSubmittingId === u.id}
+                        aria-label={`Delete ${u.full_name}`}
+                        className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-red-600 text-white disabled:opacity-50"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+            <div className="rounded-xl bg-white border border-[#111827]/8 shadow-card overflow-hidden">
+              <PaginationBar
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalItems={totalItems}
+                pageSize={pageSize}
+                onPrev={goPrev}
+                onNext={goNext}
+                itemLabel="users"
+              />
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Users Data Table matching preview UI (>= md) */}
+      <div className="hidden md:block glass-card rounded-2xl border border-[#E5E7EB] overflow-hidden ">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>

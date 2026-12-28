@@ -263,30 +263,31 @@ export const MyRequests: React.FC = () => {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6 mobile-page-enter">
       <PageErrorBanner error={syncError} onRetry={retrySync} isRetrying={isSyncLoading} />
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-[#111827] tracking-tight">
+          <h1 className="text-xl sm:text-2xl font-semibold text-[#111827] tracking-tight">
             My Requests
           </h1>
-          <p className="text-xs text-gray-700 mt-0.5">
+          <p className="text-xs text-[#4B5565] mt-0.5">
             Track active requests and borrowed components. Completed or rejected requests move to History.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 sm:gap-3">
           {/* Status Filter Tabs */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
             {activeFilterTabs.map((tab) => (
               <button
+                type="button"
                 key={tab.value}
                 onClick={() => setStatusFilter(tab.value)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap ${
+                className={`min-h-[38px] sm:min-h-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                   statusFilter === tab.value
                     ? "bg-[#0B1F4A] text-white shadow-sm"
-                    : "bg-white text-gray-700 hover:text-[#111827] border border-gray-200"
+                    : "bg-white text-[#4B5565] hover:text-[#111827] border border-gray-200"
                 }`}
               >
                 {tab.label}
@@ -295,8 +296,9 @@ export const MyRequests: React.FC = () => {
           </div>
 
           <button
+            type="button"
             onClick={() => navigate("/student/browse")}
-            className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-bold text-xs transition-colors shrink-0"
+            className="min-h-[44px] sm:min-h-0 flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-xs transition-colors shrink-0 w-full sm:w-auto"
           >
             + New Request
           </button>
@@ -331,8 +333,141 @@ export const MyRequests: React.FC = () => {
         </div>
       </div>
 
-      {/* Data Table matching preview UI */}
-      <div className="bg-white rounded-xl border border-[#111827]/8 shadow-card overflow-hidden">
+      {/* Mobile Card List (< md) */}
+      <div className="md:hidden space-y-3">
+        {filteredRequests.length === 0 && !mockEngine.getSyncState().hasSyncedOnce && mockEngine.getSyncState().isSyncing ? (
+          <div className="bg-white rounded-xl border border-[#111827]/8 p-8 text-center">
+            <div className="w-6 h-6 border-2 border-[#0B1F4A] border-t-transparent rounded-full animate-spin mx-auto" aria-hidden="true" />
+            <p className="text-xs font-medium text-[#6B7280] mt-2">Loading active requests...</p>
+          </div>
+        ) : filteredRequests.length === 0 ? (
+          <div className="bg-white rounded-xl border border-[#111827]/8 p-6 text-center space-y-2">
+            <ClipboardList className="w-8 h-8 text-gray-400 mx-auto" aria-hidden="true" />
+            <p className="text-sm font-semibold text-[#111827]">
+              {q || statusFilter !== "All" ? "No matching active requests found" : "No active requests"}
+            </p>
+            <p className="text-xs text-[#6B7280]">
+              {q || statusFilter !== "All"
+                ? "Try clearing your search or switching the status filter."
+                : "All completed, returned, or rejected requests are stored permanently in History."}
+            </p>
+            <div className="pt-2 flex flex-wrap justify-center gap-2">
+              {(q || statusFilter !== "All") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery("");
+                    setStatusFilter("All");
+                  }}
+                  className="min-h-[40px] px-3.5 py-2 rounded-lg bg-[#EFF6FF] text-[#0B1F4A] text-xs font-semibold"
+                >
+                  Reset Filters
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => navigate("/student/history")}
+                className="min-h-[40px] px-3.5 py-2 rounded-lg border border-gray-200 bg-white text-[#111827] text-xs font-semibold"
+              >
+                View History
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {pagedRequests.map((req) => {
+              const rowDetails = parsePurpose(req.purpose);
+              const qtyInfo = getRequestQuantities(req);
+              const normStatus = getNormalizedStudentRequestStatus(req);
+              return (
+                <div
+                  key={req.id}
+                  className="bg-white rounded-xl border border-[#111827]/8 p-3.5 shadow-card space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-bold text-[#0B1F4A]">
+                      {req.request_code}
+                    </span>
+                    {renderStatusBadge(req)}
+                  </div>
+
+                  <div className="flex items-start gap-3">
+                    <ComponentImage
+                      src={req.component_image}
+                      name={req.component_name || "Component"}
+                      className="w-11 h-11 rounded-xl bg-[#F8FAFC] border border-[#E5E7EB] shrink-0"
+                      imgClassName="w-full h-full object-contain"
+                      textClassName="text-[9px] font-semibold text-[#334155] line-clamp-2"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-[#111827] leading-snug">
+                        {req.items && req.items.length > 1
+                          ? `${req.items[0].component_name || req.component_name} (+${req.items.length - 1} more)`
+                          : req.component_name}
+                      </p>
+                      <p className="text-xs text-[#6B7280] mt-0.5 truncate">
+                        {req.items && req.items.length > 1
+                          ? `${req.items.length} distinct components`
+                          : [req.component_sku, req.component_category].filter(Boolean).join(" · ")}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#111827]/6 text-xs">
+                    <div>
+                      <p className="text-[11px] text-[#6B7280]">Quantity</p>
+                      <p className="font-semibold text-[#111827] tabular-nums">
+                        {normStatus === "partially-returned" ? `${qtyInfo.remaining} remaining` : qtyInfo.requested}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] text-[#6B7280]">Borrow Period</p>
+                      <p className="font-medium text-[#111827] truncate">
+                        {rowDetails.fromDate && rowDetails.toDate
+                          ? `${formatDateOnly(rowDetails.fromDate)} – ${formatDateOnly(rowDetails.toDate)}`
+                          : formatDateOnly(req.requested_at)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setDetailReq(req)}
+                      className="flex-1 min-h-[42px] px-3 py-2 rounded-xl bg-white hover:bg-[#EFF6FF] text-[#111827] font-semibold text-xs flex items-center justify-center gap-1.5 border border-gray-200 transition-colors"
+                    >
+                      <Eye className="w-3.5 h-3.5" /> View Details
+                    </button>
+                    {(normStatus === "approved" || normStatus === "partially-returned" || normStatus === "return-pending" || normStatus === "overdue") && (
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadReceipt(req)}
+                        className="flex-1 min-h-[42px] px-3 py-2 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <Download className="w-3.5 h-3.5" /> Receipt
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+            <div className="rounded-xl bg-white border border-[#111827]/8 shadow-card overflow-hidden">
+              <PaginationBar
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalItems={totalItems}
+                pageSize={pageSize}
+                onPrev={goPrev}
+                onNext={goNext}
+                itemLabel="active requests"
+              />
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Desktop Data Table (>= md) */}
+      <div className="hidden md:block bg-white rounded-xl border border-[#111827]/8 shadow-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>

@@ -131,7 +131,7 @@ export const FacultyDashboard: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  const [requests, setRequests] = useState<BorrowRequest[]>([]);
+  const [requests, setRequests] = useState<BorrowRequest[]>(() => mockEngine.getRequests());
   const [syncState, setSyncState] = useState(() => mockEngine.getSyncState());
 
   useEffect(() => {
@@ -197,23 +197,51 @@ export const FacultyDashboard: React.FC = () => {
   const topComponentsData = getTopComponentsData(requests);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6 mobile-page-enter">
       {/* Faculty Welcome Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-2xl glass-card border border-[#E5E7EB]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 p-4 sm:p-6 rounded-2xl bg-white border border-[#111827]/8 shadow-card">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-semibold text-[#111827] tracking-tight">
+          <div className="flex items-center flex-wrap gap-2">
+            <h1 className="text-xl sm:text-2xl font-semibold text-[#111827] tracking-tight">
               Faculty Dashboard
             </h1>
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-900 border border-emerald-500/30">
+            <span className="px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50 text-[#16A34A] border border-emerald-200">
               Executive Mode
             </span>
           </div>
-          <p className="text-xs text-gray-700 mt-1">
+          <p className="text-xs text-[#4B5565] mt-1">
             Review student component requests, inventory levels, and return
             queues.
           </p>
         </div>
+      </div>
+
+      {/* Mobile Quick Actions */}
+      <div className="grid grid-cols-3 gap-2 lg:hidden">
+        <button
+          type="button"
+          onClick={() => navigate("/faculty/pending-requests")}
+          className="min-h-[44px] px-2.5 py-2 rounded-xl bg-white border border-[#111827]/8 shadow-card text-xs font-medium text-[#111827] flex items-center justify-center gap-1.5 hover:bg-[#F6F7F9] transition-colors"
+        >
+          <Clock className="w-3.5 h-3.5 text-[#B45309] shrink-0" aria-hidden="true" />
+          <span className="truncate">Requests</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate("/faculty/return-approvals")}
+          className="min-h-[44px] px-2.5 py-2 rounded-xl bg-white border border-[#111827]/8 shadow-card text-xs font-medium text-[#111827] flex items-center justify-center gap-1.5 hover:bg-[#F6F7F9] transition-colors"
+        >
+          <RotateCcw className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" aria-hidden="true" />
+          <span className="truncate">Returns</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate("/faculty/inventory")}
+          className="min-h-[44px] px-2.5 py-2 rounded-xl bg-white border border-[#111827]/8 shadow-card text-xs font-medium text-[#111827] flex items-center justify-center gap-1.5 hover:bg-[#F6F7F9] transition-colors"
+        >
+          <Boxes className="w-3.5 h-3.5 text-[#16A34A] shrink-0" aria-hidden="true" />
+          <span className="truncate">Inventory</span>
+        </button>
       </div>
 
       {syncState.lastSyncError && (

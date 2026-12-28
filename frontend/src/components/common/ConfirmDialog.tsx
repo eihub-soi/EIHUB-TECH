@@ -77,9 +77,9 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
           onCancel();
         }
       }}
-      className="w-full max-w-md rounded-2xl border border-[#111827]/10 bg-white p-0 shadow-dialog"
+      className="w-[calc(100vw-2rem)] max-w-md mx-auto rounded-2xl border border-[#111827]/10 bg-white p-0 shadow-dialog"
     >
-      <div className="p-6 space-y-4">
+      <div className="p-4 sm:p-6 space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <div

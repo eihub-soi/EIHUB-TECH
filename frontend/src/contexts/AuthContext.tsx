@@ -87,7 +87,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   const [user, setUser] = useState<Profile | null>(getSavedUser());
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(() => !getSavedUser());
   const [authError, setAuthError] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
 
@@ -200,7 +200,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     isMountedRef.current = true;
     
     if (isFirebaseConfigured && firebaseAuth) {
-      setIsLoading(true);
+      if (!user) setIsLoading(true);
       const unsubscribe = onAuthStateChanged(firebaseAuth, async (fbUser) => {
         // Cancel any existing request
         if (activeFetchControllerRef.current) {

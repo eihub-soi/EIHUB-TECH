@@ -15,7 +15,7 @@ export interface D1SyncHookState {
  */
 export function useD1SyncState(onUpdate?: () => void): D1SyncHookState {
   const [syncState, setSyncState] = useState(() => mockEngine.getSyncState());
-  const [mountPending, setMountPending] = useState(true);
+  const [mountPending, setMountPending] = useState(() => !mockEngine.getSyncState().hasSyncedOnce);
   const mountedRef = useRef(true);
   const onUpdateRef = useRef(onUpdate);
   onUpdateRef.current = onUpdate;

@@ -67,8 +67,19 @@ export const StudentDashboard: React.FC = () => {
   const { user } = useAuth();
   const navigate = useNavigate();
 
-  const [requests, setRequests] = useState<BorrowRequest[]>([]);
-  const [notifications, setNotifications] = useState<any[]>([]);
+  const [requests, setRequests] = useState<BorrowRequest[]>(() =>
+    mockEngine.getRequests().filter((r) =>
+      user?.id ? r.student_id === user.id : r.student_id === "usr-student-1",
+    ),
+  );
+  const [notifications, setNotifications] = useState<any[]>(() => {
+    const raw = user ? mockEngine.getNotifications(user.id) : [];
+    return [...raw].sort(
+      (a, b) =>
+        parseUTCDate(b.created_at).getTime() -
+        parseUTCDate(a.created_at).getTime(),
+    );
+  });
   const [syncState, setSyncState] = useState(() => mockEngine.getSyncState());
 
   useEffect(() => {
@@ -250,33 +261,61 @@ export const StudentDashboard: React.FC = () => {
       : fullRangeLabel;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6 mobile-page-enter">
       {/* Welcome Banner */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-6 rounded-2xl bg-white border border-[#111827]/8 shadow-card">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-xl sm:text-2xl font-semibold text-[#111827] tracking-tight">
-              Welcome back, {user?.full_name || "Student"}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 p-4 sm:p-6 rounded-2xl bg-white border border-[#111827]/8 shadow-card">
+        <div className="min-w-0">
+          <div className="flex items-center flex-wrap gap-2">
+            <h1 className="text-lg sm:text-2xl font-semibold text-[#111827] tracking-tight truncate">
+              {user?.full_name || "Student"}
             </h1>
-            <span className="px-2.5 py-0.5 rounded-md text-xs font-medium bg-[#EFF6FF] text-[#0B1F4A] border border-blue-200">
+            <span className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#EFF6FF] text-[#0B1F4A] border border-blue-200 shrink-0">
               Student
             </span>
           </div>
-          <p className="text-xs sm:text-sm text-[#4B5565] mt-1">
-            Overview of active lab loans, request statuses, and updates.
+          <p className="text-xs sm:text-sm text-[#4B5565] mt-0.5 sm:mt-1">
+            Active lab loans, request statuses, and updates.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
           <button
             type="button"
             onClick={() => navigate("/student/browse")}
-            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] text-white text-xs sm:text-sm font-semibold transition-colors"
+            className="w-full sm:w-auto min-h-[44px] sm:min-h-0 flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] text-white text-xs sm:text-sm font-semibold transition-colors"
           >
             <PlusCircle className="w-4 h-4" aria-hidden="true" />
             <span>Request Component</span>
           </button>
         </div>
+      </div>
+
+      {/* Mobile Quick Actions */}
+      <div className="grid grid-cols-3 gap-2 lg:hidden">
+        <button
+          type="button"
+          onClick={() => navigate("/student/browse")}
+          className="min-h-[44px] px-2.5 py-2 rounded-xl bg-white border border-[#111827]/8 shadow-card text-xs font-medium text-[#111827] flex items-center justify-center gap-1.5 hover:bg-[#F6F7F9] transition-colors"
+        >
+          <Boxes className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" aria-hidden="true" />
+          <span className="truncate">Browse</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate("/student/cart")}
+          className="min-h-[44px] px-2.5 py-2 rounded-xl bg-white border border-[#111827]/8 shadow-card text-xs font-medium text-[#111827] flex items-center justify-center gap-1.5 hover:bg-[#F6F7F9] transition-colors"
+        >
+          <ArrowRight className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" aria-hidden="true" />
+          <span className="truncate">Cart</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate("/student/return")}
+          className="min-h-[44px] px-2.5 py-2 rounded-xl bg-white border border-[#111827]/8 shadow-card text-xs font-medium text-[#111827] flex items-center justify-center gap-1.5 hover:bg-[#F6F7F9] transition-colors"
+        >
+          <RotateCcw className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" aria-hidden="true" />
+          <span className="truncate">Returns</span>
+        </button>
       </div>
 
       {syncState.lastSyncError && (
@@ -293,14 +332,14 @@ export const StudentDashboard: React.FC = () => {
       )}
 
       {syncState.isSyncing && !syncState.hasSyncedOnce && requests.length === 0 ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           {[1, 2, 3, 4].map((idx) => (
-            <div key={idx} className="h-24 rounded-xl bg-white border border-[#E5E7EB] animate-pulse" />
+            <div key={idx} className="h-24 rounded-xl bg-white border border-[#E5E7EB]" />
           ))}
         </div>
       ) : (
       /* KPI Cards Grid */
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <StatCard
           title="Borrowed Items"
           value={borrowedCount}
@@ -333,9 +372,9 @@ export const StudentDashboard: React.FC = () => {
       )}
 
       {/* Main Grid: Borrowing Chart & Notifications */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">
         {/* Borrowing Overview Chart */}
-        <div className="lg:col-span-2 p-6 glass-card border border-[#E5E7EB] space-y-4 overflow-hidden">
+        <div className="lg:col-span-2 p-4 sm:p-6 rounded-xl bg-white border border-[#111827]/8 shadow-card space-y-4 overflow-hidden">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-bold text-[#111827]">
@@ -440,7 +479,7 @@ export const StudentDashboard: React.FC = () => {
         </div>
 
         {/* Recent Notifications List */}
-        <div className="p-6 glass-card border border-[#E5E7EB] space-y-4">
+        <div className="p-4 sm:p-6 rounded-xl bg-white border border-[#111827]/8 shadow-card space-y-4">
           <div className="flex items-center justify-between pb-2 border-b border-[#E5E7EB]">
             <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
               <Bell className="w-4 h-4 text-blue-900" /> Recent Notifications

@@ -13,12 +13,15 @@ import {
 import { sendTrackAEmail } from "./email.ts";
 import {
   enrichNotificationsWithMetadata,
+  getLastPushDeliveryResult,
+  getNotificationQuotaStatus,
   getStaffRecipientsForDepartment,
   getUserNotificationPrefs,
   listUserPushSubscriptions,
   notifyUsers,
   removeUserPushSubscription,
   saveUserNotificationPrefs,
+  sendTestWebPush,
   upsertUserPushSubscription,
 } from "./notifications.ts";
 import { getIstDateString, processComponentReturnReminders } from "./reminders.ts";
@@ -2142,6 +2145,44 @@ function sanitizeImageUrl(val: unknown): string {
         );
       }
 
+      if (path === "/api/notifications/quota-status" && request.method === "GET") {
+        if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+        const quota = await getNotificationQuotaStatus(env);
+        return jsonResponse(quota, 200, cors);
+      }
+
+      if (path === "/api/notifications/push-status" && request.method === "GET") {
+        const pub = String(env.VAPID_PUBLIC_KEY || "").trim();
+        const priv = String(env.VAPID_PRIVATE_KEY || "").trim();
+        const [subs, lastDelivery, quota] = await Promise.all([
+          listUserPushSubscriptions(env, user.id),
+          getLastPushDeliveryResult(env, user.id),
+          getNotificationQuotaStatus(env),
+        ]);
+        console.info("[PushStatus]", { userId: user.id, subscriptionCount: subs.length, vapidConfigured: Boolean(pub && priv) });
+        return jsonResponse(
+          {
+            vapid_configured: Boolean(pub && priv),
+            subscription_count: subs.length,
+            subscriptions: subs.map((s) => ({
+              id: s.id,
+              deviceLabel: s.deviceLabel,
+              updatedAt: s.updatedAt,
+            })),
+            last_delivery: lastDelivery,
+            quota,
+          },
+          200,
+          cors,
+        );
+      }
+
+      if (path === "/api/notifications/test-push" && request.method === "POST") {
+        const result = await sendTestWebPush(appDb, env, user.id, user.role);
+        console.info("[TestPush]", { userId: user.id, ok: result.ok, status: result.status, sent: result.sent, failed: result.failed, expired: result.expired });
+        return jsonResponse(result, result.ok ? 200 : 400, cors);
+      }
+
       if (path === "/api/notifications/preferences" && request.method === "GET") {
         const prefs = await getUserNotificationPrefs(env, user.id);
         return jsonResponse(prefs, 200, cors);
@@ -2182,9 +2223,11 @@ function sanitizeImageUrl(val: unknown): string {
         if (!endpoint || !p256dh || !auth) {
           throw new HttpError(400, "Valid push subscription endpoint and keys are required.");
         }
+        let endpointHost = "";
         try {
           const parsedUrl = new URL(endpoint);
           if (parsedUrl.protocol !== "https:") throw new Error("HTTPS required");
+          endpointHost = parsedUrl.host;
         } catch {
           throw new HttpError(400, "Push subscription endpoint must be a valid HTTPS URL.");
         }
@@ -2194,6 +2237,7 @@ function sanitizeImageUrl(val: unknown): string {
           deviceLabel: sanitizeText(body.deviceLabel || "", 80) || undefined,
           userAgent: sanitizeText(request.headers.get("user-agent") || "", 160) || undefined,
         });
+        console.info("[PushSubscribe]", { userId: user.id, endpointHost, deviceCount: subs.length });
         return jsonResponse({ subscribed: true, device_count: subs.length }, 200, cors);
       }
 

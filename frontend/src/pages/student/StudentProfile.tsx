@@ -30,8 +30,8 @@ export const StudentProfile: React.FC = () => {
         </p>
       </div>
 
-      <div className="p-6 rounded-xl glass-card border border-[#E5E7EB] space-y-6">
-        <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 border-b border-[#E5E7EB] pb-6 text-center sm:text-left">
+      <div className="p-4 sm:p-6 rounded-xl bg-white border border-[#111827]/8 shadow-card space-y-5 sm:space-y-6">
+        <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4 border-b border-[#E5E7EB] pb-5 sm:pb-6 text-center sm:text-left">
           <Avatar user={user} size="xl" className="" alt={user.full_name} />
           <div>
             <h2 className="text-xl font-bold text-[#111827]">{user.full_name}</h2>
@@ -61,19 +61,19 @@ export const StudentProfile: React.FC = () => {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-xs">
           {/* Email Address - Static */}
-          <div className="p-4 rounded-2xl bg-white border border-white/5 space-y-1">
-            <p className="text-gray-700 text-[10px] flex items-center gap-1.5">
-              <Mail className="w-3.5 h-3.5 text-blue-900" /> Email Address
+          <div className="p-3.5 sm:p-4 rounded-xl bg-[#F6F7F9] border border-[#111827]/8 space-y-1 min-w-0">
+            <p className="text-[#6B7280] text-[11px] flex items-center gap-1.5">
+              <Mail className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" /> Email Address
             </p>
-            <p className="font-semibold text-[#111827]">{user.email || "N/A"}</p>
+            <p className="font-semibold text-[#111827] break-all">{user.email || "N/A"}</p>
           </div>
 
           {/* Mobile Number - Read-Only */}
-          <div className="p-4 rounded-2xl bg-white border border-white/5 space-y-1">
-            <p className="text-gray-700 text-[10px] flex items-center gap-1.5">
-              <Phone className="w-3.5 h-3.5 text-blue-900" /> Mobile Number
+          <div className="p-3.5 sm:p-4 rounded-xl bg-[#F6F7F9] border border-[#111827]/8 space-y-1 min-w-0">
+            <p className="text-[#6B7280] text-[11px] flex items-center gap-1.5">
+              <Phone className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" /> Mobile Number
             </p>
             <p className="font-semibold text-[#111827]">
               {user.phone || "No mobile number added"}
@@ -81,11 +81,11 @@ export const StudentProfile: React.FC = () => {
           </div>
 
           {/* Username - Read-Only */}
-          <div className="p-4 rounded-2xl bg-white border border-white/5 space-y-1">
-            <p className="text-gray-700 text-[10px] flex items-center gap-1.5">
-              <User className="w-3.5 h-3.5 text-blue-900" /> Username
+          <div className="p-3.5 sm:p-4 rounded-xl bg-[#F6F7F9] border border-[#111827]/8 space-y-1 min-w-0">
+            <p className="text-[#6B7280] text-[11px] flex items-center gap-1.5">
+              <User className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" /> Username
             </p>
-            <p className="font-semibold text-[#111827]">
+            <p className="font-semibold text-[#111827] break-all">
               {user.username || user.email}
             </p>
           </div>

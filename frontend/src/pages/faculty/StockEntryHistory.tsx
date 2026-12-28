@@ -982,8 +982,70 @@ export const StockEntryHistory: React.FC = () => {
         )}
       </div>
 
-      {/* Grouped Transaction Table */}
-      <div className="rounded-xl bg-white border border-[#111827]/8 shadow-card overflow-hidden">
+      {/* Mobile Stock Entry Cards (< md) */}
+      <div className="md:hidden space-y-3">
+        {entries.length === 0 && !(loading || refreshing || (!isFullyCached && isEngineSyncing)) ? (
+          <div className="rounded-xl bg-white border border-[#111827]/8 p-6 text-center text-xs text-[#6B7280]">
+            No stock entry records found
+          </div>
+        ) : (
+          <>
+            {entries.map((entry) => {
+              const meta = getEntryTypeMeta(entry.entry_type);
+              return (
+                <div
+                  key={entry.id}
+                  className="bg-white rounded-xl border border-[#111827]/8 p-3.5 shadow-card space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-bold text-[#0B1F4A]">
+                      {entry.entry_code}
+                    </span>
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${meta.badgeClass}`}>
+                      {meta.label}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <p className="text-[10px] text-[#6B7280]">Components</p>
+                      <p className="font-semibold text-[#111827] tabular-nums">{entry.total_components ?? 1}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-[#6B7280]">Total Quantity</p>
+                      <p className="font-mono font-semibold text-[#16A34A] tabular-nums">+{entry.total_quantity}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-2 border-t border-[#111827]/6">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenDetails(entry)}
+                      className="flex-1 min-h-[40px] px-3 py-1.5 rounded-lg bg-[#EFF6FF] text-[#0B1F4A] text-xs font-semibold flex items-center justify-center gap-1"
+                    >
+                      <Eye className="w-3.5 h-3.5" /> View Details
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+            <div className="rounded-xl bg-white border border-[#111827]/8 shadow-card overflow-hidden">
+              <PaginationBar
+                currentPage={page}
+                totalPages={totalPages}
+                totalItems={totalItems}
+                pageSize={pageSize}
+                onPrev={() => setPage((p) => Math.max(1, p - 1))}
+                onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
+                itemLabel="transactions"
+              />
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Grouped Transaction Table (>= md) */}
+      <div className="hidden md:block rounded-xl bg-white border border-[#111827]/8 shadow-card overflow-hidden">
         {(loading || refreshing || (!isFullyCached && isEngineSyncing)) && (
           <div className="px-4 py-2 bg-[#F8FAFC] border-b border-[#E5E7EB] flex items-center gap-2 text-[11px] font-medium text-[#1D4ED8]">
             <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />

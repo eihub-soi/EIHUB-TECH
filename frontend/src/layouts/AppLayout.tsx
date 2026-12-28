@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from "react";
+import React, { Suspense, useState, useEffect } from "react";
 import { Outlet } from "react-router-dom";
 import { Navbar } from "../components/common/Navbar";
 import { Sidebar } from "../components/common/Sidebar";
+import { MobileNavigation } from "../components/common/MobileNavigation";
 import { CommandPalette } from "../components/common/CommandPalette";
 import { Toaster } from "sonner";
 import { useEscapeKey } from "../hooks/useEscapeKey";
@@ -60,7 +61,7 @@ export const AppLayout: React.FC = () => {
 
       {isSidebarOpen && (
         <div
-          className="fixed inset-0 top-[61px] z-20 bg-[#111827]/40 backdrop-blur-[2px] lg:hidden transition-opacity duration-200 ease-snappy"
+          className="hidden"
           onClick={() => setIsSidebarOpen(false)}
           aria-hidden="true"
         />
@@ -76,10 +77,24 @@ export const AppLayout: React.FC = () => {
           }}
         />
 
-        <main id="main-content" className="flex-1 min-w-0 px-4 py-6 sm:px-6 lg:px-8 overflow-y-auto overflow-x-hidden max-w-[1600px] mx-auto w-full">
-          <Outlet />
+        <main
+          id="main-content"
+          className="flex-1 min-w-0 px-3.5 pt-4 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:py-6 overflow-y-auto overflow-x-hidden max-w-[1600px] mx-auto w-full"
+        >
+          <Suspense
+            fallback={
+              <div className="space-y-4 animate-pulse" aria-busy="true" aria-label="Loading page content">
+                <div className="h-7 w-48 rounded-xl bg-gray-200/70" />
+                <div className="h-32 w-full rounded-2xl bg-white border border-gray-200/70" />
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </main>
       </div>
+
+      <MobileNavigation onOpenSearch={() => setIsSearchOpen(true)} />
 
       <CommandPalette
         isOpen={isSearchOpen}

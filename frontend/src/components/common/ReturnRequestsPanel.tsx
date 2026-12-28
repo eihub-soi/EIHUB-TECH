@@ -483,8 +483,122 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
         </div>
       </div>
 
-      {/* Return Requests Table */}
-      <div className="bg-white rounded-xl border border-[#111827]/8 shadow-card overflow-hidden">
+      {/* Mobile Return Requests Cards (< md) */}
+      <div className="md:hidden space-y-3">
+        {filteredItems.length === 0 ? (
+          <div className="bg-white rounded-xl border border-[#111827]/8 p-6 text-center space-y-2">
+            <CheckCircle2 className="w-9 h-9 text-[#16A34A] mx-auto opacity-70" aria-hidden="true" />
+            <p className="font-semibold text-[#111827] text-sm">No Return Requests Match Filter</p>
+            <p className="text-xs text-[#6B7280]">
+              Submitted student return requests will appear here automatically.
+            </p>
+          </div>
+        ) : (
+          <>
+            {pagedReturnItems.map(({ req, returnStatus }) => (
+              <div
+                key={req.id}
+                className="bg-white rounded-xl border border-[#111827]/8 p-3.5 shadow-card space-y-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-xs font-semibold text-[#0B1F4A] tabular-nums">
+                    {req.return_code || req.request_code}
+                  </span>
+                  {renderStatusBadge(returnStatus)}
+                </div>
+
+                <div>
+                  <p className="text-sm font-semibold text-[#111827]">
+                    {req.student_name || "Unknown Student"}
+                  </p>
+                  {req.student_register_no && (
+                    <p className="font-mono text-xs text-[#6B7280] tabular-nums">
+                      {req.student_register_no}
+                    </p>
+                  )}
+                </div>
+
+                <div className="text-xs text-[#4B5565] bg-[#F6F7F9] rounded-lg p-2.5 space-y-1">
+                  {req.return_items && req.return_items.length > 0 ? (
+                    req.return_items.map((ri) => (
+                      <div key={ri.id} className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-[#111827] truncate">
+                          {ri.component_name || req.component_name}
+                        </span>
+                        <span className="font-mono font-semibold text-[#0B1F4A] shrink-0">
+                          ×{ri.return_qty}
+                        </span>
+                      </div>
+                    ))
+                  ) : (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-[#111827] truncate">
+                        {req.component_name || "Lab Component"}
+                      </span>
+                      <span className="font-mono font-semibold text-[#0B1F4A] shrink-0">
+                        ×{req.quantity}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setDetailReq(req)}
+                    className="min-h-[40px] px-3 py-1.5 rounded-lg border border-[#111827]/12 bg-white text-[#111827] text-xs font-medium inline-flex items-center justify-center gap-1"
+                  >
+                    <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>Details</span>
+                  </button>
+                  {(returnStatus === "pending" || returnStatus === "approved") && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={isSubmitting}
+                        onClick={() => {
+                          setInspectReq(req);
+                          setInspectionCondition("Good Working Condition - Restocked to Cabinet");
+                          setMissingDetails("");
+                          setDamagedDetails("");
+                          setRemarks("");
+                        }}
+                        className="flex-1 min-h-[40px] px-3 py-1.5 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] text-white text-xs font-semibold inline-flex items-center justify-center gap-1 disabled:opacity-50"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Restock</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSubmitting}
+                        onClick={() => setReviewAction({ type: "reject", req })}
+                        className="min-h-[40px] px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-[#DC2626] text-xs font-medium inline-flex items-center justify-center gap-1 disabled:opacity-50"
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Reject</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+            <div className="rounded-xl bg-white border border-[#111827]/8 shadow-card overflow-hidden">
+              <PaginationBar
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalItems={totalItems}
+                pageSize={pageSize}
+                onPrev={goPrev}
+                onNext={goNext}
+                itemLabel="return requests"
+              />
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Return Requests Table (>= md) */}
+      <div className="hidden md:block bg-white rounded-xl border border-[#111827]/8 shadow-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>

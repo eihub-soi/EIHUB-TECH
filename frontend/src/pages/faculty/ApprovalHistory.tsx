@@ -337,8 +337,78 @@ export const ApprovalHistory: React.FC = () => {
         </div>
       </div>
 
-      {/* History Table */}
-      <div className="glass-card rounded-2xl border border-[#E5E7EB] overflow-hidden ">
+      {/* Mobile History Cards (< md) */}
+      <div className="md:hidden space-y-3">
+        {isSyncLoading && requests.length === 0 ? (
+          <div className="bg-white rounded-xl border border-[#111827]/8 p-8 text-center text-xs text-[#6B7280]">
+            Loading approval history...
+          </div>
+        ) : historyRequests.length === 0 ? (
+          <div className="bg-white rounded-xl border border-[#111827]/8 p-6 text-center text-xs text-[#6B7280]">
+            No completed component transactions found.
+          </div>
+        ) : (
+          <>
+            {pagedHistory.map((req) => {
+              const rowDetails = parsePurpose(req.purpose);
+              const effectiveStatus = getEffectiveStatus(req);
+              return (
+                <div
+                  key={req.id}
+                  className="bg-white rounded-xl border border-[#111827]/8 p-3.5 shadow-card space-y-2.5"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-bold text-[#0B1F4A]">
+                      {req.request_code}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md text-[11px] font-medium capitalize bg-[#F6F7F9] text-[#111827] border border-[#111827]/8">
+                      {effectiveStatus.replace(/-/g, " ")}
+                    </span>
+                  </div>
+
+                  <div>
+                    <p className="text-sm font-semibold text-[#111827]">{req.student_name}</p>
+                    <p className="text-xs text-[#4B5565] truncate">
+                      {req.items && req.items.length > 1
+                        ? `${req.items[0].component_name || req.component_name} (+${req.items.length - 1} more)`
+                        : req.component_name} · Qty {req.total_requested_qty ?? req.quantity}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#111827]/6 text-xs">
+                    <span className="text-[#6B7280] truncate">
+                      {rowDetails.fromDate && rowDetails.toDate
+                        ? `${formatDateOnly(rowDetails.fromDate)} – ${formatDateOnly(rowDetails.toDate)}`
+                        : formatDateOnly(req.requested_at)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setDetailReq(req)}
+                      className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#EFF6FF] text-[#0B1F4A] font-semibold inline-flex items-center gap-1 shrink-0"
+                    >
+                      <Eye className="w-3.5 h-3.5" /> Details
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+            <div className="rounded-xl bg-white border border-[#111827]/8 shadow-card overflow-hidden">
+              <PaginationBar
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalItems={totalItems}
+                pageSize={pageSize}
+                onPrev={goPrev}
+                onNext={goNext}
+                itemLabel="history records"
+              />
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* History Table (>= md) */}
+      <div className="hidden md:block glass-card rounded-2xl border border-[#E5E7EB] overflow-hidden ">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>

@@ -293,63 +293,65 @@ export const InventoryManagement: React.FC = () => {
       </div>
 
       {/* Filter Toolbar matching preview UI */}
-      <div className="p-4 rounded-2xl glass-card border border-[#E5E7EB] flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[200px]">
+      <div className="p-3.5 sm:p-4 rounded-2xl bg-white border border-[#111827]/8 shadow-card flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 sm:gap-3">
+        <div className="relative flex-1 min-w-0 sm:min-w-[200px]">
           <Search className="w-4 h-4 text-gray-700 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search components..."
-            className="w-full pl-10 pr-4 py-2 rounded-2xl glass-input text-xs"
+            placeholder="Search components"
+            className="w-full min-h-[42px] sm:min-h-0 pl-10 pr-4 py-2 rounded-xl glass-input text-xs"
           />
         </div>
 
-        <select
-          value={categoryFilter}
-          onChange={(e) => setCategoryFilter(e.target.value)}
-          className="px-3 py-2 rounded-2xl glass-input text-xs text-[#111827]"
-        >
-          <option value="All">All Categories</option>
-          {Array.from(new Set(components.map((c) => c.category))).map((cat) => (
-            <option key={cat} value={cat}>
-              {cat}
-            </option>
-          ))}
-        </select>
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2 sm:gap-3">
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-3 py-2 rounded-xl glass-input text-xs text-[#111827]"
+          >
+            <option value="All">All Categories</option>
+            {Array.from(new Set(components.map((c) => c.category))).map((cat) => (
+              <option key={cat} value={cat}>
+                {cat}
+              </option>
+            ))}
+          </select>
 
-        <select
-          value={locationFilter}
-          onChange={(e) => setLocationFilter(e.target.value)}
-          aria-label="Filter by location"
-          className="px-3 py-2 rounded-2xl glass-input text-xs text-[#111827]"
-        >
-          <option value="All">All Locations</option>
-          <option value="Lab A">Lab A Cabinet</option>
-          <option value="Lab B">Lab B Box</option>
-        </select>
+          <select
+            value={locationFilter}
+            onChange={(e) => setLocationFilter(e.target.value)}
+            aria-label="Filter by location"
+            className="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-3 py-2 rounded-xl glass-input text-xs text-[#111827]"
+          >
+            <option value="All">All Locations</option>
+            <option value="Lab A">Lab A Cabinet</option>
+            <option value="Lab B">Lab B Box</option>
+          </select>
 
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value as "All" | "Enabled" | "Disabled")}
-          aria-label="Filter by component status"
-          className="px-3 py-2 rounded-2xl glass-input text-xs text-[#111827]"
-        >
-          <option value="Enabled">Active (Enabled)</option>
-          <option value="Disabled">Archived (Disabled)</option>
-          <option value="All">All Statuses</option>
-        </select>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as "All" | "Enabled" | "Disabled")}
+            aria-label="Filter by component status"
+            className="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-3 py-2 rounded-xl glass-input text-xs text-[#111827]"
+          >
+            <option value="Enabled">Active (Enabled)</option>
+            <option value="Disabled">Archived (Disabled)</option>
+            <option value="All">All Statuses</option>
+          </select>
 
-        <select
-          value={availabilityFilter}
-          onChange={(e) => setAvailabilityFilter(e.target.value as "All" | "Available" | "Out of Stock")}
-          aria-label="Stock Availability"
-          className="px-3 py-2 rounded-2xl glass-input text-xs text-[#111827]"
-        >
-          <option value="All">All Stock</option>
-          <option value="Available">Available</option>
-          <option value="Out of Stock">Out of Stock</option>
-        </select>
+          <select
+            value={availabilityFilter}
+            onChange={(e) => setAvailabilityFilter(e.target.value as "All" | "Available" | "Out of Stock")}
+            aria-label="Stock Availability"
+            className="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-3 py-2 rounded-xl glass-input text-xs text-[#111827]"
+          >
+            <option value="All">All Stock</option>
+            <option value="Available">Available</option>
+            <option value="Out of Stock">Out of Stock</option>
+          </select>
+        </div>
 
         <button
           type="button"
@@ -361,14 +363,143 @@ export const InventoryManagement: React.FC = () => {
             setAvailabilityFilter("All");
           }}
           disabled={!searchQuery && categoryFilter === "All" && locationFilter === "All" && statusFilter === "Enabled" && availabilityFilter === "All"}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-[#111827]/12 text-xs font-medium text-[#4B5565] hover:bg-[#ECEFF3] hover:text-[#111827] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          className="min-h-[40px] sm:min-h-0 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-[#111827]/12 text-xs font-medium text-[#4B5565] hover:bg-[#ECEFF3] hover:text-[#111827] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
         >
           <Filter className="w-3.5 h-3.5" aria-hidden="true" /> Reset Filters
         </button>
       </div>
 
-      {/* Inventory Table matching reference preview UI */}
-      <div className="glass-card rounded-2xl border border-[#E5E7EB] overflow-hidden ">
+      {/* Mobile Inventory Card List (< md) */}
+      <div className="md:hidden space-y-3">
+        {isSyncLoading && components.length === 0 ? (
+          <div className="bg-white rounded-xl border border-[#111827]/8 p-8 text-center text-xs text-[#6B7280]">
+            Loading inventory components...
+          </div>
+        ) : filteredComponents.length === 0 ? (
+          <div className="bg-white rounded-xl border border-[#111827]/8 p-6 text-center text-xs text-[#6B7280]">
+            {syncError ? "Unable to load inventory components." : "No inventory components found matching your filter."}
+          </div>
+        ) : (
+          <>
+            {pagedComponents.map((comp) => {
+              const isEnabled = comp.is_active !== false;
+              return (
+                <div
+                  key={comp.id}
+                  className={`bg-white rounded-xl border border-[#111827]/8 p-3.5 shadow-card space-y-3 ${!isEnabled ? "opacity-75" : ""}`}
+                >
+                  <div className="flex items-start gap-3">
+                    <ComponentImage
+                      src={comp.image_url}
+                      name={comp.name}
+                      className="w-11 h-11 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] shrink-0"
+                      imgClassName="w-full h-full object-contain"
+                      textClassName="text-[9px] font-semibold text-[#0B1F4A] line-clamp-2"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-sm font-semibold text-[#111827] leading-snug">{comp.name}</p>
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border shrink-0 ${
+                            isEnabled
+                              ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                              : "bg-amber-50 text-amber-800 border-amber-200"
+                          }`}
+                        >
+                          {isEnabled ? "Enabled" : "Disabled"}
+                        </span>
+                      </div>
+                      <p className="text-[11px] font-mono text-[#6B7280] truncate mt-0.5">
+                        {comp.sku} · {comp.category}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#111827]/6 text-xs">
+                    <div>
+                      <p className="text-[10px] text-[#6B7280]">Total</p>
+                      <p className="font-semibold text-[#111827] tabular-nums">{comp.total_stock}</p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-[#6B7280]">Available</p>
+                      <p className={`font-semibold tabular-nums ${comp.available_stock > 0 ? "text-[#16A34A]" : "text-[#DC2626]"}`}>
+                        {comp.available_stock}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-[#6B7280]">Issued</p>
+                      <p className="font-semibold text-[#0B1F4A] tabular-nums">{comp.borrowed_stock}</p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenViewModal(comp)}
+                      className="flex-1 min-h-[40px] px-2.5 py-1.5 rounded-lg bg-[#F6F7F9] hover:bg-[#EFF6FF] text-[#0B1F4A] text-xs font-semibold flex items-center justify-center gap-1"
+                    >
+                      <Eye className="w-3.5 h-3.5" /> View
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRestockComp(comp);
+                        setRestockQty(5);
+                      }}
+                      className="flex-1 min-h-[40px] px-2.5 py-1.5 rounded-lg bg-emerald-50 text-[#16A34A] border border-emerald-200 text-xs font-semibold flex items-center justify-center gap-1"
+                    >
+                      <TrendingUp className="w-3.5 h-3.5" /> Restock
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEditModal(comp)}
+                      aria-label={`Edit ${comp.name}`}
+                      className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border border-[#E5E7EB] bg-white text-[#111827]"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStatusConfirmTarget({ comp, nextActive: !isEnabled })}
+                      aria-label={isEnabled ? `Disable ${comp.name}` : `Enable ${comp.name}`}
+                      className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border ${
+                        isEnabled
+                          ? "bg-amber-50 text-amber-800 border-amber-200"
+                          : "bg-emerald-50 text-emerald-800 border-emerald-200"
+                      }`}
+                    >
+                      <Power className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteComponent(comp.id, comp.name)}
+                      disabled={deletingCompId === comp.id}
+                      aria-label={`Delete ${comp.name}`}
+                      className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-red-50 text-[#DC2626] border border-red-200 disabled:opacity-50"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+            <div className="rounded-xl bg-white border border-[#111827]/8 shadow-card overflow-hidden">
+              <PaginationBar
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalItems={totalItems}
+                pageSize={pageSize}
+                onPrev={goPrev}
+                onNext={goNext}
+                itemLabel="components"
+              />
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Inventory Table matching reference preview UI (>= md) */}
+      <div className="hidden md:block glass-card rounded-2xl border border-[#E5E7EB] overflow-hidden ">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>

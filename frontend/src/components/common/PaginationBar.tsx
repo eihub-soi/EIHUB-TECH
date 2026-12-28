@@ -42,7 +42,7 @@ export const PaginationBar: React.FC<PaginationBarProps> = ({
           type="button"
           onClick={onPrev}
           disabled={currentPage <= 1}
-          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-[#111827]/12 text-[#111827] font-semibold hover:bg-[#ECEFF3] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+          className="inline-flex items-center justify-center gap-1 px-3 py-2 lg:py-1.5 min-h-[40px] lg:min-h-0 rounded-lg bg-white border border-[#111827]/12 text-[#111827] font-semibold hover:bg-[#ECEFF3] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
         >
           <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Previous</span>
@@ -51,7 +51,7 @@ export const PaginationBar: React.FC<PaginationBarProps> = ({
           type="button"
           onClick={onNext}
           disabled={currentPage >= totalPages}
-          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-[#111827]/12 text-[#111827] font-semibold hover:bg-[#ECEFF3] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
+          className="inline-flex items-center justify-center gap-1 px-3 py-2 lg:py-1.5 min-h-[40px] lg:min-h-0 rounded-lg bg-white border border-[#111827]/12 text-[#111827] font-semibold hover:bg-[#ECEFF3] disabled:opacity-45 disabled:cursor-not-allowed transition-colors"
         >
           <span>Next</span>
           <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />

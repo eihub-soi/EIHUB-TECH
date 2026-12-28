@@ -235,22 +235,22 @@ export const SystemSettings: React.FC = () => {
         </div>
 
         {/* Database Connection Status */}
-        <div className="p-6 rounded-2xl glass-card border border-[#E5E7EB] space-y-4">
+        <div className="p-4 sm:p-6 rounded-2xl bg-white border border-[#111827]/8 shadow-card space-y-4">
           <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
-            <Database className="w-4 h-4 text-emerald-900" /> Database & D1
+            <Database className="w-4 h-4 text-emerald-900" /> Database &amp; D1
             Status
           </h3>
 
-          <div className="p-4 rounded-2xl bg-white border border-white/5 space-y-2 text-xs">
-            <div className="flex items-center justify-between">
-              <span className="text-gray-700">Authoritative Persistence:</span>
-              <span className="font-bold text-emerald-900">
+          <div className="p-3.5 sm:p-4 rounded-xl bg-[#F6F7F9] border border-[#111827]/8 space-y-2 text-xs">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <span className="text-[#4B5565]">Authoritative Persistence:</span>
+              <span className="font-semibold text-[#16A34A]">
                 Cloudflare D1 (Backend API Confirmed)
               </span>
             </div>
-            <div className="flex items-center justify-between">
-              <span className="text-gray-700">Last Saved to D1:</span>
-              <span className="font-mono font-semibold text-indigo-900 tabular-nums">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <span className="text-[#4B5565]">Last Saved to D1:</span>
+              <span className="font-mono font-semibold text-[#0B1F4A] tabular-nums">
                 {updatedAt ? formatTimestamp(updatedAt) : "Default Policy"}
               </span>
             </div>

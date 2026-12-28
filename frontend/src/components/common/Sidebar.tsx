@@ -192,9 +192,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
   return (
     <aside
       aria-label="Primary navigation"
-      className={`bg-white border-r border-[#111827]/8 flex flex-col justify-between min-h-[calc(100vh-57px)] shrink-0 transition-[width,transform,padding] duration-200 ease-snappy ${
+      className={`hidden lg:flex bg-white border-r border-[#111827]/8 flex-col justify-between min-h-[calc(100vh-57px)] shrink-0 transition-[width,transform,padding] duration-200 ease-snappy ${
         isOpen
-          ? "fixed lg:static top-[57px] bottom-0 left-0 z-30 w-64 p-4 overflow-y-auto"
+          ? "lg:static top-[57px] bottom-0 left-0 z-30 w-64 p-4 overflow-y-auto"
           : "w-0 overflow-hidden p-0 border-r-0 pointer-events-none lg:w-0"
       }`}
     >

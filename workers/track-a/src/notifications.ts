@@ -5,6 +5,70 @@ export interface NotificationEnv {
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
+  FREE_TIER_DAILY_PUSH_LIMIT?: string;
+}
+
+const DEFAULT_FREE_TIER_DAILY_PUSH_LIMIT = 800;
+const isolateDailyPushCounts = new Map<string, number>();
+
+function getQuotaDayKey(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function getDailyPushLimit(env: NotificationEnv): number {
+  const parsed = Number(env.FREE_TIER_DAILY_PUSH_LIMIT || "");
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : DEFAULT_FREE_TIER_DAILY_PUSH_LIMIT;
+}
+
+export async function getNotificationQuotaStatus(env: NotificationEnv): Promise<{
+  date_utc: string;
+  push_sent_today: number;
+  daily_push_limit: number;
+  push_paused: boolean;
+  cost_inr: number;
+  provider: string;
+}> {
+  const day = getQuotaDayKey();
+  const limit = getDailyPushLimit(env);
+  let count = isolateDailyPushCounts.get(day) ?? 0;
+  if (env.FILES_KV) {
+    try {
+      const raw = await env.FILES_KV.get(`notif_quota:${day}`);
+      if (raw !== null) {
+        const kvCount = Number(raw);
+        if (Number.isFinite(kvCount) && kvCount >= 0) {
+          count = Math.max(count, kvCount);
+        }
+      }
+    } catch {
+      // Fall back to isolate counter if KV read quota is exceeded
+    }
+  }
+  return {
+    date_utc: day,
+    push_sent_today: count,
+    daily_push_limit: limit,
+    push_paused: count >= limit,
+    cost_inr: 0,
+    provider: "web-push-vapid-free",
+  };
+}
+
+async function tryReserveFreeTierPushSlot(env: NotificationEnv): Promise<boolean> {
+  const status = await getNotificationQuotaStatus(env);
+  if (status.push_paused) return false;
+  const nextCount = status.push_sent_today + 1;
+  isolateDailyPushCounts.set(status.date_utc, nextCount);
+  if (env.FILES_KV) {
+    try {
+      await env.FILES_KV.put(`notif_quota:${status.date_utc}`, String(nextCount), {
+        expirationTtl: 60 * 60 * 48,
+      });
+    } catch {
+      // Gracefully ignore KV write quota errors without failing D1 notification persistence
+    }
+  }
+  return true;
 }
 
 export type NotificationVisualType = "info" | "success" | "warning" | "error";
@@ -242,18 +306,19 @@ export async function sendWebPushNotification(
   sub: PushSubscriptionRecord,
   payload: Record<string, unknown>,
   env: NotificationEnv,
-): Promise<{ ok: boolean; status: number; expired: boolean }> {
+): Promise<{ ok: boolean; status: number; expired: boolean; error?: string }> {
   const pub = String(env.VAPID_PUBLIC_KEY || "").trim();
   const priv = String(env.VAPID_PRIVATE_KEY || "").trim();
   if (!pub || !priv) {
-    return { ok: false, status: 0, expired: false };
+    return { ok: false, status: 0, expired: false, error: "VAPID keys not configured." };
   }
-  const subject = String(env.VAPID_SUBJECT || "mailto:eihubsoi@gmail.com").trim();
+  const rawSubj = String(env.VAPID_SUBJECT || "mailto:eihubsoi@gmail.com").trim();
+  const subject = rawSubj.startsWith("mailto:") || rawSubj.startsWith("https://") ? rawSubj : `mailto:${rawSubj}`;
   const authHeader = await buildVapidAuthHeader(sub.endpoint, subject, pub, priv);
   const bodyBytes = await encryptWebPushPayload(JSON.stringify(payload), sub.keys.p256dh, sub.keys.auth);
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 2500);
+  const timer = setTimeout(() => controller.abort(), 5000);
   let res: Response;
   try {
     res = await fetch(sub.endpoint, {
@@ -272,10 +337,21 @@ export async function sendWebPushNotification(
     clearTimeout(timer);
   }
 
+  let errMsg: string | undefined;
+  if (!res.ok) {
+    try {
+      const txt = (await res.text()).trim();
+      errMsg = txt ? `HTTP ${res.status}: ${txt.slice(0, 180)}` : `HTTP ${res.status}`;
+    } catch {
+      errMsg = `HTTP ${res.status}`;
+    }
+  }
+
   return {
     ok: res.ok,
     status: res.status,
     expired: res.status === 404 || res.status === 410,
+    ...(errMsg ? { error: errMsg } : {}),
   };
 }
 
@@ -293,6 +369,47 @@ function metaKey(notifId: string): string {
 
 function dedupStorageKey(userId: string, key: string): string {
   return `notif_dedup:${userId}:${key}`;
+}
+
+function lastPushKey(userId: string): string {
+  return `push_last:${userId}`;
+}
+
+export interface PushDeliveryDiagnostic {
+  ok: boolean;
+  status: number;
+  endpointHost?: string;
+  error?: string;
+  timestamp: string;
+}
+
+export async function recordLastPushDeliveryResult(
+  env: NotificationEnv,
+  userId: string,
+  diag: PushDeliveryDiagnostic,
+): Promise<void> {
+  if (!env.FILES_KV) return;
+  try {
+    await env.FILES_KV.put(lastPushKey(userId), JSON.stringify(diag), {
+      expirationTtl: 60 * 60 * 24 * 7,
+    });
+  } catch {
+    // Ignore KV write quota errors
+  }
+}
+
+export async function getLastPushDeliveryResult(
+  env: NotificationEnv,
+  userId: string,
+): Promise<PushDeliveryDiagnostic | null> {
+  if (!env.FILES_KV) return null;
+  try {
+    const raw = await env.FILES_KV.get(lastPushKey(userId));
+    if (!raw) return null;
+    return JSON.parse(raw) as PushDeliveryDiagnostic;
+  } catch {
+    return null;
+  }
 }
 
 async function kvGetText(kv: KVNamespace | undefined, key: string): Promise<string | null> {
@@ -609,16 +726,43 @@ export async function notifyUsers(params: {
             ...(returnId ? { return_id: returnId } : {}),
             ...(componentName ? { component_name: componentName } : {}),
           };
-          await env.FILES_KV.put(metaKey(notifId), JSON.stringify(meta));
+          try {
+            await env.FILES_KV.put(metaKey(notifId), JSON.stringify(meta));
+          } catch {
+            // Preserve D1 notification record even if KV free-tier write quota is reached
+          }
         }
 
         if (prefs.pushEnabled && env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY) {
           const runPushDelivery = async () => {
             const subs = await listUserPushSubscriptions(env, uid);
             if (subs.length > 0) {
+              const allowed = await tryReserveFreeTierPushSlot(env);
+              if (!allowed) {
+                if (env.FILES_KV) {
+                  try {
+                    await env.FILES_KV.put(
+                      metaKey(notifId),
+                      JSON.stringify({
+                        type,
+                        event_type: eventType,
+                        link,
+                        push_deferred: true,
+                        ...(requestId ? { request_id: requestId } : {}),
+                        ...(returnId ? { return_id: returnId } : {}),
+                        ...(componentName ? { component_name: componentName } : {}),
+                      }),
+                    );
+                  } catch {}
+                }
+                return;
+              }
               let pruned = false;
               const activeSubs: PushSubscriptionRecord[] = [];
+              let lastDiag: PushDeliveryDiagnostic | null = null;
               for (const sub of subs) {
+                let host = "";
+                try { host = new URL(sub.endpoint).host; } catch {}
                 try {
                   const res = await sendWebPushNotification(
                     sub,
@@ -637,15 +781,32 @@ export async function notifyUsers(params: {
                     },
                     env,
                   );
+                  lastDiag = {
+                    ok: res.ok,
+                    status: res.status,
+                    endpointHost: host,
+                    ...(res.error ? { error: res.error } : {}),
+                    timestamp: new Date().toISOString(),
+                  };
                   if (res.expired) {
                     pruned = true;
                   } else {
                     activeSubs.push(sub);
                     if (res.ok) pushed++;
                   }
-                } catch {
+                } catch (err: any) {
                   activeSubs.push(sub);
+                  lastDiag = {
+                    ok: false,
+                    status: 0,
+                    endpointHost: host,
+                    error: String(err?.message || "Web Push request failed"),
+                    timestamp: new Date().toISOString(),
+                  };
                 }
+              }
+              if (lastDiag) {
+                await recordLastPushDeliveryResult(env, uid, lastDiag);
               }
               if (pruned && env.FILES_KV) {
                 if (activeSubs.length === 0) {
@@ -669,4 +830,133 @@ export async function notifyUsers(params: {
   );
 
   return { inserted, pushed };
+}
+
+export async function sendTestWebPush(
+  appDb: AppDB,
+  env: NotificationEnv,
+  userId: string,
+  role: string,
+): Promise<{
+  ok: boolean;
+  status: number;
+  sent: number;
+  failed: number;
+  expired: number;
+  subscriptionCount: number;
+  error?: string;
+  timestamp: string;
+}> {
+  const nowIso = new Date().toISOString();
+  const notifId = `notif_test_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+  const roleLower = String(role || "student").toLowerCase();
+  const targetLink = roleLower === "admin" ? "/admin/notifications" : roleLower === "faculty" ? "/faculty/notifications" : "/student/notifications";
+  const title = "EI HUB Test Notification";
+  const message = "External Web Push is working on this device.";
+
+  await appDb.run(
+    "INSERT INTO notifications (id, user_id, title, message, is_read, created_at) VALUES (?, ?, ?, ?, 0, ?)",
+    [notifId, userId, title, message, nowIso],
+  );
+  if (env.FILES_KV) {
+    try {
+      await env.FILES_KV.put(
+        metaKey(notifId),
+        JSON.stringify({ type: "info", event_type: "test_push", link: targetLink }),
+      );
+    } catch {}
+  }
+
+  const subs = await listUserPushSubscriptions(env, userId);
+  if (subs.length === 0) {
+    const diag: PushDeliveryDiagnostic = {
+      ok: false,
+      status: 0,
+      error: "No push subscription registered on the backend for this user.",
+      timestamp: nowIso,
+    };
+    await recordLastPushDeliveryResult(env, userId, diag);
+    return { ok: false, status: 0, sent: 0, failed: 0, expired: 0, subscriptionCount: 0, error: diag.error, timestamp: nowIso };
+  }
+
+  const allowed = await tryReserveFreeTierPushSlot(env);
+  if (!allowed) {
+    const diag: PushDeliveryDiagnostic = {
+      ok: false,
+      status: 429,
+      error: "Daily free-tier push quota reached; notification saved in D1.",
+      timestamp: nowIso,
+    };
+    await recordLastPushDeliveryResult(env, userId, diag);
+    return { ok: false, status: 429, sent: 0, failed: subs.length, expired: 0, subscriptionCount: subs.length, error: diag.error, timestamp: nowIso };
+  }
+
+  let sent = 0;
+  let failed = 0;
+  let expiredCount = 0;
+  let lastStatus = 0;
+  let lastError: string | undefined;
+  let lastHost = "";
+  const activeSubs: PushSubscriptionRecord[] = [];
+
+  for (const sub of subs) {
+    try { lastHost = new URL(sub.endpoint).host; } catch {}
+    try {
+      const res = await sendWebPushNotification(
+        sub,
+        {
+          title,
+          body: message,
+          url: targetLink,
+          tag: `test-push-${Date.now()}`,
+          data: { notificationId: notifId, eventType: "test_push", url: targetLink },
+        },
+        env,
+      );
+      lastStatus = res.status;
+      if (res.expired) {
+        expiredCount++;
+        lastError = res.error || "Push subscription expired (410/404).";
+      } else {
+        activeSubs.push(sub);
+        if (res.ok) sent++;
+        else {
+          failed++;
+          lastError = res.error || `Push endpoint returned HTTP ${res.status}`;
+        }
+      }
+    } catch (err: any) {
+      activeSubs.push(sub);
+      failed++;
+      lastError = String(err?.message || "Web Push fetch error");
+    }
+  }
+
+  if (expiredCount > 0 && env.FILES_KV) {
+    try {
+      if (activeSubs.length === 0) await env.FILES_KV.delete(subsKey(userId));
+      else await env.FILES_KV.put(subsKey(userId), JSON.stringify(activeSubs));
+    } catch {}
+  }
+
+  const ok = sent > 0;
+  const diag: PushDeliveryDiagnostic = {
+    ok,
+    status: lastStatus,
+    endpointHost: lastHost,
+    ...(lastError ? { error: lastError } : {}),
+    timestamp: nowIso,
+  };
+  await recordLastPushDeliveryResult(env, userId, diag);
+
+  return {
+    ok,
+    status: lastStatus,
+    sent,
+    failed,
+    expired: expiredCount,
+    subscriptionCount: activeSubs.length,
+    ...(lastError ? { error: lastError } : {}),
+    timestamp: nowIso,
+  };
 }

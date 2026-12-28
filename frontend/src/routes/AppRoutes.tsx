@@ -3,6 +3,10 @@ import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { AppLayout } from "../layouts/AppLayout";
 import { LoginPage } from "../pages/LoginPage";
 import { ProtectedRoute } from "../components/routes/ProtectedRoute";
+import { useAuth } from "../contexts/AuthContext";
+
+import { StudentDashboard } from "../pages/student/StudentDashboard";
+import { BrowseComponents } from "../pages/student/BrowseComponents";
 
 // Lazy-load other pages to code-split the application
 const ForgotPasswordPage = lazy(() =>
@@ -15,13 +19,7 @@ const VerifyReceipt = lazy(() =>
   import("../pages/VerifyReceipt").then((m) => ({ default: m.VerifyReceipt }))
 );
 
-// Student Pages
-const StudentDashboard = lazy(() =>
-  import("../pages/student/StudentDashboard").then((m) => ({ default: m.StudentDashboard }))
-);
-const BrowseComponents = lazy(() =>
-  import("../pages/student/BrowseComponents").then((m) => ({ default: m.BrowseComponents }))
-);
+// Student Pages (Dashboard & Browse are eager for 0ms navigation)
 const CartPage = lazy(() =>
   import("../pages/student/CartPage").then((m) => ({ default: m.CartPage }))
 );
@@ -127,30 +125,104 @@ const ROUTE_TITLES: Array<[RegExp, string]> = [
 
 const RouteTitleSync: React.FC = () => {
   const { pathname } = useLocation();
+  const { user, role } = useAuth();
   useEffect(() => {
     const match = ROUTE_TITLES.find(([re]) => re.test(pathname));
     document.title = match ? match[1] : "EI HUB — Laboratory Operations & Inventory";
   }, [pathname]);
+
+  useEffect(() => {
+    if (!user || !role) return;
+    const loaders: Array<() => Promise<unknown>> =
+      role === "student"
+        ? [
+            () => import("../pages/student/StudentDashboard"),
+            () => import("../pages/student/BrowseComponents"),
+            () => import("../pages/student/CartPage"),
+            () => import("../pages/student/MyRequests"),
+            () => import("../pages/student/StudentHistory"),
+            () => import("../pages/student/ReturnPortal"),
+            () => import("../pages/student/StudentNotifications"),
+            () => import("../pages/student/StudentProfile"),
+          ]
+        : [
+            () => import("../pages/faculty/FacultyDashboard"),
+            () => import("../pages/admin/AdminDashboard"),
+            () => import("../pages/faculty/InventoryManagement"),
+            () => import("../pages/faculty/PurchaseOrders"),
+            () => import("../pages/faculty/StockEntryHistory"),
+            () => import("../pages/faculty/OutstandingComponents"),
+            () => import("../pages/faculty/PendingRequests"),
+            () => import("../pages/faculty/ReturnApprovals"),
+            () => import("../pages/faculty/ApprovalHistory"),
+            () => import("../pages/admin/ReportsAnalytics"),
+            () => import("../pages/admin/SystemSettings"),
+            () => import("../pages/admin/ImportManager"),
+            ...(role === "admin" ? [() => import("../pages/admin/UserManagement")] : []),
+          ];
+
+    const run = () => {
+      for (const load of loaders) {
+        void load().catch(() => {});
+      }
+    };
+    const w = window as unknown as { requestIdleCallback?: (cb: () => void) => number; cancelIdleCallback?: (id: number) => void };
+    if (typeof w.requestIdleCallback === "function") {
+      const id = w.requestIdleCallback(run);
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(run, 150);
+    return () => window.clearTimeout(timer);
+  }, [user, role]);
+
   return null;
 };
 
 export const AppRoutes: React.FC = () => {
   return (
-    <Suspense fallback={<LoadingFallback />}>
+    <>
       <RouteTitleSync />
       <Routes>
         {/* Direct Login Page */}
         <Route path="/" element={<LoginPage />} />
 
         {/* Password Reset Request Page */}
-        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route
+          path="/forgot-password"
+          element={
+            <Suspense fallback={<LoadingFallback />}>
+              <ForgotPasswordPage />
+            </Suspense>
+          }
+        />
 
         {/* Password Reset landing code handler */}
-        <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route
+          path="/reset-password"
+          element={
+            <Suspense fallback={<LoadingFallback />}>
+              <ResetPasswordPage />
+            </Suspense>
+          }
+        />
 
         {/* Public Receipt Verification */}
-        <Route path="/verify-receipt/:requestCode" element={<VerifyReceipt />} />
-        <Route path="/verify-component/:requestCode" element={<VerifyReceipt />} />
+        <Route
+          path="/verify-receipt/:requestCode"
+          element={
+            <Suspense fallback={<LoadingFallback />}>
+              <VerifyReceipt />
+            </Suspense>
+          }
+        />
+        <Route
+          path="/verify-component/:requestCode"
+          element={
+            <Suspense fallback={<LoadingFallback />}>
+              <VerifyReceipt />
+            </Suspense>
+          }
+        />
 
         {/* Student Protected Routes */}
         <Route
@@ -230,6 +302,6 @@ export const AppRoutes: React.FC = () => {
         {/* Catch-all redirect to Landing */}
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </Suspense>
+    </>
   );
 };

@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../contexts/AuthContext";
 import { mockEngine } from "../../services/mockEngine";
 import { Avatar } from "./Avatar";
+import { getMobilePageTitle } from "./MobileNavigation";
 import { useCurrentTime } from "../../hooks/useCurrentTime";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
 import { formatTimestamp, formatTimeOnly, parseUTCDate } from "../../utils/timestamp";
@@ -29,6 +30,8 @@ interface NavbarProps {
 export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar }) => {
   const { user, role, logout } = useAuth();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const mobilePageTitle = getMobilePageTitle(pathname);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [, setRefreshTick] = useState(0);
@@ -64,13 +67,13 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
   const logoSrc = "/logo.png";
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-white/95 backdrop-blur-sm border-b border-[#111827]/8 px-4 lg:px-6 py-2.5">
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3 min-w-0">
+    <header className="sticky top-0 z-40 w-full bg-white/95 backdrop-blur-sm border-b border-[#111827]/8 px-3.5 sm:px-4 lg:px-6 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 lg:py-2.5 pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))]">
+      <div className="flex items-center justify-between gap-2 sm:gap-4">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           <button
             type="button"
             onClick={onToggleSidebar}
-            className="p-2 rounded-lg bg-white border border-[#111827]/10 hover:bg-[#ECEFF3] text-[#111827] transition-colors flex items-center justify-center shrink-0"
+            className="hidden lg:flex p-2 rounded-lg bg-white border border-[#111827]/10 hover:bg-[#ECEFF3] text-[#111827] transition-colors items-center justify-center shrink-0"
             aria-label="Toggle navigation sidebar"
             title="Toggle menu"
           >
@@ -90,7 +93,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
                 navigate("/admin/dashboard");
               }
             }}
-            className="flex items-center gap-2.5 text-left shrink-0 min-w-0"
+            className="flex items-center gap-2.5 text-left min-w-0"
           >
             <img
               src={logoSrc}
@@ -99,14 +102,20 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
             />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="font-semibold text-base tracking-tight text-[#0B1F4A] truncate">
+                <span className="font-semibold text-sm sm:text-base tracking-tight text-[#0B1F4A] truncate lg:hidden">
+                  {mobilePageTitle}
+                </span>
+                <span className="hidden lg:inline font-semibold text-base tracking-tight text-[#0B1F4A] truncate">
                   {brandName}
                 </span>
-                <span className="hidden sm:inline-block px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#ECEFF3] text-[#4B5565] shrink-0">
+                <span className="hidden lg:inline-block px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#ECEFF3] text-[#4B5565] shrink-0">
                   School of Innovation
                 </span>
               </div>
-              <p className="text-[11px] text-[#6B7280] leading-none mt-0.5 hidden sm:block truncate">
+              <p className="text-[10px] text-[#6B7280] leading-none mt-0.5 lg:hidden truncate">
+                {brandName}
+              </p>
+              <p className="text-[11px] text-[#6B7280] leading-none mt-0.5 hidden lg:block truncate">
                 {institutionName}
               </p>
             </div>
@@ -125,7 +134,16 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
           </kbd>
         </button>
 
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenSearch}
+            aria-label="Search components and pages"
+            className="md:hidden min-h-[40px] min-w-[40px] p-2 rounded-lg bg-white border border-[#111827]/10 hover:bg-[#ECEFF3] text-[#111827] transition-colors flex items-center justify-center"
+          >
+            <Search className="w-4 h-4" aria-hidden="true" />
+          </button>
+
           <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#F6F7F9] border border-[#111827]/8 text-xs font-mono text-[#4B5565] tabular-nums">
             <Clock className="w-3.5 h-3.5 text-[#0B1F4A]" aria-hidden="true" />
             <span>{formatTimestamp(currentTime)}</span>
@@ -158,7 +176,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
               onClick={() => setShowNotifications(!showNotifications)}
               aria-label={`Notifications (${unreadCount} unread)`}
               aria-expanded={showNotifications}
-              className="relative p-2 rounded-lg bg-white border border-[#111827]/10 hover:bg-[#ECEFF3] text-[#111827] transition-colors"
+              className="relative min-h-[40px] min-w-[40px] lg:min-h-0 lg:min-w-0 p-2 rounded-lg bg-white border border-[#111827]/10 hover:bg-[#ECEFF3] text-[#111827] transition-colors flex items-center justify-center"
             >
               <Bell className="w-4 h-4" aria-hidden="true" />
               {unreadCount > 0 && (
@@ -169,7 +187,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
             </button>
 
             {showNotifications && (
-              <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl bg-white border border-[#111827]/10 shadow-elevated p-4 z-50">
+              <div className="fixed sm:absolute left-3.5 right-3.5 sm:left-auto sm:right-0 top-[calc(3.75rem+env(safe-area-inset-top))] sm:top-auto sm:mt-2 sm:w-96 rounded-xl bg-white border border-[#111827]/10 shadow-elevated p-4 z-50">
                 <div className="flex items-center justify-between pb-3 border-b border-[#111827]/8">
                   <h4 className="font-semibold text-sm text-[#111827] flex items-center gap-2">
                     <Bell className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" /> Notifications

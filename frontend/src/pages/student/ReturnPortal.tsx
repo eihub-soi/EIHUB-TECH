@@ -352,8 +352,8 @@ export const ReturnPortal: React.FC = () => {
 
       {/* Component-wise Partial Return Modal */}
       {selectedReq && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
-          <div className="w-full max-w-lg bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-[#111827]/45 backdrop-blur-[2px]">
+          <div className="w-full max-w-lg bg-white p-4 sm:p-6 pb-[max(1rem,env(safe-area-inset-bottom))] border border-[#111827]/10 shadow-dialog rounded-t-2xl sm:rounded-2xl space-y-5 max-h-[90dvh] overflow-y-auto mobile-sheet-enter">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">

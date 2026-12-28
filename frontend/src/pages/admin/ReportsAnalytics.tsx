@@ -98,9 +98,9 @@ export const ReportsAnalytics: React.FC = () => {
 
   useEscapeKey(() => setIsCompListModalOpen(false), isCompListModalOpen);
 
-  const [rawComponents, setRawComponents] = useState<any[]>([]);
-  const [rawRequests, setRawRequests] = useState<any[]>([]);
-  const [isLoadingData, setIsLoadingData] = useState(true);
+  const [rawComponents, setRawComponents] = useState<any[]>(() => mockEngine.getComponents());
+  const [rawRequests, setRawRequests] = useState<any[]>(() => mockEngine.getRequests());
+  const [isLoadingData, setIsLoadingData] = useState(() => !mockEngine.getSyncState().hasSyncedOnce);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
   const closePreviewModal = React.useCallback(() => {
@@ -122,7 +122,9 @@ export const ReportsAnalytics: React.FC = () => {
   React.useEffect(() => {
     setRawComponents(mockEngine.getComponents());
     setRawRequests(mockEngine.getRequests());
-    setIsLoadingData(true);
+    if (!mockEngine.getSyncState().hasSyncedOnce) {
+      setIsLoadingData(true);
+    }
     mockEngine.syncWithD1(true).finally(() => {
       const sync = mockEngine.getSyncState();
       setFetchError(sync.lastSyncError);
@@ -730,7 +732,9 @@ export const ReportsAnalytics: React.FC = () => {
           <button
             type="button"
             onClick={() => {
-              setIsLoadingData(true);
+              if (!mockEngine.getSyncState().hasSyncedOnce) {
+      setIsLoadingData(true);
+    }
               mockEngine.syncWithD1(true).finally(() => setIsLoadingData(false));
             }}
             className="px-3 py-1 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-700"

@@ -277,8 +277,129 @@ export const StudentHistory: React.FC = () => {
         </div>
       </div>
 
-      {/* Complete Transaction History Table */}
-      <div className="bg-white rounded-xl border border-[#111827]/8 shadow-card overflow-hidden">
+      {/* Mobile Card List (< md) */}
+      <div className="md:hidden space-y-3">
+        {filteredRequests.length === 0 && !mockEngine.getSyncState().hasSyncedOnce && mockEngine.getSyncState().isSyncing ? (
+          <div className="bg-white rounded-xl border border-[#111827]/8 p-8 text-center">
+            <div className="w-6 h-6 border-2 border-[#0B1F4A] border-t-transparent rounded-full animate-spin mx-auto" aria-hidden="true" />
+            <p className="text-xs font-medium text-[#6B7280] mt-2">Loading transaction history...</p>
+          </div>
+        ) : filteredRequests.length === 0 ? (
+          <div className="bg-white rounded-xl border border-[#111827]/8 p-6 text-center space-y-2">
+            <History className="w-8 h-8 text-gray-400 mx-auto" aria-hidden="true" />
+            <p className="text-sm font-semibold text-[#111827]">
+              {q || statusFilter !== "All" ? "No matching history records found" : "No transaction history yet"}
+            </p>
+            <p className="text-xs text-[#6B7280]">
+              {q || statusFilter !== "All"
+                ? "Try clearing your search or selecting another status filter."
+                : "Your submitted, approved, returned, and rejected component requests will appear here."}
+            </p>
+          </div>
+        ) : (
+          <>
+            {pagedRequests.map((req) => {
+              const qty = getRequestQuantities(req);
+              const normStatus = getNormalizedStudentRequestStatus(req);
+              const dueDate = req.expected_return_at || extractDueDate(req);
+              const actualReturnDate = getActualReturnDate(req);
+              const remarks = req.rejection_reason || req.approval_remarks || req.return_remarks || "";
+
+              return (
+                <div
+                  key={req.id}
+                  className="bg-white rounded-xl border border-[#111827]/8 p-3.5 shadow-card space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-xs font-bold text-[#0B1F4A]">
+                      {req.request_code}
+                    </span>
+                    {renderStatusBadge(req)}
+                  </div>
+
+                  <div className="flex items-start gap-3">
+                    <ComponentImage
+                      src={req.component_image}
+                      name={req.component_name || "Component"}
+                      className="w-11 h-11 rounded-xl bg-[#F8FAFC] border border-[#E5E7EB] shrink-0"
+                      imgClassName="w-full h-full object-contain"
+                      textClassName="text-[9px] font-semibold text-[#334155] line-clamp-2"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-semibold text-[#111827] leading-snug">
+                        {req.items && req.items.length > 1
+                          ? `${req.items[0].component_name || req.component_name} (+${req.items.length - 1} more)`
+                          : req.component_name}
+                      </p>
+                      <p className="text-xs font-mono text-[#6B7280] mt-0.5 tabular-nums">
+                        Req: {qty.requested} · App: {qty.approved} · Ret: {qty.returned}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#111827]/6 text-xs">
+                    <div>
+                      <p className="text-[11px] text-[#6B7280]">Due Date</p>
+                      <p className="font-medium text-[#111827]">
+                        {dueDate ? formatDateOnly(dueDate) : "—"}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[11px] text-[#6B7280]">Returned</p>
+                      <p className="font-medium text-[#111827]">
+                        {actualReturnDate ? formatDateOnly(actualReturnDate) : "—"}
+                      </p>
+                    </div>
+                  </div>
+
+                  {remarks && (
+                    <p className="text-xs text-[#4B5565] bg-[#F6F7F9] rounded-lg px-2.5 py-1.5 line-clamp-2">
+                      {remarks}
+                    </p>
+                  )}
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setDetailReq(req)}
+                      className="flex-1 min-h-[42px] px-3 py-2 rounded-xl bg-white hover:bg-[#EFF6FF] text-[#111827] font-semibold text-xs flex items-center justify-center gap-1.5 border border-gray-200 transition-colors"
+                    >
+                      <Eye className="w-3.5 h-3.5" /> View Details
+                    </button>
+                    {(normStatus === "approved" ||
+                      normStatus === "partially-returned" ||
+                      normStatus === "return-pending" ||
+                      normStatus === "returned" ||
+                      normStatus === "overdue") && (
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadReceipt(req)}
+                        className="flex-1 min-h-[42px] px-3 py-2 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                      >
+                        <Download className="w-3.5 h-3.5" /> Receipt
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+            <div className="rounded-xl bg-white border border-[#111827]/8 shadow-card overflow-hidden">
+              <PaginationBar
+                currentPage={currentPage}
+                totalPages={totalPages}
+                totalItems={totalItems}
+                pageSize={pageSize}
+                onPrev={goPrev}
+                onNext={goNext}
+                itemLabel="history records"
+              />
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Complete Transaction History Table (>= md) */}
+      <div className="hidden md:block bg-white rounded-xl border border-[#111827]/8 shadow-card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse min-w-[1040px]">
             <thead>

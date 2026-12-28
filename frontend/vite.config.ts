@@ -10,11 +10,18 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: 'auto',
-      includeAssets: ['logo.png', 'pwa-icons/*.png'],
+      includeAssets: [
+        'logo.png',
+        'favicon.ico',
+        'favicon-16x16.png',
+        'favicon-32x32.png',
+        'apple-touch-icon.png',
+        'pwa-icons/*.png'
+      ],
       manifest: {
-        name: 'EI HUB Innoventry',
-        short_name: 'Innoventry',
-        description: 'Enterprise Laboratory Component Inventory & Management Platform',
+        name: 'EI HUB',
+        short_name: 'EI HUB',
+        description: 'EI HUB – Campus Inventory Management System',
         theme_color: '#0B1F4A',
         background_color: '#F6F7F9',
         display: 'standalone',
@@ -23,52 +30,64 @@ export default defineConfig({
         scope: '/',
         icons: [
           {
+            src: '/pwa-icons/icon-192x192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any'
+          },
+          {
+            src: '/pwa-icons/icon-512x512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any'
+          },
+          {
             src: '/pwa-icons/manifest-icon-72.maskable.png',
             sizes: '72x72',
             type: 'image/png',
-            purpose: 'any maskable'
+            purpose: 'maskable'
           },
           {
             src: '/pwa-icons/manifest-icon-96.maskable.png',
             sizes: '96x96',
             type: 'image/png',
-            purpose: 'any maskable'
+            purpose: 'maskable'
           },
           {
             src: '/pwa-icons/manifest-icon-128.maskable.png',
             sizes: '128x128',
             type: 'image/png',
-            purpose: 'any maskable'
+            purpose: 'maskable'
           },
           {
             src: '/pwa-icons/manifest-icon-144.maskable.png',
             sizes: '144x144',
             type: 'image/png',
-            purpose: 'any maskable'
+            purpose: 'maskable'
           },
           {
             src: '/pwa-icons/manifest-icon-152.maskable.png',
             sizes: '152x152',
             type: 'image/png',
-            purpose: 'any maskable'
+            purpose: 'maskable'
           },
           {
             src: '/pwa-icons/manifest-icon-192.maskable.png',
             sizes: '192x192',
             type: 'image/png',
-            purpose: 'any maskable'
+            purpose: 'maskable'
           },
           {
             src: '/pwa-icons/manifest-icon-384.maskable.png',
             sizes: '384x384',
             type: 'image/png',
-            purpose: 'any maskable'
+            purpose: 'maskable'
           },
           {
             src: '/pwa-icons/manifest-icon-512.maskable.png',
             sizes: '512x512',
             type: 'image/png',
-            purpose: 'any maskable'
+            purpose: 'maskable'
           }
         ]
       },

@@ -137,23 +137,59 @@ export const AdminDashboard: React.FC = () => {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6 mobile-page-enter">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 rounded-2xl glass-card border border-[#E5E7EB]">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 p-4 sm:p-6 rounded-2xl bg-white border border-[#111827]/8 shadow-card">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-semibold text-[#111827] tracking-tight">
+          <div className="flex items-center flex-wrap gap-2">
+            <h1 className="text-xl sm:text-2xl font-semibold text-[#111827] tracking-tight">
               Admin Dashboard
             </h1>
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-900 border border-gold-500/30">
+            <span className="px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-amber-50 text-[#B45309] border border-amber-200">
               System Admin Console
             </span>
           </div>
-          <p className="text-xs text-gray-700 mt-1">
+          <p className="text-xs text-[#4B5565] mt-1">
             Master system health, user permissions, audit trail, and global
             inventory analytics.
           </p>
         </div>
+      </div>
+
+      {/* Mobile Quick Actions */}
+      <div className="grid grid-cols-2 gap-2 lg:hidden">
+        <button
+          type="button"
+          onClick={() => navigate("/admin/users")}
+          className="min-h-[44px] px-3 py-2 rounded-xl bg-white border border-[#111827]/8 shadow-card text-xs font-medium text-[#111827] flex items-center justify-center gap-1.5 hover:bg-[#F6F7F9] transition-colors"
+        >
+          <Users className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" aria-hidden="true" />
+          <span>Users</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate("/admin/pending-requests")}
+          className="min-h-[44px] px-3 py-2 rounded-xl bg-white border border-[#111827]/8 shadow-card text-xs font-medium text-[#111827] flex items-center justify-center gap-1.5 hover:bg-[#F6F7F9] transition-colors"
+        >
+          <Clock className="w-3.5 h-3.5 text-[#B45309] shrink-0" aria-hidden="true" />
+          <span>Requests</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate("/admin/inventory")}
+          className="min-h-[44px] px-3 py-2 rounded-xl bg-white border border-[#111827]/8 shadow-card text-xs font-medium text-[#111827] flex items-center justify-center gap-1.5 hover:bg-[#F6F7F9] transition-colors"
+        >
+          <Boxes className="w-3.5 h-3.5 text-[#16A34A] shrink-0" aria-hidden="true" />
+          <span>Inventory</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate("/admin/settings")}
+          className="min-h-[44px] px-3 py-2 rounded-xl bg-white border border-[#111827]/8 shadow-card text-xs font-medium text-[#111827] flex items-center justify-center gap-1.5 hover:bg-[#F6F7F9] transition-colors"
+        >
+          <Shield className="w-3.5 h-3.5 text-[#0B1F4A] shrink-0" aria-hidden="true" />
+          <span>Settings</span>
+        </button>
       </div>
 
       {/* Stock Metrics Panel */}
@@ -231,7 +267,7 @@ export const AdminDashboard: React.FC = () => {
       )}
 
       {/* KPI Cards Grid matching reference UI preview */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <StatCard
           title="Total Users"
           value={resolvedUsers.totalUsers}
@@ -292,7 +328,7 @@ export const AdminDashboard: React.FC = () => {
           </div>
 
           <div className="h-64 w-full pt-4">
-            {isLoading ? (
+            {isLoading && systemOverviewData.length === 0 ? (
               <div className="h-full w-full flex flex-col items-center justify-center bg-[#F6F7F9] rounded-xl space-y-2 border border-[#111827]/8">
                 <div className="w-6 h-6 border-2 border-[#0B1F4A] border-t-transparent rounded-full animate-spin" aria-hidden="true" />
                 <p className="text-xs text-[#6B7280] font-medium">Loading live analytics...</p>

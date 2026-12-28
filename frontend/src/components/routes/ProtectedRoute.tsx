@@ -15,7 +15,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
 }) => {
   const { user, role, isLoading, authError, retryAuth, logout } = useAuth();
 
-  if (isLoading) {
+  if (isLoading && !user) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC]" role="status" aria-live="polite">
         <div className="flex flex-col items-center justify-center space-y-4 text-center px-4">
