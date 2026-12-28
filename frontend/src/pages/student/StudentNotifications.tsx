@@ -11,14 +11,11 @@ import { usePagination } from "../../hooks/usePagination";
 import {
   fetchNotificationPreferences,
   fetchPushDiagnostics,
-  getActivePushSubscription,
   getPushSupportState,
   NotificationPreferences,
   PushDiagnostics,
   resolveSafeNotificationRoute,
-  sendTestPushNotification,
   subscribeToWebPush,
-  triggerLocalServiceWorkerNotification,
   unsubscribeFromWebPush,
   updateNotificationPreferences,
 } from "../../utils/pushNotifications";
@@ -54,8 +51,6 @@ export const StudentNotifications: React.FC = () => {
   const [prefsLoading, setPrefsLoading] = useState(true);
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
-  const [testPushBusy, setTestPushBusy] = useState(false);
-  const [localSwBusy, setLocalSwBusy] = useState(false);
   const [swLogMessage, setSwLogMessage] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState<PushDiagnostics | null>(null);
   const pushSupport = getPushSupportState();
@@ -189,44 +184,6 @@ export const StudentNotifications: React.FC = () => {
     }
   };
 
-  const handleSendTestPush = async () => {
-    if (testPushBusy) return;
-    setTestPushBusy(true);
-    try {
-      const res = await sendTestPushNotification();
-      await refreshDiagnostics();
-      if (res.ok) {
-        toast.success(`Test push delivered (HTTP ${res.status}, ${res.sent} device${res.sent === 1 ? "" : "s"}).`);
-      } else {
-        toast.error(res.error || `Test push failed (HTTP ${res.status}).`);
-      }
-    } catch (err: any) {
-      await refreshDiagnostics();
-      toast.error(err?.data?.error || err?.message || "Failed to send test push notification.");
-    } finally {
-      setTestPushBusy(false);
-    }
-  };
-
-  const handleTestLocalSw = async () => {
-    if (localSwBusy) return;
-    setLocalSwBusy(true);
-    try {
-      const rolePrefix = role === "admin" ? "/admin" : role === "faculty" ? "/faculty" : "/student";
-      const res = await triggerLocalServiceWorkerNotification(`${rolePrefix}/notifications`);
-      await refreshDiagnostics();
-      if (res.ok) {
-        toast.info("Local Service Worker showNotification() triggered. Check if a Windows/OS banner appeared.");
-      } else {
-        toast.error(res.error || "Local Service Worker notification failed.");
-      }
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to trigger local Service Worker notification.");
-    } finally {
-      setLocalSwBusy(false);
-    }
-  };
-
   const handleTogglePref = async (key: keyof NotificationPreferences) => {
     const nextVal = !prefs[key];
     setPrefs((p) => ({ ...p, [key]: nextVal }));
@@ -318,28 +275,6 @@ export const StudentNotifications: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={handleTestLocalSw}
-              disabled={localSwBusy || pushSupport === "unsupported" || pushSupport === "permission-denied"}
-              title="Tests local Service Worker showNotification() directly (bypasses Web Push server) to verify browser/OS permissions"
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border border-[#111827]/15 bg-white hover:bg-[#F6F7F9] text-[#4B5565] transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
-            >
-              <Smartphone className="w-3.5 h-3.5 text-[#0B1F4A]" aria-hidden="true" />
-              <span>{localSwBusy ? "Testing SW..." : "Test Local SW"}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleSendTestPush}
-              disabled={testPushBusy || !pushSubscribed}
-              title={!pushSubscribed ? "Enable Push Notifications first to test external delivery" : "Send an actual encrypted Web Push to this device"}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border border-[#111827]/15 bg-white hover:bg-[#F6F7F9] text-[#111827] transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
-            >
-              <Bell className="w-3.5 h-3.5 text-[#0B1F4A]" aria-hidden="true" />
-              <span>{testPushBusy ? "Sending Test..." : "Test Notification"}</span>
-            </button>
-
-            <button
-              type="button"
               onClick={handleTogglePushDevice}
               disabled={pushBusy || pushSupport === "unsupported" || pushSupport === "permission-denied"}
               className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors disabled:opacity-50 ${
@@ -417,7 +352,7 @@ export const StudentNotifications: React.FC = () => {
                     · {formatTimestamp(diagnostics.lastDelivery.timestamp)}
                   </span>
                 ) : (
-                  <span>No push delivery recorded yet. Click Test Notification to verify.</span>
+                  <span>No push delivery recorded yet.</span>
                 )}
               </div>
               {diagnostics.backendDevices.length > 0 && (

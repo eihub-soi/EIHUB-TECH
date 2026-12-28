@@ -1177,6 +1177,26 @@ export async function handleWorkflowRoute(
         }
         throw dbErr;
       }
+
+      if (!isAdmin && roleToSet === "student") {
+        const admins = await appDb
+          .all<{ id: string }>("SELECT id FROM profiles WHERE LOWER(role) = 'admin' AND is_active = 1")
+          .catch(() => []);
+        if (admins.length > 0) {
+          await notifyUsers({
+            appDb,
+            env,
+            recipients: admins.map((a) => ({ userId: a.id, link: "/admin/users" })),
+            title: "New Student Registered",
+            message: `A new student account was registered in ${resolvedDept || "EI HUB"}.`,
+            type: "info",
+            eventType: "new_student_registration",
+            category: "system",
+            defaultLink: "/admin/users",
+            dedupKey: `new_student:${targetId}`,
+          });
+        }
+      }
     }
     const updated = await appDb.getById<Record<string, unknown>>("profiles", targetId);
     if (!updated) throw new HttpError(404, "Profile not found.");
@@ -2039,13 +2059,13 @@ export async function handleWorkflowRoute(
       await notifyUsers({
         appDb,
         env,
-        recipients: [{ userId: rrFull.student_id, link: `/student/returns?returnId=${encodeURIComponent(retId)}` }],
+        recipients: [{ userId: rrFull.student_id, link: `/student/return?returnId=${encodeURIComponent(retId)}` }],
         title: isFullyCompleted ? "Return Completed" : remainingOut > 0 ? "Partial Return Accepted" : "Return Accepted",
         message: msg,
         type: "success",
         eventType: isFullyCompleted ? "return_completed" : remainingOut > 0 ? "return_partially_accepted" : "return_accepted",
         category: "return",
-        defaultLink: `/student/returns?returnId=${encodeURIComponent(retId)}`,
+        defaultLink: `/student/return?returnId=${encodeURIComponent(retId)}`,
         requestId: rr.original_request_id,
         returnId: retId,
         dedupKey: `ret_approve:${retId}`,
@@ -2111,13 +2131,13 @@ export async function handleWorkflowRoute(
       await notifyUsers({
         appDb,
         env,
-        recipients: [{ userId: rrFull.student_id, link: `/student/returns?returnId=${encodeURIComponent(retId)}` }],
+        recipients: [{ userId: rrFull.student_id, link: `/student/return?returnId=${encodeURIComponent(retId)}` }],
         title: "Return Request Rejected",
         message: `Your return request ${rrFull.return_code || retId} was rejected. Reason: ${rem || "Rejected during review"}.`,
         type: "error",
         eventType: "return_rejected",
         category: "return",
-        defaultLink: `/student/returns?returnId=${encodeURIComponent(retId)}`,
+        defaultLink: `/student/return?returnId=${encodeURIComponent(retId)}`,
         requestId: rr.original_request_id,
         returnId: retId,
         dedupKey: `ret_reject:${retId}`,
@@ -2241,13 +2261,13 @@ export async function handleWorkflowRoute(
             notifyUsers({
               appDb,
               env,
-              recipients: [{ userId: row.student_id, link: `/student/returns?returnId=${encodeURIComponent(retId)}` }],
+              recipients: [{ userId: row.student_id, link: `/student/return?returnId=${encodeURIComponent(retId)}` }],
               title: "Return Request Submitted",
               message: `Your return request ${retCode} has been submitted and is awaiting inspection.`,
               type: "info",
               eventType: "return_submitted",
               category: "return",
-              defaultLink: `/student/returns?returnId=${encodeURIComponent(retId)}`,
+              defaultLink: `/student/return?returnId=${encodeURIComponent(retId)}`,
               requestId: reqId,
               returnId: retId,
               dedupKey: `ret_submit:${retId}`,

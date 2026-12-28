@@ -657,8 +657,8 @@ export const LoginPage: React.FC = () => {
                       <label className="block text-[#102044] font-semibold text-xs mb-1 uppercase tracking-wide">
                         Email
                       </label>
-                      <div className="relative">
-                        <Mail className="w-4 h-4 text-[#475569] absolute left-4 top-1/2 -translate-y-1/2" />
+                      <div className="flex items-center gap-2.5 px-3.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] focus-within:border-[#475569] focus-within:ring-1 focus-within:ring-[#475569] transition-colors">
+                        <Mail className="w-4 h-4 text-[#475569] shrink-0 pointer-events-none" aria-hidden="true" />
                         <input
                           type="text"
                           value={email}
@@ -697,7 +697,7 @@ export const LoginPage: React.FC = () => {
                             }
                           }}
                           placeholder={activeTab === 'student' ? 'studentname@kgkite.ac.in' : activeTab === 'faculty' ? 'facultyname@kgkite.ac.in' : 'adminname@kgkite.ac.in'}
-                          className="w-full pl-10 pr-4 py-2.5 px-3.5 text-sm rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-sm font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-colors placeholder:text-[#475569]/40"
+                          className="w-full bg-transparent py-2.5 text-[#102044] text-sm font-semibold leading-5 outline-none border-0 placeholder:text-[#475569]/40"
                           required
                         />
                       </div>
@@ -842,8 +842,8 @@ export const LoginPage: React.FC = () => {
                     {/* Student Email ID */}
                     <div>
                       <label className="block text-[#102044] font-semibold text-xs mb-1 uppercase tracking-wide">Student Email ID</label>
-                      <div className="relative">
-                        <Mail className="w-3.5 h-3.5 text-[#475569] absolute left-3.5 top-[16px] -translate-y-1/2" />
+                      <div className="flex items-center gap-2.5 px-3.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] focus-within:border-[#475569] focus-within:ring-1 focus-within:ring-[#475569] transition-colors">
+                        <Mail className="w-3.5 h-3.5 text-[#475569] shrink-0 pointer-events-none" aria-hidden="true" />
                         <input
                           type="email"
                           value={regEmail}
@@ -884,13 +884,13 @@ export const LoginPage: React.FC = () => {
                             }
                           }}
                           placeholder="studentname@kgkite.ac.in"
-                          className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] text-[#102044] text-xs font-semibold focus:border-[#475569] focus:ring-1 focus:ring-[#475569] outline-none transition-colors placeholder:text-[#475569]/40"
+                          className="w-full bg-transparent py-2.5 text-[#102044] text-xs font-semibold leading-5 outline-none border-0 placeholder:text-[#475569]/40"
                           required
                         />
-                        {regEmailError && (
-                          <p className="text-rose-500 text-[10px] mt-0.5 font-bold">{regEmailError}</p>
-                        )}
                       </div>
+                      {regEmailError && (
+                        <p className="text-rose-500 text-[10px] mt-0.5 font-bold">{regEmailError}</p>
+                      )}
                     </div>
 
                     {/* Department & Year of Study */}

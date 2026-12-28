@@ -22,10 +22,10 @@ self.addEventListener("push", (event) => {
       console.info("[SW-Push] payload parsed as text");
     }
   } else {
-    payload = { title: "EI HUB Innoventry", body: "You have a new laboratory notification." };
+    payload = { title: "EI HUB", body: "You have a new laboratory notification." };
   }
 
-  const title = payload.title || "EI HUB Innoventry";
+  const title = payload.title || "EI HUB";
   const body = payload.body || "You have a new laboratory notification.";
   const url = payload.url || (payload.data && payload.data.url) || "/";
   const tag = payload.tag || "ei-hub-notification";
@@ -37,7 +37,7 @@ self.addEventListener("push", (event) => {
         console.info("[SW-Push] calling showNotification", { title, tag });
         await self.registration.showNotification(title, {
           body,
-          icon: "/pwa-icons/manifest-icon-192.maskable.png",
+          icon: "/pwa-icons/icon-192x192.png",
           badge: "/pwa-icons/manifest-icon-96.maskable.png",
           tag,
           renotify: true,

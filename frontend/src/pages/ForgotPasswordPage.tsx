@@ -82,8 +82,8 @@ export const ForgotPasswordPage: React.FC = () => {
               <label className="block text-[#111827] font-semibold mb-1">
                 Email Address
               </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-gray-700 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <div className="flex items-center gap-2.5 px-3.5 rounded-2xl glass-input focus-within:bg-white focus-within:border-[#1D4ED8] transition-colors">
+                <Mail className="w-4 h-4 text-gray-700 shrink-0 pointer-events-none" aria-hidden="true" />
                 <input
                   type="email"
                   value={email}
@@ -122,17 +122,17 @@ export const ForgotPasswordPage: React.FC = () => {
                     }
                   }}
                   placeholder="yourname@kgkite.ac.in"
-                  className="w-full pl-10 pr-4 py-2.5 rounded-2xl glass-input text-[#111827] text-xs font-medium"
+                  className="w-full bg-transparent py-2.5 text-[#111827] text-xs font-medium leading-5 outline-none border-0 placeholder:text-[#6B7280]"
                   required
                   disabled={isLoading}
                   autoFocus
                 />
-                {emailError && (
-                  <p className="text-rose-900 text-[10px] mt-1 font-bold">
-                    {emailError}
-                  </p>
-                )}
               </div>
+              {emailError && (
+                <p className="text-rose-900 text-[10px] mt-1 font-bold">
+                  {emailError}
+                </p>
+              )}
             </div>
 
             <button
