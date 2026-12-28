@@ -399,6 +399,93 @@ const CSV_HEADER_MAP: Record<string, string> = {
 /**
  * Unauthenticated public Auth routes (/api/auth/otp*, /api/auth/reset-link).
  */
+export function buildOtpRegistrationEmail(
+  code: string,
+  expiryMinutes = 10,
+): { subject: string; html: string; textContent: string } {
+  const safeCode = String(code || "").padStart(6, "0").slice(0, 6);
+  const digitBoxesHtml = safeCode
+    .split("")
+    .map(
+      (d) =>
+        `<td align="center" valign="middle" style="padding:0 3px;"><div style="width:40px;height:46px;line-height:46px;background-color:#FFFFFF;border:1px solid #CBD5E1;border-radius:10px;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:22px;font-weight:700;color:#0B1F4A;text-align:center;user-select:all;-webkit-user-select:all;">${d}</div></td>`,
+    )
+    .join("");
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Your OTP for Registration</title>
+</head>
+<body style="margin:0;padding:0;background-color:#F6F7F9;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111827;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F6F7F9;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:520px;background-color:#FFFFFF;border:1px solid #E5E7EB;border-radius:16px;overflow:hidden;">
+          <tr>
+            <td style="background-color:#0B1F4A;padding:20px 24px;text-align:center;">
+              <div style="font-size:18px;font-weight:700;letter-spacing:0.5px;color:#FFFFFF;">EI HUB</div>
+              <div style="font-size:11px;color:#CBD5E1;margin-top:2px;">Laboratory Operations &amp; Inventory</div>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px 20px 24px 20px;text-align:center;">
+              <h1 style="margin:0 0 8px 0;font-size:20px;font-weight:700;color:#0B1F4A;">Code Requested</h1>
+              <p style="margin:0 0 20px 0;font-size:14px;line-height:1.5;color:#4B5563;">
+                Use the 6-digit verification code below to complete your EI HUB registration.
+              </p>
+
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F1F5F9;border:1px solid #E2E8F0;border-radius:14px;margin:0 auto 20px auto;">
+                <tr>
+                  <td align="center" style="padding:20px 10px;">
+                    <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:0 auto;">
+                      <tr>
+                        ${digitBoxesHtml}
+                      </tr>
+                    </table>
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin:0 0 12px 0;font-size:14px;line-height:1.5;font-weight:600;color:#111827;">
+                Welcome to EI HUB! Your 6-digit verification OTP is ${safeCode}. Valid for ${expiryMinutes} minutes.
+              </p>
+              <p style="margin:0 0 6px 0;font-size:13px;color:#4B5563;">
+                Please do not share your OTP with anyone.
+              </p>
+              <p style="margin:0;font-size:12px;color:#6B7280;">
+                If you did not request this verification code, please ignore this email.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color:#F9FAFB;border-top:1px solid #E5E7EB;padding:14px 24px;text-align:center;font-size:11px;color:#6B7280;">
+              EI HUB &bull; KGiSL Institute of Technology
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  const textContent = [
+    "Welcome to EI HUB!",
+    "",
+    `Your 6-digit verification OTP is: ${safeCode}`,
+    "",
+    `Valid for ${expiryMinutes} minutes.`,
+    "",
+    "Please do not share your OTP with anyone.",
+    "If you did not request this verification code, please ignore this email.",
+  ].join("\n");
+
+  return { subject: "Your OTP for Registration", html, textContent };
+}
+
 export async function handlePublicAuthRoute(
   path: string,
   method: string,
@@ -591,91 +678,9 @@ export async function handlePublicAuthRoute(
       throw new HttpError(429, "Please wait 60 seconds or try again later (OTP rate limit exceeded).");
     }
 
-    const digitBoxesHtml = code
-      .split("")
-      .map(
-        (d) =>
-          `<td align="center" valign="middle" style="padding:0 4px;"><div style="width:42px;height:48px;line-height:48px;background-color:#FFFFFF;border:1px solid #CBD5E1;border-radius:10px;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:24px;font-weight:700;color:#0B1F4A;text-align:center;user-select:all;-webkit-user-select:all;">${d}</div></td>`,
-      )
-      .join("");
+    const { subject: otpSubject, html, textContent } = buildOtpRegistrationEmail(code, OTP_EXPIRY_MINUTES);
 
-    const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Your OTP for Registration</title>
-</head>
-<body style="margin:0;padding:0;background-color:#F6F7F9;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111827;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F6F7F9;padding:24px 12px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:520px;background-color:#FFFFFF;border:1px solid #E5E7EB;border-radius:16px;overflow:hidden;">
-          <tr>
-            <td style="background-color:#0B1F4A;padding:20px 24px;text-align:center;">
-              <div style="font-size:18px;font-weight:700;letter-spacing:0.5px;color:#FFFFFF;">EI HUB</div>
-              <div style="font-size:11px;color:#CBD5E1;margin-top:2px;">Laboratory Operations &amp; Inventory</div>
-            </td>
-          </tr>
-          <tr>
-            <td style="padding:28px 24px 24px 24px;text-align:center;">
-              <h1 style="margin:0 0 8px 0;font-size:20px;font-weight:700;color:#0B1F4A;">Code Requested</h1>
-              <p style="margin:0 0 20px 0;font-size:14px;line-height:1.5;color:#4B5563;">
-                Use the 6-digit verification code below to complete your EI HUB registration.
-              </p>
-
-              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F1F5F9;border:1px solid #E2E8F0;border-radius:14px;margin:0 auto 20px auto;">
-                <tr>
-                  <td align="center" style="padding:22px 12px 18px 12px;">
-                    <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin:0 auto;">
-                      <tr>
-                        ${digitBoxesHtml}
-                      </tr>
-                    </table>
-                    <div style="margin-top:18px;">
-                      <a href="data:text/plain;charset=utf-8,${code}" style="display:inline-block;padding:10px 22px;background-color:#0B1F4A;color:#FFFFFF;text-decoration:none;font-size:13px;font-weight:600;border-radius:10px;">Copy code</a>
-                    </div>
-                    <div style="margin-top:10px;font-size:12px;color:#64748B;">
-                      Selectable code: <strong style="color:#0B1F4A;letter-spacing:1.5px;user-select:all;-webkit-user-select:all;">${code}</strong>
-                    </div>
-                  </td>
-                </tr>
-              </table>
-
-              <p style="margin:0 0 6px 0;font-size:13px;font-weight:600;color:#111827;">
-                Your OTP is valid for ${OTP_EXPIRY_MINUTES} minutes.
-              </p>
-              <p style="margin:0 0 6px 0;font-size:13px;color:#4B5563;">
-                Please do not share your OTP with anyone.
-              </p>
-              <p style="margin:0;font-size:12px;color:#6B7280;">
-                If you did not request this verification code, please ignore this email.
-              </p>
-            </td>
-          </tr>
-          <tr>
-            <td style="background-color:#F9FAFB;border-top:1px solid #E5E7EB;padding:14px 24px;text-align:center;font-size:11px;color:#6B7280;">
-              EI HUB &bull; KGiSL Institute of Technology
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`;
-
-    const textContent = [
-      "EI HUB - Code Requested",
-      "",
-      `Your 6-digit registration OTP is: ${code}`,
-      "",
-      `Your OTP is valid for ${OTP_EXPIRY_MINUTES} minutes.`,
-      "Please do not share your OTP with anyone.",
-      "If you did not request this verification code, please ignore this email.",
-    ].join("\n");
-
-    const mailRes = await sendTrackAEmail(appDb, env, emailClean, "Your OTP for Registration", html, "otp", {
+    const mailRes = await sendTrackAEmail(appDb, env, emailClean, otpSubject, html, "otp", {
       textContent,
     });
     if (!mailRes.sent) {

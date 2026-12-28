@@ -101,12 +101,16 @@ globalThis.fetch = async (input, init = {}) => {
   const payload = JSON.parse(init.body);
   assert.equal(payload.subject, "Your OTP for Registration");
   assert.ok(String(payload.htmlContent || "").includes("Code Requested"));
-  assert.ok(String(payload.htmlContent || "").includes("Copy code"));
-  assert.ok(String(payload.htmlContent || "").includes("Your OTP is valid for 10 minutes."));
-  assert.ok(String(payload.textContent || "").includes("Your 6-digit registration OTP is:"));
-  const m = String(payload.htmlContent || "").match(/<strong[^>]*>(\d{6})<\/strong>/);
-  assert.ok(m, "OTP email must contain 6-digit code");
+  assert.ok(!String(payload.htmlContent || "").includes("Copy code"), "Must not display non-functional Copy code button");
+  assert.ok(!String(payload.htmlContent || "").includes("data:text/plain"), "Must not use unsupported data:text/plain link");
+  assert.ok(!String(payload.htmlContent || "").includes("Tap or double-click"), "Must not include removed Tap or double-click instruction");
+  assert.ok(!String(payload.htmlContent || "").includes("border:1px dashed"), "Must not include duplicate dashed OTP box");
+  const m = String(payload.htmlContent || "").match(/Welcome to EI HUB! Your 6-digit verification OTP is (\d{6})\. Valid for 10 minutes\./);
+  assert.ok(m, "OTP email must include Welcome message with dynamic 6-digit OTP and 10-minute validity");
   lastSentCode = m[1];
+  assert.ok(String(payload.textContent || "").includes("Welcome to EI HUB!"));
+  assert.ok(String(payload.textContent || "").includes(`Your 6-digit verification OTP is: ${lastSentCode}`));
+  assert.ok(String(payload.textContent || "").includes("Valid for 10 minutes."));
   for (const digit of lastSentCode.split("")) {
     assert.ok(String(payload.htmlContent || "").includes(`>${digit}</div>`), "Each OTP digit must render in its own box");
   }
