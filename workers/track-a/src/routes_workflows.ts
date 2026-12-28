@@ -454,9 +454,24 @@ export async function handlePublicAuthRoute(
 
     const sa = parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT_JSON);
     const reqUrl = new URL(request.url);
-    const continueUrl = reqUrl.hostname
-      ? `https://${reqUrl.hostname}/reset-password`
-      : undefined;
+    const allowedOrigins = (env.ALLOWED_ORIGINS || "")
+      .split(",")
+      .map((s) => s.trim().replace(/\/+$/, ""))
+      .filter((s) => s.startsWith("https://") || s.startsWith("http://"));
+    const edgeHost = (
+      request.headers.get("x-edge-host") ||
+      request.headers.get("x-forwarded-host") ||
+      ""
+    )
+      .trim()
+      .toLowerCase()
+      .split(":")[0];
+    const edgeOrigin = edgeHost ? `https://${edgeHost}` : "";
+    const resolvedOrigin =
+      (edgeOrigin && allowedOrigins.includes(edgeOrigin) ? edgeOrigin : "") ||
+      allowedOrigins[0] ||
+      (reqUrl.hostname ? `https://${reqUrl.hostname}` : "");
+    const continueUrl = resolvedOrigin ? `${resolvedOrigin}/reset-password` : undefined;
 
     let linkResult: { oobLink: string | null; emailNotFound: boolean };
     try {

@@ -81,17 +81,27 @@ export async function sendTrackAEmail(
   if (options.bcc?.length) payload.bcc = options.bcc.map((email) => ({ email }));
   if (options.attachments?.length) payload.attachment = options.attachments;
 
-  const resp = await fetch("https://api.brevo.com/v3/smtp/email", {
-    method: "POST",
-    headers: {
-      "api-key": env.BREVO_API_KEY,
-      "content-type": "application/json",
-      accept: "application/json",
-    },
-    body: JSON.stringify(payload),
-  });
-
-  const status = resp.ok ? "sent" : `failed_${resp.status}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10_000);
+  let resp: Response | null = null;
+  let status = "failed_network";
+  try {
+    resp = await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: {
+        "api-key": env.BREVO_API_KEY,
+        "content-type": "application/json",
+        accept: "application/json",
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    status = resp.ok ? "sent" : `failed_${resp.status}`;
+  } catch (err) {
+    status = err instanceof Error && err.name === "AbortError" ? "failed_timeout" : "failed_network";
+  } finally {
+    clearTimeout(timer);
+  }
   if (options.existingLogId) {
     await appDb.run(
       "UPDATE email_logs SET status = ?, created_at = ? WHERE id = ?",
@@ -103,5 +113,5 @@ export async function sendTrackAEmail(
       [id, loggedRecipient, safeSubject, templateType, status, now],
     );
   }
-  return { sent: resp.ok, mode: "live", status };
+  return { sent: Boolean(resp?.ok), mode: "live", status };
 }

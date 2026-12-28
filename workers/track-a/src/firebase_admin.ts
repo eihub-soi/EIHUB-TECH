@@ -248,22 +248,52 @@ export async function generateFirebasePasswordResetLink(
     throw new HttpError(503, "FIREBASE_PROJECT_ID not configured.");
   }
   const token = await getGoogleAccessToken(sa);
-  const body: Record<string, unknown> = {
-    requestType: "PASSWORD_RESET",
-    email,
-    returnOobLink: true,
+  const callSendOobCode = async (withContinueUrl?: string): Promise<Response> => {
+    const body: Record<string, unknown> = {
+      requestType: "PASSWORD_RESET",
+      email,
+      returnOobLink: true,
+    };
+    if (withContinueUrl) {
+      body.continueUrl = withContinueUrl;
+    }
+    return fetchWithTimeoutAndRetry(
+      `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:sendOobCode`,
+      {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      },
+    );
   };
-  if (continueUrl) {
-    body.continueUrl = continueUrl;
+
+  let resp = await callSendOobCode(continueUrl);
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => "");
+    let errCode = "";
+    try {
+      const errJson = JSON.parse(errText) as { error?: { message?: string } };
+      errCode = String(errJson?.error?.message || "");
+    } catch {
+      errCode = "";
+    }
+    if (resp.status === 400 && (errCode.includes("EMAIL_NOT_FOUND") || errText.includes("EMAIL_NOT_FOUND"))) {
+      return { oobLink: null, emailNotFound: true };
+    }
+    if (
+      resp.status === 400 &&
+      continueUrl &&
+      (errCode.includes("UNAUTHORIZED_DOMAIN") ||
+        errCode.includes("INVALID_CONTINUE_URI") ||
+        errText.includes("UNAUTHORIZED_DOMAIN") ||
+        errText.includes("INVALID_CONTINUE_URI"))
+    ) {
+      console.warn("[firebase_admin] sendOobCode continueUrl rejected; retrying without continueUrl", errCode || "domain_rejected");
+      resp = await callSendOobCode(undefined);
+    } else {
+      throw new HttpError(502, `Firebase password reset link generation failed (${resp.status}${errCode ? `: ${errCode}` : ""}).`);
+    }
   }
-  const resp = await fetchWithTimeoutAndRetry(
-    `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:sendOobCode`,
-    {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-      body: JSON.stringify(body),
-    },
-  );
   if (!resp.ok) {
     const errText = await resp.text().catch(() => "");
     if (resp.status === 400 && errText.includes("EMAIL_NOT_FOUND")) {

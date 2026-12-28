@@ -88,11 +88,13 @@ function makeEnv(overrides = {}) {
     ALLOWED_ORIGINS: ALLOWED_ORIGIN,
     EDGE_REQUIRE_SIGNATURE: "true",
     EDGE_SIGNING_KEY: SIGNING_KEY,
+    RATE_LIMIT_MAX: "100",
     DB: d1,
     ...overrides,
   };
 }
 
+let ipSeq = 1;
 async function callResetLink(email, envObj) {
   const pathOnly = "/api/auth/reset-link";
   const ts = String(Math.floor(Date.now() / 1000));
@@ -108,6 +110,7 @@ async function callResetLink(email, envObj) {
       headers: {
         host: HOST,
         origin: ALLOWED_ORIGIN,
+        "cf-connecting-ip": `198.51.100.${ipSeq++}`,
         "x-edge-host": HOST,
         "x-edge-timestamp": ts,
         "x-edge-nonce": nonce,
@@ -124,7 +127,10 @@ async function callResetLink(email, envObj) {
 const origFetch = globalThis.fetch;
 const recordedCalls = [];
 let brevoShouldFail = false;
+let brevoShouldAbort = false;
 let firebaseShouldReturnNotFound = false;
+let firebaseRejectContinueUrlOnce = false;
+let firebaseShould500 = false;
 
 const expectedOobLink = `https://${PROJECT_ID}.firebaseapp.com/__/auth/action?mode=resetPassword&oobCode=SYNTHETIC_OOB_123&apiKey=test&continueUrl=https%3A%2F%2F${HOST}%2Freset-password`;
 
@@ -140,12 +146,24 @@ globalThis.fetch = async (input, init = {}) => {
     const parsed = JSON.parse(bodyText);
     assert.equal(parsed.returnOobLink, true, "Firebase MUST be called with returnOobLink=true so Firebase does not send its own email");
     assert.equal(parsed.requestType, "PASSWORD_RESET");
+    if (firebaseShould500) {
+      return new Response(JSON.stringify({ error: { message: "INTERNAL_ERROR" } }), { status: 500 });
+    }
     if (firebaseShouldReturnNotFound) {
       return new Response(JSON.stringify({ error: { message: "EMAIL_NOT_FOUND" } }), { status: 400 });
+    }
+    if (firebaseRejectContinueUrlOnce && parsed.continueUrl) {
+      firebaseRejectContinueUrlOnce = false;
+      return new Response(JSON.stringify({ error: { message: "UNAUTHORIZED_DOMAIN" } }), { status: 400 });
     }
     return new Response(JSON.stringify({ email: parsed.email, oobLink: expectedOobLink }), { status: 200 });
   }
   if (url === "https://api.brevo.com/v3/smtp/email") {
+    if (brevoShouldAbort) {
+      const err = new Error("The operation was aborted");
+      err.name = "AbortError";
+      throw err;
+    }
     if (brevoShouldFail) {
       return new Response(JSON.stringify({ message: "Brevo rejected" }), { status: 500 });
     }
@@ -214,6 +232,76 @@ try {
   assert.equal(recordedCalls.length, 0);
   const sbLog = db.prepare("SELECT status FROM email_logs WHERE recipient_email = ? AND status = 'sandbox_logged' LIMIT 1").get("student@kgkite.ac.in");
   assert.equal(sbLog.status, "sandbox_logged");
+
+  // 7. Vercel proxy rewrite: request.url is workers.dev, x-edge-host is testcase-ei.vercel.app -> continueUrl uses ALLOWED_ORIGINS
+  db.prepare("DELETE FROM email_logs").run();
+  recordedCalls.length = 0;
+  {
+    const workerHost = "eihub-track-a-worker-production.eihubsoi.workers.dev";
+    const edgeHost = "testcase-ei.vercel.app";
+    const pathOnly = "/api/auth/reset-link";
+    const ts = String(Math.floor(Date.now() / 1000));
+    const nonce = `n-${crypto.randomUUID()}`;
+    const sig = crypto
+      .createHmac("sha256", SIGNING_KEY)
+      .update(`POST|${pathOnly}|${edgeHost}|${ts}|${nonce}`)
+      .digest("hex");
+    const proxyRes = await worker.fetch(
+      new Request(`https://${workerHost}${pathOnly}`, {
+        method: "POST",
+        headers: {
+          host: workerHost,
+          "x-edge-host": edgeHost,
+          "x-edge-timestamp": ts,
+          "x-edge-nonce": nonce,
+          "x-edge-signature": sig,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ email: "student@kgkite.ac.in" }),
+      }),
+      makeEnv(),
+    );
+    assert.equal(proxyRes.status, 200);
+    const sendOobCall = recordedCalls.find((c) => c.url.includes("accounts:sendOobCode"));
+    const sentBody = JSON.parse(sendOobCall.body);
+    assert.equal(sentBody.continueUrl, "https://testcase-ei.vercel.app/reset-password");
+  }
+
+  // 8. UNAUTHORIZED_DOMAIN fallback retries without continueUrl and succeeds
+  db.prepare("DELETE FROM email_logs").run();
+  recordedCalls.length = 0;
+  firebaseRejectContinueUrlOnce = true;
+  const rFallback = await callResetLink("student@kgkite.ac.in", makeEnv());
+  assert.equal(rFallback.status, 200);
+  assert.equal(recordedCalls.filter((c) => c.url.includes("accounts:sendOobCode")).length, 2);
+
+  // 9. Invalid email returns 400
+  const rBad = await callResetLink("not-an-email", makeEnv());
+  assert.equal(rBad.status, 400);
+
+  // 10. Firebase EMAIL_NOT_FOUND returns generic 200 (no enumeration)
+  db.prepare("DELETE FROM email_logs").run();
+  firebaseShouldReturnNotFound = true;
+  const rNotFound = await callResetLink("student@kgkite.ac.in", makeEnv());
+  assert.equal(rNotFound.status, 200);
+  firebaseShouldReturnNotFound = false;
+
+  // 11. Firebase 500 returns generic 502 without leaking internal error
+  db.prepare("DELETE FROM email_logs").run();
+  firebaseShould500 = true;
+  const rFb500 = await callResetLink("student@kgkite.ac.in", makeEnv());
+  assert.equal(rFb500.status, 502);
+  assert.equal(rFb500.data.detail, "Unable to dispatch password reset request.");
+  firebaseShould500 = false;
+
+  // 12. Brevo timeout returns 502 and logs failed_timeout
+  db.prepare("DELETE FROM email_logs").run();
+  brevoShouldAbort = true;
+  const rTimeout = await callResetLink("student@kgkite.ac.in", makeEnv());
+  assert.equal(rTimeout.status, 502);
+  const timeoutLog = db.prepare("SELECT status FROM email_logs WHERE recipient_email = ? LIMIT 1").get("student@kgkite.ac.in");
+  assert.equal(timeoutLog.status, "failed_timeout");
+  brevoShouldAbort = false;
 
   console.log("ALL FIREBASE RETURN-OOB-LINK + BREVO RESET-LINK TESTS PASSED");
 } finally {
