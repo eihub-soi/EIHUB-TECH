@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.ts";
 import { claimAndRunDeletionJob } from "../src/routes_workflows.ts";
-import { TenantScopedDB } from "../src/tenant.ts";
+import { AppDB } from "../src/db.ts";
 
 const SIGNING_KEY = "dev-stage4b-hmac-key-0000000000000000000000";
 const CRON_SECRET = "dev-stage4b-cron-secret-00000000";
@@ -38,7 +38,7 @@ function signEdge(method, path, host = "testcase-ei.vercel.app") {
   const ts = String(Math.floor(Date.now() / 1000));
   const nonce = crypto.randomUUID();
   const sig = crypto.createHmac("sha256", SIGNING_KEY).update(`${method.toUpperCase()}|${path}|${host}|${ts}|${nonce}`).digest("hex");
-  return { "x-tenant-host": host, "x-tenant-host-ts": ts, "x-tenant-host-nonce": nonce, "x-tenant-host-sig": sig };
+  return { "x-edge-host": host, "x-edge-timestamp": ts, "x-edge-nonce": nonce, "x-edge-signature": sig };
 }
 
 // D1-compatible wrapper around node:sqlite DatabaseSync using EXACT production ei-hub-soi account_deletion_jobs schema
@@ -49,10 +49,10 @@ function createProdCompatibleDb() {
     CREATE TABLE tenant_domains (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, hostname TEXT UNIQUE NOT NULL, is_primary INTEGER NOT NULL DEFAULT 0, verification_token TEXT NOT NULL, verified_at TEXT, ssl_status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL);
     CREATE TABLE profiles (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, firebase_uid TEXT, email TEXT NOT NULL, full_name TEXT NOT NULL, role TEXT NOT NULL, is_active INTEGER NOT NULL DEFAULT 1, batch_id TEXT, batch_name TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
     CREATE TABLE edge_nonces (nonce TEXT PRIMARY KEY, host TEXT NOT NULL, expires_at INTEGER NOT NULL);
-    CREATE TABLE audit_logs (id TEXT PRIMARY KEY, user_id TEXT, action TEXT NOT NULL, details TEXT DEFAULT '{}', created_at TEXT NOT NULL, tenant_id TEXT NOT NULL);
-    CREATE TABLE email_logs (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, recipient_email TEXT NOT NULL, subject TEXT NOT NULL, template_type TEXT NOT NULL DEFAULT 'notification', status TEXT NOT NULL DEFAULT 'sent', created_at TEXT NOT NULL);
-    CREATE TABLE notifications (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, title TEXT NOT NULL, message TEXT NOT NULL, is_read INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
-    CREATE TABLE reminder_logs (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, request_id TEXT, created_at TEXT NOT NULL);
+    CREATE TABLE audit_logs (id TEXT PRIMARY KEY, user_id TEXT, actor_id TEXT, action TEXT NOT NULL, entity_type TEXT, entity_id TEXT, details TEXT DEFAULT '{}', details_json TEXT, created_at TEXT NOT NULL);
+    CREATE TABLE email_logs (id TEXT PRIMARY KEY, recipient_email TEXT NOT NULL, subject TEXT NOT NULL, template_type TEXT NOT NULL DEFAULT 'notification', status TEXT NOT NULL DEFAULT 'sent', created_at TEXT NOT NULL);
+    CREATE TABLE notifications (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, title TEXT NOT NULL, message TEXT NOT NULL, is_read INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+    CREATE TABLE reminder_logs (id TEXT PRIMARY KEY, request_id TEXT, created_at TEXT NOT NULL);
     CREATE TABLE platform_admins (id TEXT PRIMARY KEY, firebase_uid TEXT UNIQUE NOT NULL, email TEXT UNIQUE NOT NULL, is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL);
     CREATE TABLE components (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, name TEXT);
     CREATE TABLE requests (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, request_code TEXT, student_id TEXT, component_id TEXT, quantity INTEGER, reviewed_by TEXT, return_reviewed_by TEXT, status TEXT, notes TEXT, return_requested_at TEXT, returned_at TEXT, created_at TEXT);
@@ -134,7 +134,7 @@ const env = {
   FIREBASE_PROJECT_ID: PROJECT_ID,
   FIREBASE_API_KEY: "test-api-key",
   FIREBASE_SERVICE_ACCOUNT_JSON: saJson,
-  EDGE_TENANT_SIGNING_KEY: SIGNING_KEY,
+  EDGE_SIGNING_KEY: SIGNING_KEY,
   EDGE_REQUIRE_SIGNATURE: "true",
   CRON_SECRET,
   DEV_JWKS_JSON: JSON.stringify({ keys: [jwk] }),
@@ -204,12 +204,11 @@ try {
   db.sqlite
     .prepare("INSERT INTO account_deletion_jobs (op_id, profile_id, firebase_uid, deletion_mode, requires_auth_cleanup, requires_firestore_cleanup, status, created_at, updated_at, tenant_id) VALUES ('op_deact_1', 'prof_del', 'uid_del_1', 'deactivate', 0, 0, 'pending', '2026-01-01', '2026-01-01', 'tenant_kgisl_eihub')")
     .run();
-  const tdb = new TenantScopedDB("tenant_kgisl_eihub", db);
+  const appDb = new AppDB(db);
   const deactRes = await claimAndRunDeletionJob(
     "op_deact_1",
     true,
-    { tenantId: "tenant_kgisl_eihub", slug: "kgisl", status: "active", hostname: "testcase-ei.vercel.app" },
-    tdb,
+    appDb,
     db,
     env,
   );

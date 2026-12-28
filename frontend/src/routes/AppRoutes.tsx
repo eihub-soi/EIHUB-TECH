@@ -136,8 +136,6 @@ const RouteTitleSync: React.FC = () => {
     const loaders: Array<() => Promise<unknown>> =
       role === "student"
         ? [
-            () => import("../pages/student/StudentDashboard"),
-            () => import("../pages/student/BrowseComponents"),
             () => import("../pages/student/CartPage"),
             () => import("../pages/student/MyRequests"),
             () => import("../pages/student/StudentHistory"),

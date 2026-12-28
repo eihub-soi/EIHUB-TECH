@@ -706,6 +706,18 @@ export async function notifyUsers(params: {
           await env.FILES_KV.put(dKey, nowIso);
         }
 
+        // Essential application realtime sync (independent of optional notification/push preferences)
+        if (category === "request" || category === "return") {
+          await publishRealtimeEvent(appDb, {
+            eventType: eventType || `${category}.updated`,
+            entity: category,
+            entityId: requestId || returnId || "",
+            targetScope: "user",
+            targetUserId: uid,
+            actorId: "system",
+          });
+        }
+
         const prefs = await getUserNotificationPrefs(env, uid);
         if (!isCategoryEnabled(prefs, category)) return;
 
@@ -718,14 +730,16 @@ export async function notifyUsers(params: {
         );
         inserted++;
 
-        await publishRealtimeEvent(appDb, {
-          eventType: eventType || "notification.created",
-          entity: category === "request" ? "request" : category === "return" ? "return" : "notification",
-          entityId: requestId || returnId || notifId,
-          targetScope: "user",
-          targetUserId: uid,
-          actorId: "system",
-        });
+        if (category !== "request" && category !== "return") {
+          await publishRealtimeEvent(appDb, {
+            eventType: eventType || "notification.created",
+            entity: "notification",
+            entityId: notifId,
+            targetScope: "user",
+            targetUserId: uid,
+            actorId: "system",
+          });
+        }
 
         if (env.FILES_KV) {
           const meta: NotificationMetadata = {

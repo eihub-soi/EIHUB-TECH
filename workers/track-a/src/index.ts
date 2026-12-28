@@ -2607,7 +2607,7 @@ async function computeOutstandingByComponent(
   return out;
 }
 
-async function enrichRequestRowsWithItems(
+export async function enrichRequestRowsWithItems(
   db: D1Database,
   appDb: AppDB,
   rows: Record<string, unknown>[],

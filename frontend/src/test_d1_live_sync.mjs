@@ -247,22 +247,29 @@ assert.equal(sqlite.prepare("SELECT id FROM components WHERE id = ?").get(create
 assert.equal(mockEngine.getComponents().some((c) => c.id === createdUi.id), false);
 
 // 5. Auto-polling, visibility pause/resume, error handling, and stopAutoSync
-mockEngine.startAutoSync(40);
+mockEngine.startAutoSync(120);
 assert.equal(mockEngine.getSyncState().isAutoSyncActive, true);
-await new Promise((r) => setTimeout(r, 70));
+for (let i = 0; i < 40 && apiFetchCount === 0; i++) {
+  await new Promise((r) => setTimeout(r, 10));
+}
 const countAfterPoll = apiFetchCount;
 assert.ok(countAfterPoll > 0);
 
-// Hidden tab pauses polling
+// Hidden tab pauses polling (wait for any in-flight syncWithD1 cycle to settle first)
 globalThis.document.visibilityState = "hidden";
+for (let i = 0; i < 40 && mockEngine.getSyncState().isSyncing; i++) {
+  await new Promise((r) => setTimeout(r, 10));
+}
 const countWhenHidden = apiFetchCount;
-await new Promise((r) => setTimeout(r, 90));
+await new Promise((r) => setTimeout(r, 180));
 assert.equal(apiFetchCount, countWhenHidden, "Polling must pause while tab is hidden");
 
 // Visible tab triggers immediate sync
 globalThis.document.visibilityState = "visible";
 globalThis.document.dispatchEvent({ type: "visibilitychange" });
-await new Promise((r) => setTimeout(r, 50));
+for (let i = 0; i < 40 && apiFetchCount <= countWhenHidden; i++) {
+  await new Promise((r) => setTimeout(r, 10));
+}
 assert.ok(apiFetchCount > countWhenHidden, "Returning to visible tab must trigger immediate sync");
 
 // API failure sets lastSyncError without throwing

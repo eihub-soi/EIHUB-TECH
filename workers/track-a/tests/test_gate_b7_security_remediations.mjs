@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { authenticateRequest, clearJwksCache } from "../src/auth.ts";
+import { AppDB } from "../src/db.ts";
 import {
   clearFirebaseAdminTokenCache,
   deleteFirebaseUser,
@@ -49,7 +50,7 @@ function signEdge(method, path, host = HOST) {
   const ts = String(Math.floor(Date.now() / 1000));
   const nonce = crypto.randomUUID();
   const sig = crypto.createHmac("sha256", SIGNING_KEY).update(`${method.toUpperCase()}|${path}|${host}|${ts}|${nonce}`).digest("hex");
-  return { "x-tenant-host": host, "x-tenant-host-ts": ts, "x-tenant-host-nonce": nonce, "x-tenant-host-sig": sig };
+  return { "x-edge-host": host, "x-edge-timestamp": ts, "x-edge-nonce": nonce, "x-edge-signature": sig };
 }
 
 class GateB7MockDB {
@@ -79,38 +80,31 @@ class GateB7MockDB {
         return this;
       },
       async first() {
-        if (sql.includes("FROM tenant_domains")) {
-          const host = this.params[0];
-          if (host === "staging-eihub.test") return { id: "tenant_kgisl_eihub", slug: "kgisl", status: "active", verified_at: "2026-01-01" };
-          if (host === "other.local") return { id: "tenant_other_lab", slug: "other", status: "active", verified_at: "2026-01-01" };
-          return null;
-        }
         if (sql.includes("FROM profiles WHERE firebase_uid")) {
-          return self.profiles.find((p) => p.firebase_uid === this.params[0] && p.tenant_id === this.params[1]) ?? null;
+          return self.profiles.find((p) => p.firebase_uid === this.params[0]) ?? null;
         }
-        if (sql.includes("FROM profiles WHERE id = ? AND tenant_id = ?")) {
-          return self.profiles.find((p) => p.id === this.params[0] && p.tenant_id === this.params[1]) ?? null;
+        if (sql.includes("FROM profiles WHERE id = ?")) {
+          return self.profiles.find((p) => p.id === this.params[0]) ?? null;
         }
-        if (sql.includes("FROM platform_admins")) return null;
         if (sql.includes("FROM account_deletion_jobs WHERE profile_id = ?")) {
-          return self.jobs.find((j) => j.profile_id === this.params[0] && j.tenant_id === this.params[1] && ["pending", "in_progress", "completed"].includes(j.status)) ?? null;
+          return self.jobs.find((j) => j.profile_id === this.params[0] && ["pending", "in_progress", "completed"].includes(j.status)) ?? null;
         }
         if (sql.includes("FROM account_deletion_jobs WHERE op_id = ?")) {
-          return self.jobs.find((j) => j.op_id === this.params[0] && j.tenant_id === this.params[1]) ?? null;
+          return self.jobs.find((j) => j.op_id === this.params[0]) ?? null;
         }
         return null;
       },
       async all() {
         if (sql.includes("FROM profiles WHERE firebase_uid")) {
-          return { results: self.profiles.filter((p) => p.firebase_uid === this.params[0] && p.tenant_id === this.params[1]) };
+          return { results: self.profiles.filter((p) => p.firebase_uid === this.params[0]) };
         }
-        if (sql.includes("FROM profiles WHERE id = ? AND tenant_id = ?")) {
-          return { results: self.profiles.filter((p) => p.id === this.params[0] && p.tenant_id === this.params[1]) };
+        if (sql.includes("FROM profiles WHERE id = ?")) {
+          return { results: self.profiles.filter((p) => p.id === this.params[0]) };
         }
         if (sql.includes("FROM profiles WHERE LOWER(TRIM(email))")) {
-          return { results: self.profiles.filter((p) => (p.email || "").trim().toLowerCase() === this.params[0] && p.tenant_id === this.params[1]) };
+          return { results: self.profiles.filter((p) => (p.email || "").trim().toLowerCase() === this.params[0]) };
         }
-        if (sql.includes("SELECT op_id, tenant_id FROM account_deletion_jobs")) {
+        if (sql.includes("FROM account_deletion_jobs")) {
           const nowIso = this.params[this.params.length - 1];
           const res = self.jobs.filter(
             (j) =>
@@ -119,7 +113,7 @@ class GateB7MockDB {
               j.attempts < (j.max_attempts ?? 5) &&
               j.op_id,
           );
-          return { results: res.map((j) => ({ op_id: j.op_id, tenant_id: j.tenant_id })) };
+          return { results: res.map((j) => ({ op_id: j.op_id })) };
         }
         return { results: [] };
       },
@@ -131,24 +125,23 @@ class GateB7MockDB {
         }
         if (sql.startsWith("DELETE FROM edge_nonces")) return { meta: { changes: 0 } };
         if (sql.startsWith("UPDATE profiles SET is_active = 0")) {
-          const p = self.profiles.find((x) => x.id === this.params[1] && x.tenant_id === this.params[2]);
+          const p = self.profiles.find((x) => x.id === this.params[1]);
           if (!p) return { meta: { changes: 0 } };
           p.is_active = 0;
           return { meta: { changes: 1 } };
         }
         if (sql.startsWith("DELETE FROM profiles")) {
-          const [pid, tid] = this.params;
-          const idx = self.profiles.findIndex((x) => x.id === pid && x.tenant_id === tid);
+          const [pid] = this.params;
+          const idx = self.profiles.findIndex((x) => x.id === pid);
           if (idx === -1) return { meta: { changes: 0 } };
           self.profiles.splice(idx, 1);
           return { meta: { changes: 1 } };
         }
         if (sql.startsWith("INSERT INTO account_deletion_jobs")) {
           self.jobs.push({
-            tenant_id: this.params[0],
-            profile_id: this.params[1],
-            op_id: this.params[2],
-            firebase_uid: this.params[3],
+            profile_id: this.params[0],
+            op_id: this.params[1],
+            firebase_uid: this.params[2],
             deletion_mode: "delete",
             requires_auth_cleanup: 1,
             requires_firestore_cleanup: 1,
@@ -170,11 +163,10 @@ class GateB7MockDB {
           return { meta: { changes: 1 } };
         }
         if (sql.startsWith("UPDATE account_deletion_jobs\n       SET status = 'in_progress'")) {
-          const [wt, lease, , opId, tid, ignoreBackoff, nowIso] = this.params;
+          const [wt, lease, , opId, ignoreBackoff, nowIso] = this.params;
           const j = self.jobs.find(
             (x) =>
               x.op_id === opId &&
-              x.tenant_id === tid &&
               x.attempts < (x.max_attempts ?? 5) &&
               ((x.status === "pending" && (ignoreBackoff === 1 || !x.next_retry_at || x.next_retry_at <= nowIso)) ||
                 (x.status === "in_progress" && x.lease_expires_at && x.lease_expires_at <= nowIso)),
@@ -187,8 +179,8 @@ class GateB7MockDB {
           return { meta: { changes: 1 } };
         }
         if (sql.includes("SET status = 'exhausted'")) {
-          const [, opId, tid, wt] = this.params;
-          const j = self.jobs.find((x) => x.op_id === opId && x.tenant_id === tid && x.worker_token === wt);
+          const [, opId, wt] = this.params;
+          const j = self.jobs.find((x) => x.op_id === opId && x.worker_token === wt);
           if (!j) return { meta: { changes: 0 } };
           j.status = "exhausted";
           j.worker_token = null;
@@ -196,8 +188,8 @@ class GateB7MockDB {
           return { meta: { changes: 1 } };
         }
         if (sql.includes("SET auth_done = ?, firestore_done = ?, status = 'completed'")) {
-          const [ad, fd, , opId, tid, wt] = this.params;
-          const j = self.jobs.find((x) => x.op_id === opId && x.tenant_id === tid && x.worker_token === wt);
+          const [ad, fd, , opId, wt] = this.params;
+          const j = self.jobs.find((x) => x.op_id === opId && x.worker_token === wt);
           if (!j) return { meta: { changes: 0 } };
           j.auth_done = ad;
           j.firestore_done = fd;
@@ -206,8 +198,8 @@ class GateB7MockDB {
           return { meta: { changes: 1 } };
         }
         if (sql.includes("SET auth_done = ?, firestore_done = ?, status = ?")) {
-          const [ad, fd, st, nr, cat, , opId, tid, wt] = this.params;
-          const j = self.jobs.find((x) => x.op_id === opId && x.tenant_id === tid && x.worker_token === wt);
+          const [ad, fd, st, nr, cat, , opId, wt] = this.params;
+          const j = self.jobs.find((x) => x.op_id === opId && x.worker_token === wt);
           if (!j) return { meta: { changes: 0 } };
           j.auth_done = ad;
           j.firestore_done = fd;
@@ -289,32 +281,24 @@ await assert.rejects(() => lookupFirebaseUser(PROJECT_ID, "../bad", dummySa), (e
   };
   try {
     const db = new GateB7MockDB();
-    const tCtx = { tenantId: "tenant_kgisl_eihub", slug: "kgisl", status: "active", hostname: HOST };
-    const tdb = { first: async () => db.profiles[0], all: async () => [db.profiles[0]] };
+    const appDb = new AppDB(db);
     const env = { ENVIRONMENT: "staging", FIREBASE_PROJECT_ID: PROJECT_ID, FIREBASE_API_KEY: "api_key_test" };
 
     // Known kid-v1
     const u1 = await authenticateRequest(
       new Request("https://local/api/auth/me", { headers: { authorization: `Bearer ${makeIdToken(priv1Pem, "kid-v1")}` } }),
-      tCtx,
-      tdb,
-      db,
+      appDb,
       env,
     );
     assert.equal(u1.id, "prof_admin");
     assert.equal(jwksFetchCount, 1);
 
-    // Rotated key kid-v2: bypass 10s cooldown by clearing fetchedAt? Wait - cooldown is 10s!
-    // Verify cooldown prevents refresh storm immediately after fetch, then allow refresh when fetchedAt > 10s ago
-    // Wait: let's test unknown kid when cache is warm (>10s old) by testing fresh unknown kid first via clearJwksCache + 2 sequential requests
     clearJwksCache();
     jwksFetchCount = 0;
     serveKeys = [jwk1];
     await authenticateRequest(
       new Request("https://local/api/auth/me", { headers: { authorization: `Bearer ${makeIdToken(priv1Pem, "kid-v1")}` } }),
-      tCtx,
-      tdb,
-      db,
+      appDb,
       env,
     );
     assert.equal(jwksFetchCount, 1);
@@ -324,9 +308,7 @@ await assert.rejects(() => lookupFirebaseUser(PROJECT_ID, "../bad", dummySa), (e
       () =>
         authenticateRequest(
           new Request("https://local/api/auth/me", { headers: { authorization: `Bearer ${makeIdToken(priv2Pem, "kid-unknown")}` } }),
-          tCtx,
-          tdb,
-          db,
+          appDb,
           env,
         ),
       (e) => e.status === 401,
@@ -341,16 +323,12 @@ await assert.rejects(() => lookupFirebaseUser(PROJECT_ID, "../bad", dummySa), (e
       const [c1, c2] = await Promise.all([
         authenticateRequest(
           new Request("https://local/api/auth/me", { headers: { authorization: `Bearer ${makeIdToken(priv2Pem, "kid-v2")}` } }),
-          tCtx,
-          tdb,
-          db,
+          appDb,
           env,
         ),
         authenticateRequest(
           new Request("https://local/api/auth/me", { headers: { authorization: `Bearer ${makeIdToken(priv2Pem, "kid-v2")}` } }),
-          tCtx,
-          tdb,
-          db,
+          appDb,
           env,
         ),
       ]);
@@ -365,9 +343,7 @@ await assert.rejects(() => lookupFirebaseUser(PROJECT_ID, "../bad", dummySa), (e
         () =>
           authenticateRequest(
             new Request("https://local/api/auth/me", { headers: { authorization: `Bearer ${makeIdToken(priv2Pem, "kid-v2")}` } }),
-            tCtx,
-            tdb,
-            db,
+            appDb,
             env,
           ),
         (e) => e.status === 503,
@@ -388,7 +364,7 @@ await assert.rejects(() => lookupFirebaseUser(PROJECT_ID, "../bad", dummySa), (e
     ENVIRONMENT: "development",
     FIREBASE_PROJECT_ID: PROJECT_ID,
     EDGE_REQUIRE_SIGNATURE: "true",
-    EDGE_TENANT_SIGNING_KEY: SIGNING_KEY,
+    EDGE_SIGNING_KEY: SIGNING_KEY,
     CRON_SECRET,
     DEV_JWKS_JSON: JSON.stringify({ keys: [jwk1] }),
     FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify(dummySa),
@@ -424,14 +400,14 @@ await assert.rejects(() => lookupFirebaseUser(PROJECT_ID, "../bad", dummySa), (e
   );
   assert.equal(rStuDel.status, 403);
 
-  const rCrossDel = await worker.fetch(
-    new Request("https://local/api/profiles/prof_other", {
+  const rMissingDel = await worker.fetch(
+    new Request("https://local/api/profiles/prof_missing", {
       method: "DELETE",
-      headers: { ...signEdge("DELETE", "/api/profiles/prof_other"), authorization: `Bearer ${admTok}` },
+      headers: { ...signEdge("DELETE", "/api/profiles/prof_missing"), authorization: `Bearer ${admTok}` },
     }),
     env,
   );
-  assert.equal(rCrossDel.status, 404);
+  assert.equal(rMissingDel.status, 404);
 
   const rAdmDel1 = await worker.fetch(
     new Request("https://local/api/profiles/prof_stu1", {
