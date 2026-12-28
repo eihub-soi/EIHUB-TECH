@@ -763,7 +763,7 @@ export const StockEntryHistory: React.FC = () => {
         const url =
           deleteScope === "item" && deleteItemId
             ? `/api/imports/history/${encodeURIComponent(histId)}/items/${encodeURIComponent(deleteItemId)}`
-            : `/api/imports/history/${encodeURIComponent(histId)}`;
+            : `/api/imports/history/${encodeURIComponent(histId)}?purge=true`;
         const res = await apiRequest(url, { method: "DELETE", timeout: 60000 });
         if (typeof res?.stock_reversed === "number") reversedUnits = res.stock_reversed;
       } else {
@@ -2094,7 +2094,7 @@ export const StockEntryHistory: React.FC = () => {
             <div className="px-5 py-4 border-b border-[#E5E7EB] flex items-center justify-between">
               <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
                 <Trash2 className="w-4 h-4 text-red-600" />
-                <span>Delete Stock Entry</span>
+                <span>Delete Stock Entry?</span>
               </h3>
               <button
                 type="button"
@@ -2106,18 +2106,26 @@ export const StockEntryHistory: React.FC = () => {
               </button>
             </div>
             <div className="p-5 space-y-3 text-xs text-gray-700">
-              <p>Are you sure you want to delete this stock entry? The associated stock quantity will be adjusted.</p>
+              <p className="text-red-700 font-medium">
+                Warning: This stock entry and its associated transaction records will be permanently deleted and stock quantities will be reversed. This action cannot be undone.
+              </p>
               <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] space-y-1.5">
-                <div className="flex justify-between">
-                  <span className="text-gray-500">Transaction ID</span>
-                  <span className="font-mono font-bold text-[#0B1F4A]">{deleteTarget.entry_code}</span>
-                </div>
                 <div className="flex justify-between">
                   <span className="text-gray-500">Entry Type</span>
                   <span className="font-semibold text-[#111827]">{getEntryTypeMeta(deleteTarget.entry_type).label}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-500">Components affected</span>
+                  <span className="text-gray-500">Entry Reference Number</span>
+                  <span className="font-mono font-bold text-[#0B1F4A]">{deleteTarget.entry_code}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-500">Entry Date</span>
+                  <span className="font-mono text-[#111827]">
+                    {deleteTarget.created_at ? new Date(deleteTarget.created_at).toLocaleString() : "—"}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-gray-500">Associated Components</span>
                   <span className="font-mono font-semibold text-[#111827]">
                     {deleteScope === "item" && deleteTarget.entry_type === "import"
                       ? 1
@@ -2367,7 +2375,7 @@ export const StockEntryHistory: React.FC = () => {
                   onClick={handleConfirmDeleteEntry}
                   className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {deleteSubmitting ? "Deleting..." : isDeleteBlocked ? "Deletion Blocked" : "Confirm Delete"}
+                  {deleteSubmitting ? "Deleting..." : isDeleteBlocked ? "Deletion Blocked" : "Permanently Delete"}
                 </button>
               )}
             </div>

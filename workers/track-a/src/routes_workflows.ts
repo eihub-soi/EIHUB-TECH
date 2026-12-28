@@ -3095,6 +3095,16 @@ export async function handleWorkflowRoute(
 
     batchStmts.push({ sql: "DELETE FROM purchase_order_items WHERE purchase_order_id = ?", params: [poId] });
     batchStmts.push({ sql: "DELETE FROM purchase_orders WHERE id = ?", params: [poId] });
+    const hasStockTxTable = await db
+      .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='stock_transactions' LIMIT 1")
+      .first<{ name?: string }>()
+      .catch(() => null);
+    if (hasStockTxTable?.name) {
+      batchStmts.push({
+        sql: "DELETE FROM stock_transactions WHERE reference_id = ?",
+        params: [poId],
+      });
+    }
     batchStmts.push({
       sql: "UPDATE import_jobs SET status = 'deleted', updated_at = ? WHERE (id LIKE 'pojob_%' OR COALESCE(idempotency_key, '') LIKE 'po_key_%') AND (import_hash = ? OR result_json LIKE ?)",
       params: [nowIso, String(po.po_number || ""), `%"po_id":"${poId}"%`],
@@ -5993,11 +6003,12 @@ export async function handleWorkflowRoute(
       return json({ permanently_deleted: true, deleted: true, id: auditRow.id }, 200);
     }
 
-    // DELETE /api/imports/history/:id (entire import batch safe delete)
+    // DELETE /api/imports/history/:id (entire import batch safe delete; ?purge=true performs atomic permanent purge)
     if (parts.length === 1 && method === "DELETE") {
       if (isPurchaseBatch && !isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required to delete purchase batches.");
+      const isPurge = reqUrlObj.searchParams.get("purge") === "true";
       const nowIso = new Date().toISOString();
-      if (details.status === "deleted") {
+      if (details.status === "deleted" && !isPurge) {
         return json({ deleted: true, already_deleted: true, stock_reversed: 0 }, 200);
       }
 
@@ -6074,23 +6085,54 @@ export async function handleWorkflowRoute(
           stmts.push({ sql: `DELETE FROM components WHERE id IN (${placeholders})`, params: chunk });
         }
 
-        stmts.push({ sql: "UPDATE import_job_items SET status = 'deleted', updated_at = ? WHERE job_id = ?", params: [nowIso, jobId] });
-        stmts.push({ sql: "UPDATE import_jobs SET status = 'deleted', updated_at = ? WHERE id = ?", params: [nowIso, jobId] });
-        const nextDetails = JSON.stringify({ ...details, status: "deleted", deleted_by: user.full_name, deleted_at: nowIso });
-        stmts.push({ sql: "UPDATE audit_logs SET details = ?, details_json = ? WHERE id = ?", params: [nextDetails, nextDetails, auditRow.id] });
-        const delLog = JSON.stringify({
-          history_id: auditRow.id,
-          job_id: jobId,
-          items_affected: activeItems.length,
-          stock_reversed: totalReversed,
-          components_deleted: compsToDelete.length,
-          shared_components_preserved: analysis.sharedComponents.length,
-          deleted_by: user.full_name,
-        });
-        stmts.push({
-          sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'import.batch.delete', 'import_batch', ?, ?, ?, ?)",
-          params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, auditRow.id, delLog, delLog, nowIso],
-        });
+        if (isPurge) {
+          const hasStockTxTable = await db
+            .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='stock_transactions' LIMIT 1")
+            .first<{ name?: string }>()
+            .catch(() => null);
+          if (hasStockTxTable?.name) {
+            stmts.push({
+              sql: "DELETE FROM stock_transactions WHERE reference_id IN (?, ?)",
+              params: [jobId, auditRow.id],
+            });
+          }
+          stmts.push({ sql: "DELETE FROM import_job_items WHERE job_id = ?", params: [jobId] });
+          stmts.push({ sql: "DELETE FROM import_jobs WHERE id = ?", params: [jobId] });
+          stmts.push({ sql: "DELETE FROM audit_logs WHERE id = ?", params: [auditRow.id] });
+          const delLog = JSON.stringify({
+            history_id: auditRow.id,
+            job_id: jobId,
+            filename: String(details.filename || auditRow.entity_id || auditRow.id),
+            items_affected: activeItems.length,
+            stock_reversed: totalReversed,
+            components_deleted: compsToDelete.length,
+            shared_components_preserved: analysis.sharedComponents.length,
+            deleted_by: user.full_name,
+            deleted_at: nowIso,
+          });
+          stmts.push({
+            sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'import.batch.permanent_delete', 'import_batch', ?, ?, ?, ?)",
+            params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, auditRow.id, delLog, delLog, nowIso],
+          });
+        } else {
+          stmts.push({ sql: "UPDATE import_job_items SET status = 'deleted', updated_at = ? WHERE job_id = ?", params: [nowIso, jobId] });
+          stmts.push({ sql: "UPDATE import_jobs SET status = 'deleted', updated_at = ? WHERE id = ?", params: [nowIso, jobId] });
+          const nextDetails = JSON.stringify({ ...details, status: "deleted", deleted_by: user.full_name, deleted_at: nowIso });
+          stmts.push({ sql: "UPDATE audit_logs SET details = ?, details_json = ? WHERE id = ?", params: [nextDetails, nextDetails, auditRow.id] });
+          const delLog = JSON.stringify({
+            history_id: auditRow.id,
+            job_id: jobId,
+            items_affected: activeItems.length,
+            stock_reversed: totalReversed,
+            components_deleted: compsToDelete.length,
+            shared_components_preserved: analysis.sharedComponents.length,
+            deleted_by: user.full_name,
+          });
+          stmts.push({
+            sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'import.batch.delete', 'import_batch', ?, ?, ?, ?)",
+            params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, auditRow.id, delLog, delLog, nowIso],
+          });
+        }
         await appDb.batch(stmts);
         return json(
           {

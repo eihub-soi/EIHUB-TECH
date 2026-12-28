@@ -778,6 +778,37 @@ assert.ok(corrLogs >= 2, "Expected stock_entry.correct audit logs");
 assert.ok(delLogs >= 4, "Expected stock_entry.delete audit logs");
 assert.ok(corrTx >= 2, "Expected immutable stock_correction rows in stock_transactions");
 
+// Multi-entry manual deletion check: two manual entries on same component; deleting one must preserve the other
+const mOne = await callWorker("POST", "/api/stock-entries", adm2Token, {
+  component_id: "comp_del_3u",
+  quantity: 4,
+  reference_number: "MAN-MULTI-1",
+  idempotency_key: "man_multi_1",
+});
+const mTwo = await callWorker("POST", "/api/stock-entries", adm2Token, {
+  component_id: "comp_del_3u",
+  quantity: 6,
+  reference_number: "MAN-MULTI-2",
+  idempotency_key: "man_multi_2",
+});
+assert.equal(mOne.status, 201);
+assert.equal(mTwo.status, 201);
+assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = 'comp_del_3u'").get().total_stock), 10);
+
+const delMOne = await callWorker("DELETE", `/api/stock-entries/${encodeURIComponent(mOne.json.id)}`, adm2Token);
+assert.equal(delMOne.status, 200);
+const mOneTxId = String(mOne.json.id).replace(/^stx:/, "");
+const mTwoTxId = String(mTwo.json.id).replace(/^stx:/, "");
+assert.equal(db.prepare("SELECT id FROM stock_transactions WHERE id = ?").get(mOneTxId), undefined);
+assert.ok(db.prepare("SELECT id FROM stock_transactions WHERE id = ?").get(mTwoTxId), "Second manual entry must remain untouched");
+const compAfterMOne = db.prepare("SELECT total_stock, available_stock FROM components WHERE id = 'comp_del_3u'").get();
+assert.equal(Number(compAfterMOne.total_stock), 6);
+assert.equal(Number(compAfterMOne.available_stock), 6);
+
+const delMTwo = await callWorker("DELETE", `/api/stock-entries/${encodeURIComponent(mTwo.json.id)}`, adm2Token);
+assert.equal(delMTwo.status, 200);
+assert.equal(Number(db.prepare("SELECT total_stock FROM components WHERE id = 'comp_del_3u'").get().total_stock), 0);
+
 // Large history benchmark (250 entries)
 for (let i = 0; i < 250; i++) {
   db.prepare(
