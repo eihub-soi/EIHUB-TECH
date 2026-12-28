@@ -99,9 +99,17 @@ globalThis.fetch = async (input, init = {}) => {
     return new Response("Brevo down", { status: 500 });
   }
   const payload = JSON.parse(init.body);
-  const m = String(payload.htmlContent || "").match(/<strong>(\d{6})<\/strong>/);
+  assert.equal(payload.subject, "Your OTP for Registration");
+  assert.ok(String(payload.htmlContent || "").includes("Code Requested"));
+  assert.ok(String(payload.htmlContent || "").includes("Copy code"));
+  assert.ok(String(payload.htmlContent || "").includes("Your OTP is valid for 10 minutes."));
+  assert.ok(String(payload.textContent || "").includes("Your 6-digit registration OTP is:"));
+  const m = String(payload.htmlContent || "").match(/<strong[^>]*>(\d{6})<\/strong>/);
   assert.ok(m, "OTP email must contain 6-digit code");
   lastSentCode = m[1];
+  for (const digit of lastSentCode.split("")) {
+    assert.ok(String(payload.htmlContent || "").includes(`>${digit}</div>`), "Each OTP digit must render in its own box");
+  }
   return new Response(JSON.stringify({ messageId: "<otp@brevo>" }), { status: 201 });
 };
 
@@ -143,9 +151,11 @@ try {
   const statuses = [v1.status, v2.status].sort();
   assert.deepEqual(statuses, [200, 400], "Concurrent OTP verification must succeed only once");
 
-  // 7. Reuse of verified OTP -> 400
+  // 7. Reuse of verified OTP -> 400 with OTP_USED code
   const rReuse = await callOtpApi("/api/auth/otp/verify", { email: "newstu@kgkite.ac.in", code: code2 }, makeEnv());
   assert.equal(rReuse.status, 400);
+  assert.equal(rReuse.data.success, false);
+  assert.equal(rReuse.data.code, "OTP_USED");
 
   // 8. Max 5 invalid attempts locks out & invalidates OTP
   db.prepare("DELETE FROM otp_verifications").run();
@@ -156,20 +166,23 @@ try {
   for (let i = 0; i < 4; i++) {
     const rBad = await callOtpApi("/api/auth/otp/verify", { email: "lock@kgkite.ac.in", code: wrongCode }, makeEnv());
     assert.equal(rBad.status, 400);
+    assert.equal(rBad.data.code, "INVALID_OTP");
   }
   const r5th = await callOtpApi("/api/auth/otp/verify", { email: "lock@kgkite.ac.in", code: wrongCode }, makeEnv());
   assert.equal(r5th.status, 400);
+  assert.equal(r5th.data.code, "TOO_MANY_ATTEMPTS");
   assert.ok(r5th.data.detail.includes("Too many invalid attempts"));
   // Even the real code3 is now rejected
   assert.equal((await callOtpApi("/api/auth/otp/verify", { email: "lock@kgkite.ac.in", code: code3 }, makeEnv())).status, 400);
 
-  // 9. Expired OTP -> 400
+  // 9. Expired OTP -> 400 with OTP_EXPIRED code
   db.prepare("DELETE FROM otp_verifications").run();
   await callOtpApi("/api/auth/otp", { email: "exp@kgkite.ac.in" }, makeEnv());
   const expCode = lastSentCode;
   db.prepare("UPDATE otp_verifications SET expires_at = ? WHERE email = 'exp@kgkite.ac.in'").run(new Date(Date.now() - 10_000).toISOString());
   const rExp = await callOtpApi("/api/auth/otp/verify", { email: "exp@kgkite.ac.in", code: expCode }, makeEnv());
   assert.equal(rExp.status, 400);
+  assert.equal(rExp.data.code, "OTP_EXPIRED");
 
   console.log("ALL STUDENT OTP SECURITY & WORKFLOW TESTS PASSED");
 } finally {

@@ -17,6 +17,12 @@ import {
 } from "firebase/auth";
 import { apiRequest } from "../utils/api";
 import { realtimeClient } from "../services/realtimeClient";
+
+let registrationInProgressFlag = false;
+
+export function setRegistrationInProgress(active: boolean): void {
+  registrationInProgressFlag = active;
+}
 import { validateEmail } from "../utils/emailValidation";
 import { toast } from "sonner";
 
@@ -217,6 +223,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         
         try {
           if (fbUser) {
+            if (registrationInProgressFlag) {
+              // Registration is still persisting the D1 profile via /api/profiles/sync;
+              // skip premature GET /api/profiles so we never trigger a 403 or sign out mid-signup.
+              return;
+            }
             if (fbUser.email && !validateEmail(fbUser.email).isValid) {
               try {
                 await fbUser.delete();

@@ -21,6 +21,11 @@ export const sendBrevoOtp = async (
   }
 };
 
+export interface OtpVerifyError extends Error {
+  status?: number;
+  code?: string;
+}
+
 /**
  * Verifies a 6-digit OTP code against server-stored cryptographic hash.
  */
@@ -33,10 +38,15 @@ export const verifyBrevoOtp = async (
       method: "POST",
       body: JSON.stringify({ email, code }),
     });
-    return res && res.status === "success";
+    return Boolean(res && (res.success === true || res.status === "success"));
   } catch (error: any) {
     console.error("[Brevo OTP Verify Error]", error);
-    throw new Error(error.message || "Invalid or expired OTP code.");
+    const wrapped = new Error(
+      error?.data?.message || error?.message || "Invalid or expired OTP code.",
+    ) as OtpVerifyError;
+    wrapped.status = typeof error?.status === "number" ? error.status : undefined;
+    wrapped.code = typeof error?.data?.code === "string" ? error.data.code : undefined;
+    throw wrapped;
   }
 };
 
