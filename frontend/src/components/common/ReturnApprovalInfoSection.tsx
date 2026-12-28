@@ -1,5 +1,5 @@
 import React from "react";
-import { CheckCircle2, Clock, ShieldCheck, XCircle } from "lucide-react";
+import { CheckCircle2, Clock, Mail, ShieldCheck, XCircle } from "lucide-react";
 import type { BorrowRequest } from "../../types";
 import { formatDateLongIST, formatTime12hIST } from "../../utils/timestamp";
 
@@ -58,11 +58,9 @@ export const ReturnApprovalInfoSection: React.FC<ReturnApprovalInfoSectionProps>
   const approverRole = formatRoleLabel(
     latestReturn?.reviewed_by_role || request.return_reviewed_by_role,
   );
-  const approverId =
-    latestReturn?.reviewed_by_faculty_id ||
-    latestReturn?.reviewed_by ||
-    request.return_reviewed_by_faculty_id ||
-    request.return_reviewed_by ||
+  const approverEmail =
+    latestReturn?.reviewed_by_email ||
+    request.return_reviewed_by_email ||
     "";
   const actionTimestamp =
     latestReturn?.reviewed_at ||
@@ -106,9 +104,16 @@ export const ReturnApprovalInfoSection: React.FC<ReturnApprovalInfoSectionProps>
             Reviewer Role: <span className="font-medium text-[#111827]">{approverRole}</span>
           </p>
         )}
-        {approverId && (
-          <p className="text-[#4B5565]">
-            Faculty / User ID: <span className="font-mono font-medium text-[#111827]">{approverId}</span>
+        {approverEmail && (
+          <p className="text-[#4B5565] flex items-center gap-1.5 flex-wrap">
+            <span>Faculty Email:</span>
+            <a
+              href={`mailto:${approverEmail}`}
+              className="font-medium text-[#1D4ED8] hover:underline inline-flex items-center gap-1"
+            >
+              <Mail className="w-3 h-3" aria-hidden="true" />
+              {approverEmail}
+            </a>
           </p>
         )}
         <p className="text-[#4B5565]">
@@ -156,9 +161,16 @@ export const ReturnApprovalInfoSection: React.FC<ReturnApprovalInfoSectionProps>
           Approver Role: <span className="font-medium text-[#111827]">{approverRole}</span>
         </p>
       )}
-      {approverId && (
-        <p className="text-[#4B5565]">
-          Faculty / User ID: <span className="font-mono font-medium text-[#111827]">{approverId}</span>
+      {approverEmail && (
+        <p className="text-[#4B5565] flex items-center gap-1.5 flex-wrap">
+          <span>Faculty Email:</span>
+          <a
+            href={`mailto:${approverEmail}`}
+            className="font-medium text-[#1D4ED8] hover:underline inline-flex items-center gap-1"
+          >
+            <Mail className="w-3 h-3" aria-hidden="true" />
+            {approverEmail}
+          </a>
         </p>
       )}
       <p className="text-[#4B5565]">

@@ -393,6 +393,21 @@ export const RequestDetailsModal: React.FC<RequestDetailsModalProps> = ({
                         Items: {rr.items.map((it) => `${it.return_qty}x ${it.component_name || it.component_id}`).join(", ")}
                       </p>
                     )}
+                    {(rr.reviewed_by_name || rr.reviewed_by_email) && (
+                      <p className="text-[11px] text-[#4B5565]">
+                        {String(rr.status || "").toLowerCase() === "rejected"
+                          ? "Rejected by:"
+                          : String(rr.status || "").toLowerCase() === "approved"
+                            ? "Approved by:"
+                            : "Reviewed by:"}{" "}
+                        <span className="font-semibold text-[#111827]">
+                          {rr.reviewed_by_name || "Staff"}
+                        </span>
+                        {rr.reviewed_by_email && (
+                          <span className="font-mono text-[#6B7280]"> ({rr.reviewed_by_email})</span>
+                        )}
+                      </p>
+                    )}
                     {rr.faculty_remarks && (
                       <p className="text-[11px] text-[#1D4ED8]">Staff Remarks: {rr.faculty_remarks}</p>
                     )}
