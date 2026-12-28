@@ -66,13 +66,16 @@ export const UserManagement: React.FC = () => {
   const [isSaving, setIsSaving] = useState(false);
   const [isResettingPassword, setIsResettingPassword] = useState(false);
   const [deletingUserId, setDeletingUserId] = useState<string | null>(null);
+  const [selectedUserIds, setSelectedUserIds] = useState<Set<string>>(() => new Set());
+  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
+  const selectAllCheckboxRef = React.useRef<HTMLInputElement | null>(null);
   const [profiles, setProfiles] = useState<Profile[]>(() =>
     sortProfilesAlphabetically(
       getCachedAdminProfiles(adminScope)?.items ?? mockEngine.getProfiles(),
     ),
   );
   const [isLoadingProfiles, setIsLoadingProfiles] = useState(false);
-  const [isRefreshingProfiles, setIsRefreshingProfiles] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("All");
@@ -177,7 +180,6 @@ export const UserManagement: React.FC = () => {
           setLoadError(null);
           return;
         }
-        setIsRefreshingProfiles(true);
       } else {
         setIsLoadingProfiles(true);
       }
@@ -197,7 +199,6 @@ export const UserManagement: React.FC = () => {
         }
       } finally {
         setIsLoadingProfiles(false);
-        setIsRefreshingProfiles(false);
       }
     },
     [adminScope],
@@ -268,6 +269,86 @@ export const UserManagement: React.FC = () => {
     goPrev,
     goNext,
   } = usePagination(filteredUsers, [roleFilter, batchFilter, statusFilter, searchQuery]);
+
+  const isSuspendedView = statusFilter === "Suspended";
+  const selectableVisibleUsers = React.useMemo(
+    () =>
+      isSuspendedView
+        ? pagedUsers.filter((u) => !u.is_active && u.id !== currentUser?.id)
+        : [],
+    [isSuspendedView, pagedUsers, currentUser?.id],
+  );
+  const allVisibleSelected =
+    selectableVisibleUsers.length > 0 &&
+    selectableVisibleUsers.every((u) => selectedUserIds.has(u.id));
+  const someVisibleSelected = selectableVisibleUsers.some((u) =>
+    selectedUserIds.has(u.id),
+  );
+
+  useEffect(() => {
+    setSelectedUserIds(new Set());
+    setShowBulkDeleteConfirm(false);
+  }, [statusFilter]);
+
+  useEffect(() => {
+    if (selectedUserIds.size === 0) return;
+    const validSuspendedIds = new Set(
+      profiles.filter((p) => !p.is_active && p.id !== currentUser?.id).map((p) => p.id),
+    );
+    setSelectedUserIds((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (validSuspendedIds.has(id)) {
+          next.add(id);
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [profiles, currentUser?.id, selectedUserIds.size]);
+
+  useEffect(() => {
+    if (selectAllCheckboxRef.current) {
+      selectAllCheckboxRef.current.indeterminate =
+        someVisibleSelected && !allVisibleSelected;
+    }
+  }, [someVisibleSelected, allVisibleSelected]);
+
+  const toggleUserSelection = (id: string) => {
+    if (!isSuspendedView || id === currentUser?.id) return;
+    setSelectedUserIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
+      } else {
+        next.add(id);
+      }
+      return next;
+    });
+  };
+
+  const toggleSelectAllVisible = () => {
+    if (!isSuspendedView) return;
+    setSelectedUserIds((prev) => {
+      const next = new Set(prev);
+      if (allVisibleSelected) {
+        for (const u of selectableVisibleUsers) {
+          next.delete(u.id);
+        }
+      } else {
+        for (const u of selectableVisibleUsers) {
+          next.add(u.id);
+        }
+      }
+      return next;
+    });
+  };
+
+  const clearUserSelection = () => {
+    setSelectedUserIds(new Set());
+  };
 
   const handleOpenAdd = () => {
     setEditingUser(null);
@@ -678,6 +759,63 @@ export const UserManagement: React.FC = () => {
     }
   };
 
+  const handleConfirmBulkDelete = async () => {
+    if (isBulkDeleting || !isSuspendedView || selectedUserIds.size === 0) return;
+    const targetIds = Array.from(selectedUserIds);
+    setIsBulkDeleting(true);
+    try {
+      const result = (await apiRequest("/api/profiles/bulk-delete", {
+        method: "POST",
+        body: JSON.stringify({ user_ids: targetIds }),
+        timeout: 60000,
+      })) as {
+        deleted_ids?: string[];
+        deleted_count?: number;
+        failed_count?: number;
+        failed?: Array<{ id: string; email?: string; full_name?: string; reason: string }>;
+      };
+
+      const deletedIds = Array.isArray(result?.deleted_ids) ? result.deleted_ids : [];
+      const failedList = Array.isArray(result?.failed) ? result.failed : [];
+
+      if (deletedIds.length > 0) {
+        const deletedSet = new Set(deletedIds);
+        setProfiles((prev) => prev.filter((p) => !deletedSet.has(p.id)));
+        for (const id of deletedIds) {
+          removeCachedAdminProfile(adminScope, id);
+        }
+        invalidateAdminProfilesCache(adminScope);
+        toast.success(
+          `Permanently deleted ${deletedIds.length} ${deletedIds.length === 1 ? "user" : "users"}`,
+        );
+      }
+
+      if (failedList.length > 0) {
+        const failedSummary = failedList
+          .slice(0, 3)
+          .map((f) => `${f.full_name || f.email || f.id}: ${f.reason}`)
+          .join("; ");
+        toast.error(
+          `Failed to delete ${failedList.length} ${failedList.length === 1 ? "user" : "users"}. ${failedSummary}`,
+        );
+      }
+
+      setSelectedUserIds(new Set());
+      setShowBulkDeleteConfirm(false);
+
+      if (isD1Configured) {
+        await loadProfiles(true);
+      } else {
+        setProfiles(mockEngine.getProfiles());
+      }
+      void mockEngine.syncWithD1(true).catch(() => {});
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to delete selected users");
+    } finally {
+      setIsBulkDeleting(false);
+    }
+  };
+
   const renderRoleBadge = (role: UserRole) => {
     switch (role) {
       case "student":
@@ -784,9 +922,39 @@ export const UserManagement: React.FC = () => {
         </div>
       )}
 
-      {isRefreshingProfiles && (
-        <div className="text-[11px] text-gray-600 font-medium px-1">
-          Refreshing user records in background...
+      {isSuspendedView && selectedUserIds.size > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-2.5 rounded-xl bg-[#EFF6FF] border border-[#BFDBFE] text-xs">
+          <div className="flex items-center gap-3 flex-wrap">
+            <span className="font-semibold text-[#0B1F4A]">
+              Selected: {selectedUserIds.size}{" "}
+              {selectedUserIds.size === 1 ? "user" : "users"}
+            </span>
+            <button
+              type="button"
+              onClick={toggleSelectAllVisible}
+              disabled={isBulkDeleting || selectableVisibleUsers.length === 0}
+              className="font-semibold text-[#1D4ED8] hover:underline disabled:opacity-50"
+            >
+              {allVisibleSelected ? "Deselect All" : "Select All"}
+            </button>
+            <button
+              type="button"
+              onClick={clearUserSelection}
+              disabled={isBulkDeleting}
+              className="font-medium text-[#4B5565] hover:text-[#111827] disabled:opacity-50"
+            >
+              Clear Selection
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowBulkDeleteConfirm(true)}
+            disabled={isBulkDeleting}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-white font-semibold transition-colors disabled:opacity-50"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Delete Selected</span>
+          </button>
         </div>
       )}
 
@@ -809,6 +977,16 @@ export const UserManagement: React.FC = () => {
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
+                    {isSuspendedView && (
+                      <input
+                        type="checkbox"
+                        checked={selectedUserIds.has(u.id)}
+                        disabled={isBulkDeleting || u.id === currentUser?.id}
+                        onChange={() => toggleUserSelection(u.id)}
+                        aria-label={`Select ${u.full_name}`}
+                        className="h-4 w-4 rounded border-[#D1D5DB] text-[#0B1F4A] focus:ring-[#0B1F4A] shrink-0"
+                      />
+                    )}
                     <Avatar user={u} size="sm" alt={u.full_name} />
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-[#111827] truncate">{u.full_name}</p>
@@ -914,6 +1092,19 @@ export const UserManagement: React.FC = () => {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-[#E5E7EB] bg-white text-[10px] font-bold uppercase tracking-wider text-gray-700">
+                {isSuspendedView && (
+                  <th className="py-3.5 pl-5 pr-2 w-10">
+                    <input
+                      ref={selectAllCheckboxRef}
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      disabled={isBulkDeleting || selectableVisibleUsers.length === 0}
+                      onChange={toggleSelectAllVisible}
+                      aria-label="Select all suspended users"
+                      className="h-4 w-4 rounded border-[#D1D5DB] text-[#0B1F4A] focus:ring-[#0B1F4A]"
+                    />
+                  </th>
+                )}
                 <th className="py-3.5 px-6">User</th>
                 <th className="py-3.5 px-6">Email</th>
                 <th className="py-3.5 px-6">Role</th>
@@ -926,18 +1117,30 @@ export const UserManagement: React.FC = () => {
             <tbody className="divide-y divide-white/5 text-xs">
               {isLoadingProfiles && filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 px-6 text-center text-gray-600">
+                  <td colSpan={isSuspendedView ? 8 : 7} className="py-8 px-6 text-center text-gray-600">
                     Loading user records...
                   </td>
                 </tr>
               ) : filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 px-6 text-center text-gray-600">
+                  <td colSpan={isSuspendedView ? 8 : 7} className="py-8 px-6 text-center text-gray-600">
                     No matching users found.
                   </td>
                 </tr>
               ) : pagedUsers.map((u) => (
                 <tr key={u.id} className="hover:bg-white transition-colors">
+                  {isSuspendedView && (
+                    <td className="py-4 pl-5 pr-2 w-10">
+                      <input
+                        type="checkbox"
+                        checked={selectedUserIds.has(u.id)}
+                        disabled={isBulkDeleting || u.id === currentUser?.id}
+                        onChange={() => toggleUserSelection(u.id)}
+                        aria-label={`Select ${u.full_name}`}
+                        className="h-4 w-4 rounded border-[#D1D5DB] text-[#0B1F4A] focus:ring-[#0B1F4A]"
+                      />
+                    </td>
+                  )}
                   <td className="py-4 px-6">
                     <div className="flex items-center gap-3">
                       <Avatar user={u} size="sm" alt={u.full_name} />
@@ -1711,6 +1914,17 @@ export const UserManagement: React.FC = () => {
         isSubmitting={Boolean(deletingUserId)}
         onCancel={() => { if (!deletingUserId) setDeleteTargetUser(null); }}
         onConfirm={handleConfirmDeleteUser}
+      />
+
+      <ConfirmDialog
+        isOpen={showBulkDeleteConfirm}
+        title="Delete Selected Users?"
+        description={`You are about to permanently delete ${selectedUserIds.size} selected suspended ${selectedUserIds.size === 1 ? "user" : "users"} from Firebase and the D1 database. This action cannot be undone.`}
+        confirmLabel="Confirm Delete"
+        variant="danger"
+        isSubmitting={isBulkDeleting}
+        onCancel={() => { if (!isBulkDeleting) setShowBulkDeleteConfirm(false); }}
+        onConfirm={handleConfirmBulkDelete}
       />
     </div>
   );

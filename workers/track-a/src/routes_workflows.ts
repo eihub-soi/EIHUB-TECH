@@ -1537,6 +1537,163 @@ export async function handleWorkflowRoute(
     );
   }
 
+  if (path === "/api/profiles/bulk-delete" && method === "POST") {
+    if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
+    await ensureAuditLogsColumns(db);
+    const body = (await parseJsonBody(request)) as { user_ids?: unknown };
+    const rawIds = Array.isArray(body?.user_ids) ? body.user_ids : [];
+    const uniqueIds = Array.from(
+      new Set(
+        rawIds
+          .map((id) => sanitizeText(id, 100))
+          .filter((id) => id.length > 0),
+      ),
+    ).slice(0, 100);
+    if (uniqueIds.length === 0) {
+      throw new HttpError(400, "At least one user ID is required for bulk deletion.");
+    }
+
+    const sa =
+      env.FIREBASE_SERVICE_ACCOUNT_JSON && env.FIREBASE_PROJECT_ID
+        ? parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT_JSON)
+        : null;
+
+    const deleted: Array<{ id: string; email: string; full_name: string }> = [];
+    const failed: Array<{ id: string; email?: string; full_name?: string; reason: string }> = [];
+
+    for (const pid of uniqueIds) {
+      if (pid === user.id) {
+        failed.push({ id: pid, reason: "You cannot delete your own profile." });
+        continue;
+      }
+
+      const prof = await appDb.getById<{
+        id: string;
+        firebase_uid: string;
+        is_active: number | boolean;
+        email?: string;
+        full_name?: string;
+        role?: string;
+        is_platform_admin?: number | boolean;
+      }>("profiles", pid);
+
+      if (!prof) {
+        failed.push({ id: pid, reason: "Profile not found." });
+        continue;
+      }
+
+      const isCurActive = prof.is_active === 1 || prof.is_active === true;
+      if (isCurActive) {
+        failed.push({
+          id: pid,
+          email: prof.email,
+          full_name: prof.full_name,
+          reason: "Only suspended users can be deleted in bulk.",
+        });
+        continue;
+      }
+
+      if (prof.is_platform_admin === 1 || prof.is_platform_admin === true) {
+        failed.push({
+          id: pid,
+          email: prof.email,
+          full_name: prof.full_name,
+          reason: "Protected administrator account cannot be deleted.",
+        });
+        continue;
+      }
+
+      const [activeLoansByStatus, activeLoansByReturnTs] = await Promise.all([
+        appDb.first<{ id: string }>(
+          "SELECT id FROM requests WHERE student_id = ? AND status IN ('pending', 'approved', 'overdue', 'partially-returned', 'return-pending', 'return-requested', 'return_requested', 'return-approved', 'return-rejected') LIMIT 1",
+          [pid],
+        ),
+        appDb.first<{ id: string }>(
+          "SELECT id FROM requests WHERE student_id = ? AND return_requested_at IS NOT NULL AND returned_at IS NULL AND status NOT IN ('returned', 'rejected') LIMIT 1",
+          [pid],
+        ),
+      ]);
+      if (activeLoansByStatus || activeLoansByReturnTs) {
+        failed.push({
+          id: pid,
+          email: prof.email,
+          full_name: prof.full_name,
+          reason: "User has active borrowed components or pending requests.",
+        });
+        continue;
+      }
+
+      if (!isValidFirebaseUid(prof.firebase_uid)) {
+        failed.push({
+          id: pid,
+          email: prof.email,
+          full_name: prof.full_name,
+          reason: "Profile has invalid or missing firebase_uid for deletion.",
+        });
+        continue;
+      }
+
+      try {
+        let firebaseDeleted = false;
+        let firestoreDeleted = false;
+        if (sa && env.FIREBASE_PROJECT_ID) {
+          const [authRes, fsRes] = await Promise.all([
+            deleteFirebaseUser(env.FIREBASE_PROJECT_ID, prof.firebase_uid, sa),
+            deleteFirestoreUserDoc(env.FIREBASE_PROJECT_ID, prof.firebase_uid, sa),
+          ]);
+          firebaseDeleted = Boolean(authRes.deleted);
+          firestoreDeleted = Boolean(fsRes.deleted);
+        }
+
+        const now = new Date().toISOString();
+        const audDetails = JSON.stringify({
+          admin_id: user.id,
+          admin_name: user.full_name,
+          target_user_id: pid,
+          target_role: String(prof.role || ""),
+          firebase_deleted: firebaseDeleted,
+          firestore_deleted: firestoreDeleted,
+          deleted_at: now,
+          bulk: true,
+        });
+
+        await appDb.batch([
+          { sql: "DELETE FROM notifications WHERE user_id = ?", params: [pid] },
+          { sql: "DELETE FROM account_deletion_jobs WHERE profile_id = ?", params: [pid] },
+          { sql: "DELETE FROM profiles WHERE id = ?", params: [pid] },
+          {
+            sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'profile.bulk_permanent_delete', 'profile', ?, ?, ?, ?)",
+            params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, pid, audDetails, audDetails, now],
+          },
+        ]);
+
+        deleted.push({
+          id: pid,
+          email: prof.email || "",
+          full_name: prof.full_name || "",
+        });
+      } catch (err) {
+        failed.push({
+          id: pid,
+          email: prof.email,
+          full_name: prof.full_name,
+          reason: err instanceof Error ? err.message : "Failed to delete user.",
+        });
+      }
+    }
+
+    return json(
+      {
+        deleted,
+        failed,
+        deleted_ids: deleted.map((d) => d.id),
+        deleted_count: deleted.length,
+        failed_count: failed.length,
+      },
+      200,
+    );
+  }
+
   if (
     (path.startsWith("/api/profiles/") && method === "DELETE") ||
     (path.startsWith("/api/profiles/") && path.endsWith("/permanent-delete") && method === "POST")
