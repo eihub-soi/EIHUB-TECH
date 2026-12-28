@@ -57,7 +57,7 @@ export const getApiBaseUrl = (): string => {
     typeof url === "string" &&
     url.trim().length > 0 &&
     (envName === "staging" || url.includes("-staging."));
-  if (isExplicitStaging && host !== "testcase-ei.vercel.app" && host !== "www.test-ei.com") {
+  if (isExplicitStaging && host !== "ei-hub.vercel.app" && host !== "testcase-ei.vercel.app" && host !== "www.test-ei.com") {
     return url.trim().replace(/\/+$/, "");
   }
   const isProd = import.meta.env?.PROD || import.meta.env?.MODE === "production";
