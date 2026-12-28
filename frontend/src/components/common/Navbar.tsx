@@ -70,13 +70,13 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
   const currentTime = useCurrentTime();
 
   const brandName = "EI HUB";
-  const institutionName = "KGISL Institute of Technology";
+  const institutionName = (user?.institution || "").trim() || "KGISL Institute of Technology";
   const logoSrc = "/logo.png";
 
   return (
     <header className="sticky top-0 z-40 w-full bg-white/95 backdrop-blur-sm border-b border-[#111827]/8 px-3.5 sm:px-4 lg:px-6 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 lg:py-2.5 pl-[max(0.875rem,env(safe-area-inset-left))] pr-[max(0.875rem,env(safe-area-inset-right))]">
-      <div className="flex items-center justify-between gap-2 sm:gap-4">
-        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+      <div className="flex items-center justify-between gap-2 sm:gap-3 lg:gap-4 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
           <button
             type="button"
             onClick={onToggleSidebar}
@@ -100,29 +100,42 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
                 navigate("/admin/dashboard");
               }
             }}
-            className="flex items-center gap-2.5 text-left min-w-0"
+            className="flex items-center gap-2.5 text-left min-w-0 max-w-full"
           >
-            <img
-              src={logoSrc}
-              alt={`${brandName} logo`}
-              className="w-8 h-8 rounded-lg object-contain bg-white border border-[#111827]/8 p-0.5 shrink-0"
-            />
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="font-semibold text-sm sm:text-base tracking-tight text-[#0B1F4A] truncate lg:hidden">
-                  {mobilePageTitle}
-                </span>
-                <span className="hidden lg:inline font-semibold text-base tracking-tight text-[#0B1F4A] truncate">
+            <div className="flex items-center gap-2.5 shrink-0">
+              <img
+                src={logoSrc}
+                alt={`${brandName} logo`}
+                className="w-8 h-8 rounded-lg object-contain bg-white border border-[#111827]/8 p-0.5 shrink-0"
+              />
+              <div className="min-w-0 lg:hidden">
+                <span className="block font-semibold text-sm sm:text-base tracking-tight text-[#0B1F4A] whitespace-nowrap">
                   {brandName}
                 </span>
-                <span className="hidden lg:inline-block px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#ECEFF3] text-[#4B5565] shrink-0">
+                <p
+                  className="text-[11px] text-[#6B7280] leading-tight truncate max-w-[140px] sm:max-w-[220px]"
+                  title={mobilePageTitle}
+                >
+                  {mobilePageTitle}
+                </p>
+              </div>
+            </div>
+            <div className="hidden lg:flex flex-col min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-semibold text-base tracking-tight text-[#0B1F4A] whitespace-nowrap shrink-0">
+                  {brandName}
+                </span>
+                <span
+                  className="hidden xl:inline-block px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#ECEFF3] text-[#4B5565] truncate max-w-[150px]"
+                  title="School of Innovation"
+                >
                   School of Innovation
                 </span>
               </div>
-              <p className="text-[10px] text-[#6B7280] leading-none mt-0.5 lg:hidden truncate">
-                {brandName}
-              </p>
-              <p className="text-[11px] text-[#6B7280] leading-none mt-0.5 hidden lg:block truncate">
+              <p
+                className="text-[11px] text-[#6B7280] leading-tight mt-0.5 truncate max-w-[240px] xl:max-w-[300px]"
+                title={institutionName}
+              >
                 {institutionName}
               </p>
             </div>
@@ -132,11 +145,11 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
         <button
           type="button"
           onClick={onOpenSearch}
-          className="hidden md:flex items-center gap-2.5 px-3.5 py-2 rounded-lg bg-[#F6F7F9] border border-[#111827]/10 text-[#6B7280] hover:text-[#111827] hover:border-[#111827]/20 transition-colors text-xs w-64 lg:w-88"
+          className="hidden md:flex items-center gap-2.5 px-3.5 py-2 rounded-lg bg-[#F6F7F9] border border-[#111827]/10 text-[#6B7280] hover:text-[#111827] hover:border-[#111827]/20 transition-colors text-xs flex-1 max-w-[200px] lg:max-w-[260px] xl:max-w-[320px] min-w-0"
         >
           <Search className="w-3.5 h-3.5 text-[#6B7280] shrink-0" aria-hidden="true" />
           <span className="flex-1 text-left truncate">Search components...</span>
-          <kbd className="px-1.5 py-0.5 rounded bg-white text-[10px] font-mono text-[#4B5565] border border-[#111827]/10">
+          <kbd className="px-1.5 py-0.5 rounded bg-white text-[10px] font-mono text-[#4B5565] border border-[#111827]/10 shrink-0">
             Ctrl K
           </kbd>
         </button>
@@ -146,14 +159,14 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
             type="button"
             onClick={onOpenSearch}
             aria-label="Search components and pages"
-            className="md:hidden min-h-[40px] min-w-[40px] p-2 rounded-lg bg-white border border-[#111827]/10 hover:bg-[#ECEFF3] text-[#111827] transition-colors flex items-center justify-center"
+            className="md:hidden min-h-[40px] min-w-[40px] p-2 rounded-lg bg-white border border-[#111827]/10 hover:bg-[#ECEFF3] text-[#111827] transition-colors flex items-center justify-center shrink-0"
           >
             <Search className="w-4 h-4" aria-hidden="true" />
           </button>
 
-          <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#F6F7F9] border border-[#111827]/8 text-xs font-mono text-[#4B5565] tabular-nums">
-            <Clock className="w-3.5 h-3.5 text-[#0B1F4A]" aria-hidden="true" />
-            <span>{formatTimestamp(currentTime)}</span>
+          <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#F6F7F9] border border-[#111827]/8 text-xs font-mono text-[#4B5565] tabular-nums shrink-0">
+            <Clock className="w-3.5 h-3.5 text-[#0B1F4A] shrink-0" aria-hidden="true" />
+            <span className="whitespace-nowrap">{formatTimestamp(currentTime)}</span>
           </div>
 
           <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#F6F7F9] border border-[#111827]/8 text-xs font-medium shrink-0">
@@ -274,25 +287,27 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
             )}
           </div>
 
-          <div ref={profileMenuRef} className="relative">
+          <div ref={profileMenuRef} className="relative min-w-0">
             <button
               type="button"
               onClick={() => setShowProfileMenu(!showProfileMenu)}
               aria-expanded={showProfileMenu}
               aria-label="User account menu"
-              className="flex items-center gap-2 p-1 pr-2 rounded-lg bg-white border border-[#111827]/10 hover:bg-[#ECEFF3] transition-colors"
+              title={user?.full_name || "User account"}
+              className="flex items-center gap-2 p-1 pr-2 rounded-lg bg-white border border-[#111827]/10 hover:bg-[#ECEFF3] transition-colors min-w-0"
             >
-              <Avatar user={user} size="sm" alt={user?.full_name} />
-              <span className="text-xs font-medium text-[#111827] hidden lg:inline max-w-[140px] truncate">
+              <Avatar user={user} size="sm" alt={user?.full_name} className="shrink-0" />
+              <span className="text-xs font-medium text-[#111827] hidden lg:inline max-w-[120px] xl:max-w-[160px] truncate">
                 {user?.full_name}
               </span>
             </button>
 
             {showProfileMenu && (
-              <div className="absolute right-0 mt-2 w-60 rounded-xl bg-white border border-[#111827]/10 shadow-elevated p-3 z-50">
+              <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-1.75rem)] rounded-xl bg-white border border-[#111827]/10 shadow-elevated p-3 z-50">
                 <div className="pb-2.5 border-b border-[#111827]/8 mb-2">
-                  <p className="text-xs font-semibold text-[#111827] truncate">{user?.full_name}</p>
-                  <p className="text-[11px] text-[#6B7280] truncate">{user?.email}</p>
+                  <p className="text-xs font-semibold text-[#111827] break-words">{user?.full_name}</p>
+                  <p className="text-[11px] text-[#6B7280] break-all mt-0.5">{user?.email}</p>
+                  <p className="text-[11px] text-[#4B5565] break-words mt-1">{institutionName}</p>
                   <span className="mt-1.5 inline-block px-2 py-0.5 rounded-md text-[11px] font-medium capitalize bg-[#ECEFF3] text-[#111827]">
                     {user?.role} account
                   </span>
