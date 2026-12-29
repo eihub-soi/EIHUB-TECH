@@ -93,6 +93,28 @@ async function findOrphanedComponents(
   return new Set(uniqueIds.filter((id) => !referenced.has(id)));
 }
 const importJobsEnsuredDbs = new WeakSet<object>();
+const auditLogsHasTenantIdDbs = new WeakSet<object>();
+const profileSuspensionEnsuredDbs = new WeakSet<object>();
+
+async function ensureProfileSuspensionColumns(db: D1Database): Promise<void> {
+  if (profileSuspensionEnsuredDbs.has(db)) return;
+  try {
+    const info = await db.prepare("PRAGMA table_info(profiles)").all<{ name: string }>();
+    const cols = new Set((info.results || []).map((c) => String(c.name || "").toLowerCase()));
+    const missingCols: Array<[string, string]> = [
+      ["suspended_reason", "TEXT"],
+      ["suspended_at", "TEXT"],
+    ];
+    for (const [col, def] of missingCols) {
+      if (!cols.has(col)) {
+        await db.prepare(`ALTER TABLE profiles ADD COLUMN ${col} ${def}`).run().catch(() => { });
+      }
+    }
+    profileSuspensionEnsuredDbs.add(db);
+  } catch (err) {
+    console.error("[ensureProfileSuspensionColumns] failed:", err instanceof Error ? err.message : String(err));
+  }
+}
 
 async function ensureAuditLogsColumns(db: D1Database): Promise<void> {
   if (auditLogsEnsuredDbs.has(db)) return;
@@ -110,6 +132,9 @@ async function ensureAuditLogsColumns(db: D1Database): Promise<void> {
       if (!cols.has(col)) {
         await db.prepare(`ALTER TABLE audit_logs ADD COLUMN ${col} ${def}`).run().catch(() => { });
       }
+    }
+    if (cols.has("tenant_id")) {
+      auditLogsHasTenantIdDbs.add(db);
     }
     auditLogsEnsuredDbs.add(db);
   } catch (err) {
@@ -1209,6 +1234,7 @@ export async function handleWorkflowRoute(
   // Profiles & Account Deletions
   if (path === "/api/admin/profiles" && method === "GET") {
     if (!isAdmin) throw new HttpError(403, "Admin privileges required.");
+    await ensureProfileSuspensionColumns(db);
     const reqUrl = new URL(request.url);
     const rawLimit = Number(reqUrl.searchParams.get("limit"));
     const pageLimit =
@@ -1828,6 +1854,7 @@ export async function handleWorkflowRoute(
   if (path.startsWith("/api/profiles/") && path.endsWith("/activate") && method === "POST") {
     if (!isAdmin) throw new HttpError(403, "Admin privileges required to activate users.");
     await ensureAuditLogsColumns(db);
+    await ensureProfileSuspensionColumns(db);
     const pid = sanitizeText(path.slice("/api/profiles/".length, -"/activate".length), 100);
     const prof = await appDb.getById<Record<string, unknown>>("profiles", pid);
     if (!prof) throw new HttpError(404, "User profile not found.");
@@ -1865,9 +1892,11 @@ export async function handleWorkflowRoute(
     });
     try {
       await appDb.batch([
-        { sql: "UPDATE profiles SET is_active = 1, updated_at = ? WHERE id = ?", params: [now, pid] },
+        { sql: "UPDATE profiles SET is_active = 1, suspended_reason = NULL, suspended_at = NULL, updated_at = ? WHERE id = ?", params: [now, pid] },
         {
-          sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'profile.activate', 'profile', ?, ?, ?, ?)",
+          sql: auditLogsHasTenantIdDbs.has(db)
+            ? "INSERT INTO audit_logs (id, tenant_id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, 'default', ?, ?, 'profile.activate', 'profile', ?, ?, ?, ?)"
+            : "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'profile.activate', 'profile', ?, ?, ?, ?)",
           params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, pid, audDetails, audDetails, now],
         },
       ]);
@@ -1894,12 +1923,15 @@ export async function handleWorkflowRoute(
   if (path.startsWith("/api/profiles/") && path.endsWith("/suspend") && method === "POST") {
     if (!isAdmin) throw new HttpError(403, "Admin privileges required to suspend users.");
     await ensureAuditLogsColumns(db);
+    await ensureProfileSuspensionColumns(db);
     const pid = sanitizeText(path.slice("/api/profiles/".length, -"/suspend".length), 100);
     if (pid === user.id) throw new HttpError(400, "You cannot suspend your own profile.");
     const prof = await appDb.getById<Record<string, unknown>>("profiles", pid);
     if (!prof) throw new HttpError(404, "User profile not found.");
     const curActive = prof.is_active === 1 || prof.is_active === true;
     if (!curActive) throw new HttpError(400, "User account is already suspended.");
+    const body = (await parseJsonBody(request).catch(() => ({}))) as { reason?: string };
+    const suspendReason = sanitizeText(body?.reason || "Suspended by administrator", 200) || "Suspended by administrator";
 
     const fbUid = typeof prof.firebase_uid === "string" ? prof.firebase_uid.trim() : "";
     let sa: ServiceAccountCreds | null = null;
@@ -1922,9 +1954,11 @@ export async function handleWorkflowRoute(
     });
     try {
       await appDb.batch([
-        { sql: "UPDATE profiles SET is_active = 0, updated_at = ? WHERE id = ?", params: [now, pid] },
+        { sql: "UPDATE profiles SET is_active = 0, suspended_reason = ?, suspended_at = ?, updated_at = ? WHERE id = ?", params: [suspendReason, now, now, pid] },
         {
-          sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'profile.suspend', 'profile', ?, ?, ?, ?)",
+          sql: auditLogsHasTenantIdDbs.has(db)
+            ? "INSERT INTO audit_logs (id, tenant_id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, 'default', ?, ?, 'profile.suspend', 'profile', ?, ?, ?, ?)"
+            : "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'profile.suspend', 'profile', ?, ?, ?, ?)",
           params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, pid, audDetails, audDetails, now],
         },
       ]);
@@ -3876,19 +3910,25 @@ export async function handleWorkflowRoute(
     }
     const whereClause = whereParts.length > 0 ? `WHERE ${whereParts.join(" AND ")}` : "";
     const sql = `SELECT * FROM batches ${whereClause} ORDER BY start_year DESC, end_year DESC, name ASC`;
-    const [batches, stuCounts] = await Promise.all([
+    const [batches, stuCounts, activeStuCounts] = await Promise.all([
       appDb.all<Record<string, unknown>>(sql, params),
       appDb.all<{ batch_id?: string; cnt: number }>(
         "SELECT batch_id, COUNT(*) AS cnt FROM profiles WHERE role = 'student' AND batch_id IS NOT NULL GROUP BY batch_id",
         [],
       ),
+      appDb.all<{ batch_id?: string; cnt: number }>(
+        "SELECT batch_id, COUNT(*) AS cnt FROM profiles WHERE role = 'student' AND batch_id IS NOT NULL AND COALESCE(is_active, 1) = 1 GROUP BY batch_id",
+        [],
+      ),
     ]);
     const countMap = new Map(stuCounts.map((s) => [String(s.batch_id || ""), Number(s.cnt ?? 0)]));
+    const activeCountMap = new Map(activeStuCounts.map((s) => [String(s.batch_id || ""), Number(s.cnt ?? 0)]));
     return json(
       batches.map((b) => ({
         ...b,
         is_active: Boolean(b.is_active ?? 1),
         student_count: countMap.get(String(b.id || "")) ?? 0,
+        active_student_count: activeCountMap.get(String(b.id || "")) ?? 0,
       })),
       200,
     );
@@ -3985,8 +4025,65 @@ export async function handleWorkflowRoute(
     );
   }
 
+  if (path.startsWith("/api/batches/") && path.endsWith("/deactivate") && method === "POST") {
+    if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    await ensureAuditLogsColumns(db);
+    await ensureProfileSuspensionColumns(db);
+    const batchId = path.slice("/api/batches/".length, -"/deactivate".length);
+    const cur = await appDb.first<Record<string, unknown>>(
+      "SELECT * FROM batches WHERE id = ? LIMIT 1",
+      [batchId],
+    );
+    if (!cur) throw new HttpError(404, "Batch not found.");
+    const nowIso = new Date().toISOString();
+    const activeCountRow = await appDb.first<{ cnt: number }>(
+      "SELECT COUNT(*) AS cnt FROM profiles WHERE role = 'student' AND batch_id = ? AND COALESCE(is_active, 1) = 1",
+      [batchId],
+    );
+    const suspendedStudentsCount = Number(activeCountRow?.cnt ?? 0);
+    const audDetails = JSON.stringify({
+      actor_id: user.id,
+      actor_name: user.full_name,
+      batch_id: batchId,
+      batch_name: String(cur.name || ""),
+      department_name: String(cur.department_name || ""),
+      suspended_students_count: suspendedStudentsCount,
+      suspended_reason: "Academic batch deactivated",
+      suspended_at: nowIso,
+    });
+    await appDb.batch([
+      {
+        sql: "UPDATE batches SET is_active = 0, updated_at = ?, updated_by = ? WHERE id = ?",
+        params: [nowIso, user.id, batchId],
+      },
+      {
+        sql: "UPDATE profiles SET is_active = 0, suspended_reason = 'Academic batch deactivated', suspended_at = ?, updated_at = ? WHERE role = 'student' AND batch_id = ? AND COALESCE(is_active, 1) = 1",
+        params: [nowIso, nowIso, batchId],
+      },
+      {
+        sql: auditLogsHasTenantIdDbs.has(db)
+          ? "INSERT INTO audit_logs (id, tenant_id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, 'default', ?, ?, 'batch.deactivate', 'batch', ?, ?, ?, ?)"
+          : "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'batch.deactivate', 'batch', ?, ?, ?, ?)",
+        params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, batchId, audDetails, audDetails, nowIso],
+      },
+    ]);
+    await invalidateTaxonomyCache(env, ["cache:public:academic-options"]);
+    return json(
+      {
+        ...cur,
+        is_active: false,
+        suspended_students_count: suspendedStudentsCount,
+        active_student_count: 0,
+        updated_at: nowIso,
+      },
+      200,
+    );
+  }
+
   if (path.startsWith("/api/batches/") && method === "PUT") {
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    await ensureAuditLogsColumns(db);
+    await ensureProfileSuspensionColumns(db);
     const batchId = path.slice("/api/batches/".length);
     const cur = await appDb.first<Record<string, unknown>>(
       "SELECT * FROM batches WHERE id = ? LIMIT 1",
@@ -4031,17 +4128,53 @@ export async function handleWorkflowRoute(
     );
     if (dup) throw new HttpError(409, "Another batch with this year range and department already exists.");
     const isActive = body.is_active !== undefined ? (body.is_active ? 1 : 0) : Number(cur.is_active ?? 1);
+    const wasActive = Number(cur.is_active ?? 1) === 1;
+    const isDeactivating = body.is_active === false || (wasActive && isActive === 0);
     const nowIso = new Date().toISOString();
-    await appDb.run(
-      "UPDATE batches SET start_year = ?, end_year = ?, name = ?, normalized_name = ?, department_id = ?, department_name = ?, is_active = ?, updated_at = ?, updated_by = ? WHERE id = ?",
-      [startYear, endYear, name, norm, deptId, deptName, isActive, nowIso, user.id, batchId],
-    );
+    let suspendedStudentsCount = 0;
+
+    const batchStmts: Array<{ sql: string; params: unknown[] }> = [
+      {
+        sql: "UPDATE batches SET start_year = ?, end_year = ?, name = ?, normalized_name = ?, department_id = ?, department_name = ?, is_active = ?, updated_at = ?, updated_by = ? WHERE id = ?",
+        params: [startYear, endYear, name, norm, deptId, deptName, isActive, nowIso, user.id, batchId],
+      },
+    ];
     if (name !== String(cur.name)) {
-      await appDb.run(
-        "UPDATE profiles SET batch_name = ?, updated_at = ? WHERE batch_id = ?",
-        [name, nowIso, batchId],
+      batchStmts.push({
+        sql: "UPDATE profiles SET batch_name = ?, updated_at = ? WHERE batch_id = ?",
+        params: [name, nowIso, batchId],
+      });
+    }
+    if (isDeactivating) {
+      const activeCountRow = await appDb.first<{ cnt: number }>(
+        "SELECT COUNT(*) AS cnt FROM profiles WHERE role = 'student' AND batch_id = ? AND COALESCE(is_active, 1) = 1",
+        [batchId],
+      );
+      suspendedStudentsCount = Number(activeCountRow?.cnt ?? 0);
+      const audDetails = JSON.stringify({
+        actor_id: user.id,
+        actor_name: user.full_name,
+        batch_id: batchId,
+        batch_name: name,
+        department_name: deptName || "",
+        suspended_students_count: suspendedStudentsCount,
+        suspended_reason: "Academic batch deactivated",
+        suspended_at: nowIso,
+      });
+      batchStmts.push(
+        {
+          sql: "UPDATE profiles SET is_active = 0, suspended_reason = 'Academic batch deactivated', suspended_at = ?, updated_at = ? WHERE role = 'student' AND batch_id = ? AND COALESCE(is_active, 1) = 1",
+          params: [nowIso, nowIso, batchId],
+        },
+        {
+          sql: auditLogsHasTenantIdDbs.has(db)
+            ? "INSERT INTO audit_logs (id, tenant_id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, 'default', ?, ?, 'batch.deactivate', 'batch', ?, ?, ?, ?)"
+            : "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'batch.deactivate', 'batch', ?, ?, ?, ?)",
+          params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, batchId, audDetails, audDetails, nowIso],
+        },
       );
     }
+    await appDb.batch(batchStmts);
     await invalidateTaxonomyCache(env, ["cache:public:academic-options"]);
     return json(
       {
@@ -4053,6 +4186,7 @@ export async function handleWorkflowRoute(
         department_id: deptId,
         department_name: deptName,
         is_active: Boolean(isActive),
+        suspended_students_count: isDeactivating ? suspendedStudentsCount : undefined,
         updated_at: nowIso,
       },
       200,

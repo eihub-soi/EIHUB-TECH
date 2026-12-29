@@ -1025,6 +1025,18 @@ export const UserManagement: React.FC = () => {
                     <span className="font-mono text-[#4B5565]">· {u.batch_name}</span>
                   )}
                 </div>
+                {!u.is_active && (u.suspended_reason || u.suspended_at) && (
+                  <div className="text-[11px] text-rose-800 bg-rose-50/70 border border-rose-200/70 rounded-lg px-2.5 py-1.5 space-y-0.5">
+                    {u.suspended_reason && (
+                      <p className="font-medium">Reason: {u.suspended_reason}</p>
+                    )}
+                    {u.suspended_at && (
+                      <p className="text-[10px] text-rose-700 font-mono">
+                        Suspended: {formatDateOnly(u.suspended_at)}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 <div className="flex items-center gap-1.5 pt-2 border-t border-[#111827]/6">
                   <button
@@ -1125,19 +1137,25 @@ export const UserManagement: React.FC = () => {
                 <th className="py-3.5 px-6">Department</th>
                 <th className="py-3.5 px-6">Batch</th>
                 <th className="py-3.5 px-6">Status</th>
+                {isSuspendedView && (
+                  <>
+                    <th className="py-3.5 px-6">Suspension Reason</th>
+                    <th className="py-3.5 px-6">Suspended Date</th>
+                  </>
+                )}
                 <th className="py-3.5 px-6 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5 text-xs">
               {isLoadingProfiles && filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={isSuspendedView ? 8 : 7} className="py-8 px-6 text-center text-gray-600">
+                  <td colSpan={isSuspendedView ? 10 : 7} className="py-8 px-6 text-center text-gray-600">
                     Loading user records...
                   </td>
                 </tr>
               ) : filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={isSuspendedView ? 8 : 7} className="py-8 px-6 text-center text-gray-600">
+                  <td colSpan={isSuspendedView ? 10 : 7} className="py-8 px-6 text-center text-gray-600">
                     No matching users found.
                   </td>
                 </tr>
@@ -1185,6 +1203,16 @@ export const UserManagement: React.FC = () => {
                       </span>
                     )}
                   </td>
+                  {isSuspendedView && (
+                    <>
+                      <td className="py-4 px-6 text-rose-900 font-medium">
+                        {u.suspended_reason || "—"}
+                      </td>
+                      <td className="py-4 px-6 font-mono text-gray-700 whitespace-nowrap">
+                        {u.suspended_at ? formatDateOnly(u.suspended_at) : "—"}
+                      </td>
+                    </>
+                  )}
                   <td className="py-4 px-6 text-right">
                     <div className="flex items-center justify-end gap-2">
                       <button
@@ -1772,6 +1800,28 @@ export const UserManagement: React.FC = () => {
                       {selectedDetailsUser.is_active ? "Active" : "Suspended"}
                     </span>
                   </div>
+                  {!selectedDetailsUser.is_active && (
+                    <>
+                      <div>
+                        <span className="text-[10px] text-[#4B5565] block">
+                          Suspended Date
+                        </span>
+                        <span className="font-semibold text-[#111827] font-mono">
+                          {selectedDetailsUser.suspended_at
+                            ? formatDateOnly(selectedDetailsUser.suspended_at)
+                            : "N/A"}
+                        </span>
+                      </div>
+                      <div className="col-span-2">
+                        <span className="text-[10px] text-[#4B5565] block">
+                          Suspension Reason
+                        </span>
+                        <span className="font-semibold text-rose-900">
+                          {selectedDetailsUser.suspended_reason || "N/A"}
+                        </span>
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 {(selectedDetailsUser.role === "student" ||

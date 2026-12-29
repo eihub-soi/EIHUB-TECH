@@ -29,6 +29,7 @@ export interface DepartmentRecord {
   normalized_name?: string;
   is_active: boolean;
   student_count: number;
+  active_student_count?: number;
   created_at?: string;
   updated_at?: string;
 }
@@ -40,6 +41,7 @@ export interface AcademicYearRecord {
   display_order: number;
   is_active: boolean;
   student_count: number;
+  active_student_count?: number;
   created_at?: string;
   updated_at?: string;
 }
@@ -54,6 +56,7 @@ export interface BatchRecord {
   department_name?: string | null;
   is_active: boolean;
   student_count: number;
+  active_student_count?: number;
   created_at?: string;
   updated_at?: string;
 }
@@ -105,6 +108,9 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
     id: string;
     name: string;
     nextActive: boolean;
+    departmentName?: string;
+    academicYear?: string;
+    affectedStudents?: number;
   } | null>(null);
 
   // Delete Confirmation
@@ -450,14 +456,33 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
     } else {
       setSavingBatchId(id);
       try {
-        await apiRequest(`/api/batches/${id}`, {
-          method: "PUT",
-          body: JSON.stringify({ is_active: nextActive }),
-        });
-        setBatches((prev) => prev.map((b) => (b.id === id ? { ...b, is_active: nextActive } : b)));
-        invalidateAdminProfilesCache();
-        void mockEngine.syncWithD1(true);
-        toast.success(nextActive ? "Batch activated." : "Batch deactivated.");
+        if (!nextActive) {
+          const res = await apiRequest(`/api/batches/${id}/deactivate`, {
+            method: "POST",
+          });
+          const suspendedCount = Number(res?.suspended_students_count ?? 0);
+          setBatches((prev) =>
+            prev.map((b) =>
+              b.id === id ? { ...b, is_active: false, active_student_count: 0 } : b,
+            ),
+          );
+          invalidateAdminProfilesCache();
+          void mockEngine.syncWithD1(true);
+          toast.success(
+            suspendedCount > 0
+              ? `Batch deactivated. ${suspendedCount} student account${suspendedCount === 1 ? "" : "s"} suspended.`
+              : "Batch deactivated.",
+          );
+        } else {
+          await apiRequest(`/api/batches/${id}`, {
+            method: "PUT",
+            body: JSON.stringify({ is_active: true }),
+          });
+          setBatches((prev) => prev.map((b) => (b.id === id ? { ...b, is_active: true } : b)));
+          invalidateAdminProfilesCache();
+          void mockEngine.syncWithD1(true);
+          toast.success("Batch activated. Existing suspended student accounts remain suspended until explicitly reactivated.");
+        }
       } catch (err: any) {
         toast.error(err?.message || "Failed to update batch status");
       } finally {
@@ -1106,11 +1131,15 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
                                 id: batch.id,
                                 name: batch.name,
                                 nextActive: false,
+                                departmentName: batch.department_name || "All Departments",
+                                academicYear: `${batch.start_year}–${batch.end_year}`,
+                                affectedStudents: batch.active_student_count ?? batch.student_count,
                               });
                             } else {
                               void executeToggleStatus("batch", batch.id, true);
                             }
                           }}
+                          aria-label={batch.is_active ? `Deactivate Batch ${batch.name}` : `Activate Batch ${batch.name}`}
                           className={`px-2.5 py-1 rounded border inline-flex items-center gap-1 font-medium ${
                             batch.is_active
                               ? "border-amber-300 text-amber-800 hover:bg-amber-50"
@@ -1119,11 +1148,11 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
                         >
                           {batch.is_active ? (
                             <>
-                              <ToggleRight className="w-3.5 h-3.5" /> Deactivate
+                              <ToggleRight className="w-3.5 h-3.5" aria-hidden="true" /> Deactivate Batch
                             </>
                           ) : (
                             <>
-                              <ToggleLeft className="w-3.5 h-3.5" /> Activate
+                              <ToggleLeft className="w-3.5 h-3.5" aria-hidden="true" /> Activate
                             </>
                           )}
                         </button>
@@ -1284,10 +1313,10 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
         }
         description={
           confirmToggle?.kind === "batch"
-            ? "Deactivating this batch will block students in this batch from logging in while preserving all student records, requests, and purchase history. Reactivating the batch restores login access."
+            ? `Batch: ${confirmToggle.name} | Department: ${confirmToggle.departmentName || "All Departments"} | Academic Year: ${confirmToggle.academicYear || confirmToggle.name} | Student Accounts Affected: ${confirmToggle.affectedStudents ?? 0}. All active students belonging to this batch will be automatically suspended (reason: "Academic batch deactivated"). Admin and Faculty accounts, existing requests, returns, and inventory history will be preserved. Reactivating the batch later will not automatically unsuspend students.`
             : "Deactivating hides this option from new Student Registrations while preserving all existing student records and associations."
         }
-        confirmLabel="Deactivate"
+        confirmLabel={confirmToggle?.kind === "batch" ? "Deactivate Batch" : "Deactivate"}
         variant="danger"
         onCancel={() => setConfirmToggle(null)}
         onConfirm={() => {

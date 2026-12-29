@@ -228,6 +228,17 @@ export function inferRealtimeEventFromRoute(
     };
   }
 
+  if (path.startsWith("/api/batches/")) {
+    const id = path.slice("/api/batches/".length).split("/")[0] || "";
+    return {
+      eventType: "profile.changed",
+      entity: "profile",
+      entityId: id,
+      targetScope: "staff",
+      targetUserId: userId,
+    };
+  }
+
   if (
     path === "/api/profiles/sync" ||
     path.startsWith("/api/profiles/") ||
