@@ -90,6 +90,8 @@ export interface Profile {
   phone?: string;
   avatar_url?: string;
   is_active: boolean;
+  suspended_reason?: string | null;
+  suspended_at?: string | null;
   firebase_uid?: string;
   created_at: string;
   updated_at: string;

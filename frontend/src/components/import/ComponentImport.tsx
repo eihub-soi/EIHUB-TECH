@@ -682,10 +682,10 @@ export const ComponentImport: React.FC = () => {
     <div className="p-4 sm:p-8 max-w-7xl mx-auto space-y-6">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-semibold text-gray-900 tracking-tight flex items-center gap-2">
-            <Database className="w-7 h-7 text-blue-600" />
+          <h2 className="text-2xl sm:text-3xl font-semibold text-gray-900 tracking-tight flex items-center gap-2">
+            <Database className="w-7 h-7 text-blue-600" aria-hidden="true" />
             Smart CSV / Excel Component Import
-          </h1>
+          </h2>
           <p className="text-xs sm:text-sm text-[#4B5565] mt-1">
             Intelligent column matching, auto-filtering of component-like records, inline validation, and transaction-safe ingestion.
           </p>
@@ -700,7 +700,7 @@ export const ComponentImport: React.FC = () => {
           <div className="bg-blue-50 border border-blue-100 rounded-2xl p-5 flex items-start gap-4">
             <Info className="w-5 h-5 text-blue-600 mt-0.5 flex-shrink-0" />
             <div>
-              <h4 className="font-bold text-blue-900 text-sm sm:text-base">CSV & Excel Ingestion Pipeline</h4>
+              <h3 className="font-bold text-blue-900 text-sm sm:text-base">CSV & Excel Ingestion Pipeline</h3>
               <p className="text-xs sm:text-sm text-blue-700 mt-1">
                 Upload `.csv`, `.xlsx`, or `.xls` inventory lists. Columns are automatically recognized, spaces trimmed, and duplicate component entries combined before database commits.
               </p>

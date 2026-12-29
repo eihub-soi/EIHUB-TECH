@@ -202,9 +202,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
         <div className="flex items-center gap-3 p-3 rounded-xl bg-[#F6F7F9] border border-[#111827]/8">
           <Avatar user={user} size="md" alt={user?.full_name} />
           <div className="min-w-0">
-            <h3 className="text-xs font-semibold text-[#111827] truncate">
+            <p className="text-xs font-semibold text-[#111827] truncate">
               {user?.full_name || "Portal User"}
-            </h3>
+            </p>
             <p className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-[#4B5565] capitalize">
               <span className={`h-1.5 w-1.5 rounded-full ${ROLE_DOT[activeRole] || "bg-[#6B7280]"}`} aria-hidden="true" />
               {user?.role || activeRole} account
@@ -212,7 +212,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
           </div>
         </div>
 
-        <nav className="space-y-3.5" onClick={onClose}>
+        <nav aria-label="Sidebar navigation" className="space-y-3.5" onClick={onClose}>
           {groups.map((group, groupIndex) => (
             <div
               key={group.heading}

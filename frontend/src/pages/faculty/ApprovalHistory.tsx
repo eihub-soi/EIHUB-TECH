@@ -281,6 +281,7 @@ export const ApprovalHistory: React.FC = () => {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search by student, component, guide, status..."
+            aria-label="Search approval history"
             className="w-full pl-10 pr-4 py-2.5 rounded-2xl glass-input text-xs text-[#111827]"
           />
         </div>
@@ -290,6 +291,7 @@ export const ApprovalHistory: React.FC = () => {
           <select
             value={selectedStatus}
             onChange={(e) => setSelectedStatus(e.target.value)}
+            aria-label="Filter by status"
             className="w-full px-4 py-2.5 rounded-2xl glass-input text-xs text-[#111827] cursor-pointer appearance-none bg-white/80 border border-white/5 focus:outline-none"
           >
             <option value="all">All Statuses</option>
@@ -316,6 +318,7 @@ export const ApprovalHistory: React.FC = () => {
           <select
             value={selectedGuide}
             onChange={(e) => setSelectedGuide(e.target.value)}
+            aria-label="Filter by project guide"
             className="w-full px-4 py-2.5 rounded-2xl glass-input text-xs text-[#111827] cursor-pointer appearance-none bg-white/80 border border-white/5 focus:outline-none"
           >
             <option value="all">All Project Guides</option>

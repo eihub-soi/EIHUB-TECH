@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { toast } from "sonner";
 import {
@@ -20,6 +20,8 @@ import {
 import { ComponentItem } from "../../types";
 import { CategoryDropdown } from "../common/CategoryDropdown";
 import { apiRequest } from "../../utils/api";
+import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { useDialogFocusTrap } from "../../hooks/useDialogFocusTrap";
 
 export interface ComponentFormPayload {
   sku: string;
@@ -101,6 +103,9 @@ export const AddComponentModal: React.FC<AddComponentModalProps> = ({
   });
 
   const [skuManualOverride, setSkuManualOverride] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEscapeKey(() => { if (!isSaving) onClose(); }, isOpen);
+  useDialogFocusTrap(isOpen, dialogRef);
   const [qrPreviewUrl, setQrPreviewUrl] = useState<string>("");
   const [uploadingImage, setUploadingImage] = useState(false);
   const [uploadingDatasheet, setUploadingDatasheet] = useState(false);
@@ -409,15 +414,22 @@ export const AddComponentModal: React.FC<AddComponentModalProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#111827]/50 backdrop-blur-[2px]">
+    <div
+      ref={dialogRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="add-component-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#111827]/50 backdrop-blur-[2px]"
+    >
       <div className="w-full max-w-3xl bg-white border border-[#111827]/10 shadow-dialog rounded-2xl flex flex-col max-h-[92vh]">
         {/* Modal Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-[#E5E7EB] shrink-0">
           <div>
-            <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
-              <Boxes className="w-4 h-4 text-[#0B1F4A]" />
+            <h2 id="add-component-modal-title" className="text-sm font-bold text-[#111827] flex items-center gap-2">
+              <Boxes className="w-4 h-4 text-[#0B1F4A]" aria-hidden="true" />
               {editingComp ? "Edit Component" : "Add New Component"}
-            </h3>
+            </h2>
             <p className="text-[11px] text-[#4B5565] mt-0.5">
               5-section structured inventory entry with automatic SKU, QR/Barcode, and stock ledger tracking.
             </p>

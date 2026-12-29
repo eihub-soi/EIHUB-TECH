@@ -210,15 +210,17 @@ assert.equal((await callApi("PUT", `/api/batches/${b1.id}`, { token: tokAdm, bod
 const blockedMe = await callApi("GET", "/api/auth/me", { token: tokStu });
 assert.equal(blockedMe.status, 403);
 const blockedBody = await blockedMe.json();
-assert.equal(blockedBody.detail, "Your admission batch is currently inactive. Please contact the administrator.");
+assert.equal(blockedBody.detail, "User account is inactive.");
 assert.equal((await callApi("GET", "/api/profiles", { token: tokStu })).status, 403);
 
 // Admin & Faculty are never blocked by student batch deactivation
 assert.equal((await callApi("GET", "/api/auth/me", { token: tokAdm })).status, 200);
 assert.equal((await callApi("GET", "/api/auth/me", { token: tokFac })).status, 200);
 
-// Reactivating the batch restores student access
+// Reactivating the batch does NOT automatically unsuspend students; Admin must explicitly reactivate them
 assert.equal((await callApi("PUT", `/api/batches/${b1.id}`, { token: tokFac, body: { is_active: true } })).status, 200);
+assert.equal((await callApi("GET", "/api/auth/me", { token: tokStu })).status, 403);
+assert.equal((await callApi("POST", "/api/profiles/prof_stu/activate", { token: tokAdm })).status, 200);
 assert.equal((await callApi("GET", "/api/auth/me", { token: tokStu })).status, 200);
 
 // 6. Editing batch updates student's batch_name

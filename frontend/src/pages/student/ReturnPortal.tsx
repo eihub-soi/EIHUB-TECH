@@ -200,9 +200,9 @@ export const ReturnPortal: React.FC = () => {
       {activeLoans.length === 0 ? (
         <div className="p-12 text-center glass-card rounded-xl border border-[#E5E7EB] space-y-3">
           <CheckCircle2 className="w-12 h-12 text-emerald-900 mx-auto" />
-          <h3 className="text-base font-bold text-[#111827]">
+          <h2 className="text-base font-bold text-[#111827]">
             No Active Component Loans
-          </h3>
+          </h2>
           <p className="text-xs text-gray-700">
             You currently have no active borrowed components pending return.
           </p>

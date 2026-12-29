@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { mockEngine } from "../../services/mockEngine";
 import { getAvatarUrl } from "../../utils/avatar";
 import { Avatar } from "../../components/common/Avatar";
@@ -21,6 +21,7 @@ import {
 } from "../../services/adminProfilesCache";
 import { normalizeListResponse } from "../../utils/apiResponse";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { useDialogFocusTrap } from "../../hooks/useDialogFocusTrap";
 import { usePagination } from "../../hooks/usePagination";
 import { useRealtimeSubscription } from "../../hooks/useRealtimeSubscription";
 import { PaginationBar } from "../../components/common/PaginationBar";
@@ -94,6 +95,10 @@ export const UserManagement: React.FC = () => {
   const [showResetModal, setShowResetModal] = useState(false);
   const [resetTargetUser, setResetTargetUser] = useState<Profile | null>(null);
 
+  const addDialogRef = useRef<HTMLDivElement>(null);
+  const detailsDialogRef = useRef<HTMLDivElement>(null);
+  const resetDialogRef = useRef<HTMLDivElement>(null);
+
   useEscapeKey(() => setShowAddModal(false), showAddModal);
   useEscapeKey(() => {
     setShowDetailsModal(false);
@@ -103,6 +108,10 @@ export const UserManagement: React.FC = () => {
     setShowResetModal(false);
     setResetTargetUser(null);
   }, showResetModal);
+
+  useDialogFocusTrap(showAddModal, addDialogRef);
+  useDialogFocusTrap(showDetailsModal && Boolean(selectedDetailsUser), detailsDialogRef);
+  useDialogFocusTrap(showResetModal && Boolean(resetTargetUser), resetDialogRef);
 
   const [formData, setFormData] = useState({
     email: "",
@@ -234,7 +243,7 @@ export const UserManagement: React.FC = () => {
   }, [roleFilter, adminScope, loadProfiles]);
 
   useRealtimeSubscription(["users", "academic"], () => {
-    void loadProfiles(false);
+    void loadProfiles(true);
   });
 
   const filteredUsers = React.useMemo(
@@ -871,6 +880,7 @@ export const UserManagement: React.FC = () => {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search users by name, email, register no..."
+            aria-label="Search users"
             className="w-full pl-10 pr-4 py-2 rounded-2xl glass-input text-xs"
           />
         </div>
@@ -878,6 +888,7 @@ export const UserManagement: React.FC = () => {
         <select
           value={roleFilter}
           onChange={(e) => setRoleFilter(e.target.value)}
+          aria-label="Filter by role"
           className="px-3 py-2 rounded-2xl glass-input text-xs text-[#111827]"
         >
           <option value="All">All Roles</option>
@@ -889,6 +900,7 @@ export const UserManagement: React.FC = () => {
         <select
           value={batchFilter}
           onChange={(e) => setBatchFilter(e.target.value)}
+          aria-label="Filter by batch"
           className="px-3 py-2 rounded-2xl glass-input text-xs text-[#111827]"
         >
           <option value="All">All Batches</option>
@@ -902,6 +914,7 @@ export const UserManagement: React.FC = () => {
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
+          aria-label="Filter by account status"
           className="px-3 py-2 rounded-2xl glass-input text-xs text-[#111827]"
         >
           <option value="All">All Status</option>
@@ -1012,6 +1025,18 @@ export const UserManagement: React.FC = () => {
                     <span className="font-mono text-[#4B5565]">· {u.batch_name}</span>
                   )}
                 </div>
+                {!u.is_active && (u.suspended_reason || u.suspended_at) && (
+                  <div className="text-[11px] text-rose-800 bg-rose-50/70 border border-rose-200/70 rounded-lg px-2.5 py-1.5 space-y-0.5">
+                    {u.suspended_reason && (
+                      <p className="font-medium">Reason: {u.suspended_reason}</p>
+                    )}
+                    {u.suspended_at && (
+                      <p className="text-[10px] text-rose-700 font-mono">
+                        Suspended: {formatDateOnly(u.suspended_at)}
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 <div className="flex items-center gap-1.5 pt-2 border-t border-[#111827]/6">
                   <button
@@ -1112,19 +1137,25 @@ export const UserManagement: React.FC = () => {
                 <th className="py-3.5 px-6">Department</th>
                 <th className="py-3.5 px-6">Batch</th>
                 <th className="py-3.5 px-6">Status</th>
+                {isSuspendedView && (
+                  <>
+                    <th className="py-3.5 px-6">Suspension Reason</th>
+                    <th className="py-3.5 px-6">Suspended Date</th>
+                  </>
+                )}
                 <th className="py-3.5 px-6 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/5 text-xs">
               {isLoadingProfiles && filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={isSuspendedView ? 8 : 7} className="py-8 px-6 text-center text-gray-600">
+                  <td colSpan={isSuspendedView ? 10 : 7} className="py-8 px-6 text-center text-gray-600">
                     Loading user records...
                   </td>
                 </tr>
               ) : filteredUsers.length === 0 ? (
                 <tr>
-                  <td colSpan={isSuspendedView ? 8 : 7} className="py-8 px-6 text-center text-gray-600">
+                  <td colSpan={isSuspendedView ? 10 : 7} className="py-8 px-6 text-center text-gray-600">
                     No matching users found.
                   </td>
                 </tr>
@@ -1172,6 +1203,16 @@ export const UserManagement: React.FC = () => {
                       </span>
                     )}
                   </td>
+                  {isSuspendedView && (
+                    <>
+                      <td className="py-4 px-6 text-rose-900 font-medium">
+                        {u.suspended_reason || "—"}
+                      </td>
+                      <td className="py-4 px-6 font-mono text-gray-700 whitespace-nowrap">
+                        {u.suspended_at ? formatDateOnly(u.suspended_at) : "—"}
+                      </td>
+                    </>
+                  )}
                   <td className="py-4 px-6 text-right">
                     <div className="flex items-center justify-end gap-2">
                       <button
@@ -1247,18 +1288,27 @@ export const UserManagement: React.FC = () => {
 
       {/* Add / Edit User Modal */}
       {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
+        <div
+          ref={addDialogRef}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="user-add-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]"
+        >
           <div className="w-full max-w-md bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
-              <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
-                <Users className="w-4 h-4 text-blue-900" />{" "}
+              <h3 id="user-add-modal-title" className="text-sm font-bold text-[#111827] flex items-center gap-2">
+                <Users className="w-4 h-4 text-blue-900" aria-hidden="true" />{" "}
                 {editingUser ? "Edit User Credentials" : "Provision New User"}
               </h3>
               <button
+                type="button"
+                aria-label="Close user modal"
                 onClick={() => setShowAddModal(false)}
                 className="p-1 rounded-xl text-gray-700 hover:text-[#111827]"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -1637,13 +1687,22 @@ export const UserManagement: React.FC = () => {
 
       {/* View User Details Modal */}
       {showDetailsModal && selectedDetailsUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
+        <div
+          ref={detailsDialogRef}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="user-details-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]"
+        >
           <div className="w-full max-w-md bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
-              <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
-                <Eye className="w-4 h-4 text-blue-900" /> User Profile Details
+              <h3 id="user-details-modal-title" className="text-sm font-bold text-[#111827] flex items-center gap-2">
+                <Eye className="w-4 h-4 text-blue-900" aria-hidden="true" /> User Profile Details
               </h3>
               <button
+                type="button"
+                aria-label="Close user details"
                 onClick={() => {
                   setShowDetailsModal(false);
                   setSelectedDetailsUser(null);
@@ -1741,6 +1800,28 @@ export const UserManagement: React.FC = () => {
                       {selectedDetailsUser.is_active ? "Active" : "Suspended"}
                     </span>
                   </div>
+                  {!selectedDetailsUser.is_active && (
+                    <>
+                      <div>
+                        <span className="text-[10px] text-[#4B5565] block">
+                          Suspended Date
+                        </span>
+                        <span className="font-semibold text-[#111827] font-mono">
+                          {selectedDetailsUser.suspended_at
+                            ? formatDateOnly(selectedDetailsUser.suspended_at)
+                            : "N/A"}
+                        </span>
+                      </div>
+                      <div className="col-span-2">
+                        <span className="text-[10px] text-[#4B5565] block">
+                          Suspension Reason
+                        </span>
+                        <span className="font-semibold text-rose-900">
+                          {selectedDetailsUser.suspended_reason || "N/A"}
+                        </span>
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 {(selectedDetailsUser.role === "student" ||
@@ -1820,14 +1901,23 @@ export const UserManagement: React.FC = () => {
 
       {/* Reset Password Modal */}
       {showResetModal && resetTargetUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
+        <div
+          ref={resetDialogRef}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="user-reset-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]"
+        >
           <div className="w-full max-w-sm bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
-              <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-amber-900" /> Reset User
+              <h3 id="user-reset-modal-title" className="text-sm font-bold text-[#111827] flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-amber-900" aria-hidden="true" /> Reset User
                 Password
               </h3>
               <button
+                type="button"
+                aria-label="Close reset password modal"
                 onClick={() => {
                   setShowResetModal(false);
                   setResetTargetUser(null);

@@ -214,9 +214,9 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
             {showNotifications && (
               <div className="fixed sm:absolute left-3.5 right-3.5 sm:left-auto sm:right-0 top-[calc(3.75rem+env(safe-area-inset-top))] sm:top-auto sm:mt-2 sm:w-96 rounded-xl bg-white border border-[#111827]/10 shadow-elevated p-4 z-50">
                 <div className="flex items-center justify-between pb-3 border-b border-[#111827]/8">
-                  <h4 className="font-semibold text-sm text-[#111827] flex items-center gap-2">
+                  <p className="font-semibold text-sm text-[#111827] flex items-center gap-2">
                     <Bell className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" /> Notifications
-                  </h4>
+                  </p>
                   <div className="flex items-center gap-2">
                     {unreadCount > 0 && (
                       <button

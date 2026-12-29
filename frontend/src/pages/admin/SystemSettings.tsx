@@ -175,10 +175,10 @@ export const SystemSettings: React.FC = () => {
           <form onSubmit={handleSaveSettings} className="space-y-5">
         {/* Borrowing Policies */}
         <div className="p-6 rounded-2xl glass-card border border-[#E5E7EB] space-y-4">
-          <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
-            <Shield className="w-4 h-4 text-blue-900" /> Laboratory Borrowing
+          <h2 className="text-sm font-bold text-[#111827] flex items-center gap-2">
+            <Shield className="w-4 h-4 text-blue-900" aria-hidden="true" /> Laboratory Borrowing
             Policies
-          </h3>
+          </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
             <div>
@@ -249,10 +249,10 @@ export const SystemSettings: React.FC = () => {
 
         {/* Database Connection Status */}
         <div className="p-4 sm:p-6 rounded-2xl bg-white border border-[#111827]/8 shadow-card space-y-4">
-          <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
-            <Database className="w-4 h-4 text-emerald-900" /> Database &amp; D1
+          <h2 className="text-sm font-bold text-[#111827] flex items-center gap-2">
+            <Database className="w-4 h-4 text-emerald-900" aria-hidden="true" /> Database &amp; D1
             Status
-          </h3>
+          </h2>
 
           <div className="p-3.5 sm:p-4 rounded-xl bg-[#F6F7F9] border border-[#111827]/8 space-y-2 text-xs">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">

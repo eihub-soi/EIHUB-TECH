@@ -270,54 +270,54 @@ export const FacultyDashboard: React.FC = () => {
           <p className="text-[10px] text-gray-700 font-bold uppercase">
             Total Categories
           </p>
-          <h4 className="text-xl font-semibold text-[#111827]">
+          <p className="text-xl font-semibold text-[#111827]">
             {totalCategories}
-          </h4>
+          </p>
         </div>
 
         <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-green-500/60 shadow-sm hover:shadow-md hover:border-green-400 hover:border-t-green-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
           <p className="text-[10px] text-gray-700 font-bold uppercase">
             Total Components
           </p>
-          <h4 className="text-xl font-semibold text-[#111827]">
+          <p className="text-xl font-semibold text-[#111827]">
             {stats.totalComponents}
-          </h4>
+          </p>
         </div>
 
         <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-green-500/60 shadow-sm hover:shadow-md hover:border-green-400 hover:border-t-green-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
           <p className="text-[10px] text-gray-700 font-bold uppercase">
             Available Stock
           </p>
-          <h4 className="text-xl font-semibold text-emerald-900">
+          <p className="text-xl font-semibold text-emerald-900">
             {stats.availableStock}
-          </h4>
+          </p>
         </div>
 
         <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-green-500/60 shadow-sm hover:shadow-md hover:border-green-400 hover:border-t-green-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
           <p className="text-[10px] text-gray-700 font-bold uppercase">
             Outstanding Stock
           </p>
-          <h4 className="text-xl font-semibold text-blue-900">
+          <p className="text-xl font-semibold text-blue-900">
             {stats.outstandingStock}
-          </h4>
+          </p>
         </div>
 
         <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-green-500/60 shadow-sm hover:shadow-md hover:border-green-400 hover:border-t-green-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
           <p className="text-[10px] text-gray-700 font-bold uppercase">
             Low Stock Items
           </p>
-          <h4 className="text-xl font-semibold text-amber-900">
+          <p className="text-xl font-semibold text-amber-900">
             {stats.lowStockItemsCount}
-          </h4>
+          </p>
         </div>
 
         <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-green-500/60 shadow-sm hover:shadow-md hover:border-green-400 hover:border-t-green-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
           <p className="text-[10px] text-gray-700 font-bold uppercase">
             Out of Stock Items
           </p>
-          <h4 className="text-xl font-semibold text-rose-900">
+          <p className="text-xl font-semibold text-rose-900">
             {stats.outOfStockItemsCount}
-          </h4>
+          </p>
         </div>
       </div>
       )}
@@ -360,9 +360,9 @@ export const FacultyDashboard: React.FC = () => {
         <div className="lg:col-span-2 p-6 rounded-2xl glass-card border border-[#E5E7EB] space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-sm font-bold text-[#111827]">
+              <h2 className="text-sm font-bold text-[#111827]">
                 Requests Overview
-              </h3>
+              </h2>
               <p className="text-[11px] text-gray-700">
                 Daily breakdown of student requests by status
               </p>
@@ -411,9 +411,9 @@ export const FacultyDashboard: React.FC = () => {
         {/* Top Requested Components Pie Chart */}
         <div className="p-6 rounded-2xl glass-card border border-[#E5E7EB] space-y-4">
           <div>
-            <h3 className="text-sm font-bold text-[#111827]">
+            <h2 className="text-sm font-bold text-[#111827]">
               Top Requested Components
-            </h3>
+            </h2>
             <p className="text-[11px] text-gray-700">
               Distribution by hardware type
             </p>
