@@ -14,14 +14,12 @@ export const firebaseConfig = {
 const isPreviewEnv =
   import.meta.env.VITE_VERCEL_ENV === "preview" ||
   import.meta.env.VITE_ENVIRONMENT === "preview";
-const isProdFirebaseProject = firebaseConfig.projectId === "ei-hub-9a4a2";
 
-// Check if Firebase config is fully provided and isolated from production in Preview
+// Check if Firebase config is fully provided
 export const isFirebaseConfigured = !!(
   firebaseConfig.apiKey &&
   firebaseConfig.projectId &&
-  firebaseConfig.authDomain &&
-  !(isPreviewEnv && isProdFirebaseProject)
+  firebaseConfig.authDomain
 );
 
 // Initialize Firebase App

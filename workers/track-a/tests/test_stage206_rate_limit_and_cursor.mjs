@@ -1,16 +1,15 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.ts";
 import { clearJwksCache } from "../src/auth.ts";
 import { clearRateLimitBucketsForTests } from "../src/rate_limit.ts";
 
-const SCHEMA_PATH = new URL("../migrations/0001_track_a_local_schema.sql", import.meta.url);
 const SIGNING_KEY = "dev-stage206-hmac-key-0000000000000000000";
 const PROJECT_ID = "synthetic-track-a-dev";
-const HOST_A = "tenant-a.test";
-const HOST_B = "tenant-b.test";
+const HOST_A = "staging-eihub.test";
 
 const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
 const jwk = publicKey.export({ format: "jwk" });
@@ -40,10 +39,10 @@ function edgeHeaders(method, urlPath, host = HOST_A, extra = {}) {
   const nonce = `n-${crypto.randomUUID()}`;
   const sig = crypto.createHmac("sha256", SIGNING_KEY).update(`${method}|${urlPath}|${host}|${ts}|${nonce}`).digest("hex");
   return {
-    "x-tenant-host": host,
-    "x-tenant-host-ts": String(ts),
-    "x-tenant-host-nonce": nonce,
-    "x-tenant-host-sig": sig,
+    "x-edge-host": host,
+    "x-edge-timestamp": String(ts),
+    "x-edge-nonce": nonce,
+    "x-edge-signature": sig,
     ...extra,
   };
 }
@@ -75,12 +74,15 @@ function wrapD1(sqlite) {
 
 function setupDb() {
   const db = new DatabaseSync(":memory:");
-  db.exec(fs.readFileSync(SCHEMA_PATH, "utf8"));
-  const now = new Date().toISOString();
-  db.prepare("INSERT INTO tenants (id, slug, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").run("t_a", "ta", "Tenant A", "active", now, now);
-  db.prepare("INSERT INTO tenant_domains (id, tenant_id, hostname, is_primary, verification_token, verified_at, created_at) VALUES (?, ?, ?, 1, ?, ?, ?)").run("dom_a", "t_a", HOST_A, "tok_a", now, now);
-  db.prepare("INSERT INTO tenants (id, slug, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").run("t_b", "tb", "Tenant B", "active", now, now);
-  db.prepare("INSERT INTO tenant_domains (id, tenant_id, hostname, is_primary, verification_token, verified_at, created_at) VALUES (?, ?, ?, 1, ?, ?, ?)").run("dom_b", "t_b", HOST_B, "tok_b", now, now);
+  const migDir = path.resolve(import.meta.dirname, "../migrations");
+  for (const f of fs.readdirSync(migDir).filter((n) => n.endsWith(".sql") && !n.startsWith("0002_")).sort()) {
+    const sql = fs.readFileSync(path.join(migDir, f), "utf8");
+    for (const stmt of sql.split(/;\s*\n/).map((s) => s.trim()).filter(Boolean)) {
+      try { db.exec(stmt); } catch (err) {
+        if (!String(err?.message || "").includes("duplicate column name")) throw err;
+      }
+    }
+  }
   return db;
 }
 
@@ -93,16 +95,16 @@ clearRateLimitBucketsForTests();
 {
   const db = setupDb();
   const now = new Date().toISOString();
-  const ins = db.prepare("INSERT INTO profiles (id, tenant_id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)");
-  ins.run("adm_a", "t_a", "uid_adm_a", "adma@ta.edu", "Admin A", "admin", now, now);
-  ins.run("stu_a1", "t_a", "uid_stu_a1", "s1@ta.edu", "Stu A1", "student", now, now);
-  ins.run("stu_a2", "t_a", "uid_stu_a2", "s2@ta.edu", "Stu A2", "student", now, now);
-  ins.run("stu_b1", "t_b", "uid_stu_b1", "s1@tb.edu", "Stu B1", "student", now, now);
+  const ins = db.prepare("INSERT INTO profiles (id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)");
+  ins.run("adm_a", "uid_adm_a", "adma@ta.edu", "Admin A", "admin", now, now);
+  ins.run("stu_a1", "uid_stu_a1", "s1@ta.edu", "Stu A1", "student", now, now);
+  ins.run("stu_a2", "uid_stu_a2", "s2@ta.edu", "Stu A2", "student", now, now);
+  ins.run("stu_b1", "uid_stu_b1", "s1@tb.edu", "Stu B1", "student", now, now);
 
   const env = {
     ENVIRONMENT: "development",
     FIREBASE_PROJECT_ID: PROJECT_ID,
-    EDGE_TENANT_SIGNING_KEY: SIGNING_KEY,
+    EDGE_SIGNING_KEY: SIGNING_KEY,
     DEV_JWKS_JSON: JSON.stringify({ keys: [jwk] }),
     RATE_LIMIT_MAX: "12",
     AUTH_RATE_LIMIT_MAX: "5",
@@ -150,12 +152,12 @@ clearRateLimitBucketsForTests();
 
   // Different tenant B1 on the exact same shared NAT IP must NOT be blocked
   const resB1 = await worker.fetch(
-    new Request(`https://${HOST_B}/api/profiles`, {
-      headers: { ...edgeHeaders("GET", "/api/profiles", HOST_B, { "cf-connecting-ip": sharedNatIp }), authorization: `Bearer ${tokB1}` },
+    new Request(`https://${HOST_A}/api/profiles`, {
+      headers: { ...edgeHeaders("GET", "/api/profiles", HOST_A, { "cf-connecting-ip": sharedNatIp }), authorization: `Bearer ${tokB1}` },
     }),
     env,
   );
-  assert.equal(resB1.status, 200, "Tenant B1 sharing NAT IP must be isolated from Tenant A");
+  assert.equal(resB1.status, 200, "User B1 sharing NAT IP must not be blocked by User A1");
 
   // 2. Missing IP handled safely
   const resMissingIp = await worker.fetch(
@@ -238,20 +240,18 @@ for (const count of [178, 750, 1200, 2000]) {
   clearRateLimitBucketsForTests();
   const db = setupDb();
   const now = new Date().toISOString();
-  const ins = db.prepare("INSERT INTO profiles (id, tenant_id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)");
-  ins.run("adm_0000", "t_a", "uid_adm_0", "adm0@ta.edu", "Aardvark Admin", "admin", now, now);
+  const ins = db.prepare("INSERT INTO profiles (id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)");
+  ins.run("adm_0000", "uid_adm_0", "adm0@ta.edu", "Aardvark Admin", "admin", now, now);
   const roles = ["student", "faculty", "admin"];
   for (let i = 1; i < count; i++) {
     const num = String(count - i).padStart(4, "0");
-    ins.run(`u_${num}`, "t_a", `uid_${num}`, `u${num}@ta.edu`, `Person ${num}`, roles[i % 3], now, now);
+    ins.run(`u_${num}`, `uid_${num}`, `u${num}@ta.edu`, `Person ${num}`, roles[i % 3], now, now);
   }
-  // Also seed Tenant B user that must never appear in Tenant A
-  ins.run("other_b", "t_b", "uid_other_b", "b@tb.edu", "Tenant B User", "student", now, now);
 
   const env = {
     ENVIRONMENT: "development",
     FIREBASE_PROJECT_ID: PROJECT_ID,
-    EDGE_TENANT_SIGNING_KEY: SIGNING_KEY,
+    EDGE_SIGNING_KEY: SIGNING_KEY,
     DEV_JWKS_JSON: JSON.stringify({ keys: [jwk] }),
     NAT_IP_CEILING: "5000",
     RATE_LIMIT_MAX: "500",
@@ -261,7 +261,6 @@ for (const count of [178, 750, 1200, 2000]) {
   const { all, totalFromServer } = await fetchAllViaCursor(env, HOST_A, admTok, 250);
   assert.equal(totalFromServer, count);
   assert.equal(all.length, count, `Must retrieve all ${count} profiles without truncation`);
-  assert.equal(all.some((p) => p.id === "other_b"), false, "Must enforce tenant isolation");
   assert.equal(all[0].full_name, "Aardvark Admin");
   assert.equal(all[1].full_name, "Person 0001");
   assert.equal(all[all.length - 1].full_name, `Person ${String(count - 1).padStart(4, "0")}`);
@@ -282,25 +281,23 @@ for (const count of [178, 750, 1200, 2000]) {
   clearRateLimitBucketsForTests();
   const db = setupDb();
   const now = new Date().toISOString();
-  const ins = db.prepare("INSERT INTO profiles (id, tenant_id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)");
-  ins.run("adm_0", "t_a", "uid_adm", "adm@ta.edu", "Aaron Admin", "admin", now, now);
-  ins.run("u_1", "t_a", "u1", "a@ta.edu", "Bella", "student", now, now);
-  ins.run("u_2", "t_a", "u2", "b@ta.edu", "Charlie", "student", now, now);
-  ins.run("u_3", "t_a", "u3", "c@ta.edu", "Charlie", "student", now, now); // duplicate name, different email
-  ins.run("u_4", "t_a", "u4", "d@ta.edu", "David", "student", now, now);
-  ins.run("u_5", "t_a", "u5", "e@ta.edu", "Eve", "student", now, now);
-  ins.run("adm_b", "t_b", "uid_admb", "admb@tb.edu", "Beta Admin", "admin", now, now);
+  const ins = db.prepare("INSERT INTO profiles (id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)");
+  ins.run("adm_0", "uid_adm", "adm@ta.edu", "Aaron Admin", "admin", now, now);
+  ins.run("u_1", "u1", "a@ta.edu", "Bella", "student", now, now);
+  ins.run("u_2", "u2", "b@ta.edu", "Charlie", "student", now, now);
+  ins.run("u_3", "u3", "c@ta.edu", "Charlie", "student", now, now); // duplicate name, different email
+  ins.run("u_4", "u4", "d@ta.edu", "David", "student", now, now);
+  ins.run("u_5", "u5", "e@ta.edu", "Eve", "student", now, now);
 
   const env = {
     ENVIRONMENT: "development",
     FIREBASE_PROJECT_ID: PROJECT_ID,
-    EDGE_TENANT_SIGNING_KEY: SIGNING_KEY,
+    EDGE_SIGNING_KEY: SIGNING_KEY,
     DEV_JWKS_JSON: JSON.stringify({ keys: [jwk] }),
     RATE_LIMIT_MAX: "500",
     DB: wrapD1(db),
   };
   const admTok = signJwt({ uid: "uid_adm", sub: "uid_adm", email: "adm@ta.edu", email_verified: true });
-  const admBTok = signJwt({ uid: "uid_admb", sub: "uid_admb", email: "admb@tb.edu", email_verified: true });
 
   // Page 1 (limit=2) -> Aaron Admin, Bella
   const p1Res = await worker.fetch(
@@ -315,7 +312,7 @@ for (const count of [178, 750, 1200, 2000]) {
 
   // Delete u_1 (from page 1) AND insert u_6 ("Frank") AND edit u_4 ("David" -> "Zelda") before fetching page 2
   db.prepare("DELETE FROM profiles WHERE id = ?").run("u_1");
-  ins.run("u_6", "t_a", "u6", "f@ta.edu", "Frank", "student", now, now);
+  ins.run("u_6", "u6", "f@ta.edu", "Frank", "student", now, now);
   db.prepare("UPDATE profiles SET full_name = ? WHERE id = ?").run("Zelda", "u_4");
 
   const p2Res = await worker.fetch(
@@ -358,29 +355,20 @@ for (const count of [178, 750, 1200, 2000]) {
     assert.equal(rBad.status, 400, `Malformed cursor '${badCursor}' must return 400`);
   }
 
-  // Tenant A cursor used on Tenant B must be rejected with 400
-  const rCross = await worker.fetch(
-    new Request(`https://${HOST_B}/api/admin/profiles?limit=2&cursor=${encodeURIComponent(p1.next_cursor)}`, {
-      headers: { ...edgeHeaders("GET", "/api/admin/profiles", HOST_B), authorization: `Bearer ${admBTok}` },
-    }),
-    env,
-  );
-  assert.equal(rCross.status, 400, "Cross-tenant cursor must be rejected");
-
-  // Secret rotation compatibility: cursor signed with EDGE_TENANT_SIGNING_KEY_PREV is still accepted when primary rotates
+  // Secret rotation compatibility: cursor signed with EDGE_SIGNING_KEY_PREV is still accepted when primary rotates
   const rotatedEnv = {
     ...env,
-    EDGE_TENANT_SIGNING_KEY: "new-rotated-signing-key-0000000000000000000",
-    EDGE_TENANT_SIGNING_KEY_PREV: SIGNING_KEY,
+    EDGE_SIGNING_KEY: "new-rotated-signing-key-0000000000000000000",
+    EDGE_SIGNING_KEY_PREV: SIGNING_KEY,
   };
   const rotatedEdgeHeaders = (method, urlPath) => {
     const ts = Math.floor(Date.now() / 1000);
     const nonce = `n-${crypto.randomUUID()}`;
     const sig = crypto
-      .createHmac("sha256", rotatedEnv.EDGE_TENANT_SIGNING_KEY)
+      .createHmac("sha256", rotatedEnv.EDGE_SIGNING_KEY)
       .update(`${method}|${urlPath}|${HOST_A}|${ts}|${nonce}`)
       .digest("hex");
-    return { "x-tenant-host": HOST_A, "x-tenant-host-ts": String(ts), "x-tenant-host-nonce": nonce, "x-tenant-host-sig": sig };
+    return { "x-edge-host": HOST_A, "x-edge-timestamp": String(ts), "x-edge-nonce": nonce, "x-edge-signature": sig };
   };
   const rRotated = await worker.fetch(
     new Request(`https://${HOST_A}/api/admin/profiles?limit=2&cursor=${encodeURIComponent(p1.next_cursor)}`, {

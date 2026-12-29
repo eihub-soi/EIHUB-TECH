@@ -298,7 +298,7 @@ export const OutstandingComponents: React.FC = () => {
           <h1 className="text-2xl font-bold tracking-tight text-[#111827]">
             Outstanding Components
           </h1>
-          <p className="text-sm text-[#6B7280] mt-1">
+          <p className="text-sm text-[#4B5565] mt-1">
             Track all hardware components currently issued to students along with student and loan details
           </p>
         </div>
@@ -350,7 +350,7 @@ export const OutstandingComponents: React.FC = () => {
       <div className="rounded-xl bg-white border border-[#111827]/8 p-4 shadow-card space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+            <Search className="w-4 h-4 text-[#4B5565] absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
             <input
               type="text"
               value={searchQuery}
@@ -390,7 +390,7 @@ export const OutstandingComponents: React.FC = () => {
           <div className="text-center py-12 border border-dashed border-[#111827]/12 rounded-xl bg-[#F9FAFB]">
             <Boxes className="w-8 h-8 text-[#9CA3AF] mx-auto mb-2" aria-hidden="true" />
             <p className="text-sm font-medium text-[#111827]">No outstanding components found</p>
-            <p className="text-xs text-[#6B7280] mt-1">
+            <p className="text-xs text-[#4B5565] mt-1">
               {searchQuery || filter !== "all"
                 ? "Try clearing your search or switching the status filter."
                 : "All issued laboratory components have been returned."}
@@ -416,7 +416,7 @@ export const OutstandingComponents: React.FC = () => {
                       />
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-[#111827] truncate">{row.componentName}</p>
-                        <p className="text-[11px] font-mono text-[#6B7280] truncate">{row.request.request_code}</p>
+                        <p className="text-[11px] font-mono text-[#4B5565] truncate">{row.request.request_code}</p>
                       </div>
                     </div>
                     {renderStatusBadge(row)}
@@ -424,11 +424,11 @@ export const OutstandingComponents: React.FC = () => {
 
                   <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#111827]/6 text-xs">
                     <div>
-                      <p className="text-[11px] text-[#6B7280]">Student</p>
+                      <p className="text-[11px] text-[#4B5565]">Student</p>
                       <p className="font-medium text-[#111827] truncate">{row.studentName}</p>
                     </div>
                     <div>
-                      <p className="text-[11px] text-[#6B7280]">With Student</p>
+                      <p className="text-[11px] text-[#4B5565]">With Student</p>
                       <p className="font-mono font-semibold text-[#0B1F4A] tabular-nums">
                         {row.outstandingQty} {row.outstandingQty === 1 ? "unit" : "units"}
                       </p>
@@ -438,7 +438,7 @@ export const OutstandingComponents: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setSelectedRow(row)}
-                    className="w-full min-h-[40px] px-3 py-2 rounded-lg border border-[#111827]/12 bg-[#F6F7F9] hover:bg-[#ECEFF3] text-[#111827] text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors"
+                    className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-[#111827]/12 bg-[#F6F7F9] hover:bg-[#ECEFF3] text-[#111827] text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <Eye className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>View Details</span>
@@ -460,7 +460,7 @@ export const OutstandingComponents: React.FC = () => {
             <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-[#111827]/10 text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                <tr className="border-b border-[#111827]/10 text-[11px] font-semibold uppercase tracking-wider text-[#4B5565]">
                   <th className="py-3 px-3">Component</th>
                   <th className="py-3 px-3">Qty With Student</th>
                   <th className="py-3 px-3">Student Details</th>
@@ -486,7 +486,7 @@ export const OutstandingComponents: React.FC = () => {
                           <p className="font-semibold text-[#111827] truncate max-w-[200px]">
                             {row.componentName}
                           </p>
-                          <p className="text-[11px] font-mono text-[#6B7280] truncate">
+                          <p className="text-[11px] font-mono text-[#4B5565] truncate">
                             {row.componentSku} · {row.componentCategory}
                           </p>
                         </div>
@@ -498,7 +498,7 @@ export const OutstandingComponents: React.FC = () => {
                         {row.outstandingQty} {row.outstandingQty === 1 ? "unit" : "units"}
                       </span>
                       {row.returnedQty > 0 && (
-                        <p className="text-[11px] text-[#6B7280] mt-0.5">
+                        <p className="text-[11px] text-[#4B5565] mt-0.5">
                           {row.returnedQty} of {row.approvedQty} returned
                         </p>
                       )}
@@ -510,7 +510,7 @@ export const OutstandingComponents: React.FC = () => {
                         {row.studentRegisterNo}
                         {row.studentBatch ? ` · Batch ${row.studentBatch}` : ""}
                       </p>
-                      <p className="text-[11px] text-[#6B7280]">
+                      <p className="text-[11px] text-[#4B5565]">
                         {row.studentDepartment}
                         {row.studentEmail ? ` · ${row.studentEmail}` : ""}
                       </p>
@@ -518,14 +518,14 @@ export const OutstandingComponents: React.FC = () => {
 
                     <td className="py-3 px-3">
                       <p className="font-mono font-semibold text-[#0B1F4A]">{row.request.request_code}</p>
-                      <p className="text-[11px] text-[#6B7280]">
+                      <p className="text-[11px] text-[#4B5565]">
                         Issued:{" "}
                         {row.request.approved_at
                           ? formatDateOnly(row.request.approved_at)
                           : formatDateOnly(row.request.requested_at)}
                       </p>
                       {row.request.approved_by_name && (
-                        <p className="text-[11px] text-[#6B7280] truncate max-w-[160px]">
+                        <p className="text-[11px] text-[#4B5565] truncate max-w-[160px]">
                           By: {row.request.approved_by_name}
                         </p>
                       )}
@@ -582,7 +582,7 @@ export const OutstandingComponents: React.FC = () => {
                 <h3 className="text-base font-semibold text-[#111827]">
                   Outstanding Component Details
                 </h3>
-                <p className="text-xs font-mono text-[#6B7280] mt-0.5">
+                <p className="text-xs font-mono text-[#4B5565] mt-0.5">
                   {selectedRow.request.request_code}
                 </p>
               </div>
@@ -590,7 +590,7 @@ export const OutstandingComponents: React.FC = () => {
                 type="button"
                 onClick={() => setSelectedRow(null)}
                 aria-label="Close details"
-                className="p-1.5 rounded-lg text-[#6B7280] hover:text-[#111827] hover:bg-[#ECEFF3]"
+                className="p-1.5 rounded-lg text-[#4B5565] hover:text-[#111827] hover:bg-[#ECEFF3]"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -599,7 +599,7 @@ export const OutstandingComponents: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               {/* Component Card */}
               <div className="p-3.5 rounded-xl bg-[#F6F7F9] border border-[#111827]/8 space-y-1.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#4B5565]">
                   Component Info
                 </p>
                 <p className="font-semibold text-sm text-[#111827]">{selectedRow.componentName}</p>
@@ -616,7 +616,7 @@ export const OutstandingComponents: React.FC = () => {
 
               {/* Student Card */}
               <div className="p-3.5 rounded-xl bg-[#F6F7F9] border border-[#111827]/8 space-y-1.5">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#4B5565]">
                   Student Custodian
                 </p>
                 <p className="font-semibold text-sm text-[#111827] inline-flex items-center gap-1.5">
@@ -630,13 +630,13 @@ export const OutstandingComponents: React.FC = () => {
                 )}
                 {selectedRow.studentEmail && (
                   <p className="text-[#4B5565] inline-flex items-center gap-1 break-all">
-                    <Mail className="w-3.5 h-3.5 text-[#6B7280] shrink-0" aria-hidden="true" />
+                    <Mail className="w-3.5 h-3.5 text-[#4B5565] shrink-0" aria-hidden="true" />
                     {selectedRow.studentEmail}
                   </p>
                 )}
                 {selectedRow.studentPhone && (
                   <p className="text-[#4B5565] inline-flex items-center gap-1">
-                    <Phone className="w-3.5 h-3.5 text-[#6B7280] shrink-0" aria-hidden="true" />
+                    <Phone className="w-3.5 h-3.5 text-[#4B5565] shrink-0" aria-hidden="true" />
                     {selectedRow.studentPhone}
                   </p>
                 )}
@@ -646,17 +646,17 @@ export const OutstandingComponents: React.FC = () => {
             {/* Loan Info */}
             <div className="p-3.5 rounded-xl bg-white border border-[#111827]/8 text-xs space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[#6B7280]">Status</span>
+                <span className="text-[#4B5565]">Status</span>
                 {renderStatusBadge(selectedRow)}
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[#6B7280]">Requested Date</span>
+                <span className="text-[#4B5565]">Requested Date</span>
                 <span className="font-mono text-[#111827]">
                   {formatDateOnly(selectedRow.request.requested_at)}
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[#6B7280]">Issued / Approved Date</span>
+                <span className="text-[#4B5565]">Issued / Approved Date</span>
                 <span className="font-mono text-[#111827]">
                   {selectedRow.request.approved_at
                     ? formatDateOnly(selectedRow.request.approved_at)
@@ -664,7 +664,7 @@ export const OutstandingComponents: React.FC = () => {
                 </span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[#6B7280]">Due Date</span>
+                <span className="text-[#4B5565]">Due Date</span>
                 <span className={`font-mono ${selectedRow.isOverdue ? "text-[#DC2626] font-semibold" : "text-[#111827]"}`}>
                   {(() => {
                     const due = extractDueDate(selectedRow.request);
@@ -674,14 +674,14 @@ export const OutstandingComponents: React.FC = () => {
               </div>
               {selectedRow.request.approved_by_name && (
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#6B7280]">Approved By</span>
+                  <span className="text-[#4B5565]">Approved By</span>
                   <span className="text-[#111827] font-medium">
                     {selectedRow.request.approved_by_name}
                   </span>
                 </div>
               )}
               <div className="pt-1.5 border-t border-[#111827]/8">
-                <p className="text-[#6B7280] mb-0.5">Purpose / Project</p>
+                <p className="text-[#4B5565] mb-0.5">Purpose / Project</p>
                 <p className="text-[#111827]">
                   {parsePurpose(selectedRow.request.purpose || selectedRow.request.notes) || "—"}
                 </p>

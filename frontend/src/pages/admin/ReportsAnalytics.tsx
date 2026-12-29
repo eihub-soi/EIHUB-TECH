@@ -780,7 +780,7 @@ export const ReportsAnalytics: React.FC = () => {
                 </span>
               )}
               <ChevronDown
-                className={`w-3.5 h-3.5 text-gray-500 transition-transform duration-200 ${
+                className={`w-3.5 h-3.5 text-[#4B5565] transition-transform duration-200 ${
                   showAdvancedFilters ? "rotate-180" : ""
                 }`}
               />
@@ -1211,7 +1211,7 @@ export const ReportsAnalytics: React.FC = () => {
                   onClick={closePreviewModal}
                   aria-label="Close report preview"
                   title="Close (ESC)"
-                  className="p-1.5 rounded-lg text-gray-500 hover:text-[#111827] hover:bg-gray-100"
+                  className="p-1.5 rounded-lg text-[#4B5565] hover:text-[#111827] hover:bg-gray-100"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1232,7 +1232,7 @@ export const ReportsAnalytics: React.FC = () => {
           <div className="bg-white rounded-2xl border border-[#111827]/10 max-w-md w-full p-6 sm:p-8 shadow-dialog space-y-6 text-left">
             <div>
               <h2 className="text-xl font-semibold text-[#111827]">Select Report Attachments</h2>
-              <p className="text-xs text-gray-500 font-semibold mt-1">
+              <p className="text-xs text-[#4B5565] font-semibold mt-1">
                 Select report formats to attach to your email
               </p>
             </div>
@@ -1316,7 +1316,7 @@ export const ReportsAnalytics: React.FC = () => {
                 <h2 id="comp-list-modal-title" className="text-base font-semibold text-[#111827]">
                   Download Component List
                 </h2>
-                <p className="text-xs text-gray-500 mt-1">
+                <p className="text-xs text-[#4B5565] mt-1">
                   Select one or both formats to download the complete inventory
                 </p>
               </div>
@@ -1325,7 +1325,7 @@ export const ReportsAnalytics: React.FC = () => {
                 onClick={() => setIsCompListModalOpen(false)}
                 disabled={exportingFormat === "components"}
                 aria-label="Close dialog"
-                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100"
+                className="p-1.5 rounded-lg text-[#4B5565] hover:text-gray-700 hover:bg-gray-100"
               >
                 <X className="w-4 h-4" />
               </button>

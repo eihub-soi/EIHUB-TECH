@@ -41,6 +41,20 @@ let dbFailures = 0;
 const latencySamples: number[] = [];
 const MAX_LATENCY_SAMPLES = 200;
 const alertCooldowns = new Map<string, number>();
+let recent5xxTimestamps: number[] = [];
+let consecutiveEmailFailures = 0;
+
+const FIVE_XX_WINDOW_MS = 5 * 60 * 1000;
+const FIVE_XX_THRESHOLD = 3;
+const EMAIL_FAIL_THRESHOLD = 3;
+
+export function sanitizeAlertLine(raw: string): string {
+  return String(raw || "")
+    .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]")
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "[EMAIL_REDACTED]")
+    .replace(/xkeysib-[A-Za-z0-9-]+/gi, "[KEY_REDACTED]")
+    .slice(0, 300);
+}
 
 export function recordApiTelemetry(status: number, latencyMs: number, opts?: { isException?: boolean; isDbFailure?: boolean }): void {
   totalRequests += 1;
@@ -108,6 +122,8 @@ export function resetOpsMetricsForTests(): void {
   dbFailures = 0;
   latencySamples.length = 0;
   alertCooldowns.clear();
+  recent5xxTimestamps = [];
+  consecutiveEmailFailures = 0;
 }
 
 export async function saveCronRunRecord(kv: KVNamespace | undefined, record: CronRunRecord): Promise<void> {
@@ -142,10 +158,12 @@ export async function sendOpsAlertEmail(
     OPS_ALERT_EMAIL?: string;
     DISABLE_EMAIL_SENDING?: string;
     ENVIRONMENT?: string;
+    FILES_KV?: KVNamespace;
   },
   alertKey: string,
   subject: string,
   summaryLines: string[],
+  options?: { requestId?: string; service?: string },
 ): Promise<{ sent: boolean; reason?: string }> {
   const now = Date.now();
   const lastSent = alertCooldowns.get(alertKey) ?? 0;
@@ -153,22 +171,50 @@ export async function sendOpsAlertEmail(
     return { sent: false, reason: "cooldown_active" };
   }
 
-  const recipient = (env.OPS_ALERT_EMAIL || env.BREVO_SENDER_EMAIL || "").trim();
+  // Shared cross-isolate cooldown via KV when available
+  const kvCooldownKey = `ops:alert:cooldown:${alertKey}`;
+  if (env.FILES_KV) {
+    try {
+      const existing = await env.FILES_KV.get(kvCooldownKey);
+      if (existing) {
+        alertCooldowns.set(alertKey, now);
+        return { sent: false, reason: "cooldown_active" };
+      }
+    } catch {
+      // Non-fatal KV read failure
+    }
+  }
+
+  const envName = (env.ENVIRONMENT || "production").toLowerCase();
+  // Never route staging alerts to production sender fallback unless OPS_ALERT_EMAIL is explicitly configured
+  const recipient = (
+    envName === "staging"
+      ? env.OPS_ALERT_EMAIL || ""
+      : env.OPS_ALERT_EMAIL || env.BREVO_SENDER_EMAIL || ""
+  ).trim();
   const apiKey = (env.BREVO_API_KEY || "").trim();
   if (!recipient || !apiKey || String(env.DISABLE_EMAIL_SENDING || "").toLowerCase() === "true") {
     return { sent: false, reason: "email_not_configured_or_disabled" };
   }
 
   alertCooldowns.set(alertKey, now);
-  const envLabel = (env.ENVIRONMENT || "production").toUpperCase();
+  if (env.FILES_KV) {
+    await env.FILES_KV.put(kvCooldownKey, String(now), { expirationTtl: 900 }).catch(() => {});
+  }
+  const envLabel = envName.toUpperCase();
+  const serviceName = options?.service || "eihub-track-a-worker";
   const bodyText = [
-    `EI HUB Production Reliability Alert [${envLabel}]`,
+    `EI HUB Operational Reliability Alert [${envLabel}]`,
+    `Service: ${serviceName}`,
     `Alert Key: ${alertKey}`,
+    ...(options?.requestId ? [`Request ID: ${options.requestId}`] : []),
     `Timestamp (UTC): ${new Date(now).toISOString()}`,
     "",
-    ...summaryLines.map((l) => String(l).slice(0, 300)),
+    ...summaryLines.map((l) => sanitizeAlertLine(l)),
   ].join("\n");
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
   try {
     const res = await fetch("https://api.brevo.com/v3/smtp/email", {
       method: "POST",
@@ -180,15 +226,135 @@ export async function sendOpsAlertEmail(
       body: JSON.stringify({
         sender: { name: "EI HUB Ops Monitor", email: env.BREVO_SENDER_EMAIL || recipient },
         to: [{ email: recipient }],
-        subject: `[EI HUB OPS] ${subject}`.slice(0, 140),
+        subject: `[EI HUB OPS][${envLabel}] ${subject}`.slice(0, 140),
         textContent: bodyText,
       }),
+      signal: controller.signal,
     });
     if (!res.ok) {
       return { sent: false, reason: `brevo_http_${res.status}` };
     }
     return { sent: true };
-  } catch {
-    return { sent: false, reason: "brevo_network_error" };
+  } catch (err) {
+    const isTimeout = err instanceof Error && err.name === "AbortError";
+    return { sent: false, reason: isTimeout ? "brevo_timeout" : "brevo_network_error" };
+  } finally {
+    clearTimeout(timer);
   }
+}
+
+export async function checkAndAlertTelemetry(
+  env: {
+    BREVO_API_KEY?: string;
+    BREVO_SENDER_EMAIL?: string;
+    OPS_ALERT_EMAIL?: string;
+    DISABLE_EMAIL_SENDING?: string;
+    ENVIRONMENT?: string;
+  },
+  status: number,
+  path: string,
+  requestId: string,
+  opts?: { isException?: boolean; errorMessage?: string },
+): Promise<{ alerted: boolean; alertKey?: string; reason?: string }> {
+  // Never alert on ordinary 2xx/3xx/4xx responses
+  if (status < 500) {
+    return { alerted: false, reason: "non_5xx_ignored" };
+  }
+
+  const now = Date.now();
+  recent5xxTimestamps = recent5xxTimestamps.filter((t) => now - t < FIVE_XX_WINDOW_MS);
+  recent5xxTimestamps.push(now);
+
+  if (opts?.isException) {
+    const res = await sendOpsAlertEmail(
+      env,
+      "worker_exception",
+      "Unhandled Worker Exception",
+      [
+        `Path: ${path}`,
+        `HTTP Status: ${status}`,
+        `Error: ${opts.errorMessage || "Unknown worker exception"}`,
+      ],
+      { requestId },
+    );
+    return { alerted: res.sent, alertKey: "worker_exception", reason: res.reason };
+  }
+
+  if (status === 503 && path === "/api/health") {
+    const res = await sendOpsAlertEmail(
+      env,
+      "db_connectivity_failure",
+      "Database Connectivity Failure (/api/health 503)",
+      [
+        `Path: ${path}`,
+        `HTTP Status: 503`,
+        `Detail: ${opts?.errorMessage || "D1 health check failed"}`,
+      ],
+      { requestId },
+    );
+    return { alerted: res.sent, alertKey: "db_connectivity_failure", reason: res.reason };
+  }
+
+  if ((status === 502 || status === 503) && path.startsWith("/api/auth/")) {
+    const res = await sendOpsAlertEmail(
+      env,
+      "auth_infra_failure",
+      "Authentication Infrastructure Failure",
+      [
+        `Path: ${path}`,
+        `HTTP Status: ${status}`,
+        `Detail: ${opts?.errorMessage || "Auth provider or key verification unavailable"}`,
+      ],
+      { requestId },
+    );
+    return { alerted: res.sent, alertKey: "auth_infra_failure", reason: res.reason };
+  }
+
+  if (recent5xxTimestamps.length >= FIVE_XX_THRESHOLD) {
+    const res = await sendOpsAlertEmail(
+      env,
+      "http_5xx_spike",
+      `Repeated HTTP 5xx Spike (${recent5xxTimestamps.length} in 5m)`,
+      [
+        `Latest Path: ${path}`,
+        `Latest Status: ${status}`,
+        `5xx Count (5m window): ${recent5xxTimestamps.length}`,
+      ],
+      { requestId },
+    );
+    return { alerted: res.sent, alertKey: "http_5xx_spike", reason: res.reason };
+  }
+
+  return { alerted: false, reason: "below_5xx_threshold" };
+}
+
+export async function recordEmailDeliveryOutcome(
+  env: {
+    BREVO_API_KEY?: string;
+    BREVO_SENDER_EMAIL?: string;
+    OPS_ALERT_EMAIL?: string;
+    DISABLE_EMAIL_SENDING?: string;
+    ENVIRONMENT?: string;
+  },
+  sent: boolean,
+  status: string,
+): Promise<{ alerted: boolean; reason?: string }> {
+  if (sent) {
+    consecutiveEmailFailures = 0;
+    return { alerted: false };
+  }
+  consecutiveEmailFailures += 1;
+  if (consecutiveEmailFailures >= EMAIL_FAIL_THRESHOLD) {
+    const res = await sendOpsAlertEmail(
+      env,
+      "email_delivery_failure",
+      `Repeated Email Delivery Failures (${consecutiveEmailFailures} consecutive)`,
+      [
+        `Latest Delivery Status: ${status}`,
+        `Consecutive Failures: ${consecutiveEmailFailures}`,
+      ],
+    );
+    return { alerted: res.sent, reason: res.reason };
+  }
+  return { alerted: false, reason: "below_email_fail_threshold" };
 }

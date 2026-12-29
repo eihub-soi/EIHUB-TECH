@@ -70,7 +70,7 @@ export const StatCard: React.FC<StatCardProps> = ({
       {(subtitle || trend) && (
         <div className="mt-3 pt-3 border-t border-[#111827]/6 flex items-center justify-between gap-2 text-xs">
           {subtitle ? (
-            <span className="text-[#6B7280] truncate">{subtitle}</span>
+            <span className="text-[#4B5565] truncate">{subtitle}</span>
           ) : (
             <span />
           )}

@@ -401,9 +401,9 @@ export const AddComponentModal: React.FC<AddComponentModalProps> = ({
         )}
       </span>
       {openSections[num] ? (
-        <ChevronDown className="w-4 h-4 text-gray-500" />
+        <ChevronDown className="w-4 h-4 text-[#4B5565]" />
       ) : (
-        <ChevronRight className="w-4 h-4 text-gray-500" />
+        <ChevronRight className="w-4 h-4 text-[#4B5565]" />
       )}
     </button>
   );
@@ -418,7 +418,7 @@ export const AddComponentModal: React.FC<AddComponentModalProps> = ({
               <Boxes className="w-4 h-4 text-[#0B1F4A]" />
               {editingComp ? "Edit Component" : "Add New Component"}
             </h3>
-            <p className="text-[11px] text-gray-500 mt-0.5">
+            <p className="text-[11px] text-[#4B5565] mt-0.5">
               5-section structured inventory entry with automatic SKU, QR/Barcode, and stock ledger tracking.
             </p>
           </div>
@@ -605,7 +605,7 @@ export const AddComponentModal: React.FC<AddComponentModalProps> = ({
                           onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
                         />
                       ) : (
-                        <div className="w-10 h-10 rounded-lg border border-dashed border-gray-300 flex items-center justify-center text-gray-400 shrink-0">
+                        <div className="w-10 h-10 rounded-lg border border-dashed border-gray-300 flex items-center justify-center text-[#4B5565] shrink-0">
                           <ImageIcon className="w-4 h-4" />
                         </div>
                       )}
@@ -943,17 +943,17 @@ export const AddComponentModal: React.FC<AddComponentModalProps> = ({
                   <img src={qrPreviewUrl} alt="Component QR" className="w-12 h-12 rounded-lg border border-gray-200 bg-white p-0.5" />
                 ) : (
                   <div className="w-12 h-12 rounded-lg border border-gray-200 bg-white flex items-center justify-center">
-                    <QrCode className="w-5 h-5 text-gray-400" />
+                    <QrCode className="w-5 h-5 text-[#4B5565]" />
                   </div>
                 )}
                 <div>
                   <p className="text-[11px] font-bold text-[#0B1F4A]">Auto-Generated QR & Barcode</p>
                   <p className="text-[10px] font-mono text-gray-600">{effectiveQrValue}</p>
-                  <p className="text-[10px] font-mono text-gray-500">Barcode: {form.barcode || form.sku || "PENDING"}</p>
+                  <p className="text-[10px] font-mono text-[#4B5565]">Barcode: {form.barcode || form.sku || "PENDING"}</p>
                 </div>
               </div>
               {editingComp && (
-                <div className="text-[10px] text-gray-500 text-right">
+                <div className="text-[10px] text-[#4B5565] text-right">
                   <div>Created by: {editingComp.created_by || "System"} ({editingComp.created_at?.slice(0, 10) || "-"})</div>
                   <div>Updated by: {editingComp.updated_by || "System"} ({editingComp.updated_at?.slice(0, 10) || "-"})</div>
                 </div>

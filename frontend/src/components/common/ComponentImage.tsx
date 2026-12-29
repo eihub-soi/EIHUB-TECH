@@ -6,6 +6,8 @@ interface ComponentImageProps {
   className?: string;
   imgClassName?: string;
   textClassName?: string;
+  width?: number;
+  height?: number;
 }
 
 function isUsableImageUrl(raw?: string | null): boolean {
@@ -28,6 +30,8 @@ export const ComponentImage: React.FC<ComponentImageProps> = ({
   className = "w-full h-full rounded-xl bg-[#F8FAFC] border border-[#E5E7EB]",
   imgClassName = "w-full h-full object-contain",
   textClassName = "text-xs font-semibold text-[#334155]",
+  width = 96,
+  height = 96,
 }) => {
   const trimmedSrc = String(src || "").trim();
   const [hasError, setHasError] = useState(false);
@@ -47,6 +51,8 @@ export const ComponentImage: React.FC<ComponentImageProps> = ({
         <img
           src={trimmedSrc}
           alt={name}
+          width={width}
+          height={height}
           className={imgClassName}
           loading="lazy"
           onError={() => setHasError(true)}

@@ -1,24 +1,28 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.ts";
 import { clearJwksCache } from "../src/auth.ts";
 
+const __workerDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const mig = (f) => path.join(__workerDir, "migrations", f);
 const PROJECT_ID = "synthetic-track-a-dev";
 const HOST = "staging-eihub.test";
 const SIGNING_KEY = "dev-stock-entry-hmac-key-00000000000000";
 
 const db = new DatabaseSync(":memory:");
-db.exec(fs.readFileSync("migrations/0001_track_a_local_schema.sql", "utf8"));
-db.exec(fs.readFileSync("migrations/0004_multi_item_requests_partial_returns.sql", "utf8"));
-db.exec(fs.readFileSync("migrations/0006_departments_and_academic_years.sql", "utf8"));
-db.exec(fs.readFileSync("migrations/0009_batch_management.sql", "utf8"));
-db.exec(fs.readFileSync("migrations/0011_components_is_active.sql", "utf8"));
-db.exec(fs.readFileSync("migrations/0012_stock_entries_history.sql", "utf8"));
-db.exec(fs.readFileSync("migrations/0013_stock_entries_grouping.sql", "utf8"));
-db.exec(fs.readFileSync("migrations/0014_single_institution_cleanup.sql", "utf8"));
-db.exec(fs.readFileSync("migrations/0017_drop_stock_entries_table.sql", "utf8"));
+db.exec(fs.readFileSync(mig("0001_track_a_local_schema.sql"), "utf8"));
+db.exec(fs.readFileSync(mig("0004_multi_item_requests_partial_returns.sql"), "utf8"));
+db.exec(fs.readFileSync(mig("0006_departments_and_academic_years.sql"), "utf8"));
+db.exec(fs.readFileSync(mig("0009_batch_management.sql"), "utf8"));
+db.exec(fs.readFileSync(mig("0011_components_is_active.sql"), "utf8"));
+db.exec(fs.readFileSync(mig("0012_stock_entries_history.sql"), "utf8"));
+db.exec(fs.readFileSync(mig("0013_stock_entries_grouping.sql"), "utf8"));
+db.exec(fs.readFileSync(mig("0014_single_institution_cleanup.sql"), "utf8"));
+db.exec(fs.readFileSync(mig("0017_drop_stock_entries_table.sql"), "utf8"));
 
 const tsIso = "2026-01-01T00:00:00Z";
 const insertProfile = db.prepare(

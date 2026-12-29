@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import worker from "../src/index.ts";
+import { clearRateLimitBucketsForTests } from "../src/rate_limit.ts";
 import {
   clearFirebaseAdminTokenCache,
   createServiceAccountJwt,
@@ -35,11 +36,11 @@ function signEdge(method, pathname, host = "staging-eihub.test") {
   const ts = String(Math.floor(Date.now() / 1000));
   const nonce = crypto.randomUUID();
   const sig = crypto.createHmac("sha256", SIGNING_KEY).update(`${method.toUpperCase()}|${pathname}|${host}|${ts}|${nonce}`).digest("hex");
-  return { "x-tenant-host": host, "x-tenant-host-ts": ts, "x-tenant-host-nonce": nonce, "x-tenant-host-sig": sig };
+  return { "x-edge-host": host, "x-edge-timestamp": ts, "x-edge-nonce": nonce, "x-edge-signature": sig };
 }
 
-function hmacOtp(secret, tid, email, code) {
-  return crypto.createHmac("sha256", secret).update(`${tid}:${email}:${code}`).digest("hex");
+function hmacOtp(secret, email, code) {
+  return crypto.createHmac("sha256", secret).update(`${email}:${code}`).digest("hex");
 }
 
 class RemediationMockDB {
@@ -56,7 +57,7 @@ class RemediationMockDB {
     ];
     this.profiles = [
       { id: "prof_admin", tenant_id: "tenant_kgisl_eihub", firebase_uid: "uid_adm", email: "admin@synthetic.local", full_name: "Admin", role: "admin", is_active: 1, auth_sync_status: "pending" },
-      { id: "prof_stu", tenant_id: "tenant_kgisl_eihub", firebase_uid: "uid_stu", email: "student@synthetic.local", full_name: "Student", role: "student", is_active: 1, auth_sync_status: "synced" },
+      { id: "prof_stu", tenant_id: "tenant_kgisl_eihub", firebase_uid: "uid_stu", email: "student@kgkite.ac.in", full_name: "Student", role: "student", is_active: 1, auth_sync_status: "synced" },
     ];
     this.delJobs = [
       {
@@ -94,30 +95,32 @@ class RemediationMockDB {
         if (s.includes("FROM tenant_domains")) return { id: "tenant_kgisl_eihub", slug: "kgisl", status: "active", verified_at: "2026-12-09T00:00:00Z" };
         if (s.includes("FROM tenant_settings")) return { allowed_email_domains_json: '["synthetic.local"]' };
         if (s.includes("FROM profiles WHERE firebase_uid")) return self.profiles.find((p) => p.firebase_uid === this.params[0]) ?? null;
-        if (s.includes("FROM profiles WHERE LOWER(email)")) return self.profiles.find((p) => p.email === this.params[0]) ?? null;
-        if (s.includes("FROM profiles WHERE id = ?")) return self.profiles.find((p) => p.id === this.params[0] && p.tenant_id === this.params[1]) ?? null;
-        if (s.includes("FROM components WHERE id = ?")) return self.components.find((c) => c.id === this.params[0] && c.tenant_id === this.params[1]) ?? null;
-        if (s.includes("FROM purchase_orders WHERE tenant_id = ? AND po_number = ?")) return self.poRows.find((p) => p.po_number === this.params[1]) ?? null;
-        if (s.includes("FROM platform_admins")) return null;
-        if (s.includes("FROM email_logs")) return { cnt: 0 };
+        if (s.includes("FROM profiles WHERE LOWER(")) return self.profiles.find((p) => p.email === this.params[0]) ?? null;
+        if (s.includes("FROM profiles WHERE id = ?")) return self.profiles.find((p) => p.id === this.params[0]) ?? null;
+        if (s.includes("FROM components WHERE id = ?")) return self.components.find((c) => c.id === this.params[0]) ?? null;
+        if (s.includes("FROM purchase_orders WHERE") && s.includes("po_number")) return self.poRows.find((p) => p.po_number.toLowerCase() === String(this.params[0] || "").toLowerCase()) ?? null;
+        if (s.includes("FROM email_logs") && s.includes("COUNT(*)")) return { cnt: 0 };
         if (s.includes("FROM otp_verifications") && s.includes("is_used = 0")) {
-          return [...self.otps].reverse().find((o) => o.tenant_id === this.params[0] && o.email === this.params[1] && o.is_used === 0) ?? null;
+          return [...self.otps].reverse().find((o) => o.email === this.params[0] && o.is_used === 0) ?? null;
+        }
+        if (s.includes("FROM otp_verifications WHERE email = ?")) {
+          return [...self.otps].reverse().find((o) => o.email === this.params[0]) ?? null;
         }
         if (s.includes("FROM account_deletion_jobs WHERE op_id = ?")) {
-          return self.delJobs.find((j) => j.op_id === this.params[0] && j.tenant_id === this.params[1]) ?? null;
+          return self.delJobs.find((j) => j.op_id === this.params[0]) ?? null;
         }
         return null;
       },
       async all() {
         const s = sql.trim();
         if (s.includes("FROM profiles WHERE firebase_uid")) {
-          return { results: self.profiles.filter((p) => p.firebase_uid === this.params[0] && p.tenant_id === this.params[1]) };
+          return { results: self.profiles.filter((p) => p.firebase_uid === this.params[0]) };
         }
-        if (s.includes("FROM profiles WHERE id = ? AND tenant_id = ?")) {
-          return { results: self.profiles.filter((p) => p.id === this.params[0] && p.tenant_id === this.params[1]) };
+        if (s.includes("FROM profiles WHERE id = ?")) {
+          return { results: self.profiles.filter((p) => p.id === this.params[0]) };
         }
         if (s.includes("FROM profiles WHERE LOWER(TRIM(email))")) {
-          return { results: self.profiles.filter((p) => (p.email || "").trim().toLowerCase() === this.params[0] && p.tenant_id === this.params[1]) };
+          return { results: self.profiles.filter((p) => (p.email || "").trim().toLowerCase() === this.params[0]) };
         }
         if (s.includes("FROM components")) return { results: self.components };
         if (s.includes("FROM requests")) return { results: self.requests };
@@ -132,11 +135,11 @@ class RemediationMockDB {
           return { meta: { changes: 1 } };
         }
         if (s.startsWith("INSERT INTO otp_verifications")) {
-          const [id, tid, email, hash, exp, now, _t2, _e2, coolIso, _t3, _e3, hourIso] = this.params;
-          const hasRecent = self.otps.some((o) => o.tenant_id === tid && o.email === email && o.created_at > coolIso);
-          const hourCount = self.otps.filter((o) => o.tenant_id === tid && o.email === email && o.created_at > hourIso).length;
+          const [id, email, hash, exp, now, _e2, coolIso, _e3, hourIso] = this.params;
+          const hasRecent = self.otps.some((o) => o.email === email && o.created_at > coolIso);
+          const hourCount = self.otps.filter((o) => o.email === email && o.created_at > hourIso).length;
           if (hasRecent || hourCount >= 5) return { meta: { changes: 0 } };
-          self.otps.push({ id, tenant_id: tid, email, otp_hash: hash, attempts: 0, is_used: 0, expires_at: exp, created_at: now });
+          self.otps.push({ id, email, otp_hash: hash, attempts: 0, is_used: 0, expires_at: exp, created_at: now });
           return { meta: { changes: 1 } };
         } else if (s.startsWith("DELETE FROM otp_verifications")) {
           self.otps = self.otps.filter((o) => o.id !== this.params[0]);
@@ -144,13 +147,13 @@ class RemediationMockDB {
           const rec = self.otps.find((o) => o.id === this.params[0] && o.is_used === 0 && o.attempts < 5);
           if (rec) rec.attempts += 1;
         } else if (s.startsWith("UPDATE otp_verifications SET is_used = 1")) {
-          const rec = self.otps.find((o) => o.id === this.params[0] && o.is_used === 0 && o.attempts < 5 && o.expires_at >= this.params[2]);
+          const rec = self.otps.find((o) => o.id === this.params[0] && o.is_used === 0 && o.attempts < 5);
           if (!rec) return { meta: { changes: 0 } };
           rec.is_used = 1;
           return { meta: { changes: 1 } };
         } else if (s.startsWith("UPDATE account_deletion_jobs") && s.includes("SET status = 'in_progress'")) {
-          const [wtok, leaseIso, nowIso, opId, tid] = this.params;
-          const j = self.delJobs.find((x) => x.op_id === opId && x.tenant_id === tid && x.attempts < x.max_attempts && x.status === "pending");
+          const [wtok, leaseIso, nowIso, opId] = this.params;
+          const j = self.delJobs.find((x) => x.op_id === opId && x.attempts < x.max_attempts && x.status === "pending");
           if (!j) return { meta: { changes: 0 } };
           j.status = "in_progress";
           j.worker_token = wtok;
@@ -160,14 +163,13 @@ class RemediationMockDB {
           return { meta: { changes: 1 } };
         } else if (s.startsWith("UPDATE account_deletion_jobs") && s.includes("SET auth_done = ?")) {
           const wtParam = this.params[this.params.length - 1];
-          const tidParam = this.params[this.params.length - 2];
-          const opParam = this.params[this.params.length - 3];
-          const j = self.delJobs.find((x) => x.op_id === opParam && x.tenant_id === tidParam && x.worker_token === wtParam);
+          const opParam = this.params[this.params.length - 2];
+          const j = self.delJobs.find((x) => x.op_id === opParam && x.worker_token === wtParam);
           if (j) {
             j.auth_done = this.params[0];
             j.firestore_done = this.params[1];
-            j.status = this.params.length === 9 ? this.params[2] : "completed";
-            if (this.params.length === 9) {
+            j.status = this.params.length === 8 ? this.params[2] : "completed";
+            if (this.params.length === 8) {
               j.next_retry_at = this.params[3];
               j.last_error_category = this.params[4];
             } else {
@@ -178,9 +180,9 @@ class RemediationMockDB {
         } else if (s.startsWith("INSERT INTO email_logs")) {
           self.emailLogs.push({ id: this.params[0], status: "sandbox_logged" });
         } else if (s.startsWith("INSERT INTO purchase_orders")) {
-          self.poRows.push({ id: this.params[0], po_number: this.params[2] });
+          self.poRows.push({ id: this.params[0], po_number: this.params[1] });
         } else if (s.startsWith("UPDATE components SET total_stock")) {
-          const c = self.components.find((x) => x.id === this.params[3]);
+          const c = self.components.find((x) => x.id === this.params[this.params.length - 1]);
           if (c) {
             c.total_stock += this.params[0];
             c.available_stock += this.params[1];
@@ -212,14 +214,15 @@ const env = {
   FIREBASE_PROJECT_ID: PROJECT_ID,
   DEV_JWKS_JSON: jwksJson,
   EDGE_REQUIRE_SIGNATURE: "true",
-  EDGE_TENANT_SIGNING_KEY: SIGNING_KEY,
+  EDGE_SIGNING_KEY: SIGNING_KEY,
+  EDGE_REQUIRE_SIGNATURE: "true",
   OTP_HMAC_SECRET: OTP_SECRET,
   DISABLE_EMAIL_SENDING: "true",
   R2_ENABLED: "false",
 };
 
 const admTok = makeJwt("uid_adm", "admin@synthetic.local");
-const stuTok = makeJwt("uid_stu", "student@synthetic.local");
+const stuTok = makeJwt("uid_stu", "student@kgkite.ac.in");
 
 // A. OTP-DEF-01 & AUD-HIGH-01: Missing HMAC secret fail-closed, simultaneous requests, 5-attempt lockout, expiry, replay, live email cleanup
 {
@@ -228,7 +231,7 @@ const stuTok = makeJwt("uid_stu", "student@synthetic.local");
     new Request("https://local/api/auth/otp", {
       method: "POST",
       headers: { "content-type": "application/json", ...signEdge("POST", "/api/auth/otp") },
-      body: JSON.stringify({ email: "student@synthetic.local" }),
+      body: JSON.stringify({ email: "student@kgkite.ac.in" }),
     }),
     { ...env, OTP_HMAC_SECRET: "", EDGE_TENANT_SIGNING_KEY: SIGNING_KEY },
   );
@@ -238,7 +241,7 @@ const stuTok = makeJwt("uid_stu", "student@synthetic.local");
     new Request("https://local/api/auth/otp", {
       method: "POST",
       headers: { "content-type": "application/json", ...signEdge("POST", "/api/auth/otp") },
-      body: JSON.stringify({ email: "student@synthetic.local" }),
+      body: JSON.stringify({ email: "student@kgkite.ac.in" }),
     }),
     { ...env, OTP_HMAC_SECRET: "short" },
   );
@@ -246,19 +249,20 @@ const stuTok = makeJwt("uid_stu", "student@synthetic.local");
   db.otps = [];
 
   // 5 simultaneous OTP requests -> strictly 1 succeeds, 4 get 429
+  clearRateLimitBucketsForTests();
   const simResults = await Promise.all(
     Array.from({ length: 5 }, () =>
       worker.fetch(
         new Request("https://local/api/auth/otp", {
           method: "POST",
           headers: { "content-type": "application/json", ...signEdge("POST", "/api/auth/otp") },
-          body: JSON.stringify({ email: "student@synthetic.local" }),
+          body: JSON.stringify({ email: "student@kgkite.ac.in" }),
         }),
         env,
       ),
     ),
   );
-  assert.equal(simResults.filter((r) => r.status === 200).length, 1);
+  assert.equal(simResults.filter((r) => r.status === 200).length, 1, `Statuses: ${simResults.map((r) => r.status).join(",")} Bodies: ${(await Promise.all(simResults.map((r) => r.clone().text()))).join(" | ")}`);
   assert.equal(simResults.filter((r) => r.status === 429).length, 4);
 
   // 5 wrong attempts -> lockout
@@ -267,7 +271,7 @@ const stuTok = makeJwt("uid_stu", "student@synthetic.local");
       new Request("https://local/api/auth/otp/verify", {
         method: "POST",
         headers: { "content-type": "application/json", ...signEdge("POST", "/api/auth/otp/verify") },
-        body: JSON.stringify({ email: "student@synthetic.local", code: "000000" }),
+        body: JSON.stringify({ email: "student@kgkite.ac.in", code: "000000" }),
       }),
       env,
     );
@@ -275,12 +279,12 @@ const stuTok = makeJwt("uid_stu", "student@synthetic.local");
   }
   assert.equal(db.otps[0].attempts, 5);
   // Even valid code is now locked out at attempts >= 5
-  db.otps[0].otp_hash = hmacOtp(OTP_SECRET, "tenant_kgisl_eihub", "student@synthetic.local", "654321");
+  db.otps[0].otp_hash = hmacOtp(OTP_SECRET, "student@kgkite.ac.in", "654321");
   const lockedRes = await worker.fetch(
     new Request("https://local/api/auth/otp/verify", {
       method: "POST",
       headers: { "content-type": "application/json", ...signEdge("POST", "/api/auth/otp/verify") },
-      body: JSON.stringify({ email: "student@synthetic.local", code: "654321" }),
+      body: JSON.stringify({ email: "student@kgkite.ac.in", code: "654321" }),
     }),
     env,
   );
@@ -288,12 +292,13 @@ const stuTok = makeJwt("uid_stu", "student@synthetic.local");
 
   // Expired OTP -> 400
   db.otps[0].attempts = 0;
+  db.otps[0].is_used = 0;
   db.otps[0].expires_at = new Date(Date.now() - 60_000).toISOString();
   const expRes = await worker.fetch(
     new Request("https://local/api/auth/otp/verify", {
       method: "POST",
       headers: { "content-type": "application/json", ...signEdge("POST", "/api/auth/otp/verify") },
-      body: JSON.stringify({ email: "student@synthetic.local", code: "654321" }),
+      body: JSON.stringify({ email: "student@kgkite.ac.in", code: "654321" }),
     }),
     env,
   );
@@ -305,7 +310,7 @@ const stuTok = makeJwt("uid_stu", "student@synthetic.local");
     new Request("https://local/api/auth/otp/verify", {
       method: "POST",
       headers: { "content-type": "application/json", ...signEdge("POST", "/api/auth/otp/verify") },
-      body: JSON.stringify({ email: "student@synthetic.local", code: "654321" }),
+      body: JSON.stringify({ email: "student@kgkite.ac.in", code: "654321" }),
     }),
     env,
   );
@@ -314,7 +319,7 @@ const stuTok = makeJwt("uid_stu", "student@synthetic.local");
     new Request("https://local/api/auth/otp/verify", {
       method: "POST",
       headers: { "content-type": "application/json", ...signEdge("POST", "/api/auth/otp/verify") },
-      body: JSON.stringify({ email: "student@synthetic.local", code: "654321" }),
+      body: JSON.stringify({ email: "student@kgkite.ac.in", code: "654321" }),
     }),
     env,
   );
@@ -326,7 +331,7 @@ const stuTok = makeJwt("uid_stu", "student@synthetic.local");
     new Request("https://local/api/auth/otp", {
       method: "POST",
       headers: { "content-type": "application/json", ...signEdge("POST", "/api/auth/otp") },
-      body: JSON.stringify({ email: "student@synthetic.local" }),
+      body: JSON.stringify({ email: "student@kgkite.ac.in" }),
     }),
     { ...env, DISABLE_EMAIL_SENDING: "false", BREVO_API_KEY: "dummy-live-key", BREVO_SENDER_EMAIL: "" },
   );
@@ -550,7 +555,7 @@ const stuTok = makeJwt("uid_stu", "student@synthetic.local");
         headers: { "content-type": "application/json", ...signEdge("POST", "/api/auth/reset-link") },
         body: JSON.stringify({ email: "admin@synthetic.local" }),
       }),
-      { ...env, DISABLE_EMAIL_SENDING: "false", FIREBASE_API_KEY: "synth-api-key" },
+      { ...saEnv, DISABLE_EMAIL_SENDING: "false", FIREBASE_API_KEY: "synth-api-key" },
     );
     assert.equal(resetFail.status, 502);
   } finally {

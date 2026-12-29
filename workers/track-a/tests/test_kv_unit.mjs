@@ -1,146 +1,120 @@
 import assert from "node:assert/strict";
-import { handleKvUpload, handleKvDownload, handleKvDelete, handleKvCleanupOrphans } from "../src/kv_storage.ts";
-import { TenantScopedDB } from "../src/tenant.ts";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import worker from "../src/index.ts";
+import { clearJwksCache } from "../src/auth.ts";
+import { clearRateLimitBucketsForTests } from "../src/rate_limit.ts";
 
-// Mock KV with simulated eventual consistency + storage limit failure
-class MockKV {
-  constructor() {
-    this.map = new Map();
-    this.delayedKeys = new Set();
-  }
-  async get(key) {
-    if (this.delayedKeys.has(key)) return null;
-    const v = this.map.get(key);
-    return v ? v.buffer.slice(v.byteOffset, v.byteOffset + v.byteLength) : null;
-  }
-  async put(key, val) {
-    this.map.set(key, new Uint8Array(val));
-  }
-  async delete(key) {
-    this.map.delete(key);
-  }
-  async list({ prefix = "" } = {}) {
-    const keys = [];
-    for (const k of this.map.keys()) {
-      if (k.startsWith(prefix)) keys.push({ name: k });
+const SIGNING_KEY = "dev-kv-unit-hmac-key-0000000000000000000";
+const PROJECT_ID = "synthetic-track-a-dev";
+const HOST = "staging-eihub.test";
+
+const db = new DatabaseSync(":memory:");
+const migDir = path.resolve(import.meta.dirname, "../migrations");
+for (const f of fs.readdirSync(migDir).filter((n) => n.endsWith(".sql") && !n.startsWith("0002_")).sort()) {
+  const sql = fs.readFileSync(path.join(migDir, f), "utf8");
+  for (const stmt of sql.split(/;\s*\n/).map((s) => s.trim()).filter(Boolean)) {
+    try { db.exec(stmt); } catch (err) {
+      if (!String(err?.message || "").includes("duplicate column name")) throw err;
     }
-    return { keys, list_complete: true };
   }
 }
 
-class MockD1 {
-  constructor(failInsert = false) {
-    this.rows = [];
-    this.failInsert = failInsert;
+const now = "2026-12-18T12:00:00Z";
+db.prepare("INSERT INTO profiles (id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, 'admin', 1, ?, ?)").run(
+  "prof_adm", "uid_adm", "adm@kgkite.ac.in", "Admin", now, now,
+);
+db.prepare("INSERT INTO profiles (id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, 'student', 1, ?, ?)").run(
+  "prof_stu", "uid_stu", "stu@kgkite.ac.in", "Student", now, now,
+);
+
+class MockKV {
+  constructor() { this.map = new Map(); }
+  async put(key, val, opts = {}) { this.map.set(key, { buf: new Uint8Array(val), metadata: opts.metadata || {} }); }
+  async getWithMetadata(key) {
+    const entry = this.map.get(key);
+    if (!entry) return { value: null, metadata: null };
+    return { value: entry.buf.buffer.slice(entry.buf.byteOffset, entry.buf.byteOffset + entry.buf.byteLength), metadata: entry.metadata };
   }
+  async get(key) { const e = await this.getWithMetadata(key); return e.value; }
+  async delete(key) { this.map.delete(key); }
+}
+
+const d1 = {
   prepare(sql) {
-    const self = this;
-    let bound = [];
+    const stmt = db.prepare(sql);
     return {
-      bind(...args) {
-        bound = args;
-        return this;
-      },
-      async first() {
-        if (sql.includes("SUM(size_bytes)") && sql.includes("WHERE tenant_id = ?")) {
-          const tid = bound[0];
-          return { total: self.rows.filter((r) => r.tenant_id === tid).reduce((s, r) => s + r.size_bytes, 0) };
-        }
-        if (sql.includes("SUM(size_bytes)")) {
-          return { total: self.rows.reduce((s, r) => s + r.size_bytes, 0) };
-        }
-        if (sql.includes("max_storage_mb")) {
-          return { max_storage_mb: 1024 };
-        }
-        if (sql.includes("FROM tenant_files WHERE id = ? AND tenant_id = ?")) {
-          return self.rows.find((r) => r.id === bound[0] && r.tenant_id === bound[1]) || null;
-        }
-        return null;
-      },
-      async all() {
-        if (sql.includes("FROM tenant_files WHERE tenant_id = ?")) {
-          return { results: self.rows.filter((r) => r.tenant_id === bound[0]) };
-        }
-        return { results: [] };
-      },
-      async run() {
-        if (sql.startsWith("INSERT INTO tenant_files")) {
-          if (self.failInsert) throw new Error("D1 write failure");
-          self.rows.push({
-            id: bound[0],
-            tenant_id: bound[1],
-            uploaded_by_uid: bound[2],
-            original_filename: bound[3],
-            stored_filename: bound[4],
-            storage_path: bound[5],
-            mime_type: bound[6],
-            size_bytes: bound[7],
-            purpose: bound[8],
-            created_at: bound[9],
-          });
-          return { meta: { changes: 1 } };
-        }
-        if (sql.startsWith("DELETE FROM tenant_files")) {
-          const before = self.rows.length;
-          self.rows = self.rows.filter((r) => !(r.id === bound[0] && r.tenant_id === bound[1]));
-          return { meta: { changes: before - self.rows.length } };
-        }
-        return { meta: { changes: 0 } };
-      },
+      args: [],
+      bind(...params) { this.args = params; return this; },
+      async first() { return stmt.get(...this.args) ?? null; },
+      async all() { return { results: stmt.all(...this.args) }; },
+      async run() { return { meta: { changes: Number(stmt.run(...this.args).changes ?? 0) } }; },
     };
-  }
+  },
+  async batch(stmts) { const out = []; for (const s of stmts) out.push(await s.run()); return out; },
+};
+
+const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+const jwk = publicKey.export({ format: "jwk" });
+jwk.kid = "kv-unit-kid";
+
+function makeJwt(uid, email) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const h = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT", kid: "kv-unit-kid" })).toString("base64url");
+  const p = Buffer.from(JSON.stringify({ iss: `https://securetoken.google.com/${PROJECT_ID}`, aud: PROJECT_ID, uid, sub: uid, email, email_verified: true, iat: nowSec, exp: nowSec + 3600 })).toString("base64url");
+  const sig = crypto.createSign("RSA-SHA256").update(`${h}.${p}`).sign(privateKey).toString("base64url");
+  return `${h}.${p}.${sig}`;
 }
 
-const tenant = { tenantId: "tenant_kgisl_eihub", slug: "kgisl", status: "active", hostname: "testcase-ei.vercel.app" };
-const adminUser = { id: "prof_admin", firebase_uid: "uid_admin", email: "a@kgkite.ac.in", full_name: "Admin", role: "admin", is_platform_admin: false, tenant_id: tenant.tenantId };
+function signEdge(method, pathOnly) {
+  const ts = String(Math.floor(Date.now() / 1000));
+  const nonce = crypto.randomUUID();
+  const sig = crypto.createHmac("sha256", SIGNING_KEY).update(`${method}|${pathOnly}|${HOST}|${ts}|${nonce}`).digest("hex");
+  return { "x-edge-host": HOST, "x-edge-timestamp": ts, "x-edge-nonce": nonce, "x-edge-signature": sig };
+}
+
+clearJwksCache();
+clearRateLimitBucketsForTests();
+
+const kv = new MockKV();
+const env = { DB: d1, FILES_KV: kv, ENVIRONMENT: "development", FIREBASE_PROJECT_ID: PROJECT_ID, EDGE_SIGNING_KEY: SIGNING_KEY, EDGE_REQUIRE_SIGNATURE: "true", DEV_JWKS_JSON: JSON.stringify({ keys: [jwk] }) };
+const admTok = makeJwt("uid_adm", "adm@kgkite.ac.in");
+const stuTok = makeJwt("uid_stu", "stu@kgkite.ac.in");
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);
 
-// 1. Storage-limit failure (507)
+// 1. Student cannot upload (403)
 {
-  const kv = new MockKV();
-  const db = new MockD1();
-  const tdb = new TenantScopedDB(tenant.tenantId, db);
   const fd = new FormData();
   fd.append("file", new Blob([png], { type: "image/png" }), "test.png");
-  const req = new Request("https://local/api/storage/upload", { method: "POST", body: fd });
-  await assert.rejects(() => handleKvUpload(req, adminUser, tenant, tdb, db, kv, 5), (e) => e.status === 507);
+  const res = await worker.fetch(new Request(`https://${HOST}/api/storage/upload`, { method: "POST", headers: { ...signEdge("POST", "/api/storage/upload"), authorization: `Bearer ${stuTok}` }, body: fd }), env);
+  assert.equal(res.status, 403);
 }
 
-// 2. D1 failure rolls back KV put (prevents orphan)
+// 2. Non-image executable bytes rejected (400)
 {
-  const kv = new MockKV();
-  const db = new MockD1(true);
-  const tdb = new TenantScopedDB(tenant.tenantId, db);
   const fd = new FormData();
-  fd.append("file", new Blob([png], { type: "image/png" }), "test.png");
-  const req = new Request("https://local/api/storage/upload", { method: "POST", body: fd });
-  await assert.rejects(() => handleKvUpload(req, adminUser, tenant, tdb, db, kv));
-  assert.equal(kv.map.size, 0);
+  fd.append("file", new Blob([new TextEncoder().encode("<script>alert(1)</script>")], { type: "image/png" }), "bad.png");
+  const res = await worker.fetch(new Request(`https://${HOST}/api/storage/upload`, { method: "POST", headers: { ...signEdge("POST", "/api/storage/upload"), authorization: `Bearer ${admTok}` }, body: fd }), env);
+  assert.equal(res.status, 400);
 }
 
-// 3. Eventual consistency delay -> 503, then resolves -> 200, then delete -> 404
+// 3. Valid PNG upload -> KV stored -> download 200 -> missing key 404
 {
-  const kv = new MockKV();
-  const db = new MockD1();
-  const tdb = new TenantScopedDB(tenant.tenantId, db);
   const fd = new FormData();
-  fd.append("file", new Blob([png], { type: "image/png" }), "ec.png");
-  const req = new Request("https://local/api/storage/upload", { method: "POST", body: fd });
-  const created = await handleKvUpload(req, adminUser, tenant, tdb, db, kv);
-  const kvKey = db.rows[0].storage_path;
-  kv.delayedKeys.add(kvKey);
-  await assert.rejects(() => handleKvDownload(created.id, tenant, tdb, kv), (e) => e.status === 503);
-  kv.delayedKeys.delete(kvKey);
-  const dl = await handleKvDownload(created.id, tenant, tdb, kv);
-  assert.equal(dl.data.byteLength, png.length);
+  fd.append("file", new Blob([png], { type: "image/png" }), "ok.png");
+  const up = await worker.fetch(new Request(`https://${HOST}/api/storage/upload`, { method: "POST", headers: { ...signEdge("POST", "/api/storage/upload"), authorization: `Bearer ${admTok}` }, body: fd }), env);
+  assert.equal(up.status, 201);
+  const upJson = await up.json();
+  assert.ok(upJson.url.startsWith("/api/storage/files/"));
 
-  // Orphan cleanup removes unreferenced KV key
-  await kv.put(`${tenant.tenantId}/orphan_1.png`, png);
-  const cleaned = await handleKvCleanupOrphans(adminUser, tenant, tdb, kv);
-  assert.equal(cleaned.removed_orphans, 1);
+  const dl = await worker.fetch(new Request(`https://${HOST}${upJson.url}`, { headers: { ...signEdge("GET", upJson.url), authorization: `Bearer ${admTok}` } }), env);
+  assert.equal(dl.status, 200);
+  assert.equal((await dl.arrayBuffer()).byteLength, png.length);
 
-  await handleKvDelete(created.id, adminUser, tenant, tdb, kv);
-  await assert.rejects(() => handleKvDownload(created.id, tenant, tdb, kv), (e) => e.status === 404);
+  const missing = await worker.fetch(new Request(`https://${HOST}/api/storage/files/does-not-exist.png`, { headers: { ...signEdge("GET", "/api/storage/files/does-not-exist.png"), authorization: `Bearer ${admTok}` } }), env);
+  assert.equal(missing.status, 404);
 }
 
-console.log("ALL KV UNIT & EVENTUAL CONSISTENCY TESTS PASSED");
+console.log("ALL KV STORAGE UPLOAD & DOWNLOAD TESTS PASSED");

@@ -213,7 +213,7 @@ export const CartPage: React.FC = () => {
             <div className="md:col-span-4">
               <label className="block text-[#111827] font-semibold mb-1">Search Inventory</label>
               <div className="relative">
-                <Search className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-[#4B5565] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={pickerSearch}
@@ -263,7 +263,7 @@ export const CartPage: React.FC = () => {
 
       {cart.length === 0 ? (
         <div className="p-12 rounded-2xl border border-dashed border-[#111827]/15 bg-white text-center space-y-4 max-w-lg mx-auto mt-8">
-          <div className="w-14 h-14 rounded-xl bg-[#F6F7F9] border border-[#111827]/8 flex items-center justify-center mx-auto text-[#6B7280]">
+          <div className="w-14 h-14 rounded-xl bg-[#F6F7F9] border border-[#111827]/8 flex items-center justify-center mx-auto text-[#4B5565]">
             <ShoppingBag className="w-8 h-8" />
           </div>
           <div>
@@ -307,7 +307,7 @@ export const CartPage: React.FC = () => {
                     <p className="text-[11px] text-[#4B5565] mt-0.5">
                       {item.component.category}
                     </p>
-                    <p className="text-[10px] text-[#6B7280] truncate">
+                    <p className="text-[10px] text-[#4B5565] truncate">
                       Cabinet: {item.component.cabinet} · SKU:{" "}
                       {item.component.sku}
                     </p>
@@ -321,7 +321,7 @@ export const CartPage: React.FC = () => {
                       onClick={() =>
                         updateCartQuantity(item.component.id, item.quantity - 1)
                       }
-                      className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 px-3 py-1 text-gray-700 hover:text-[#111827] font-semibold text-xs transition-colors"
+                      className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 px-3 py-1 text-gray-700 hover:text-[#111827] font-semibold text-xs transition-colors"
                     >
                       -
                     </button>
@@ -334,7 +334,7 @@ export const CartPage: React.FC = () => {
                         updateCartQuantity(item.component.id, item.quantity + 1)
                       }
                       disabled={item.quantity >= item.component.available_stock}
-                      className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 px-3 py-1 text-gray-700 hover:text-[#111827] font-semibold text-xs transition-colors disabled:opacity-40"
+                      className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 px-3 py-1 text-gray-700 hover:text-[#111827] font-semibold text-xs transition-colors disabled:opacity-40"
                     >
                       +
                     </button>
@@ -343,7 +343,7 @@ export const CartPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => removeFromCart(item.component.id)}
-                    className="min-h-[40px] min-w-[40px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-2 rounded-xl bg-red-50 hover:bg-red-100 text-[#DC2626] border border-red-200 transition-colors"
+                    className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center p-2 rounded-xl bg-red-50 hover:bg-red-100 text-[#DC2626] border border-red-200 transition-colors"
                     title="Remove from cart"
                     aria-label={`Remove ${item.component.name} from cart`}
                   >

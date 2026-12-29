@@ -45,7 +45,7 @@ function signEdge(method, path, host = "testcase-ei.vercel.app") {
 
 const sqlite = new DatabaseSync(":memory:");
 sqlite.exec(`
-  CREATE TABLE profiles (id TEXT PRIMARY KEY, firebase_uid TEXT, email TEXT NOT NULL, full_name TEXT NOT NULL, role TEXT NOT NULL, department TEXT, register_number TEXT, roll_number TEXT, institution TEXT, year_of_study TEXT, phone TEXT, batch_id TEXT, batch_name TEXT, is_active INTEGER DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+  CREATE TABLE profiles (id TEXT PRIMARY KEY, firebase_uid TEXT, email TEXT NOT NULL, full_name TEXT NOT NULL, role TEXT NOT NULL, department TEXT, register_number TEXT, roll_number TEXT, faculty_id TEXT, institution TEXT, year_of_study TEXT, phone TEXT, batch_id TEXT, batch_name TEXT, is_active INTEGER DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE TABLE edge_nonces (nonce TEXT PRIMARY KEY, host TEXT NOT NULL, expires_at INTEGER NOT NULL);
   CREATE TABLE audit_logs (id TEXT PRIMARY KEY, user_id TEXT, action TEXT NOT NULL, details TEXT DEFAULT '{}', created_at TEXT NOT NULL);
   CREATE TABLE components (id TEXT PRIMARY KEY, sku TEXT, name TEXT NOT NULL, category TEXT NOT NULL, description TEXT DEFAULT '', total_stock INTEGER DEFAULT 0, available_stock INTEGER DEFAULT 0, borrowed_stock INTEGER DEFAULT 0, cabinet TEXT DEFAULT '', shelf TEXT DEFAULT '', location TEXT DEFAULT '', location_details TEXT DEFAULT '', unit TEXT DEFAULT 'pcs', image_url TEXT DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);

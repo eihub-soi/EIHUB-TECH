@@ -42,6 +42,7 @@ import {
 import { handlePublicAuthRoute, handleWorkflowRoute, processPendingAccountDeletions } from "./routes_workflows.ts";
 import { handleStockEntriesRoute } from "./stock_entries.ts";
 import {
+  checkAndAlertTelemetry,
   getOpsMetricsSnapshot,
   readOpsKvRecord,
   recordApiTelemetry,
@@ -222,12 +223,14 @@ async function ensureComponentsActiveColumn(db: D1Database): Promise<void> {
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const reqStart = Date.now();
+    const requestId = crypto.randomUUID().slice(0, 8);
     const cors = corsHeaders(request, env);
     if (request.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: cors });
     }
 
     let isUnhandledException = false;
+    let exceptionMessage = "";
     let authedUserIdForRealtime: string | null = null;
     let appDbForRealtime: AppDB | null = null;
     const response = await (async (): Promise<Response> => {
@@ -297,6 +300,20 @@ export default {
 
       if (path === "/api/public/academic-options" && request.method === "GET") {
         try {
+          const cacheKey = "cache:public:academic-options";
+          if (env.FILES_KV) {
+            try {
+              const cached = await env.FILES_KV.get(cacheKey, "json");
+              if (cached && typeof cached === "object") {
+                return jsonResponse(cached, 200, {
+                  ...cors,
+                  "cache-control": "public, max-age=60, stale-while-revalidate=300",
+                });
+              }
+            } catch {
+              // Fall back to live D1 query on KV read failure
+            }
+          }
           const [depts, years, batches] = await Promise.all([
             appDb.all<{ id: string; name: string }>(
               "SELECT id, name FROM departments WHERE is_active = 1 ORDER BY name ASC",
@@ -320,12 +337,16 @@ export default {
               )
               .catch(() => []),
           ]);
+          const payload = { departments: depts, academic_years: years, batches };
+          if (env.FILES_KV) {
+            await env.FILES_KV.put(cacheKey, JSON.stringify(payload), { expirationTtl: 300 }).catch(() => {});
+          }
           return jsonResponse(
-            { departments: depts, academic_years: years, batches },
+            payload,
             200,
             {
               ...cors,
-              "cache-control": "private, no-store",
+              "cache-control": "public, max-age=60, stale-while-revalidate=300",
             },
           );
         } catch {
@@ -533,7 +554,7 @@ export default {
         );
       }
 
-      if (path.startsWith("/api/profiles/") && request.method === "GET") {
+      if (path.startsWith("/api/profiles/") && path !== "/api/profiles/me/export" && request.method === "GET") {
         const pid = path.slice("/api/profiles/".length);
         if (!isFacultyOrAdmin && pid !== user.id) {
           throw new HttpError(403, "Access denied to another user's profile.");
@@ -2451,16 +2472,27 @@ function sanitizeImageUrl(val: unknown): string {
       }
       isUnhandledException = true;
       const msg = err instanceof Error ? err.message : "Unknown worker exception";
-      console.error("[WorkerException]", msg);
-      void sendOpsAlertEmail(env as unknown as Record<string, string | undefined>, "worker_exception", "Unhandled Worker Exception", [
-        `Error: ${msg.slice(0, 200)}`,
-        `Path: ${new URL(request.url).pathname}`,
-      ]);
+      exceptionMessage = msg;
+      console.error(`[WorkerException][req=${requestId}]`, msg);
       return jsonResponse({ detail: "Internal server error." }, 500, cors);
     }
     })();
 
     const reqPathForRt = new URL(request.url).pathname;
+    if (response.status >= 500) {
+      const alertPromise = checkAndAlertTelemetry(
+        env as unknown as Record<string, string | undefined>,
+        response.status,
+        reqPathForRt,
+        requestId,
+        { isException: isUnhandledException, errorMessage: exceptionMessage },
+      );
+      if (ctx?.waitUntil) {
+        ctx.waitUntil(alertPromise);
+      } else {
+        await alertPromise;
+      }
+    }
     if (
       authedUserIdForRealtime &&
       appDbForRealtime &&

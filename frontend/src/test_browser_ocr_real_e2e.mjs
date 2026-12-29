@@ -15,7 +15,7 @@ const server = spawn(
   { cwd: frontendDir, stdio: ["ignore", "pipe", "pipe"], shell: true },
 );
 
-async function waitForServer(url, timeoutMs = 20000) {
+async function waitForServer(url, timeoutMs = 45000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     try {
@@ -32,7 +32,8 @@ try {
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage();
-    await page.goto(BASE_URL, { waitUntil: "domcontentloaded" });
+    await page.goto(`${BASE_URL}/login`, { waitUntil: "networkidle" });
+    await page.waitForFunction(() => (document.querySelector('#root')?.children.length ?? 0) > 0, { timeout: 15000 });
 
     // 1. Digital 2-page PDF via jspdf -> extractPurchaseBillLocally (real pdfjs-dist)
     const digitalPdfResult = await page.evaluate(async () => {

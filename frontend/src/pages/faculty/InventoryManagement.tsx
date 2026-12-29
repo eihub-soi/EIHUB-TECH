@@ -363,7 +363,7 @@ export const InventoryManagement: React.FC = () => {
             setAvailabilityFilter("All");
           }}
           disabled={!searchQuery && categoryFilter === "All" && locationFilter === "All" && statusFilter === "Enabled" && availabilityFilter === "All"}
-          className="min-h-[40px] sm:min-h-0 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-[#111827]/12 text-xs font-medium text-[#4B5565] hover:bg-[#ECEFF3] hover:text-[#111827] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          className="min-h-[44px] sm:min-h-0 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-[#111827]/12 text-xs font-medium text-[#4B5565] hover:bg-[#ECEFF3] hover:text-[#111827] disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
         >
           <Filter className="w-3.5 h-3.5" aria-hidden="true" /> Reset Filters
         </button>
@@ -372,11 +372,11 @@ export const InventoryManagement: React.FC = () => {
       {/* Mobile Inventory Card List (< md) */}
       <div className="md:hidden space-y-3">
         {isSyncLoading && components.length === 0 ? (
-          <div className="bg-white rounded-xl border border-[#111827]/8 p-8 text-center text-xs text-[#6B7280]">
+          <div className="bg-white rounded-xl border border-[#111827]/8 p-8 text-center text-xs text-[#4B5565]">
             Loading inventory components...
           </div>
         ) : filteredComponents.length === 0 ? (
-          <div className="bg-white rounded-xl border border-[#111827]/8 p-6 text-center text-xs text-[#6B7280]">
+          <div className="bg-white rounded-xl border border-[#111827]/8 p-6 text-center text-xs text-[#4B5565]">
             {syncError ? "Unable to load inventory components." : "No inventory components found matching your filter."}
           </div>
         ) : (
@@ -409,7 +409,7 @@ export const InventoryManagement: React.FC = () => {
                           {isEnabled ? "Enabled" : "Disabled"}
                         </span>
                       </div>
-                      <p className="text-[11px] font-mono text-[#6B7280] truncate mt-0.5">
+                      <p className="text-[11px] font-mono text-[#4B5565] truncate mt-0.5">
                         {comp.sku} · {comp.category}
                       </p>
                     </div>
@@ -417,17 +417,17 @@ export const InventoryManagement: React.FC = () => {
 
                   <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#111827]/6 text-xs">
                     <div>
-                      <p className="text-[10px] text-[#6B7280]">Total</p>
+                      <p className="text-[10px] text-[#4B5565]">Total</p>
                       <p className="font-semibold text-[#111827] tabular-nums">{comp.total_stock}</p>
                     </div>
                     <div>
-                      <p className="text-[10px] text-[#6B7280]">Available</p>
+                      <p className="text-[10px] text-[#4B5565]">Available</p>
                       <p className={`font-semibold tabular-nums ${comp.available_stock > 0 ? "text-[#16A34A]" : "text-[#DC2626]"}`}>
                         {comp.available_stock}
                       </p>
                     </div>
                     <div>
-                      <p className="text-[10px] text-[#6B7280]">Issued</p>
+                      <p className="text-[10px] text-[#4B5565]">Issued</p>
                       <p className="font-semibold text-[#0B1F4A] tabular-nums">{comp.borrowed_stock}</p>
                     </div>
                   </div>
@@ -436,7 +436,7 @@ export const InventoryManagement: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleOpenViewModal(comp)}
-                      className="flex-1 min-h-[40px] px-2.5 py-1.5 rounded-lg bg-[#F6F7F9] hover:bg-[#EFF6FF] text-[#0B1F4A] text-xs font-semibold flex items-center justify-center gap-1"
+                      className="flex-1 min-h-[44px] px-2.5 py-1.5 rounded-lg bg-[#F6F7F9] hover:bg-[#EFF6FF] text-[#0B1F4A] text-xs font-semibold flex items-center justify-center gap-1"
                     >
                       <Eye className="w-3.5 h-3.5" /> View
                     </button>
@@ -446,7 +446,7 @@ export const InventoryManagement: React.FC = () => {
                         setRestockComp(comp);
                         setRestockQty(5);
                       }}
-                      className="flex-1 min-h-[40px] px-2.5 py-1.5 rounded-lg bg-emerald-50 text-[#16A34A] border border-emerald-200 text-xs font-semibold flex items-center justify-center gap-1"
+                      className="flex-1 min-h-[44px] px-2.5 py-1.5 rounded-lg bg-emerald-50 text-[#16A34A] border border-emerald-200 text-xs font-semibold flex items-center justify-center gap-1"
                     >
                       <TrendingUp className="w-3.5 h-3.5" /> Restock
                     </button>
@@ -454,7 +454,7 @@ export const InventoryManagement: React.FC = () => {
                       type="button"
                       onClick={() => handleOpenEditModal(comp)}
                       aria-label={`Edit ${comp.name}`}
-                      className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border border-[#E5E7EB] bg-white text-[#111827]"
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg border border-[#E5E7EB] bg-white text-[#111827]"
                     >
                       <Edit3 className="w-4 h-4" />
                     </button>
@@ -462,7 +462,7 @@ export const InventoryManagement: React.FC = () => {
                       type="button"
                       onClick={() => setStatusConfirmTarget({ comp, nextActive: !isEnabled })}
                       aria-label={isEnabled ? `Disable ${comp.name}` : `Enable ${comp.name}`}
-                      className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg border ${
+                      className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg border ${
                         isEnabled
                           ? "bg-amber-50 text-amber-800 border-amber-200"
                           : "bg-emerald-50 text-emerald-800 border-emerald-200"
@@ -475,7 +475,7 @@ export const InventoryManagement: React.FC = () => {
                       onClick={() => handleDeleteComponent(comp.id, comp.name)}
                       disabled={deletingCompId === comp.id}
                       aria-label={`Delete ${comp.name}`}
-                      className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-red-50 text-[#DC2626] border border-red-200 disabled:opacity-50"
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg bg-red-50 text-[#DC2626] border border-red-200 disabled:opacity-50"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -516,7 +516,7 @@ export const InventoryManagement: React.FC = () => {
             <tbody className="divide-y divide-white/5 text-xs">
               {isSyncLoading && components.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-10 text-center text-gray-500">
+                  <td colSpan={7} className="py-10 text-center text-[#4B5565]">
                     Loading inventory components...
                   </td>
                 </tr>
@@ -755,7 +755,7 @@ export const InventoryManagement: React.FC = () => {
                       {viewingComp.is_active !== false ? "Enabled" : "Disabled"}
                     </span>
                   </div>
-                  <p className="text-xs text-gray-500 font-mono truncate">
+                  <p className="text-xs text-[#4B5565] font-mono truncate">
                     {viewingComp.sku || viewingComp.id}
                   </p>
                 </div>
@@ -764,7 +764,7 @@ export const InventoryManagement: React.FC = () => {
                 type="button"
                 onClick={() => setViewingComp(null)}
                 aria-label="Close component details"
-                className="p-1.5 rounded-lg text-gray-500 hover:text-[#111827] hover:bg-gray-100 transition-colors shrink-0"
+                className="p-1.5 rounded-lg text-[#4B5565] hover:text-[#111827] hover:bg-gray-100 transition-colors shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -792,27 +792,27 @@ export const InventoryManagement: React.FC = () => {
                   </div>
                   <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-white">
                     <div>
-                      <span className="text-[11px] text-gray-500 block">Component Name</span>
+                      <span className="text-[11px] text-[#4B5565] block">Component Name</span>
                       <span className="font-semibold text-[#111827] break-words">{viewingComp.name}</span>
                     </div>
                     <div>
-                      <span className="text-[11px] text-gray-500 block">Component ID</span>
+                      <span className="text-[11px] text-[#4B5565] block">Component ID</span>
                       <span className="font-mono font-medium text-[#111827] break-all">{viewingComp.id}</span>
                     </div>
                     <div>
-                      <span className="text-[11px] text-gray-500 block">Component Code / SKU</span>
+                      <span className="text-[11px] text-[#4B5565] block">Component Code / SKU</span>
                       <span className="font-mono font-medium text-[#111827] break-all">{viewingComp.sku || "—"}</span>
                     </div>
                     <div>
-                      <span className="text-[11px] text-gray-500 block">Category</span>
+                      <span className="text-[11px] text-[#4B5565] block">Category</span>
                       <span className="font-medium text-[#111827]">{viewingComp.category || "—"}</span>
                     </div>
                     <div>
-                      <span className="text-[11px] text-gray-500 block">HSN / SAC</span>
+                      <span className="text-[11px] text-[#4B5565] block">HSN / SAC</span>
                       <span className="font-mono text-[#111827]">{(viewingComp as any).hsn_code || "—"}</span>
                     </div>
                     <div>
-                      <span className="text-[11px] text-gray-500 block">Student Visibility</span>
+                      <span className="text-[11px] text-[#4B5565] block">Student Visibility</span>
                       <span className="font-medium text-[#111827]">
                         {viewingComp.is_active !== false
                           ? "Enabled (Visible & Requestable)"
@@ -820,7 +820,7 @@ export const InventoryManagement: React.FC = () => {
                       </span>
                     </div>
                     <div className="sm:col-span-2 pt-1 border-t border-gray-100">
-                      <span className="text-[11px] text-gray-500 block mb-0.5">Description</span>
+                      <span className="text-[11px] text-[#4B5565] block mb-0.5">Description</span>
                       <p className="text-xs text-gray-700 leading-relaxed break-words">
                         {viewingComp.description?.trim() || "No description provided."}
                       </p>
@@ -839,7 +839,7 @@ export const InventoryManagement: React.FC = () => {
                 <div className="p-4 space-y-4 bg-white">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
                     <div className="p-3 rounded-xl bg-gray-50 border border-gray-200">
-                      <p className="text-[11px] font-medium text-gray-500">Total Stock</p>
+                      <p className="text-[11px] font-medium text-[#4B5565]">Total Stock</p>
                       <p className="text-lg font-bold font-mono text-[#111827] tabular-nums mt-0.5">
                         {viewingComp.total_stock}
                       </p>
@@ -860,17 +860,17 @@ export const InventoryManagement: React.FC = () => {
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-2 border-t border-gray-100">
                     <div>
-                      <span className="text-[11px] text-gray-500 block">Location</span>
+                      <span className="text-[11px] text-[#4B5565] block">Location</span>
                       <span className="font-medium text-[#111827] break-words">
                         {viewingComp.location || [viewingComp.cabinet, viewingComp.shelf].filter(Boolean).join(", ") || "—"}
                       </span>
                     </div>
                     <div>
-                      <span className="text-[11px] text-gray-500 block">Cabinet</span>
+                      <span className="text-[11px] text-[#4B5565] block">Cabinet</span>
                       <span className="font-medium text-[#111827]">{viewingComp.cabinet || "—"}</span>
                     </div>
                     <div>
-                      <span className="text-[11px] text-gray-500 block">Shelf / Box</span>
+                      <span className="text-[11px] text-[#4B5565] block">Shelf / Box</span>
                       <span className="font-medium text-[#111827]">{viewingComp.shelf || "—"}</span>
                     </div>
                   </div>

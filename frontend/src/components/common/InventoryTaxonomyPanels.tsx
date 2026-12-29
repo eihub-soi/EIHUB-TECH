@@ -336,7 +336,7 @@ export const InventoryTaxonomyPanels: React.FC<InventoryTaxonomyPanelsProps> = (
 
           <div className="p-4 border-b border-[#111827]/10 flex flex-col sm:flex-row gap-3 bg-[#F8FAFC]">
             <div className="relative flex-1">
-              <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[#4B5565] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={catSearch}
@@ -371,13 +371,13 @@ export const InventoryTaxonomyPanels: React.FC<InventoryTaxonomyPanelsProps> = (
               <tbody className="divide-y divide-[#111827]/8">
                 {catLoading ? (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-gray-500">
+                    <td colSpan={6} className="py-8 text-center text-[#4B5565]">
                       Loading categories...
                     </td>
                   </tr>
                 ) : filteredCategories.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-gray-500">
+                    <td colSpan={6} className="py-8 text-center text-[#4B5565]">
                       No categories match your filter.
                     </td>
                   </tr>
@@ -462,7 +462,7 @@ export const InventoryTaxonomyPanels: React.FC<InventoryTaxonomyPanelsProps> = (
 
           <div className="p-4 border-b border-[#111827]/10 flex flex-col sm:flex-row gap-3 bg-[#F8FAFC]">
             <div className="relative flex-1">
-              <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-[#4B5565] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={unitSearch}
@@ -497,13 +497,13 @@ export const InventoryTaxonomyPanels: React.FC<InventoryTaxonomyPanelsProps> = (
               <tbody className="divide-y divide-[#111827]/8">
                 {unitLoading ? (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-gray-500">
+                    <td colSpan={6} className="py-8 text-center text-[#4B5565]">
                       Loading units...
                     </td>
                   </tr>
                 ) : filteredUnits.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-8 text-center text-gray-500">
+                    <td colSpan={6} className="py-8 text-center text-[#4B5565]">
                       No units match your filter.
                     </td>
                   </tr>
@@ -578,7 +578,7 @@ export const InventoryTaxonomyPanels: React.FC<InventoryTaxonomyPanelsProps> = (
                 type="button"
                 disabled={catSaving}
                 onClick={() => setCatModalOpen(false)}
-                className="p-1 text-gray-400 hover:text-gray-700"
+                className="p-1 text-[#4B5565] hover:text-gray-700"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -662,7 +662,7 @@ export const InventoryTaxonomyPanels: React.FC<InventoryTaxonomyPanelsProps> = (
                 type="button"
                 disabled={unitSaving}
                 onClick={() => setUnitModalOpen(false)}
-                className="p-1 text-gray-400 hover:text-gray-700"
+                className="p-1 text-[#4B5565] hover:text-gray-700"
               >
                 <X className="w-4 h-4" />
               </button>

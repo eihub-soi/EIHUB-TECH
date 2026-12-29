@@ -497,7 +497,7 @@ export const VerifyReceipt: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="p-3.5 rounded-lg bg-[#F8FAFC] border border-[#E5E7EB]">
-              <span className="text-[10px] uppercase tracking-wider text-[#6B7280] font-semibold block">
+              <span className="text-[10px] uppercase tracking-wider text-[#4B5565] font-semibold block">
                 Total Quantity
               </span>
               <span className="text-lg font-semibold text-[#111827] tabular-nums">
@@ -618,18 +618,18 @@ export const VerifyReceipt: React.FC = () => {
           {/* Reference Bar */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-[#F8FAFC] px-4 py-3 rounded-lg border border-[#E5E7EB]">
             <div>
-              <span className="text-[10px] uppercase tracking-wider text-[#6B7280] font-semibold block">
+              <span className="text-[10px] uppercase tracking-wider text-[#4B5565] font-semibold block">
                 Request / Transaction ID
               </span>
               <span className="text-sm font-semibold font-mono text-[#0B1F4A] tabular-nums">
                 {request.request_code}
               </span>
-              <span className="text-[10px] font-mono text-[#6B7280] block">
+              <span className="text-[10px] font-mono text-[#4B5565] block">
                 {request.id}
               </span>
             </div>
             <div>
-              <span className="text-[10px] uppercase tracking-wider text-[#6B7280] font-semibold block">
+              <span className="text-[10px] uppercase tracking-wider text-[#4B5565] font-semibold block">
                 Request Date
               </span>
               <span className="text-xs font-medium text-[#111827]">
@@ -637,7 +637,7 @@ export const VerifyReceipt: React.FC = () => {
               </span>
             </div>
             <div className="text-left sm:text-right">
-              <span className="text-[10px] uppercase tracking-wider text-[#6B7280] font-semibold block">
+              <span className="text-[10px] uppercase tracking-wider text-[#4B5565] font-semibold block">
                 Due Date
               </span>
               <span className="text-xs font-semibold text-[#111827]">
@@ -741,7 +741,7 @@ export const VerifyReceipt: React.FC = () => {
                       <div className="font-semibold text-[#111827] truncate">
                         {item.component_name || "Component"}
                       </div>
-                      <div className="text-[11px] text-[#6B7280]">
+                      <div className="text-[11px] text-[#4B5565]">
                         {item.component_sku || item.component_id} • {item.component_category || "Lab Hardware"}
                       </div>
                     </div>

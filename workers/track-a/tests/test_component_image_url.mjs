@@ -1,40 +1,34 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.ts";
 import { clearJwksCache } from "../src/auth.ts";
 
-const SCHEMA_PATH = "D:/EI-HUB-SECURE/backups/ei-hub-soi_pre_cutover_20261210_112701.sql";
 const SIGNING_KEY = "dev-comp-img-hmac-key-000000000000000000";
 const PROJECT_ID = "synthetic-track-a-dev";
 const HOST = "staging-eihub.test";
-const OTHER_HOST = "other.local";
 
 const db = new DatabaseSync(":memory:");
-db.exec(fs.readFileSync(SCHEMA_PATH, "utf8"));
+const migDir = path.resolve(import.meta.dirname, "../migrations");
+for (const f of fs.readdirSync(migDir).filter((n) => n.endsWith(".sql")).sort()) {
+  const sql = fs.readFileSync(path.join(migDir, f), "utf8");
+  for (const stmt of sql.split(/;\s*\n/).map((s) => s.trim()).filter(Boolean)) {
+    try { db.exec(stmt); } catch (err) {
+      if (!String(err?.message || "").includes("duplicate column name")) throw err;
+    }
+  }
+}
 
 const tsIso = "2026-01-01T00:00:00Z";
-db.prepare("INSERT OR IGNORE INTO tenants (id, slug, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").run(
-  "tenant_kgisl_eihub", "kgisl", "KGISL Synthetic", "active", tsIso, tsIso,
-);
-db.prepare("INSERT OR IGNORE INTO tenant_domains (id, tenant_id, hostname, is_primary, verification_token, verified_at, created_at) VALUES (?, ?, ?, 1, ?, ?, ?)").run(
-  "dom_kgisl", "tenant_kgisl_eihub", HOST, "tok_kgisl", tsIso, tsIso,
-);
-db.prepare("INSERT OR IGNORE INTO tenants (id, slug, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").run(
-  "tenant_other", "other", "Other Synthetic", "active", tsIso, tsIso,
-);
-db.prepare("INSERT OR IGNORE INTO tenant_domains (id, tenant_id, hostname, is_primary, verification_token, verified_at, created_at) VALUES (?, ?, ?, 1, ?, ?, ?)").run(
-  "dom_other", "tenant_other", OTHER_HOST, "tok_other", tsIso, tsIso,
-);
 
 const insertProfile = db.prepare(
-  "INSERT OR REPLACE INTO profiles (id, tenant_id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "INSERT OR REPLACE INTO profiles (id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
 );
-insertProfile.run("prof_adm", "tenant_kgisl_eihub", "uid_adm", "adm@kgkite.ac.in", "Admin One", "admin", 1, tsIso, tsIso);
-insertProfile.run("prof_fac", "tenant_kgisl_eihub", "uid_fac", "fac@kgkite.ac.in", "Faculty One", "faculty", 1, tsIso, tsIso);
-insertProfile.run("prof_stu", "tenant_kgisl_eihub", "uid_stu", "stu@kgkite.ac.in", "Student One", "student", 1, tsIso, tsIso);
-insertProfile.run("prof_other_adm", "tenant_other", "uid_other_adm", "oadm@other.edu", "Other Admin", "admin", 1, tsIso, tsIso);
+insertProfile.run("prof_adm", "uid_adm", "adm@kgkite.ac.in", "Admin One", "admin", 1, tsIso, tsIso);
+insertProfile.run("prof_fac", "uid_fac", "fac@kgkite.ac.in", "Faculty One", "faculty", 1, tsIso, tsIso);
+insertProfile.run("prof_stu", "uid_stu", "stu@kgkite.ac.in", "Student One", "student", 1, tsIso, tsIso);
 
 function wrapD1(sqliteDb) {
   return {
@@ -50,6 +44,11 @@ function wrapD1(sqliteDb) {
         async all() { return { results: stmt.all(...this.args) }; },
         async run() { return { meta: { changes: stmt.run(...this.args).changes } }; },
       };
+    },
+    async batch(stmts) {
+      const out = [];
+      for (const s of stmts) out.push(await s.run());
+      return out;
     },
   };
 }
@@ -232,21 +231,4 @@ assert.equal(
   }), env)).status,
   403,
 );
-assert.equal(
-  (await worker.fetch(new Request(`https://${OTHER_HOST}/api/components/${created.id}`, {
-    method: "PUT",
-    headers: { ...edgeHeaders("PUT", `/api/components/${created.id}`, OTHER_HOST), authorization: `Bearer ${otherAdmTok}`, "content-type": "application/json" },
-    body: JSON.stringify({ image_url: httpsQueryUrl }),
-  }), env)).status,
-  404,
-);
-const rOtherGet = await worker.fetch(
-  new Request(`https://${OTHER_HOST}/api/components`, {
-    headers: { ...edgeHeaders("GET", "/api/components", OTHER_HOST), authorization: `Bearer ${otherAdmTok}` },
-  }),
-  env,
-);
-assert.equal(rOtherGet.status, 200);
-assert.equal((await rOtherGet.json()).items.some((x) => x.id === created.id), false);
-
-console.log("ALL STAGE 200 COMPONENT IMAGE URL REGRESSION TESTS PASSED (18/18)");
+console.log("ALL STAGE 200 COMPONENT IMAGE URL REGRESSION TESTS PASSED (16/16)");

@@ -961,11 +961,11 @@ export const UserManagement: React.FC = () => {
       {/* Mobile Users Card List (< md) */}
       <div className="md:hidden space-y-3">
         {isLoadingProfiles && filteredUsers.length === 0 ? (
-          <div className="bg-white rounded-xl border border-[#111827]/8 p-8 text-center text-xs text-[#6B7280]">
+          <div className="bg-white rounded-xl border border-[#111827]/8 p-8 text-center text-xs text-[#4B5565]">
             Loading user records...
           </div>
         ) : filteredUsers.length === 0 ? (
-          <div className="bg-white rounded-xl border border-[#111827]/8 p-6 text-center text-xs text-[#6B7280]">
+          <div className="bg-white rounded-xl border border-[#111827]/8 p-6 text-center text-xs text-[#4B5565]">
             No matching users found.
           </div>
         ) : (
@@ -990,7 +990,7 @@ export const UserManagement: React.FC = () => {
                     <Avatar user={u} size="sm" alt={u.full_name} />
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-[#111827] truncate">{u.full_name}</p>
-                      <p className="text-xs text-[#6B7280] break-all">{u.email}</p>
+                      <p className="text-xs text-[#4B5565] break-all">{u.email}</p>
                     </div>
                   </div>
                   {u.is_active ? (
@@ -1008,7 +1008,7 @@ export const UserManagement: React.FC = () => {
                   {renderRoleBadge(u.role)}
                   <span className="text-[#4B5565]">{u.department}</span>
                   {u.role === "student" && u.batch_name && (
-                    <span className="font-mono text-[#6B7280]">· {u.batch_name}</span>
+                    <span className="font-mono text-[#4B5565]">· {u.batch_name}</span>
                   )}
                 </div>
 
@@ -1016,7 +1016,7 @@ export const UserManagement: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleOpenDetails(u)}
-                    className="flex-1 min-h-[40px] px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] text-[#0B1F4A] text-xs font-semibold flex items-center justify-center gap-1"
+                    className="flex-1 min-h-[44px] px-2.5 py-1.5 rounded-lg bg-[#EFF6FF] text-[#0B1F4A] text-xs font-semibold flex items-center justify-center gap-1"
                   >
                     <Eye className="w-3.5 h-3.5" /> View
                   </button>
@@ -1024,7 +1024,7 @@ export const UserManagement: React.FC = () => {
                     type="button"
                     onClick={() => handleOpenReset(u)}
                     aria-label={`Reset password for ${u.full_name}`}
-                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-amber-50 text-[#B45309] border border-amber-200"
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg bg-amber-50 text-[#B45309] border border-amber-200"
                   >
                     <KeyRound className="w-4 h-4" />
                   </button>
@@ -1032,7 +1032,7 @@ export const UserManagement: React.FC = () => {
                     type="button"
                     onClick={() => handleOpenEdit(u)}
                     aria-label={`Edit ${u.full_name}`}
-                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-white text-[#111827] border border-[#E5E7EB]"
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg bg-white text-[#111827] border border-[#E5E7EB]"
                   >
                     <Edit3 className="w-4 h-4" />
                   </button>
@@ -1042,7 +1042,7 @@ export const UserManagement: React.FC = () => {
                       onClick={() => setSuspendTargetUser({ id: u.id, name: u.full_name })}
                       disabled={statusSubmittingId === u.id || u.id === currentUser?.id}
                       aria-label={`Suspend ${u.full_name}`}
-                      className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-amber-50 text-[#B45309] border border-amber-200 disabled:opacity-40"
+                      className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg bg-amber-50 text-[#B45309] border border-amber-200 disabled:opacity-40"
                     >
                       <Ban className="w-4 h-4" />
                     </button>
@@ -1053,7 +1053,7 @@ export const UserManagement: React.FC = () => {
                         onClick={() => setActivateTargetUser({ id: u.id, name: u.full_name })}
                         disabled={statusSubmittingId === u.id || deletingUserId === u.id}
                         aria-label={`Activate ${u.full_name}`}
-                        className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-emerald-600 text-white disabled:opacity-50"
+                        className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg bg-emerald-600 text-white disabled:opacity-50"
                       >
                         <UserCheck className="w-4 h-4" />
                       </button>
@@ -1062,7 +1062,7 @@ export const UserManagement: React.FC = () => {
                         onClick={() => handleDeleteUser(u.id, u.full_name)}
                         disabled={deletingUserId === u.id || statusSubmittingId === u.id}
                         aria-label={`Delete ${u.full_name}`}
-                        className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-red-600 text-white disabled:opacity-50"
+                        className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg bg-red-600 text-white disabled:opacity-50"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -1376,7 +1376,7 @@ export const UserManagement: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-[#111827] focus:outline-none transition-colors"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#4B5565] hover:text-[#111827] focus:outline-none transition-colors"
                       title={showPassword ? "Hide password" : "Show password"}
                       aria-label={showPassword ? "Hide password" : "Show password"}
                     >
@@ -1421,7 +1421,7 @@ export const UserManagement: React.FC = () => {
                     onClick={() => setDeptDropdownOpen((prev) => !prev)}
                     className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] flex items-center justify-between gap-2 text-left"
                   >
-                    <span className={formData.department ? "text-[#111827] truncate" : "text-gray-500"}>
+                    <span className={formData.department ? "text-[#111827] truncate" : "text-[#4B5565]"}>
                       {formData.department || "Select Department"}
                     </span>
                     <ChevronDown className={`w-4 h-4 text-gray-600 shrink-0 transition-transform ${deptDropdownOpen ? "rotate-180" : ""}`} />
@@ -1446,7 +1446,7 @@ export const UserManagement: React.FC = () => {
                               setDeptDropdownOpen(false);
                               setDeptDropdownSearch("");
                             }}
-                            className="w-full text-left px-3 py-2 text-xs text-gray-500 hover:bg-[#F3F4F6]"
+                            className="w-full text-left px-3 py-2 text-xs text-[#4B5565] hover:bg-[#F3F4F6]"
                           >
                             -- None / Administration --
                           </button>
@@ -1476,7 +1476,7 @@ export const UserManagement: React.FC = () => {
                         {deptOptions.filter((d) =>
                           d.name.toLowerCase().includes(deptDropdownSearch.trim().toLowerCase()),
                         ).length === 0 && (
-                          <div className="px-3 py-3 text-xs text-gray-500 text-center">
+                          <div className="px-3 py-3 text-xs text-[#4B5565] text-center">
                             No matching departments
                           </div>
                         )}
@@ -1670,7 +1670,7 @@ export const UserManagement: React.FC = () => {
               <div className="space-y-2.5">
                 <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-white border border-white/5">
                   <div>
-                    <span className="text-[10px] text-[#6B7280] block">
+                    <span className="text-[10px] text-[#4B5565] block">
                       Username
                     </span>
                     <span className="font-semibold text-[#111827]">
@@ -1678,7 +1678,7 @@ export const UserManagement: React.FC = () => {
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-[#6B7280] block">
+                    <span className="text-[10px] text-[#4B5565] block">
                       Email Address
                     </span>
                     <span className="font-semibold text-[#111827] break-all">
@@ -1689,7 +1689,7 @@ export const UserManagement: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-white border border-white/5">
                   <div>
-                    <span className="text-[10px] text-[#6B7280] block">
+                    <span className="text-[10px] text-[#4B5565] block">
                       Mobile Number
                     </span>
                     <span className="font-semibold text-[#111827]">
@@ -1697,7 +1697,7 @@ export const UserManagement: React.FC = () => {
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-[#6B7280] block">
+                    <span className="text-[10px] text-[#4B5565] block">
                       Role Privilege
                     </span>
                     <span className="font-semibold text-[#111827] capitalize">
@@ -1708,7 +1708,7 @@ export const UserManagement: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-white border border-white/5">
                   <div>
-                    <span className="text-[10px] text-[#6B7280] block">
+                    <span className="text-[10px] text-[#4B5565] block">
                       Department
                     </span>
                     <span className="font-semibold text-[#111827]">
@@ -1716,7 +1716,7 @@ export const UserManagement: React.FC = () => {
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-[#6B7280] block">
+                    <span className="text-[10px] text-[#4B5565] block">
                       Institution / College
                     </span>
                     <span className="font-semibold text-[#111827]">
@@ -1728,7 +1728,7 @@ export const UserManagement: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-white border border-white/5">
                   <div>
-                    <span className="text-[10px] text-[#6B7280] block">
+                    <span className="text-[10px] text-[#4B5565] block">
                       Status
                     </span>
                     <span
@@ -1745,7 +1745,7 @@ export const UserManagement: React.FC = () => {
                       {selectedDetailsUser.role === "student" && (
                         <>
                           <div>
-                            <span className="text-[10px] text-[#6B7280] block">
+                            <span className="text-[10px] text-[#4B5565] block">
                               Register Number / Roll No
                             </span>
                             <span className="font-semibold text-[#111827] font-mono">
@@ -1754,7 +1754,7 @@ export const UserManagement: React.FC = () => {
                             </span>
                           </div>
                           <div>
-                            <span className="text-[10px] text-[#6B7280] block">
+                            <span className="text-[10px] text-[#4B5565] block">
                               Year of Study / Batch
                             </span>
                             <span className="font-semibold text-[#111827] font-mono">
@@ -1766,7 +1766,7 @@ export const UserManagement: React.FC = () => {
                       )}
                       {selectedDetailsUser.role === "faculty" && (
                         <div>
-                          <span className="text-[10px] text-[#6B7280] block">
+                          <span className="text-[10px] text-[#4B5565] block">
                             Faculty ID
                           </span>
                           <span className="font-semibold text-[#111827] font-mono">
@@ -1779,7 +1779,7 @@ export const UserManagement: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-3 p-3 rounded-2xl bg-white border border-white/5 text-[10px]">
                   <div>
-                    <span className="text-[#6B7280] block">Joined Date</span>
+                    <span className="text-[#4B5565] block">Joined Date</span>
                     <span className="text-[#111827] font-medium">
                       {selectedDetailsUser.created_at
                         ? formatDateOnly(selectedDetailsUser.created_at)
@@ -1787,7 +1787,7 @@ export const UserManagement: React.FC = () => {
                     </span>
                   </div>
                   <div>
-                    <span className="text-[#6B7280] block">Last Updated</span>
+                    <span className="text-[#4B5565] block">Last Updated</span>
                     <span className="text-[#111827] font-medium">
                       {selectedDetailsUser.updated_at
                         ? formatTimestamp(selectedDetailsUser.updated_at)
@@ -1843,7 +1843,7 @@ export const UserManagement: React.FC = () => {
             </p>
 
             <div className="p-3.5 rounded-2xl bg-white border border-white/5 space-y-1.5 text-xs">
-              <span className="text-[10px] text-[#6B7280] block">
+              <span className="text-[10px] text-[#4B5565] block">
                 User Gmail / Email ID
               </span>
               <span className="font-mono font-bold text-blue-900 select-all block break-all">

@@ -340,11 +340,11 @@ export const ApprovalHistory: React.FC = () => {
       {/* Mobile History Cards (< md) */}
       <div className="md:hidden space-y-3">
         {isSyncLoading && requests.length === 0 ? (
-          <div className="bg-white rounded-xl border border-[#111827]/8 p-8 text-center text-xs text-[#6B7280]">
+          <div className="bg-white rounded-xl border border-[#111827]/8 p-8 text-center text-xs text-[#4B5565]">
             Loading approval history...
           </div>
         ) : historyRequests.length === 0 ? (
-          <div className="bg-white rounded-xl border border-[#111827]/8 p-6 text-center text-xs text-[#6B7280]">
+          <div className="bg-white rounded-xl border border-[#111827]/8 p-6 text-center text-xs text-[#4B5565]">
             No completed component transactions found.
           </div>
         ) : (
@@ -376,7 +376,7 @@ export const ApprovalHistory: React.FC = () => {
                   </div>
 
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#111827]/6 text-xs">
-                    <span className="text-[#6B7280] truncate">
+                    <span className="text-[#4B5565] truncate">
                       {rowDetails.fromDate && rowDetails.toDate
                         ? `${formatDateOnly(rowDetails.fromDate)} – ${formatDateOnly(rowDetails.toDate)}`
                         : formatDateOnly(req.requested_at)}
@@ -427,18 +427,18 @@ export const ApprovalHistory: React.FC = () => {
             <tbody className="divide-y divide-white/5 text-xs">
               {isSyncLoading && requests.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-12 text-center text-gray-500">
+                  <td colSpan={9} className="py-12 text-center text-[#4B5565]">
                     Loading approval history...
                   </td>
                 </tr>
               ) : historyRequests.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-gray-700">
-                    <CheckCircle2 className="w-10 h-10 text-[#6B7280] mx-auto mb-2 opacity-40" />
+                    <CheckCircle2 className="w-10 h-10 text-[#4B5565] mx-auto mb-2 opacity-40" />
                     <p className="font-bold text-[#111827] text-sm">
                       {syncError ? "Unable to Load History Records" : "No History Records"}
                     </p>
-                    <p className="text-xs text-[#6B7280] mt-1">
+                    <p className="text-xs text-[#4B5565] mt-1">
                       {syncError ? "Please retry fetching the latest transactions." : "No completed component transactions found."}
                     </p>
                   </td>

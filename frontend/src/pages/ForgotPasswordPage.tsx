@@ -122,7 +122,7 @@ export const ForgotPasswordPage: React.FC = () => {
                     }
                   }}
                   placeholder="yourname@kgkite.ac.in"
-                  className="w-full bg-transparent py-2.5 text-[#111827] text-xs font-medium leading-5 outline-none border-0 placeholder:text-[#6B7280]"
+                  className="w-full bg-transparent py-2.5 text-[#111827] text-xs font-medium leading-5 outline-none border-0 placeholder:text-[#4B5565]"
                   required
                   disabled={isLoading}
                   autoFocus

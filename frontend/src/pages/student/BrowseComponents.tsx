@@ -227,7 +227,7 @@ export const BrowseComponents: React.FC = () => {
 
         <div className="flex items-center gap-2.5 sm:gap-3">
           <div className="relative flex-1 md:w-72">
-            <Search className="w-4 h-4 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+            <Search className="w-4 h-4 text-[#4B5565] absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
             <input
               type="text"
               value={searchQuery}
@@ -277,12 +277,12 @@ export const BrowseComponents: React.FC = () => {
       {filteredComponents.length === 0 && !hasSyncedOnce && isSyncLoading ? (
         <div className="rounded-xl bg-white p-10 border border-[#111827]/8 shadow-card text-center space-y-2">
           <div className="w-6 h-6 border-2 border-[#0B1F4A] border-t-transparent rounded-full animate-spin mx-auto" aria-hidden="true" />
-          <p className="text-xs font-medium text-[#6B7280]">Loading lab components...</p>
+          <p className="text-xs font-medium text-[#4B5565]">Loading lab components...</p>
         </div>
       ) : filteredComponents.length === 0 ? (
         <div className="rounded-xl bg-white p-10 border border-[#111827]/8 shadow-card text-center space-y-2">
           <p className="text-sm font-bold text-[#111827]">No components found</p>
-          <p className="text-xs text-[#6B7280]">Try adjusting your search query or category filter.</p>
+          <p className="text-xs text-[#4B5565]">Try adjusting your search query or category filter.</p>
           {(searchQuery || selectedCategory !== "All") && (
             <button
               type="button"
@@ -359,7 +359,7 @@ export const BrowseComponents: React.FC = () => {
                     </span>
                   )}
                   {(comp.location || comp.cabinet) && (
-                    <p className="text-[10px] text-[#6B7280] truncate">{comp.location || comp.cabinet}</p>
+                    <p className="text-[10px] text-[#4B5565] truncate">{comp.location || comp.cabinet}</p>
                   )}
                 </div>
 
@@ -395,9 +395,9 @@ export const BrowseComponents: React.FC = () => {
                     type="button"
                     disabled={isOutOfStock}
                     onClick={() => handleAddToCart(comp)}
-                    className={`min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 ${
+                    className={`min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 ${
                       isOutOfStock
-                        ? "bg-[#F6F7F9] text-[#6B7280] cursor-not-allowed"
+                        ? "bg-[#F6F7F9] text-[#4B5565] cursor-not-allowed"
                         : "bg-[#0B1F4A] hover:bg-[#163570] text-white"
                     }`}
                   >
@@ -439,14 +439,14 @@ export const BrowseComponents: React.FC = () => {
           >
             <div className="px-4 sm:px-5 py-3.5 border-b border-[#111827]/8 flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-[11px] font-mono text-[#6B7280] truncate">{detailComp.sku}</p>
+                <p className="text-[11px] font-mono text-[#4B5565] truncate">{detailComp.sku}</p>
                 <h2 className="text-base font-semibold text-[#111827] truncate">{detailComp.name}</h2>
               </div>
               <button
                 type="button"
                 onClick={() => setDetailComp(null)}
                 aria-label="Close component details"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-[#4B5565] hover:bg-[#ECEFF3] transition-colors shrink-0"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-[#4B5565] hover:bg-[#ECEFF3] transition-colors shrink-0"
               >
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
@@ -465,18 +465,18 @@ export const BrowseComponents: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-2.5 text-xs">
                 <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#111827]/6">
-                  <p className="text-[#6B7280]">Category</p>
+                  <p className="text-[#4B5565]">Category</p>
                   <p className="font-semibold text-[#111827] mt-0.5 truncate">{detailComp.category}</p>
                 </div>
                 <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#111827]/6">
-                  <p className="text-[#6B7280]">Available Stock</p>
+                  <p className="text-[#4B5565]">Available Stock</p>
                   <p className={`font-semibold mt-0.5 tabular-nums ${detailComp.available_stock > 0 ? "text-[#16A34A]" : "text-[#DC2626]"}`}>
                     {detailComp.available_stock > 0 ? `${detailComp.available_stock} ${detailComp.unit || "units"}` : "Out of Stock"}
                   </p>
                 </div>
                 {(detailComp.location || detailComp.cabinet) && (
                   <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#111827]/6 col-span-2">
-                    <p className="text-[#6B7280]">Storage Location</p>
+                    <p className="text-[#4B5565]">Storage Location</p>
                     <p className="font-medium text-[#111827] mt-0.5">{detailComp.location || detailComp.cabinet}</p>
                   </div>
                 )}
@@ -507,7 +507,7 @@ export const BrowseComponents: React.FC = () => {
                   type="button"
                   onClick={() => setDetailQty((q) => Math.max(1, q - 1))}
                   disabled={detailComp.available_stock <= 0 || detailQty <= 1}
-                  className="min-h-[42px] min-w-[40px] flex items-center justify-center text-sm font-semibold text-[#111827] hover:bg-[#F6F7F9] disabled:opacity-40"
+                  className="min-h-[42px] min-w-[44px] flex items-center justify-center text-sm font-semibold text-[#111827] hover:bg-[#F6F7F9] disabled:opacity-40"
                 >
                   -
                 </button>
@@ -518,7 +518,7 @@ export const BrowseComponents: React.FC = () => {
                   type="button"
                   onClick={() => setDetailQty((q) => Math.min(detailComp.available_stock, q + 1))}
                   disabled={detailComp.available_stock <= 0 || detailQty >= detailComp.available_stock}
-                  className="min-h-[42px] min-w-[40px] flex items-center justify-center text-sm font-semibold text-[#111827] hover:bg-[#F6F7F9] disabled:opacity-40"
+                  className="min-h-[42px] min-w-[44px] flex items-center justify-center text-sm font-semibold text-[#111827] hover:bg-[#F6F7F9] disabled:opacity-40"
                 >
                   +
                 </button>
@@ -532,7 +532,7 @@ export const BrowseComponents: React.FC = () => {
                   toast.success(`Added ${detailQty}x ${detailComp.name} to Requirements Cart`);
                   setDetailComp(null);
                 }}
-                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] disabled:bg-[#E5E7EB] disabled:text-[#6B7280] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+                className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] disabled:bg-[#E5E7EB] disabled:text-[#4B5565] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
               >
                 <ShoppingBag className="w-4 h-4" aria-hidden="true" />
                 <span>{detailComp.available_stock > 0 ? "Add to Cart" : "Out of Stock"}</span>

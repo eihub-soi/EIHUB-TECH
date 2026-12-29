@@ -1,9 +1,12 @@
 import { AppDB } from "./db.ts";
+import { recordEmailDeliveryOutcome } from "./ops_monitor.ts";
 
 export interface EmailEnv {
   BREVO_API_KEY?: string;
   BREVO_SENDER_EMAIL?: string;
+  OPS_ALERT_EMAIL?: string;
   DISABLE_EMAIL_SENDING?: string;
+  ENVIRONMENT?: string;
 }
 
 export interface EmailAttachment {
@@ -113,5 +116,7 @@ export async function sendTrackAEmail(
       [id, loggedRecipient, safeSubject, templateType, status, now],
     );
   }
-  return { sent: Boolean(resp?.ok), mode: "live", status };
+  const sentOk = Boolean(resp?.ok);
+  void recordEmailDeliveryOutcome(env, sentOk, status);
+  return { sent: sentOk, mode: "live", status };
 }

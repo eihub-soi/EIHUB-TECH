@@ -976,6 +976,31 @@ export async function claimAndRunDeletionJob(
   }
 }
 
+const TAXONOMY_CACHE_TTL_SEC = 300;
+
+async function readKvJson<T>(env: Record<string, string | undefined>, key: string): Promise<T | null> {
+  const kv = (env as unknown as { FILES_KV?: KVNamespace }).FILES_KV;
+  if (!kv) return null;
+  try {
+    const val = await kv.get(key, "json");
+    return val && typeof val === "object" ? (val as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeKvJson(env: Record<string, string | undefined>, key: string, value: unknown): Promise<void> {
+  const kv = (env as unknown as { FILES_KV?: KVNamespace }).FILES_KV;
+  if (!kv) return;
+  await kv.put(key, JSON.stringify(value), { expirationTtl: TAXONOMY_CACHE_TTL_SEC }).catch(() => {});
+}
+
+async function invalidateTaxonomyCache(env: Record<string, string | undefined>, keys: string[]): Promise<void> {
+  const kv = (env as unknown as { FILES_KV?: KVNamespace }).FILES_KV;
+  if (!kv || keys.length === 0) return;
+  await Promise.all(keys.map((k) => kv.delete(k).catch(() => {})));
+}
+
 export async function handleWorkflowRoute(
   path: string,
   method: string,
@@ -990,6 +1015,196 @@ export async function handleWorkflowRoute(
 ): Promise<Response | null> {
   const isFacultyOrAdmin = user.role === "faculty" || user.role === "admin";
   const isAdmin = user.role === "admin";
+
+  // Self-service personal data export (strictly scoped to authenticated user.id)
+  if (path === "/api/profiles/me/export" && method === "GET") {
+    const [profileRow, requestsRes, requestItemsRes, returnsRes, returnItemsRes, notifsRes] = await Promise.all([
+      appDb.first(
+        `SELECT id, email, full_name, username, role, department, register_number, roll_number, batch_name, faculty_id, phone, institution, is_active, created_at
+         FROM profiles WHERE id = ? LIMIT 1`,
+        [user.id],
+      ),
+      appDb.all(
+        `SELECT id, request_code, component_id, quantity, status, notes, reject_reason, requested_at, reviewed_at, return_requested_at, returned_at, created_at
+         FROM requests WHERE student_id = ? ORDER BY created_at DESC LIMIT 500`,
+        [user.id],
+      ),
+      appDb.all(
+        `SELECT ri.id, ri.request_id, ri.component_id, COALESCE(c.name, '') AS component_name, ri.requested_qty, ri.approved_qty, ri.returned_qty, ri.status, ri.remarks, ri.reviewed_at, ri.created_at, ri.updated_at
+         FROM request_items ri
+         LEFT JOIN components c ON c.id = ri.component_id
+         WHERE ri.request_id IN (SELECT id FROM requests WHERE student_id = ?)
+         ORDER BY ri.created_at DESC LIMIT 2000`,
+        [user.id],
+      ),
+      appDb.all(
+        `SELECT id, return_code, original_request_id, original_request_code, status, condition, student_remarks, faculty_remarks, reviewed_at, submitted_at, created_at, updated_at
+         FROM return_requests WHERE student_id = ? ORDER BY submitted_at DESC LIMIT 500`,
+        [user.id],
+      ),
+      appDb.all(
+        `SELECT rri.id, rri.return_request_id, rri.request_item_id, rri.component_id, COALESCE(c.name, '') AS component_name, rri.return_qty, rri.approved_qty, rri.created_at
+         FROM return_request_items rri
+         LEFT JOIN components c ON c.id = rri.component_id
+         WHERE rri.return_request_id IN (SELECT id FROM return_requests WHERE student_id = ?)
+         ORDER BY rri.created_at DESC LIMIT 2000`,
+        [user.id],
+      ),
+      appDb.all(
+        `SELECT id, title, message, is_read, created_at
+         FROM notifications WHERE user_id = ? ORDER BY created_at DESC LIMIT 200`,
+        [user.id],
+      ),
+    ]);
+
+    return json({
+      schema_version: "1.0",
+      exported_at: new Date().toISOString(),
+      profile: profileRow || null,
+      requests: requestsRes || [],
+      request_items: requestItemsRes || [],
+      return_requests: returnsRes || [],
+      return_request_items: returnItemsRes || [],
+      notifications: notifsRes || [],
+    });
+  }
+
+  // Self-service account deletion (idempotent & resumable via account_deletion_jobs)
+  if ((path === "/api/profiles/me/delete" && method === "POST") || (path === "/api/profiles/me" && method === "DELETE")) {
+    const body = (await parseJsonBody(request).catch(() => ({}))) as { confirm_text?: string };
+    if (String(body.confirm_text || "").trim().toUpperCase() !== "DELETE") {
+      throw new HttpError(400, "Explicit confirmation required. Type DELETE to confirm account deletion.");
+    }
+
+    const opId = `del_self_${user.id}`;
+    const existingJob = await appDb.first<{ status?: string; auth_done?: number }>(
+      "SELECT status, auth_done FROM account_deletion_jobs WHERE op_id = ? LIMIT 1",
+      [opId],
+    );
+    if (existingJob?.status === "completed") {
+      return json({
+        deleted: true,
+        idempotent: true,
+        op_id: opId,
+        status: "completed",
+        d1_deleted: true,
+        firebase_deleted: Boolean(existingJob.auth_done),
+      });
+    }
+
+    const prof = await appDb.first<{ id: string; firebase_uid?: string; email?: string; role?: string }>(
+      "SELECT id, firebase_uid, email, role FROM profiles WHERE id = ? LIMIT 1",
+      [user.id],
+    );
+
+    if (!prof) {
+      if (existingJob) {
+        try {
+          const jobRes = await claimAndRunDeletionJob(opId, true, appDb, db, env);
+          return json({
+            deleted: true,
+            idempotent: true,
+            op_id: opId,
+            status: String(jobRes.status || "completed"),
+            d1_deleted: true,
+            firebase_deleted: Boolean(jobRes.auth_done),
+          });
+        } catch {
+          return json({
+            deleted: true,
+            idempotent: true,
+            op_id: opId,
+            status: "pending_auth_cleanup",
+            d1_deleted: true,
+            firebase_deleted: false,
+          });
+        }
+      }
+      return json({ deleted: true, idempotent: true, op_id: opId, status: "completed", d1_deleted: true, firebase_deleted: true });
+    }
+
+    if (String(prof.role || "").toLowerCase() === "admin") {
+      const otherAdmin = await appDb.first<{ cnt: number }>(
+        "SELECT COUNT(*) AS cnt FROM profiles WHERE role = 'admin' AND is_active = 1 AND id != ?",
+        [user.id],
+      );
+      if (Number(otherAdmin?.cnt || 0) === 0) {
+        throw new HttpError(409, "Cannot delete the last active administrator account.");
+      }
+    }
+
+    const [activeLoansByStatus, activeLoansByReturnTs] = await Promise.all([
+      appDb.first<{ id: string }>(
+        "SELECT id FROM requests WHERE student_id = ? AND status IN ('pending', 'approved', 'overdue', 'partially-returned', 'return-pending', 'return-requested', 'return_requested', 'return-approved', 'return-rejected') LIMIT 1",
+        [user.id],
+      ),
+      appDb.first<{ id: string }>(
+        "SELECT id FROM requests WHERE student_id = ? AND return_requested_at IS NOT NULL AND returned_at IS NULL AND status NOT IN ('returned', 'rejected') LIMIT 1",
+        [user.id],
+      ),
+    ]);
+    if (activeLoansByStatus || activeLoansByReturnTs) {
+      throw new HttpError(409, "Cannot delete account while you have active borrowed components or pending requests.");
+    }
+
+    const now = new Date().toISOString();
+    const hasValidUid = isValidFirebaseUid(prof.firebase_uid);
+    const hasFirebaseAdmin = Boolean(parseServiceAccount(env.FIREBASE_SERVICE_ACCOUNT_JSON) && env.FIREBASE_PROJECT_ID);
+    const needsAuthCleanup = hasValidUid && hasFirebaseAdmin ? 1 : 0;
+    const audDetails = JSON.stringify({
+      actor_role: String(prof.role || ""),
+      op_id: opId,
+      self_service: true,
+      deleted_at: now,
+    });
+
+    await appDb.batch([
+      {
+        sql: `INSERT OR IGNORE INTO account_deletion_jobs
+              (op_id, profile_id, firebase_uid, requires_auth_cleanup, requires_firestore_cleanup, auth_done, firestore_done, status, attempts, max_attempts, created_at, updated_at)
+              VALUES (?, ?, ?, ?, 0, ?, 1, ?, 0, 5, ?, ?)`,
+        params: [
+          opId,
+          user.id,
+          String(prof.firebase_uid || ""),
+          needsAuthCleanup,
+          needsAuthCleanup ? 0 : 1,
+          needsAuthCleanup ? "pending" : "completed",
+          now,
+          now,
+        ],
+      },
+      { sql: "DELETE FROM notifications WHERE user_id = ?", params: [user.id] },
+      { sql: "DELETE FROM otp_verifications WHERE email = ?", params: [String(prof.email || "").toLowerCase()] },
+      { sql: "DELETE FROM profiles WHERE id = ?", params: [user.id] },
+      {
+        sql: "INSERT INTO audit_logs (id, user_id, actor_id, action, entity_type, entity_id, details, details_json, created_at) VALUES (?, ?, ?, 'profile.self_delete', 'profile', ?, ?, ?, ?)",
+        params: [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, user.id, audDetails, audDetails, now],
+      },
+    ]);
+
+    let firebaseDeleted = !needsAuthCleanup;
+    let finalStatus = needsAuthCleanup ? "pending_auth_cleanup" : "completed";
+    if (needsAuthCleanup) {
+      try {
+        const jobRes = await claimAndRunDeletionJob(opId, true, appDb, db, env);
+        firebaseDeleted = Boolean(jobRes.auth_done);
+        finalStatus = String(jobRes.status || "completed");
+      } catch {
+        // D1 profile is already removed; cron processPendingAccountDeletions will retry Firebase deletion
+        firebaseDeleted = false;
+        finalStatus = "pending_auth_cleanup";
+      }
+    }
+
+    return json({
+      deleted: true,
+      op_id: opId,
+      status: finalStatus,
+      d1_deleted: true,
+      firebase_deleted: firebaseDeleted,
+    });
+  }
 
   // Profiles & Account Deletions
   if (path === "/api/admin/profiles" && method === "GET") {
@@ -3325,26 +3540,41 @@ export async function handleWorkflowRoute(
 
   if (path === "/api/system-settings" && method === "GET") {
     if (!isFacultyOrAdmin) throw new HttpError(403, "Faculty or admin privileges required.");
+    const kv = (env as unknown as { FILES_KV?: KVNamespace }).FILES_KV;
+    if (kv) {
+      try {
+        const cached = await kv.get("cache:system-settings", "json");
+        if (cached && typeof cached === "object") {
+          return json(cached, 200);
+        }
+      } catch {
+        // Fall through to D1
+      }
+    }
     await db
       .prepare("CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at TEXT NOT NULL)")
       .run();
     const row = await db.prepare("SELECT value_json, updated_at FROM app_settings WHERE key = 'lab_settings' LIMIT 1").first<{ value_json?: string; updated_at?: string }>();
     const defaults = { max_borrow_days: 14, max_items_per_student: 3, auto_approve_consumables: true, email_alerts: true };
+    let result: Record<string, unknown> = { ...defaults, updated_at: row?.updated_at ?? null };
     if (row?.value_json) {
       try {
         const parsed = JSON.parse(row.value_json) as Record<string, unknown>;
-        return json({
+        result = {
           max_borrow_days: Number(parsed.max_borrow_days ?? defaults.max_borrow_days),
           max_items_per_student: Number(parsed.max_items_per_student ?? defaults.max_items_per_student),
           auto_approve_consumables: Boolean(parsed.auto_approve_consumables ?? defaults.auto_approve_consumables),
           email_alerts: Boolean(parsed.email_alerts ?? defaults.email_alerts),
           updated_at: row.updated_at ?? null,
-        }, 200);
+        };
       } catch {
         // Fallback to defaults if JSON is malformed
       }
     }
-    return json({ ...defaults, updated_at: row?.updated_at ?? null }, 200);
+    if (kv) {
+      await kv.put("cache:system-settings", JSON.stringify(result), { expirationTtl: 300 }).catch(() => {});
+    }
+    return json(result, 200);
   }
 
   if (path === "/api/system-settings" && method === "PUT") {
@@ -3372,6 +3602,10 @@ export async function handleWorkflowRoute(
     await db.prepare("INSERT OR REPLACE INTO app_settings (key, value_json, updated_at) VALUES ('lab_settings', ?, ?)")
       .bind(JSON.stringify(payload), nowIso)
       .run();
+    const kv = (env as unknown as { FILES_KV?: KVNamespace }).FILES_KV;
+    if (kv) {
+      await kv.delete("cache:system-settings").catch(() => {});
+    }
     return json({ ...payload, updated_at: nowIso }, 200);
   }
 
@@ -3426,6 +3660,7 @@ export async function handleWorkflowRoute(
       "INSERT INTO departments (id, name, normalized_name, is_active, created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, 1, ?, ?, ?, ?)",
       [deptId, name, norm, nowIso, nowIso, user.id, user.id],
     );
+    await invalidateTaxonomyCache(env, ["cache:public:academic-options"]);
     return json({ id: deptId, name, normalized_name: norm, is_active: true, student_count: 0, created_at: nowIso, updated_at: nowIso }, 200);
   }
 
@@ -3467,6 +3702,7 @@ export async function handleWorkflowRoute(
         },
       ]);
     }
+    await invalidateTaxonomyCache(env, ["cache:public:academic-options"]);
     return json({ id: deptId, name: newName, normalized_name: newNorm, is_active: Boolean(isActive), updated_at: nowIso }, 200);
   }
 
@@ -3491,6 +3727,7 @@ export async function handleWorkflowRoute(
     const ref = refById || refByName;
     if (ref) throw new HttpError(400, "Cannot delete department: existing user records reference it. Deactivate it instead.");
     await appDb.run("DELETE FROM departments WHERE id = ?", [deptId]);
+    await invalidateTaxonomyCache(env, ["cache:public:academic-options"]);
     return json({ id: deptId, deleted: true }, 200);
   }
 
@@ -3540,6 +3777,7 @@ export async function handleWorkflowRoute(
       "INSERT INTO academic_years (id, name, normalized_name, display_order, is_active, created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)",
       [yrId, name, norm, displayOrder, nowIso, nowIso, user.id, user.id],
     );
+    await invalidateTaxonomyCache(env, ["cache:public:academic-options"]);
     return json({ id: yrId, name, normalized_name: norm, display_order: displayOrder, is_active: true, student_count: 0, created_at: nowIso, updated_at: nowIso }, 200);
   }
 
@@ -3582,6 +3820,7 @@ export async function handleWorkflowRoute(
         },
       ]);
     }
+    await invalidateTaxonomyCache(env, ["cache:public:academic-options"]);
     return json({ id: yearId, name: newName, normalized_name: newNorm, display_order: displayOrder, is_active: Boolean(isActive), updated_at: nowIso }, 200);
   }
 
@@ -3606,6 +3845,7 @@ export async function handleWorkflowRoute(
     const ref = refById || refByName;
     if (ref) throw new HttpError(400, "Cannot delete academic year: existing student records reference it. Deactivate it instead.");
     await appDb.run("DELETE FROM academic_years WHERE id = ?", [yearId]);
+    await invalidateTaxonomyCache(env, ["cache:public:academic-options"]);
     return json({ id: yearId, deleted: true }, 200);
   }
 
@@ -3713,6 +3953,7 @@ export async function handleWorkflowRoute(
       "INSERT INTO batches (id, start_year, end_year, name, normalized_name, department_id, department_name, is_active, created_at, updated_at, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       [batchId, startYear, endYear, name, norm, deptId, deptName, isActive, nowIso, nowIso, user.id, user.id],
     );
+    await invalidateTaxonomyCache(env, ["cache:public:academic-options"]);
     return json(
       {
         id: batchId,
@@ -3788,6 +4029,7 @@ export async function handleWorkflowRoute(
         [name, nowIso, batchId],
       );
     }
+    await invalidateTaxonomyCache(env, ["cache:public:academic-options"]);
     return json(
       {
         id: batchId,
@@ -3818,6 +4060,7 @@ export async function handleWorkflowRoute(
     );
     if (ref) throw new HttpError(400, "Cannot delete batch: existing student records reference it. Deactivate it instead.");
     await appDb.run("DELETE FROM batches WHERE id = ?", [batchId]);
+    await invalidateTaxonomyCache(env, ["cache:public:academic-options"]);
     return json({ id: batchId, deleted: true }, 200);
   }
 
@@ -7019,10 +7262,15 @@ export async function handleWorkflowRoute(
   }
 
   if (path === "/api/categories" && method === "GET") {
-    await ensureInventoryTaxonomyTables(db);
     const reqUrl = new URL(request.url);
     const activeOnly = reqUrl.searchParams.get("active_only") === "true";
     const search = (reqUrl.searchParams.get("search") || "").trim().toLowerCase();
+    const cacheKey = activeOnly ? "cache:categories:active" : "cache:categories:all";
+    if (!search) {
+      const cached = await readKvJson<Record<string, unknown>>(env, cacheKey);
+      if (cached) return json(cached, 200);
+    }
+    await ensureInventoryTaxonomyTables(db);
     const [catRows, compCounts] = await Promise.all([
       appDb.all<{
         id: string;
@@ -7056,7 +7304,11 @@ export async function handleWorkflowRoute(
         updated_at: r.updated_at,
       }));
     const categories = records.map((r) => r.name);
-    return json({ items: categories, categories, records }, 200);
+    const payload = { items: categories, categories, records };
+    if (!search) {
+      await writeKvJson(env, cacheKey, payload);
+    }
+    return json(payload, 200);
   }
 
   if (path === "/api/categories" && method === "POST") {
@@ -7104,6 +7356,7 @@ export async function handleWorkflowRoute(
       [],
     );
     const categories = allCats.map((c) => c.name);
+    await invalidateTaxonomyCache(env, ["cache:categories:active", "cache:categories:all"]);
     return json(
       {
         id,
@@ -7164,6 +7417,7 @@ export async function handleWorkflowRoute(
       )
       .catch(() => 0);
 
+    await invalidateTaxonomyCache(env, ["cache:categories:active", "cache:categories:all"]);
     return json({ id: catId, name: nextName, code: nextCode, description: nextDesc, is_active: nextActive === 1, updated_at: nowIso }, 200);
   }
 
@@ -7195,14 +7449,20 @@ export async function handleWorkflowRoute(
         [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, catId, JSON.stringify({ name: existing.name }), JSON.stringify({ name: existing.name }), nowIso],
       )
       .catch(() => 0);
+    await invalidateTaxonomyCache(env, ["cache:categories:active", "cache:categories:all"]);
     return json({ deleted: true, id: catId }, 200);
   }
 
   if (path === "/api/units" && method === "GET") {
-    await ensureInventoryTaxonomyTables(db);
     const reqUrl = new URL(request.url);
     const activeOnly = reqUrl.searchParams.get("active_only") === "true";
     const search = (reqUrl.searchParams.get("search") || "").trim().toLowerCase();
+    const cacheKey = activeOnly ? "cache:units:active" : "cache:units:all";
+    if (!search) {
+      const cached = await readKvJson<Record<string, unknown>>(env, cacheKey);
+      if (cached) return json(cached, 200);
+    }
+    await ensureInventoryTaxonomyTables(db);
     const [unitRows, compCounts] = await Promise.all([
       appDb.all<{
         id: string;
@@ -7237,7 +7497,11 @@ export async function handleWorkflowRoute(
         updated_at: r.updated_at,
       }));
     const units = records.map((r) => r.symbol);
-    return json({ items: records, records, units }, 200);
+    const payload = { items: records, records, units };
+    if (!search) {
+      await writeKvJson(env, cacheKey, payload);
+    }
+    return json(payload, 200);
   }
 
   if (path === "/api/units" && method === "POST") {
@@ -7277,6 +7541,7 @@ export async function handleWorkflowRoute(
       )
       .catch(() => 0);
 
+    await invalidateTaxonomyCache(env, ["cache:units:active", "cache:units:all"]);
     return json({ id, name, symbol, description, is_active: isActive === 1, component_count: 0, created_at: nowIso, updated_at: nowIso }, 201);
   }
 
@@ -7320,6 +7585,7 @@ export async function handleWorkflowRoute(
       )
       .catch(() => 0);
 
+    await invalidateTaxonomyCache(env, ["cache:units:active", "cache:units:all"]);
     return json({ id: unitId, name: nextName, symbol: nextSym, description: nextDesc, is_active: nextActive === 1, updated_at: nowIso }, 200);
   }
 
@@ -7351,6 +7617,7 @@ export async function handleWorkflowRoute(
         [`aud_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`, user.id, user.id, unitId, JSON.stringify({ name: existing.name, symbol: existing.symbol }), JSON.stringify({ name: existing.name, symbol: existing.symbol }), nowIso],
       )
       .catch(() => 0);
+    await invalidateTaxonomyCache(env, ["cache:units:active", "cache:units:all"]);
     return json({ deleted: true, id: unitId }, 200);
   }
 

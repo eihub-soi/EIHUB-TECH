@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.ts";
+
+const __workerDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const resolveFromWorker = (rel) => path.resolve(__workerDir, rel);
 
 const sqlite = new DatabaseSync(":memory:");
 for (const mig of [
@@ -120,7 +124,7 @@ const csvText = await csvRes.text();
 assert.ok(csvText.includes(`"'=cmd|'/C calc'!A0"`), "CSV export must neutralize leading '=' formula injection");
 console.log("PASS: 2. CSV export neutralizes formula injection");
 
-const vercelCfg = JSON.parse(fs.readFileSync(path.resolve("../../vercel.json"), "utf8"));
+const vercelCfg = JSON.parse(fs.readFileSync(resolveFromWorker("../../vercel.json"), "utf8"));
 assert.ok(Array.isArray(vercelCfg.headers) && vercelCfg.headers.length > 0, "vercel.json must configure security headers");
 const headerKeys = new Set(vercelCfg.headers[0].headers.map((h) => h.key.toLowerCase()));
 assert.ok(headerKeys.has("x-content-type-options"));
@@ -128,7 +132,7 @@ assert.ok(headerKeys.has("x-frame-options"));
 assert.ok(headerKeys.has("referrer-policy"));
 console.log("PASS: 3. vercel.json security headers verified");
 
-const viteCfg = fs.readFileSync(path.resolve("../../frontend/vite.config.ts"), "utf8");
+const viteCfg = fs.readFileSync(resolveFromWorker("../../frontend/vite.config.ts"), "utf8");
 assert.ok(viteCfg.includes("globIgnores"), "vite.config.ts must configure globIgnores for heavy OCR/PDF binaries");
 assert.ok(viteCfg.includes("vendor-ocr"), "vite.config.ts must split tesseract into vendor-ocr");
 assert.ok(viteCfg.includes("vendor-pdfjs"), "vite.config.ts must split pdfjs-dist into vendor-pdfjs");
@@ -181,7 +185,7 @@ for (const [roleLabel, tok, expectVisible] of [
 }
 
 // Verify UI wiring for clickable tel: link and "Not Provided" fallback
-const phoneLinkSrc = fs.readFileSync(path.resolve("../../frontend/src/components/common/StudentPhoneLink.tsx"), "utf8");
+const phoneLinkSrc = fs.readFileSync(resolveFromWorker("../../frontend/src/components/common/StudentPhoneLink.tsx"), "utf8");
 assert.ok(phoneLinkSrc.includes("tel:") && phoneLinkSrc.includes("Not Provided"), "StudentPhoneLink must render tel: and Not Provided");
 for (const rel of [
   "../../frontend/src/components/common/RequestDetailsModal.tsx",
@@ -189,7 +193,7 @@ for (const rel of [
   "../../frontend/src/components/common/ReturnRequestsPanel.tsx",
   "../../frontend/src/pages/VerifyReceipt.tsx",
 ]) {
-  const src = fs.readFileSync(path.resolve(rel), "utf8");
+  const src = fs.readFileSync(resolveFromWorker(rel), "utf8");
   assert.ok(src.includes("StudentPhoneLink"), `${rel} must render StudentPhoneLink`);
 }
 console.log("PASS: 5. Student mobile number RBAC visibility & UI tel: wiring verified");
@@ -231,7 +235,7 @@ assert.equal(reqAfterApp.return_history[0].reviewed_by_role, "faculty");
 assert.equal(reqAfterApp.return_history[0].faculty_remarks, "Verified hardware intact");
 
 // Verify ReturnApprovalInfoSection wiring
-const retAppSecSrc = fs.readFileSync(path.resolve("../../frontend/src/components/common/ReturnApprovalInfoSection.tsx"), "utf8");
+const retAppSecSrc = fs.readFileSync(resolveFromWorker("../../frontend/src/components/common/ReturnApprovalInfoSection.tsx"), "utf8");
 assert.ok(retAppSecSrc.includes("Return Approval Details") && retAppSecSrc.includes("Awaiting Faculty Approval"));
 for (const rel of [
   "../../frontend/src/components/common/RequestDetailsModal.tsx",
@@ -239,7 +243,7 @@ for (const rel of [
   "../../frontend/src/components/common/ReturnRequestsPanel.tsx",
   "../../frontend/src/pages/VerifyReceipt.tsx",
 ]) {
-  const src = fs.readFileSync(path.resolve(rel), "utf8");
+  const src = fs.readFileSync(resolveFromWorker(rel), "utf8");
   assert.ok(src.includes("ReturnApprovalInfoSection"), `${rel} must render ReturnApprovalInfoSection`);
 }
 console.log("PASS: 6. Return Approval Details API, persistence & UI wiring verified");

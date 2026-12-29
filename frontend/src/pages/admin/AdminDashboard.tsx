@@ -346,12 +346,12 @@ export const AdminDashboard: React.FC = () => {
             {isLoading && systemOverviewData.length === 0 ? (
               <div className="h-full w-full flex flex-col items-center justify-center bg-[#F6F7F9] rounded-xl space-y-2 border border-[#111827]/8">
                 <div className="w-6 h-6 border-2 border-[#0B1F4A] border-t-transparent rounded-full animate-spin" aria-hidden="true" />
-                <p className="text-xs text-[#6B7280] font-medium">Loading live analytics...</p>
+                <p className="text-xs text-[#4B5565] font-medium">Loading live analytics...</p>
               </div>
             ) : systemOverviewData.length === 0 ? (
               <div className="h-full w-full flex flex-col items-center justify-center bg-gray-50/50 rounded-2xl space-y-1 border border-[#E5E7EB]">
-                <p className="text-xs text-gray-500 font-bold">No system analytics data available</p>
-                <p className="text-[10px] text-gray-400">Add profiles or requests to populate the chart.</p>
+                <p className="text-xs text-[#4B5565] font-bold">No system analytics data available</p>
+                <p className="text-[10px] text-[#4B5565]">Add profiles or requests to populate the chart.</p>
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">

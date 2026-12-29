@@ -309,7 +309,7 @@ export const MyRequests: React.FC = () => {
       <div className="p-3.5 rounded-xl bg-white border border-[#111827]/8 shadow-card">
         <div className="relative">
           <Search
-            className="w-4 h-4 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            className="w-4 h-4 text-[#4B5565] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
             aria-hidden="true"
           />
           <input
@@ -325,7 +325,7 @@ export const MyRequests: React.FC = () => {
               type="button"
               onClick={() => setSearchQuery("")}
               aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[#6B7280] hover:text-[#111827] hover:bg-[#ECEFF3] transition-colors"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[#4B5565] hover:text-[#111827] hover:bg-[#ECEFF3] transition-colors"
             >
               <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -338,15 +338,15 @@ export const MyRequests: React.FC = () => {
         {filteredRequests.length === 0 && !mockEngine.getSyncState().hasSyncedOnce && mockEngine.getSyncState().isSyncing ? (
           <div className="bg-white rounded-xl border border-[#111827]/8 p-8 text-center">
             <div className="w-6 h-6 border-2 border-[#0B1F4A] border-t-transparent rounded-full animate-spin mx-auto" aria-hidden="true" />
-            <p className="text-xs font-medium text-[#6B7280] mt-2">Loading active requests...</p>
+            <p className="text-xs font-medium text-[#4B5565] mt-2">Loading active requests...</p>
           </div>
         ) : filteredRequests.length === 0 ? (
           <div className="bg-white rounded-xl border border-[#111827]/8 p-6 text-center space-y-2">
-            <ClipboardList className="w-8 h-8 text-gray-400 mx-auto" aria-hidden="true" />
+            <ClipboardList className="w-8 h-8 text-[#4B5565] mx-auto" aria-hidden="true" />
             <p className="text-sm font-semibold text-[#111827]">
               {q || statusFilter !== "All" ? "No matching active requests found" : "No active requests"}
             </p>
-            <p className="text-xs text-[#6B7280]">
+            <p className="text-xs text-[#4B5565]">
               {q || statusFilter !== "All"
                 ? "Try clearing your search or switching the status filter."
                 : "All completed, returned, or rejected requests are stored permanently in History."}
@@ -359,7 +359,7 @@ export const MyRequests: React.FC = () => {
                     setSearchQuery("");
                     setStatusFilter("All");
                   }}
-                  className="min-h-[40px] px-3.5 py-2 rounded-lg bg-[#EFF6FF] text-[#0B1F4A] text-xs font-semibold"
+                  className="min-h-[44px] px-3.5 py-2 rounded-lg bg-[#EFF6FF] text-[#0B1F4A] text-xs font-semibold"
                 >
                   Reset Filters
                 </button>
@@ -367,7 +367,7 @@ export const MyRequests: React.FC = () => {
               <button
                 type="button"
                 onClick={() => navigate("/student/history")}
-                className="min-h-[40px] px-3.5 py-2 rounded-lg border border-gray-200 bg-white text-[#111827] text-xs font-semibold"
+                className="min-h-[44px] px-3.5 py-2 rounded-lg border border-gray-200 bg-white text-[#111827] text-xs font-semibold"
               >
                 View History
               </button>
@@ -405,7 +405,7 @@ export const MyRequests: React.FC = () => {
                           ? `${req.items[0].component_name || req.component_name} (+${req.items.length - 1} more)`
                           : req.component_name}
                       </p>
-                      <p className="text-xs text-[#6B7280] mt-0.5 truncate">
+                      <p className="text-xs text-[#4B5565] mt-0.5 truncate">
                         {req.items && req.items.length > 1
                           ? `${req.items.length} distinct components`
                           : [req.component_sku, req.component_category].filter(Boolean).join(" · ")}
@@ -415,13 +415,13 @@ export const MyRequests: React.FC = () => {
 
                   <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#111827]/6 text-xs">
                     <div>
-                      <p className="text-[11px] text-[#6B7280]">Quantity</p>
+                      <p className="text-[11px] text-[#4B5565]">Quantity</p>
                       <p className="font-semibold text-[#111827] tabular-nums">
                         {normStatus === "partially-returned" ? `${qtyInfo.remaining} remaining` : qtyInfo.requested}
                       </p>
                     </div>
                     <div>
-                      <p className="text-[11px] text-[#6B7280]">Borrow Period</p>
+                      <p className="text-[11px] text-[#4B5565]">Borrow Period</p>
                       <p className="font-medium text-[#111827] truncate">
                         {rowDetails.fromDate && rowDetails.toDate
                           ? `${formatDateOnly(rowDetails.fromDate)} – ${formatDateOnly(rowDetails.toDate)}`
@@ -494,7 +494,7 @@ export const MyRequests: React.FC = () => {
                 <tr>
                   <td colSpan={6} className="py-12 px-6 text-center text-gray-700">
                     <div className="flex flex-col items-center gap-2 max-w-md mx-auto">
-                      <ClipboardList className="w-8 h-8 text-gray-400" aria-hidden="true" />
+                      <ClipboardList className="w-8 h-8 text-[#4B5565]" aria-hidden="true" />
                       <p className="font-semibold text-[#111827]">
                         {q || statusFilter !== "All"
                           ? "No matching active requests found"

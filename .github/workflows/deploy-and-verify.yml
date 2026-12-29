@@ -1,0 +1,33 @@
+name: Deploy Worker & Verify Health (Auto-Rollback)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install Wrangler
+        run: npm install -g wrangler
+      - name: Deploy Production Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: wrangler deploy --config workers/track-a/wrangler.production.jsonc
+      - name: Run Post-Deploy Health Check
+        env:
+          EIHUB_SITE_URL: 'https://ei-hub.vercel.app'
+          EIHUB_WORKER_URL: 'https://eihub-track-a-worker-production.eihubsoi.workers.dev'
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          OPS_ALERT_EMAIL: eihubsoi@gmail.com
+        run: node scripts/ops/health_monitor.mjs
+      - name: Rollback Worker on Health Failure
+        if: failure()
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: wrangler rollback --config workers/track-a/wrangler.production.jsonc --yes

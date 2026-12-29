@@ -195,7 +195,7 @@ export const RequestDetailsModal: React.FC<RequestDetailsModalProps> = ({
               <h3 className="text-base font-bold text-[#111827]">
                 Request Details · <span className="font-mono text-[#0B1F4A]">{detail.request_code}</span>
               </h3>
-              <p className="text-[11px] text-[#6B7280] font-mono">
+              <p className="text-[11px] text-[#4B5565] font-mono">
                 ID: {detail.id}
               </p>
             </div>
@@ -205,7 +205,7 @@ export const RequestDetailsModal: React.FC<RequestDetailsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-[#6B7280] hover:text-[#111827] hover:bg-white transition-colors"
+            className="p-1.5 rounded-lg text-[#4B5565] hover:text-[#111827] hover:bg-white transition-colors"
             aria-label="Close details"
           >
             <X className="w-4 h-4" />
@@ -231,7 +231,7 @@ export const RequestDetailsModal: React.FC<RequestDetailsModalProps> = ({
                 Academic Year: <span className="font-medium text-[#111827]">{detail.student_year || "Not Provided"}</span>
               </p>
               {detail.student_email && (
-                <p className="text-[#6B7280]">{detail.student_email}</p>
+                <p className="text-[#4B5565]">{detail.student_email}</p>
               )}
               {isStaff && (
                 <p className="text-[#4B5565] flex items-center gap-1.5 flex-wrap pt-0.5">
@@ -316,7 +316,7 @@ export const RequestDetailsModal: React.FC<RequestDetailsModalProps> = ({
                       <tr key={item.id} className="hover:bg-[#F6F7F9]/60">
                         <td className="py-2.5 px-3">
                           <p className="font-semibold text-[#111827]">{item.component_name || "Component"}</p>
-                          <p className="text-[10px] text-[#6B7280]">{item.component_category || "Lab Hardware"}</p>
+                          <p className="text-[10px] text-[#4B5565]">{item.component_category || "Lab Hardware"}</p>
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono tabular-nums">
                           <span className={avail < item.requested_qty && isPending ? "text-[#DC2626] font-bold" : "text-[#16A34A] font-semibold"}>
@@ -378,7 +378,7 @@ export const RequestDetailsModal: React.FC<RequestDetailsModalProps> = ({
                   <div key={rr.id} className="p-3 rounded-xl bg-[#F6F7F9] border border-[#111827]/8 space-y-1">
                     <div className="flex items-center justify-between flex-wrap gap-2">
                       <span className="font-mono font-bold text-[#0B1F4A]">
-                        {rr.return_code} <span className="text-[#6B7280] font-normal">→ {rr.original_request_code}</span>
+                        {rr.return_code} <span className="text-[#4B5565] font-normal">→ {rr.original_request_code}</span>
                       </span>
                       <span className="text-[11px] font-semibold capitalize px-2 py-0.5 rounded bg-white border border-[#111827]/10">
                         {rr.status}
@@ -404,7 +404,7 @@ export const RequestDetailsModal: React.FC<RequestDetailsModalProps> = ({
                           {rr.reviewed_by_name || "Staff"}
                         </span>
                         {rr.reviewed_by_email && (
-                          <span className="font-mono text-[#6B7280]"> ({rr.reviewed_by_email})</span>
+                          <span className="font-mono text-[#4B5565]"> ({rr.reviewed_by_email})</span>
                         )}
                       </p>
                     )}

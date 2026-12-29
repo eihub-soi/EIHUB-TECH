@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.ts";
 import { clearJwksCache } from "../src/auth.ts";
@@ -8,54 +9,40 @@ import { clearJwksCache } from "../src/auth.ts";
 const SIGNING_KEY = "dev-req-na-hmac-key-00000000000000000000";
 const PROJECT_ID = "synthetic-track-a-dev";
 const HOST = "staging-eihub.test";
-const OTHER_HOST = "other.local";
 
 const db = new DatabaseSync(":memory:");
-for (const mig of [
-  "../migrations/0001_track_a_local_schema.sql",
-  "../migrations/0003_local_account_deletion_columns.sql",
-  "../migrations/0004_multi_item_requests_partial_returns.sql",
-  "../migrations/0006_departments_and_academic_years.sql",
-  "../migrations/0007_schema_parity_and_indexes.sql",
-  "../migrations/0009_batch_management.sql",
-]) {
-  db.exec(fs.readFileSync(new URL(mig, import.meta.url), "utf8"));
+const migDir = path.resolve(import.meta.dirname, "../migrations");
+for (const f of fs.readdirSync(migDir).filter((n) => n.endsWith(".sql")).sort()) {
+  const sql = fs.readFileSync(path.join(migDir, f), "utf8");
+  for (const stmt of sql.split(/;\s*\n/).map((s) => s.trim()).filter(Boolean)) {
+    try { db.exec(stmt); } catch (err) {
+      if (!String(err?.message || "").includes("duplicate column name")) throw err;
+    }
+  }
 }
 
 const tsIso = "2026-01-01T00:00:00Z";
-db.prepare("INSERT OR IGNORE INTO tenants (id, slug, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").run(
-  "tenant_kgisl_eihub", "kgisl", "KGISL Synthetic", "active", tsIso, tsIso,
-);
-db.prepare("INSERT OR IGNORE INTO tenant_domains (id, tenant_id, hostname, is_primary, verification_token, verified_at, created_at) VALUES (?, ?, ?, 1, ?, ?, ?)").run(
-  "dom_kgisl", "tenant_kgisl_eihub", HOST, "tok_kgisl", tsIso, tsIso,
-);
-db.prepare("INSERT OR IGNORE INTO tenants (id, slug, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").run(
-  "tenant_other", "other", "Other Synthetic", "active", tsIso, tsIso,
-);
-db.prepare("INSERT OR IGNORE INTO tenant_domains (id, tenant_id, hostname, is_primary, verification_token, verified_at, created_at) VALUES (?, ?, ?, 1, ?, ?, ?)").run(
-  "dom_other", "tenant_other", OTHER_HOST, "tok_other", tsIso, tsIso,
-);
 
 const insertProfile = db.prepare(
-  "INSERT OR REPLACE INTO profiles (id, tenant_id, firebase_uid, email, full_name, role, register_number, department, year_of_study, phone, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+  "INSERT OR REPLACE INTO profiles (id, firebase_uid, email, full_name, role, register_number, department, year_of_study, phone, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
 );
-insertProfile.run("prof_stu1", "tenant_kgisl_eihub", "uid_stu1", "stu1@kgkite.ac.in", "Student One", "student", "711722106001", "ECE", "3rd Year", "9998887771", tsIso, tsIso);
-insertProfile.run("prof_stu2", "tenant_kgisl_eihub", "uid_stu2", "stu2@kgkite.ac.in", "Student Two", "student", "711722106002", "CSE", "2nd Year", "9998887772", tsIso, tsIso);
-insertProfile.run("prof_fac", "tenant_kgisl_eihub", "uid_fac", "fac@kgkite.ac.in", "Faculty Reviewer", "faculty", null, "ECE", null, "9998887773", tsIso, tsIso);
-insertProfile.run("prof_adm", "tenant_kgisl_eihub", "uid_adm", "adm@kgkite.ac.in", "Admin Reviewer", "admin", null, "SOI", null, "9998887774", tsIso, tsIso);
-insertProfile.run("prof_other_stu", "tenant_other", "uid_other_stu", "ostu@other.edu", "Other Student", "student", "999001", "EEE", "1st Year", "1112223334", tsIso, tsIso);
+insertProfile.run("prof_stu1", "uid_stu1", "stu1@kgkite.ac.in", "Student One", "student", "711722106001", "ECE", "3rd Year", "9998887771", tsIso, tsIso);
+insertProfile.run("prof_stu2", "uid_stu2", "stu2@kgkite.ac.in", "Student Two", "student", "711722106002", "CSE", "2nd Year", "9998887772", tsIso, tsIso);
+insertProfile.run("prof_fac", "uid_fac", "fac@kgkite.ac.in", "Faculty Reviewer", "faculty", null, "ECE", null, "9998887773", tsIso, tsIso);
+insertProfile.run("prof_adm", "uid_adm", "adm@kgkite.ac.in", "Admin Reviewer", "admin", null, "SOI", null, "9998887774", tsIso, tsIso);
+insertProfile.run("prof_other_stu", "uid_other_stu", "ostu@other.edu", "Other Student", "student", "999001", "EEE", "1st Year", "1112223334", tsIso, tsIso);
 
 db.prepare(
-  "INSERT OR REPLACE INTO components (id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-).run("comp_s201", "tenant_kgisl_eihub", "Raspberry Pi 5", "SBC", "8GB RAM", 10, 10, "Lab A", "https://cdn.example.org/rpi5.png", tsIso, tsIso);
+  "INSERT OR REPLACE INTO components (id, name, category, description, total_stock, available_stock, location, image_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+).run("comp_s201", "Raspberry Pi 5", "SBC", "8GB RAM", 10, 10, "Lab A", "https://cdn.example.org/rpi5.png", tsIso, tsIso);
 db.prepare(
-  "INSERT OR REPLACE INTO components (id, tenant_id, name, category, description, total_stock, available_stock, location, image_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-).run("comp_other", "tenant_other", "Other Board", "MCU", "Other", 5, 5, "Lab Z", "", tsIso, tsIso);
+  "INSERT OR REPLACE INTO components (id, name, category, description, total_stock, available_stock, location, image_url, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+).run("comp_other", "Other Board", "MCU", "Other", 5, 5, "Lab Z", "", tsIso, tsIso);
 
 // Legacy request with missing/deleted component & profile (must remain readable)
 db.prepare(
-  "INSERT OR REPLACE INTO requests (id, tenant_id, request_code, verification_token, student_id, component_id, quantity, status, notes, requested_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
-).run("req_legacy_orphan", "tenant_kgisl_eihub", "REQ-LEG-1", "tok_leg_1", "deleted_stu", "deleted_comp", 2, "Legacy lab note", tsIso, tsIso);
+  "INSERT OR REPLACE INTO requests (id, request_code, verification_token, student_id, component_id, quantity, status, notes, requested_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
+).run("req_legacy_orphan", "REQ-LEG-1", "tok_leg_1", "deleted_stu", "deleted_comp", 2, "Legacy lab note", tsIso, tsIso);
 
 function wrapD1(sqliteDb) {
   return {
@@ -166,7 +153,7 @@ assert.equal(sub2.quantity, 2);
 for (const badBody of [
   { quantity: 1, notes: "Missing comp" },
   { component_id: "none", quantity: 1, notes: "None comp" },
-  { component_id: "comp_other", quantity: 1, notes: "Cross-tenant comp" },
+  { component_id: "comp_nonexistent", quantity: 1, notes: "Nonexistent comp" },
   { component_id: "comp_s201", quantity: 0, notes: "Zero qty" },
   { component_id: "comp_s201", quantity: -2, notes: "Neg qty" },
   { component_id: "comp_s201", quantity: 1.5, notes: "Float qty" },

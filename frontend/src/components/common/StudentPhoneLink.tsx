@@ -21,7 +21,7 @@ export const StudentPhoneLink: React.FC<StudentPhoneLinkProps> = ({
   const digitCount = sanitizedTel.replace(/\D/g, "").length;
 
   if (!raw || digitCount < 3) {
-    return <span className={`text-[#6B7280] italic ${className}`}>Not Provided</span>;
+    return <span className={`text-[#4B5565] italic ${className}`}>Not Provided</span>;
   }
 
   return (

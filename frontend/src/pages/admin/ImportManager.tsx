@@ -479,7 +479,7 @@ export const ImportManager: React.FC = () => {
                   <span className="text-sm font-semibold text-[#111827]">
                     Smart Purchase Bill (OCR)
                   </span>
-                  <span className="text-[11px] font-mono text-gray-500 shrink-0">
+                  <span className="text-[11px] font-mono text-[#4B5565] shrink-0">
                     PDF · JPG · PNG · WEBP · TIFF
                   </span>
                 </div>
@@ -508,7 +508,7 @@ export const ImportManager: React.FC = () => {
                   <span className="text-sm font-semibold text-[#111827]">
                     Bulk Components (CSV / Excel / OCR)
                   </span>
-                  <span className="text-[11px] font-mono text-gray-500 shrink-0">
+                  <span className="text-[11px] font-mono text-[#4B5565] shrink-0">
                     CSV · XLSX · XLS · XLSM
                   </span>
                 </div>
@@ -530,7 +530,7 @@ export const ImportManager: React.FC = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-semibold text-gray-900">Import Audit History</h2>
-                <p className="text-xs text-gray-500">Centralized register of CSV, Excel, PDF/OCR, and manual inventory imports.</p>
+                <p className="text-xs text-[#4B5565]">Centralized register of CSV, Excel, PDF/OCR, and manual inventory imports.</p>
               </div>
               <button
                 type="button"
@@ -546,7 +546,7 @@ export const ImportManager: React.FC = () => {
             {/* Search, Filters, Sorting */}
             <div className="bg-white p-3 rounded-xl border border-gray-200 flex flex-wrap items-center gap-2.5">
               <div className="relative flex-1 min-w-[200px]">
-                <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <Search className="w-3.5 h-3.5 text-[#4B5565] absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
                   value={historySearch}
@@ -638,7 +638,7 @@ export const ImportManager: React.FC = () => {
                     ))
                   ) : historyItems.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="px-4 py-8 text-center text-gray-500">
+                      <td colSpan={8} className="px-4 py-8 text-center text-[#4B5565]">
                         {historyError ? 'Unable to load import records.' : 'No import records match the current filters.'}
                       </td>
                     </tr>
@@ -658,7 +658,7 @@ export const ImportManager: React.FC = () => {
                               {item.filename || item.invoice_number || item.po_number || 'Batch Import'}
                               {item.supplier_name ? ` (${item.supplier_name})` : ''}
                             </div>
-                            <div className="text-[11px] font-mono text-gray-500">
+                            <div className="text-[11px] font-mono text-[#4B5565]">
                               {item.batch_ref || item.id}
                             </div>
                           </td>
@@ -667,11 +667,11 @@ export const ImportManager: React.FC = () => {
                           </td>
                           <td className="px-3 py-3 whitespace-nowrap text-gray-600">
                             <div className="font-medium text-gray-800">{item.actor_name || 'System'}</div>
-                            <div className="text-[11px] text-gray-500">{new Date(item.created_at).toLocaleString()}</div>
+                            <div className="text-[11px] text-[#4B5565]">{new Date(item.created_at).toLocaleString()}</div>
                           </td>
                           <td className="px-3 py-3 text-right font-mono text-gray-700 tabular-nums">{totalUploaded}</td>
                           <td className="px-3 py-3 text-right font-mono text-gray-700 tabular-nums whitespace-nowrap">
-                            <span className="text-emerald-700">{impCount}</span> / <span>{updCount}</span> / <span className="text-gray-500">{skipCount}</span> / <span className="text-red-600">{failCount}</span>
+                            <span className="text-emerald-700">{impCount}</span> / <span>{updCount}</span> / <span className="text-[#4B5565]">{skipCount}</span> / <span className="text-red-600">{failCount}</span>
                           </td>
                           <td className="px-3 py-3 text-right font-mono font-semibold text-gray-900 tabular-nums">
                             {totalQty > 0 ? `+${totalQty}` : '—'}
@@ -771,7 +771,7 @@ export const ImportManager: React.FC = () => {
                       <h3 className="text-base font-semibold text-gray-900">
                         {selectedBatch.batch.filename || selectedBatch.batch.invoice_number || 'Import Batch Details'}
                       </h3>
-                      <p className="text-xs text-gray-500 mt-0.5">
+                      <p className="text-xs text-[#4B5565] mt-0.5">
                         {selectedBatch.batch.import_type_label || selectedBatch.batch.import_type} · Batch{' '}
                         <span className="font-mono">{selectedBatch.batch.batch_ref || selectedBatch.batch.id}</span> · Imported by{' '}
                         {selectedBatch.batch.actor_name || 'System'} on {new Date(selectedBatch.batch.created_at).toLocaleString()}
@@ -780,7 +780,7 @@ export const ImportManager: React.FC = () => {
                     <button
                       type="button"
                       onClick={closeBatchModal}
-                      className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100"
+                      className="p-1.5 rounded-lg text-[#4B5565] hover:text-gray-700 hover:bg-gray-100"
                       aria-label="Close modal"
                     >
                       <X className="w-4 h-4" />
@@ -790,41 +790,41 @@ export const ImportManager: React.FC = () => {
                   <div className="px-5 py-3 bg-gray-50 border-b border-gray-200 space-y-3 shrink-0">
                     <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
                       <div className="bg-white rounded-lg border border-gray-200 px-3 py-2">
-                        <div className="text-[10px] uppercase tracking-wide text-gray-500">Import ID</div>
+                        <div className="text-[10px] uppercase tracking-wide text-[#4B5565]">Import ID</div>
                         <div className="font-mono font-semibold text-gray-900 truncate" title={selectedBatch.batch.batch_ref || selectedBatch.batch.id}>
                           {selectedBatch.batch.batch_ref || selectedBatch.batch.id}
                         </div>
                       </div>
                       <div className="bg-white rounded-lg border border-gray-200 px-3 py-2">
-                        <div className="text-[10px] uppercase tracking-wide text-gray-500">Document / File</div>
+                        <div className="text-[10px] uppercase tracking-wide text-[#4B5565]">Document / File</div>
                         <div className="font-medium text-gray-900 truncate" title={selectedBatch.batch.filename || selectedBatch.batch.invoice_number || 'Not available'}>
                           {selectedBatch.batch.filename || selectedBatch.batch.invoice_number || 'Not available'}
                         </div>
                       </div>
                       <div className="bg-white rounded-lg border border-gray-200 px-3 py-2">
-                        <div className="text-[10px] uppercase tracking-wide text-gray-500">Type / Status</div>
+                        <div className="text-[10px] uppercase tracking-wide text-[#4B5565]">Type / Status</div>
                         <div className="font-medium text-gray-900">
                           {selectedBatch.batch.import_type_label || selectedBatch.batch.import_type || 'Not available'} ·{' '}
                           <span className="text-emerald-700 capitalize">{selectedBatch.batch.status || 'Committed'}</span>
                         </div>
                       </div>
                       <div className="bg-white rounded-lg border border-gray-200 px-3 py-2">
-                        <div className="text-[10px] uppercase tracking-wide text-gray-500">Uploaded Rows</div>
+                        <div className="text-[10px] uppercase tracking-wide text-[#4B5565]">Uploaded Rows</div>
                         <div className="font-mono font-semibold text-gray-900">
                           {selectedBatch.batch.total_uploaded_rows ?? selectedBatch.batch.distinct_components ?? selectedBatch.items.length}
                         </div>
                       </div>
                       <div className="bg-white rounded-lg border border-gray-200 px-3 py-2">
-                        <div className="text-[10px] uppercase tracking-wide text-gray-500">New / Upd / Skip / Fail</div>
+                        <div className="text-[10px] uppercase tracking-wide text-[#4B5565]">New / Upd / Skip / Fail</div>
                         <div className="font-mono font-semibold text-gray-900">
                           <span className="text-emerald-700">{selectedBatch.batch.imported ?? selectedBatch.batch.new_components ?? 0}</span> /{' '}
                           <span>{selectedBatch.batch.updated ?? selectedBatch.batch.updated_components ?? 0}</span> /{' '}
-                          <span className="text-gray-500">{selectedBatch.batch.skipped ?? 0}</span> /{' '}
+                          <span className="text-[#4B5565]">{selectedBatch.batch.skipped ?? 0}</span> /{' '}
                           <span className="text-red-600">{selectedBatch.batch.failed_rows ?? 0}</span>
                         </div>
                       </div>
                       <div className="bg-white rounded-lg border border-gray-200 px-3 py-2">
-                        <div className="text-[10px] uppercase tracking-wide text-gray-500">Total Qty Added</div>
+                        <div className="text-[10px] uppercase tracking-wide text-[#4B5565]">Total Qty Added</div>
                         <div className="font-mono font-semibold text-emerald-700">
                           {(() => {
                             const qty = selectedBatch.batch.total_quantity ?? selectedBatch.items.reduce((s, i) => s + Number(i.quantity_added || 0), 0);
@@ -841,7 +841,7 @@ export const ImportManager: React.FC = () => {
                       </div>
                       <div className="flex items-center gap-2">
                         <div className="relative">
-                          <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                          <Search className="w-3.5 h-3.5 text-[#4B5565] absolute left-2.5 top-1/2 -translate-y-1/2" />
                           <input
                             type="text"
                             value={batchSearch}
@@ -918,16 +918,16 @@ export const ImportManager: React.FC = () => {
                                 const supplierText = it.supplier_name || selectedBatch.batch.supplier_name || 'Not available';
                                 return (
                                   <tr key={it.id} className={`hover:bg-gray-50/70 ${isDeleted ? 'opacity-50' : ''}`}>
-                                    <td className="px-3 py-2 font-mono text-gray-500 whitespace-nowrap">
+                                    <td className="px-3 py-2 font-mono text-[#4B5565] whitespace-nowrap">
                                       <div>{it.source_ref || `Row #${it.row_number}`}</div>
-                                      <div className="text-[10px] text-gray-400">{it.component_id || 'Not available'}</div>
+                                      <div className="text-[10px] text-[#4B5565]">{it.component_id || 'Not available'}</div>
                                     </td>
                                     <td className="px-3 py-2">
                                       <div className="font-medium text-gray-900">{it.component_name}</div>
-                                      <div className="text-[11px] text-gray-500">{it.description || 'Not available'}</div>
+                                      <div className="text-[11px] text-[#4B5565]">{it.description || 'Not available'}</div>
                                     </td>
                                     <td className="px-3 py-2 text-gray-600">{it.category || 'General'}</td>
-                                    <td className="px-3 py-2 font-mono text-gray-500">{it.hsn_code || 'Not available'}</td>
+                                    <td className="px-3 py-2 font-mono text-[#4B5565]">{it.hsn_code || 'Not available'}</td>
                                     <td className="px-3 py-2 text-right font-mono font-semibold text-emerald-700 tabular-nums">
                                       +{it.quantity_added}
                                     </td>
@@ -947,7 +947,7 @@ export const ImportManager: React.FC = () => {
                                           <span>View</span>
                                         </a>
                                       ) : (
-                                        <span className="text-gray-400">Not available</span>
+                                        <span className="text-[#4B5565]">Not available</span>
                                       )}
                                     </td>
                                     <td className="px-3 py-2 whitespace-nowrap">
@@ -982,7 +982,7 @@ export const ImportManager: React.FC = () => {
                                           </button>
                                         </div>
                                       ) : (
-                                        <span className="text-[10px] text-gray-400">—</span>
+                                        <span className="text-[10px] text-[#4B5565]">—</span>
                                       )}
                                     </td>
                                   </tr>
@@ -1013,7 +1013,7 @@ export const ImportManager: React.FC = () => {
                 <form onSubmit={(e) => void handleSaveEditItem(e)} className="bg-white rounded-2xl border border-gray-200 shadow-xl w-full max-w-lg overflow-hidden">
                   <div className="px-5 py-4 border-b border-gray-200 flex items-center justify-between">
                     <h4 className="text-sm font-semibold text-gray-900">Edit Imported Component</h4>
-                    <button type="button" onClick={() => setEditingItem(null)} className="p-1 text-gray-400 hover:text-gray-700">
+                    <button type="button" onClick={() => setEditingItem(null)} className="p-1 text-[#4B5565] hover:text-gray-700">
                       <X className="w-4 h-4" />
                     </button>
                   </div>
@@ -1122,7 +1122,7 @@ export const ImportManager: React.FC = () => {
                           ? 'Delete Import Batch?'
                           : 'Delete Imported Item?'}
                     </h4>
-                    <button type="button" onClick={() => setDeleteTarget(null)} className="p-1 text-gray-400 hover:text-gray-700">
+                    <button type="button" onClick={() => setDeleteTarget(null)} className="p-1 text-[#4B5565] hover:text-gray-700">
                       <X className="w-4 h-4" />
                     </button>
                   </div>
@@ -1134,13 +1134,13 @@ export const ImportManager: React.FC = () => {
                         </p>
                         <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 space-y-1">
                           <div className="flex justify-between gap-2">
-                            <span className="text-gray-500">File / Reference</span>
+                            <span className="text-[#4B5565]">File / Reference</span>
                             <span className="font-mono font-semibold text-gray-900 truncate">
                               {deleteTarget.batch.filename || deleteTarget.batch.batch_ref}
                             </span>
                           </div>
                           <div className="flex justify-between gap-2">
-                            <span className="text-gray-500">Status</span>
+                            <span className="text-[#4B5565]">Status</span>
                             <span className="font-semibold text-red-700">Deleted</span>
                           </div>
                         </div>
@@ -1154,15 +1154,15 @@ export const ImportManager: React.FC = () => {
                         </p>
                         <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 space-y-1">
                           <div className="flex justify-between">
-                            <span className="text-gray-500">Records affected</span>
+                            <span className="text-[#4B5565]">Records affected</span>
                             <span className="font-mono font-semibold text-gray-900">{deleteTarget.affectedCount}</span>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-gray-500">Stock to be reversed</span>
+                            <span className="text-[#4B5565]">Stock to be reversed</span>
                             <span className="font-mono font-semibold text-red-700">-{deleteTarget.stockToReverse} units</span>
                           </div>
                         </div>
-                        <p className="text-[11px] text-gray-500">
+                        <p className="text-[11px] text-[#4B5565]">
                           Pre-existing components are preserved with only this import&apos;s stock removed. Newly created components are deleted only if they have no borrow, return, or stock history.
                         </p>
                       </>

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.ts";
+import { clearRateLimitBucketsForTests } from "../src/rate_limit.ts";
 
 const SIGNING_KEY = "dev-import-hmac-key-00000000000000000000000";
 const PROJECT_ID = "synthetic-track-a-dev";
@@ -170,12 +171,27 @@ assert.equal(compsAfter.length, 1);
 assert.equal(compsAfter[0].total_stock, 8);
 assert.equal(compsAfter[0].available_stock, 8);
 
-// Re-submitting exact same file hash must be blocked with 409
-const dupCommitRes = await callJson("/api/imports/components/commit", {
+// Re-submitting exact same file hash without a new idempotency_key is idempotent (200, no stock change)
+const idemDupRes = await callJson("/api/imports/components/commit", {
   rows: verifyData.rows,
   filename: "mixed.csv",
   import_hash: "sha256_test_hash_001",
 });
+assert.equal(idemDupRes.status, 200);
+const idemDupData = await idemDupRes.json();
+assert.equal(idemDupData.already_committed, true);
+
+// Re-submitting exact same file hash with a fresh idempotency_key is blocked with 409
+clearRateLimitBucketsForTests();
+const dupCommitRes = await callJson("/api/imports/components/commit", {
+  rows: verifyData.rows,
+  filename: "mixed.csv",
+  import_hash: "sha256_test_hash_001",
+  idempotency_key: "fresh_key_002",
+});
 assert.equal(dupCommitRes.status, 409);
+
+const compsFinal = sqlite.prepare("SELECT total_stock, available_stock FROM components WHERE name = ?").all("DHT22 Sensor");
+assert.equal(compsFinal[0].total_stock, 8);
 
 console.log("ALL COMPONENT IMPORT FLEXIBLE HEADERS & D1 WORKFLOW TESTS PASSED");

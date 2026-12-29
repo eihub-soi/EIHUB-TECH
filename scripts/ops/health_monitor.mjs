@@ -1,8 +1,34 @@
 import assert from "node:assert/strict";
 
-const SITE_URL = process.env.EIHUB_SITE_URL || "https://testcase-ei.vercel.app";
+const SITE_URL = process.env.EIHUB_SITE_URL || "https://ei-hub.vercel.app";
 const WORKER_URL = process.env.EIHUB_WORKER_URL || "https://eihub-track-a-worker-production.eihubsoi.workers.dev";
 const MAX_DB_LATENCY_MS = Number(process.env.EIHUB_MAX_DB_LATENCY_MS || "2000");
+
+async function sendHealthAlert(failures) {
+  const apiKey = (process.env.BREVO_API_KEY || "").trim();
+  const recipient = (process.env.OPS_ALERT_EMAIL || "eihubsoi@gmail.com").trim();
+  if (!apiKey || !recipient) return;
+  try {
+    await fetch("https://api.brevo.com/v3/smtp/email", {
+      method: "POST",
+      headers: { "api-key": apiKey, "content-type": "application/json" },
+      body: JSON.stringify({
+        sender: { name: "EI HUB Health Monitor", email: recipient },
+        to: [{ email: recipient }],
+        subject: "[EI HUB ALERT] Production Health Check Failed",
+        textContent: [
+          `Checked at: ${new Date().toISOString()}`,
+          `Target site: ${SITE_URL}`,
+          "",
+          "Failures:",
+          ...failures.map((f) => `- ${f}`),
+        ].join("\n"),
+      }),
+    });
+  } catch {
+    // Non-fatal alert dispatch failure
+  }
+}
 
 async function probe(url, expectedStatus) {
   const t0 = performance.now();
@@ -54,6 +80,7 @@ async function runHealthMonitor() {
   console.log(JSON.stringify(result, null, 2));
 
   if (failures.length > 0) {
+    await sendHealthAlert(failures);
     process.exit(1);
   }
 }

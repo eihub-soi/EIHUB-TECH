@@ -52,14 +52,6 @@ export const getApiBaseUrl = (): string => {
   // through the edge-signing proxy and cannot bypass edge signature verification.
   const host = typeof window !== "undefined" ? window.location.hostname : "";
   const url = import.meta.env?.VITE_API_BASE_URL;
-  const envName = import.meta.env?.VITE_ENVIRONMENT;
-  const isExplicitStaging =
-    typeof url === "string" &&
-    url.trim().length > 0 &&
-    (envName === "staging" || url.includes("-staging."));
-  if (isExplicitStaging && host !== "ei-hub.vercel.app" && host !== "testcase-ei.vercel.app" && host !== "www.test-ei.com") {
-    return url.trim().replace(/\/+$/, "");
-  }
   const isProd = import.meta.env?.PROD || import.meta.env?.MODE === "production";
   const isLocalHost =
     typeof window !== "undefined" &&

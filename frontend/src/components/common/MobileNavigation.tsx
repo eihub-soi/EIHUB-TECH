@@ -287,7 +287,7 @@ export const MobileNavigation: React.FC<MobileNavigationProps> = ({ onOpenSearch
                   <p className="text-sm font-semibold text-[#111827] truncate">
                     {user?.full_name || "Portal User"}
                   </p>
-                  <p className="text-xs text-[#6B7280] capitalize truncate">
+                  <p className="text-xs text-[#4B5565] capitalize truncate">
                     {user?.role || activeRole} workspace
                   </p>
                 </div>
@@ -296,7 +296,7 @@ export const MobileNavigation: React.FC<MobileNavigationProps> = ({ onOpenSearch
                 type="button"
                 onClick={() => setMoreOpen(false)}
                 aria-label="Close menu"
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-[#4B5565] hover:bg-[#ECEFF3] hover:text-[#111827] transition-colors"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-[#4B5565] hover:bg-[#ECEFF3] hover:text-[#111827] transition-colors"
               >
                 <X className="w-5 h-5" aria-hidden="true" />
               </button>
@@ -317,7 +317,7 @@ export const MobileNavigation: React.FC<MobileNavigationProps> = ({ onOpenSearch
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-[#111827]">Quick Search</p>
-                  <p className="text-xs text-[#6B7280] truncate">Find components or jump to any page</p>
+                  <p className="text-xs text-[#4B5565] truncate">Find components or jump to any page</p>
                 </div>
               </button>
 
@@ -348,7 +348,7 @@ export const MobileNavigation: React.FC<MobileNavigationProps> = ({ onOpenSearch
                       <p className={`text-sm font-medium truncate ${isActive ? "text-[#1D4ED8]" : "text-[#111827]"}`}>
                         {item.label}
                       </p>
-                      <p className="text-xs text-[#6B7280] truncate">{item.description}</p>
+                      <p className="text-xs text-[#4B5565] truncate">{item.description}</p>
                     </div>
                     {typeof item.badgeCount === "number" && item.badgeCount > 0 && (
                       <span className="px-2 py-0.5 rounded-md bg-[#0B1F4A] text-white text-xs font-mono font-semibold tabular-nums shrink-0">
@@ -400,7 +400,7 @@ export const MobileNavigation: React.FC<MobileNavigationProps> = ({ onOpenSearch
                   `relative flex flex-col items-center justify-center gap-1 py-1.5 px-1 min-h-[52px] text-[10px] font-medium transition-colors ${
                     isActive
                       ? "text-[#1D4ED8] font-semibold"
-                      : "text-[#6B7280] hover:text-[#111827]"
+                      : "text-[#4B5565] hover:text-[#111827]"
                   }`
                 }
               >
@@ -435,7 +435,7 @@ export const MobileNavigation: React.FC<MobileNavigationProps> = ({ onOpenSearch
             className={`relative flex flex-col items-center justify-center gap-1 py-1.5 px-1 min-h-[52px] text-[10px] font-medium transition-colors ${
               moreOpen || isMoreRouteActive
                 ? "text-[#1D4ED8] font-semibold"
-                : "text-[#6B7280] hover:text-[#111827]"
+                : "text-[#4B5565] hover:text-[#111827]"
             }`}
           >
             {(moreOpen || isMoreRouteActive) && (

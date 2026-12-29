@@ -103,17 +103,22 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
             className="flex items-center gap-2.5 text-left min-w-0 max-w-full"
           >
             <div className="flex items-center gap-2.5 shrink-0">
-              <img
-                src={logoSrc}
-                alt={`${brandName} logo`}
-                className="w-8 h-8 rounded-lg object-contain bg-white border border-[#111827]/8 p-0.5 shrink-0"
-              />
+              <picture className="shrink-0">
+                <source srcSet="/logo.webp" type="image/webp" />
+                <img
+                  src={logoSrc}
+                  alt={`${brandName} logo`}
+                  width={32}
+                  height={32}
+                  className="w-8 h-8 rounded-lg object-contain bg-white border border-[#111827]/8 p-0.5 shrink-0"
+                />
+              </picture>
               <div className="min-w-0 lg:hidden">
                 <span className="block font-semibold text-sm sm:text-base tracking-tight text-[#0B1F4A] whitespace-nowrap">
                   {brandName}
                 </span>
                 <p
-                  className="text-[11px] text-[#6B7280] leading-tight truncate max-w-[140px] sm:max-w-[220px]"
+                  className="text-[11px] text-[#4B5565] leading-tight truncate max-w-[140px] sm:max-w-[220px]"
                   title={mobilePageTitle}
                 >
                   {mobilePageTitle}
@@ -133,7 +138,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
                 </span>
               </div>
               <p
-                className="text-[11px] text-[#6B7280] leading-tight mt-0.5 truncate max-w-[240px] xl:max-w-[300px]"
+                className="text-[11px] text-[#4B5565] leading-tight mt-0.5 truncate max-w-[240px] xl:max-w-[300px]"
                 title={institutionName}
               >
                 {institutionName}
@@ -145,9 +150,9 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
         <button
           type="button"
           onClick={onOpenSearch}
-          className="hidden md:flex items-center gap-2.5 px-3.5 py-2 rounded-lg bg-[#F6F7F9] border border-[#111827]/10 text-[#6B7280] hover:text-[#111827] hover:border-[#111827]/20 transition-colors text-xs flex-1 max-w-[200px] lg:max-w-[260px] xl:max-w-[320px] min-w-0"
+          className="hidden md:flex items-center gap-2.5 px-3.5 py-2 rounded-lg bg-[#F6F7F9] border border-[#111827]/10 text-[#4B5565] hover:text-[#111827] hover:border-[#111827]/20 transition-colors text-xs flex-1 max-w-[200px] lg:max-w-[260px] xl:max-w-[320px] min-w-0"
         >
-          <Search className="w-3.5 h-3.5 text-[#6B7280] shrink-0" aria-hidden="true" />
+          <Search className="w-3.5 h-3.5 text-[#4B5565] shrink-0" aria-hidden="true" />
           <span className="flex-1 text-left truncate">Search components...</span>
           <kbd className="px-1.5 py-0.5 rounded bg-white text-[10px] font-mono text-[#4B5565] border border-[#111827]/10 shrink-0">
             Ctrl K
@@ -159,7 +164,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
             type="button"
             onClick={onOpenSearch}
             aria-label="Search components and pages"
-            className="md:hidden min-h-[40px] min-w-[40px] p-2 rounded-lg bg-white border border-[#111827]/10 hover:bg-[#ECEFF3] text-[#111827] transition-colors flex items-center justify-center shrink-0"
+            className="md:hidden min-h-[44px] min-w-[44px] p-2 rounded-lg bg-white border border-[#111827]/10 hover:bg-[#ECEFF3] text-[#111827] transition-colors flex items-center justify-center shrink-0"
           >
             <Search className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -196,7 +201,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
               onClick={() => setShowNotifications(!showNotifications)}
               aria-label={`Notifications (${unreadCount} unread)`}
               aria-expanded={showNotifications}
-              className="relative min-h-[40px] min-w-[40px] lg:min-h-0 lg:min-w-0 p-2 rounded-lg bg-white border border-[#111827]/10 hover:bg-[#ECEFF3] text-[#111827] transition-colors flex items-center justify-center"
+              className="relative min-h-[44px] min-w-[44px] lg:min-h-0 lg:min-w-0 p-2 rounded-lg bg-white border border-[#111827]/10 hover:bg-[#ECEFF3] text-[#111827] transition-colors flex items-center justify-center"
             >
               <Bell className="w-4 h-4" aria-hidden="true" />
               {unreadCount > 0 && (
@@ -240,7 +245,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
                 </div>
                 <div className="mt-3 space-y-2 max-h-80 overflow-y-auto pr-1">
                   {notifications.length === 0 ? (
-                    <p className="text-xs text-[#6B7280] text-center py-6">No notifications</p>
+                    <p className="text-xs text-[#4B5565] text-center py-6">No notifications</p>
                   ) : (
                     notifications.map((n) => (
                       <button
@@ -274,7 +279,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
                           <div className="min-w-0">
                             <p className="font-semibold text-[#111827]">{n.title}</p>
                             <p className="text-[#4B5565] text-xs mt-0.5 leading-relaxed">{n.message}</p>
-                            <span className="text-[11px] font-mono text-[#6B7280] block mt-1 tabular-nums">
+                            <span className="text-[11px] font-mono text-[#4B5565] block mt-1 tabular-nums">
                               {formatTimestamp(n.created_at)}
                             </span>
                           </div>
@@ -306,7 +311,7 @@ export const Navbar: React.FC<NavbarProps> = ({ onOpenSearch, onToggleSidebar })
               <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-1.75rem)] rounded-xl bg-white border border-[#111827]/10 shadow-elevated p-3 z-50">
                 <div className="pb-2.5 border-b border-[#111827]/8 mb-2">
                   <p className="text-xs font-semibold text-[#111827] break-words">{user?.full_name}</p>
-                  <p className="text-[11px] text-[#6B7280] break-all mt-0.5">{user?.email}</p>
+                  <p className="text-[11px] text-[#4B5565] break-all mt-0.5">{user?.email}</p>
                   <p className="text-[11px] text-[#4B5565] break-words mt-1">{institutionName}</p>
                   <span className="mt-1.5 inline-block px-2 py-0.5 rounded-md text-[11px] font-medium capitalize bg-[#ECEFF3] text-[#111827]">
                     {user?.role} account

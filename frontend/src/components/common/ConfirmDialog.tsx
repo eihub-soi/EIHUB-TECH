@@ -103,7 +103,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
             onClick={onCancel}
             disabled={isSubmitting}
             aria-label="Close dialog"
-            className="rounded-lg p-1.5 text-[#6B7280] hover:bg-[#ECEFF3] hover:text-[#111827] transition-colors disabled:opacity-50"
+            className="rounded-lg p-1.5 text-[#4B5565] hover:bg-[#ECEFF3] hover:text-[#111827] transition-colors disabled:opacity-50"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -121,7 +121,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
               onChange={(e) => setInputValue(e.target.value)}
               placeholder={inputPlaceholder}
               autoFocus
-              className="w-full rounded-lg border border-[#111827]/15 bg-[#F6F7F9] px-3 py-2 text-sm text-[#111827] placeholder:text-[#6B7280] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
+              className="w-full rounded-lg border border-[#111827]/15 bg-[#F6F7F9] px-3 py-2 text-sm text-[#111827] placeholder:text-[#4B5565] focus:border-[#1D4ED8] focus:bg-white focus:outline-none"
             />
           </div>
         )}

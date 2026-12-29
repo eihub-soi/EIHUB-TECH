@@ -18,6 +18,9 @@ const ResetPasswordPage = lazy(() =>
 const VerifyReceipt = lazy(() =>
   import("../pages/VerifyReceipt").then((m) => ({ default: m.VerifyReceipt }))
 );
+const PrivacyPage = lazy(() =>
+  import("../pages/PrivacyPage").then((m) => ({ default: m.PrivacyPage }))
+);
 
 // Student Pages (Dashboard & Browse are eager for 0ms navigation)
 const CartPage = lazy(() =>
@@ -200,6 +203,16 @@ export const AppRoutes: React.FC = () => {
           element={
             <Suspense fallback={<LoadingFallback />}>
               <ResetPasswordPage />
+            </Suspense>
+          }
+        />
+
+        {/* Public Privacy Policy */}
+        <Route
+          path="/privacy"
+          element={
+            <Suspense fallback={<LoadingFallback />}>
+              <PrivacyPage />
             </Suspense>
           }
         />

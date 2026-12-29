@@ -248,7 +248,7 @@ export const PendingRequests: React.FC = () => {
       {/* Mobile Pending Queue Cards (< md) */}
       <div className="md:hidden space-y-3">
         {isSyncLoading && requests.length === 0 ? (
-          <div className="bg-white rounded-xl border border-[#111827]/8 p-8 text-center text-xs text-[#6B7280]">
+          <div className="bg-white rounded-xl border border-[#111827]/8 p-8 text-center text-xs text-[#4B5565]">
             Loading pending borrow requests...
           </div>
         ) : pendingRequests.length === 0 ? (
@@ -257,7 +257,7 @@ export const PendingRequests: React.FC = () => {
             <p className="font-semibold text-[#111827] text-sm">
               {syncError ? "Unable to Load Pending Requests" : "No Pending Approvals"}
             </p>
-            <p className="text-xs text-[#6B7280]">
+            <p className="text-xs text-[#4B5565]">
               {syncError ? "Please retry fetching the latest requests." : "All student component requests have been processed."}
             </p>
           </div>
@@ -281,7 +281,7 @@ export const PendingRequests: React.FC = () => {
 
                   <div>
                     <p className="text-sm font-semibold text-[#111827]">{req.student_name}</p>
-                    <p className="text-xs font-mono text-[#6B7280]">
+                    <p className="text-xs font-mono text-[#4B5565]">
                       Reg: {req.student_register_no || "711721106001"}
                     </p>
                   </div>
@@ -300,7 +300,7 @@ export const PendingRequests: React.FC = () => {
                           ? `${req.items[0].component_name || req.component_name} (+${req.items.length - 1} more)`
                           : req.component_name}
                       </p>
-                      <p className="text-[11px] text-[#6B7280] line-clamp-1">
+                      <p className="text-[11px] text-[#4B5565] line-clamp-1">
                         {rowDetails.purpose || req.purpose}
                       </p>
                     </div>
@@ -368,7 +368,7 @@ export const PendingRequests: React.FC = () => {
             <tbody className="divide-y divide-white/5 text-xs">
               {isSyncLoading && requests.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-gray-500">
+                  <td colSpan={7} className="py-12 text-center text-[#4B5565]">
                     Loading pending borrow requests...
                   </td>
                 </tr>
@@ -379,7 +379,7 @@ export const PendingRequests: React.FC = () => {
                     <p className="font-bold text-[#111827] text-sm">
                       {syncError ? "Unable to Load Pending Requests" : "No Pending Approvals"}
                     </p>
-                    <p className="text-xs text-[#6B7280] mt-1">
+                    <p className="text-xs text-[#4B5565] mt-1">
                       {syncError ? "Please retry fetching the latest requests." : "All student component requests have been processed."}
                     </p>
                   </td>

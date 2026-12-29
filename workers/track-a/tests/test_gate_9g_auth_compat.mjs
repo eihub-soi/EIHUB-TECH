@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.ts";
 import { clearJwksCache } from "../src/auth.ts";
@@ -8,51 +9,31 @@ import { clearJwksCache } from "../src/auth.ts";
 const SIGNING_KEY = "dev-gate9g-hmac-key-0000000000000000000000";
 const PROJECT_ID = "synthetic-track-a-dev";
 const HOST = "staging-eihub.test";
-const OTHER_HOST = "other.local";
 
 const db = new DatabaseSync(":memory:");
-for (const mig of [
-  "../migrations/0001_track_a_local_schema.sql",
-  "../migrations/0003_local_account_deletion_columns.sql",
-  "../migrations/0004_multi_item_requests_partial_returns.sql",
-  "../migrations/0006_departments_and_academic_years.sql",
-  "../migrations/0007_schema_parity_and_indexes.sql",
-  "../migrations/0009_batch_management.sql",
-]) {
-  db.exec(fs.readFileSync(new URL(mig, import.meta.url), "utf8"));
+const migDir = path.resolve(import.meta.dirname, "../migrations");
+for (const f of fs.readdirSync(migDir).filter((n) => n.endsWith(".sql")).sort()) {
+  const sql = fs.readFileSync(path.join(migDir, f), "utf8");
+  for (const stmt of sql.split(/;\s*\n/).map((s) => s.trim()).filter(Boolean)) {
+    try { db.exec(stmt); } catch (err) {
+      if (!String(err?.message || "").includes("duplicate column name")) throw err;
+    }
+  }
 }
 
 const tsIso = "2026-01-01T00:00:00Z";
-db.prepare("INSERT INTO tenants (id, slug, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").run(
-  "tenant_kgisl_eihub", "kgisl", "KGISL Synthetic", "active", tsIso, tsIso,
-);
-db.prepare("INSERT INTO tenant_domains (id, tenant_id, hostname, is_primary, verification_token, verified_at, created_at) VALUES (?, ?, ?, 1, ?, ?, ?)").run(
-  "dom_kgisl", "tenant_kgisl_eihub", HOST, "tok_kgisl", tsIso, tsIso,
-);
-db.prepare("INSERT INTO tenants (id, slug, name, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)").run(
-  "tenant_other", "other", "Other Synthetic", "active", tsIso, tsIso,
-);
-db.prepare("INSERT INTO tenant_domains (id, tenant_id, hostname, is_primary, verification_token, verified_at, created_at) VALUES (?, ?, ?, 1, ?, ?, ?)").run(
-  "dom_other", "tenant_other", OTHER_HOST, "tok_other", tsIso, tsIso,
-);
 
 const insertProfile = db.prepare(
-  "INSERT INTO profiles (id, tenant_id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  "INSERT INTO profiles (id, firebase_uid, email, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
 );
-insertProfile.run("prof_stu", "tenant_kgisl_eihub", "uid_stu", "stu@kgkite.ac.in", "Student One", "student", 1, tsIso, tsIso);
-insertProfile.run("prof_fac", "tenant_kgisl_eihub", "uid_fac", "fac@kgkite.ac.in", "Faculty One", "faculty", 1, tsIso, tsIso);
-insertProfile.run("prof_adm", "tenant_kgisl_eihub", "uid_adm", "adm@kgkite.ac.in", "Admin One", "admin", 1, tsIso, tsIso);
-insertProfile.run("prof_rev", "tenant_kgisl_eihub", "uid_revoked", "rev@kgkite.ac.in", "Revoked User", "student", 1, tsIso, tsIso);
-insertProfile.run("prof_inact", "tenant_kgisl_eihub", "uid_inact", "inact@kgkite.ac.in", "Inactive User", "student", 0, tsIso, tsIso);
-insertProfile.run("prof_legacy", "tenant_kgisl_eihub", null, "legacy@kgkite.ac.in", "Legacy User", "student", 1, tsIso, tsIso);
-insertProfile.run("prof_amb1", "tenant_kgisl_eihub", "uid_amb1", "amb1@kgkite.ac.in", "Amb 1", "student", 1, tsIso, tsIso);
-insertProfile.run("prof_amb2", "tenant_kgisl_eihub", "uid_amb2", "amb2@kgkite.ac.in", "Amb 2", "student", 1, tsIso, tsIso);
-insertProfile.run("prof_other", "tenant_other", "uid_other", "other@other.edu", "Other Admin", "admin", 1, tsIso, tsIso);
-
-// Inactive platform_admin entry must be denied
-db.prepare("INSERT INTO platform_admins (id, firebase_uid, email, is_active, created_at) VALUES (?, ?, ?, 0, ?)").run(
-  "pa_inactive", "uid_pa_inactive", "painact@kgkite.ac.in", tsIso,
-);
+insertProfile.run("prof_stu", "uid_stu", "stu@kgkite.ac.in", "Student One", "student", 1, tsIso, tsIso);
+insertProfile.run("prof_fac", "uid_fac", "fac@kgkite.ac.in", "Faculty One", "faculty", 1, tsIso, tsIso);
+insertProfile.run("prof_adm", "uid_adm", "adm@kgkite.ac.in", "Admin One", "admin", 1, tsIso, tsIso);
+insertProfile.run("prof_rev", "uid_revoked", "rev@kgkite.ac.in", "Revoked User", "student", 1, tsIso, tsIso);
+insertProfile.run("prof_inact", "uid_inact", "inact@kgkite.ac.in", "Inactive User", "student", 0, tsIso, tsIso);
+insertProfile.run("prof_legacy", null, "legacy@kgkite.ac.in", "Legacy User", "student", 1, tsIso, tsIso);
+insertProfile.run("prof_amb1", "uid_amb1", "amb2@kgkite.ac.in", "Amb 1", "student", 1, tsIso, tsIso);
+insertProfile.run("prof_amb2", "uid_amb2", "amb2@kgkite.ac.in", "Amb 2", "student", 1, tsIso, tsIso);
 
 function wrapD1(sqliteDb) {
   return {
@@ -117,17 +98,14 @@ for (const tc of [
   const prof = await rProf.json();
   assert.equal(prof.role, tc.role);
   assert.equal(prof.is_active, true);
-  assert.equal(prof.is_platform_admin, false);
 
   const rMe = await worker.fetch(new Request(`https://${HOST}/api/auth/me`, { headers: { ...edgeHeaders("GET", "/api/auth/me"), authorization: `Bearer ${tok}` } }), env);
   assert.equal(rMe.status, 200);
   const me = await rMe.json();
-  // Backward-compatible: flat profile fields AND { user, tenant }
+  // Backward-compatible: flat profile fields AND { user }
   assert.equal(me.role, tc.role);
   assert.equal(me.is_active, true);
-  assert.equal(me.is_platform_admin, false);
   assert.equal(me.user.role, tc.role);
-  assert.equal(me.tenant.tenantId, "tenant_kgisl_eihub");
 }
 
 // 2. Inactive, invalid, and revoked token rejection
@@ -161,19 +139,11 @@ const newSyncBody = await rNewSync.json();
 assert.equal(newSyncBody.role, "student", "New user sync must never escalate to admin");
 assert.equal(db.prepare("SELECT role FROM profiles WHERE firebase_uid = 'uid_brand_new'").get().role, "student");
 
-// 5. Platform Admin denial without active authorization (ordinary admin, student, inactive platform_admin)
+// 5. Student cannot access admin profiles or other users' profiles
 const admTok = signJwt({ uid: "uid_adm", sub: "uid_adm", email: "adm@kgkite.ac.in", email_verified: true });
 const stuTok = signJwt({ uid: "uid_stu", sub: "uid_stu", email: "stu@kgkite.ac.in", email_verified: true });
-const paInactTok = signJwt({ uid: "uid_pa_inactive", sub: "uid_pa_inactive", email: "painact@kgkite.ac.in", email_verified: true });
-
-for (const tok of [admTok, stuTok, paInactTok]) {
-  assert.equal((await worker.fetch(new Request(`https://${HOST}/api/platform/overview`, { headers: { ...edgeHeaders("GET", "/api/platform/overview"), authorization: `Bearer ${tok}` } }), env)).status, 403);
-  assert.equal((await worker.fetch(new Request(`https://${HOST}/api/platform/tenants`, { headers: { ...edgeHeaders("GET", "/api/platform/tenants"), authorization: `Bearer ${tok}` } }), env)).status, 403);
-}
-
-// 6. Cross-tenant isolation
-const otherTok = signJwt({ uid: "uid_other", sub: "uid_other", email: "other@other.edu", email_verified: true });
-assert.equal((await worker.fetch(new Request(`https://${HOST}/api/auth/me`, { headers: { ...edgeHeaders("GET", "/api/auth/me", HOST), authorization: `Bearer ${otherTok}` } }), env)).status, 403);
-assert.equal((await worker.fetch(new Request(`https://${HOST}/api/profiles/prof_other`, { headers: { ...edgeHeaders("GET", "/api/profiles/prof_other", HOST), authorization: `Bearer ${admTok}` } }), env)).status, 404);
+assert.equal((await worker.fetch(new Request(`https://${HOST}/api/admin/profiles`, { headers: { ...edgeHeaders("GET", "/api/admin/profiles"), authorization: `Bearer ${stuTok}` } }), env)).status, 403);
+assert.equal((await worker.fetch(new Request(`https://${HOST}/api/profiles/prof_adm`, { headers: { ...edgeHeaders("GET", "/api/profiles/prof_adm"), authorization: `Bearer ${stuTok}` } }), env)).status, 403);
+assert.equal((await worker.fetch(new Request(`https://${HOST}/api/profiles/prof_stu`, { headers: { ...edgeHeaders("GET", "/api/profiles/prof_stu"), authorization: `Bearer ${admTok}` } }), env)).status, 200);
 
 console.log("ALL GATE 9G AUTH COMPATIBILITY & SECURITY TESTS PASSED");

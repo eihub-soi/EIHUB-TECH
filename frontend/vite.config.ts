@@ -12,6 +12,7 @@ export default defineConfig({
       injectRegister: 'auto',
       includeAssets: [
         'logo.png',
+        'logo.webp',
         'favicon.ico',
         'favicon-16x16.png',
         'favicon-32x32.png',

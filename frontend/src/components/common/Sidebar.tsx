@@ -218,7 +218,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
               key={group.heading}
               className={groupIndex > 0 ? "pt-3 border-t border-[#111827]/8" : undefined}
             >
-              <p className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#6B7280]">
+              <p className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#4B5565]">
                 {group.heading}
               </p>
               <div className="space-y-0.5">
@@ -238,7 +238,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ isOpen, onClose }) => {
                               className={`w-4 h-4 shrink-0 transition-colors duration-150 ${
                                 isActive
                                   ? "text-[#1D4ED8]"
-                                  : "text-[#6B7280] group-hover:text-[#111827]"
+                                  : "text-[#4B5565] group-hover:text-[#111827]"
                               }`}
                               aria-hidden="true"
                             />

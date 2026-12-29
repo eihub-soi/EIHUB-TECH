@@ -1723,7 +1723,7 @@ export const PurchaseBillImport: React.FC = () => {
           <h1 className="text-2xl sm:text-3xl font-semibold text-gray-900 tracking-tight flex items-center gap-2.5">
             Import Purchase Bills from PDF &amp; JPG
           </h1>
-          <p className="text-xs sm:text-sm text-gray-500 mt-1 max-w-3xl leading-relaxed">
+          <p className="text-xs sm:text-sm text-[#4B5565] mt-1 max-w-3xl leading-relaxed">
             Eliminate manual purchase invoice data entry. Upload supplier PDF bills or capture invoice photographs to automatically extract invoice headers, line items, and GST taxes, match items against existing inventory, and commit verified records into the register.
           </p>
         </div>
@@ -1772,12 +1772,12 @@ export const PurchaseBillImport: React.FC = () => {
             <div className={`flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 font-bold text-xs sm:text-sm transition-colors duration-300 ${
               step > s.num ? 'bg-emerald-600 border-emerald-600 text-white' :
               step === s.num ? 'bg-sky-600 border-sky-600 text-white shadow-sm ring-4 ring-sky-100 scale-105' :
-              'border-gray-200 text-gray-400 bg-gray-50'
+              'border-gray-200 text-[#4B5565] bg-gray-50'
             }`}>
               {step > s.num ? <Check className="w-4 h-4" /> : s.num}
             </div>
             <span className={`ml-2 text-xs sm:text-sm font-semibold whitespace-nowrap ${
-              step >= s.num ? 'text-gray-900 font-bold' : 'text-gray-400'
+              step >= s.num ? 'text-gray-900 font-bold' : 'text-[#4B5565]'
             }`}>
               {s.name}
             </span>
@@ -1810,7 +1810,7 @@ export const PurchaseBillImport: React.FC = () => {
                 <h3 className="text-lg font-semibold text-gray-900 group-hover:text-sky-600 transition-colors">
                   Supplier PDF Bills
                 </h3>
-                <p className="text-xs text-gray-500 mt-1 leading-relaxed">
+                <p className="text-xs text-[#4B5565] mt-1 leading-relaxed">
                   Direct text parsing &amp; OCR for digitally generated supplier invoices or scanned multi-page PDF documents.
                 </p>
               </div>
@@ -1818,7 +1818,7 @@ export const PurchaseBillImport: React.FC = () => {
                 <span className="text-xs font-bold text-sky-600 flex items-center gap-1">
                   Upload PDF <ArrowRight className="w-3.5 h-3.5" />
                 </span>
-                <span className="text-[11px] font-semibold text-gray-400">PDF &middot; Up to 5MB</span>
+                <span className="text-[11px] font-semibold text-[#4B5565]">PDF &middot; Up to 5MB</span>
               </div>
             </div>
 
@@ -1838,7 +1838,7 @@ export const PurchaseBillImport: React.FC = () => {
                 <h3 className="text-lg font-semibold text-gray-900 group-hover:text-emerald-600 transition-colors">
                   Camera Photo (JPG/PNG)
                 </h3>
-                <p className="text-xs text-gray-500 mt-1 leading-relaxed">
+                <p className="text-xs text-[#4B5565] mt-1 leading-relaxed">
                   Snap an invoice photograph with your mobile camera or upload clear printed receipts and scanned images.
                 </p>
               </div>
@@ -1846,7 +1846,7 @@ export const PurchaseBillImport: React.FC = () => {
                 <span className="text-xs font-bold text-emerald-600 flex items-center gap-1">
                   Take Photo / Browse <ArrowRight className="w-3.5 h-3.5" />
                 </span>
-                <span className="text-[11px] font-semibold text-gray-400">JPG, JPEG, PNG</span>
+                <span className="text-[11px] font-semibold text-[#4B5565]">JPG, JPEG, PNG</span>
               </div>
             </div>
           </div>
@@ -1886,7 +1886,7 @@ export const PurchaseBillImport: React.FC = () => {
             <h3 className="text-lg font-semibold text-gray-900 mb-1">
               Drag &amp; drop purchase bill here, or browse
             </h3>
-            <p className="text-xs text-gray-500 mb-5">
+            <p className="text-xs text-[#4B5565] mb-5">
               Supports PDF, PNG, JPG, JPEG documents (Max file size: 5MB)
             </p>
             <div className="flex flex-wrap items-center justify-center gap-3">
@@ -1908,7 +1908,7 @@ export const PurchaseBillImport: React.FC = () => {
                 }}
                 className="px-5 py-2.5 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center gap-2"
               >
-                <Camera className="w-3.5 h-3.5 text-gray-500" />
+                <Camera className="w-3.5 h-3.5 text-[#4B5565]" />
                 Capture with Camera
               </button>
             </div>
@@ -1943,7 +1943,7 @@ export const PurchaseBillImport: React.FC = () => {
             <h3 className="text-xl font-semibold text-gray-900">
               Intelligent OCR Extraction in Progress...
             </h3>
-            <p className="text-xs text-gray-500 mt-1 font-mono">
+            <p className="text-xs text-[#4B5565] mt-1 font-mono">
               {extractionStage}
             </p>
           </div>
@@ -1956,10 +1956,10 @@ export const PurchaseBillImport: React.FC = () => {
             <div className="flex items-center gap-2 text-gray-700">
               <Loader2 className="w-3.5 h-3.5 text-sky-600 animate-spin" /> Image contrast enhancement &amp; multi-pass Tesseract OCR
             </div>
-            <div className="flex items-center gap-2 text-gray-400">
+            <div className="flex items-center gap-2 text-[#4B5565]">
               &bull; Extracting supplier GSTIN, invoice metadata, and line items
             </div>
-            <div className="flex items-center gap-2 text-gray-400">
+            <div className="flex items-center gap-2 text-[#4B5565]">
               &bull; Fuzzy matching products with EI HUB inventory records
             </div>
           </div>
@@ -2174,7 +2174,7 @@ export const PurchaseBillImport: React.FC = () => {
                         <table className="w-full text-left border-collapse text-[11px]">
                           <thead>
                             <tr className="bg-gray-100 border-b border-gray-200">
-                              <th className="px-2 py-1.5 font-bold text-gray-500">#</th>
+                              <th className="px-2 py-1.5 font-bold text-[#4B5565]">#</th>
                               {activeSheet.headers.map((h, i) => (
                                 <th key={i} className="px-2 py-1.5 font-bold text-gray-700 whitespace-nowrap">{h}</th>
                               ))}
@@ -2183,7 +2183,7 @@ export const PurchaseBillImport: React.FC = () => {
                           <tbody className="divide-y divide-gray-100">
                             {activeSheet.rows.map((row, rIdx) => (
                               <tr key={rIdx} className="hover:bg-sky-50/40">
-                                <td className="px-2 py-1 text-gray-400 font-mono">{rIdx + 1}</td>
+                                <td className="px-2 py-1 text-[#4B5565] font-mono">{rIdx + 1}</td>
                                 {row.map((cell, cIdx) => (
                                   <td key={cIdx} className="px-2 py-1 text-gray-800 whitespace-nowrap">{cell || '—'}</td>
                                 ))}
@@ -2243,14 +2243,14 @@ export const PurchaseBillImport: React.FC = () => {
                   })()}
                 </div>
               ) : (
-                <div className="text-center text-gray-400 py-16">
+                <div className="text-center text-[#4B5565] py-16">
                   <FileText className="w-12 h-12 mx-auto mb-2 opacity-50" />
                   <p className="text-xs">No preview available</p>
                 </div>
               )}
             </div>
 
-            <div className="p-2.5 bg-gray-50 border-t border-gray-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500">
+            <div className="p-2.5 bg-gray-50 border-t border-gray-200 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#4B5565]">
               <span>File size: {fileSizeStr} • Page {currentPage}{extractionCoverage ? `/${extractionCoverage.total_pages}` : ''}</span>
               {(() => {
                 const activeItem: any = lineItems.find((r) => r.id === selectedSourceRowId);
@@ -2308,15 +2308,15 @@ export const PurchaseBillImport: React.FC = () => {
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mt-2.5 p-3 bg-white/80 rounded-xl border border-red-100 text-xs font-mono">
                     <div>
-                      <span className="text-[10px] text-gray-500 font-sans uppercase font-bold block">Printed on Invoice</span>
+                      <span className="text-[10px] text-[#4B5565] font-sans uppercase font-bold block">Printed on Invoice</span>
                       <span className="font-semibold text-gray-900 text-sm">₹{printedGrandTotal.toFixed(2)}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-gray-500 font-sans uppercase font-bold block">Calculated (Items + Tax)</span>
+                      <span className="text-[10px] text-[#4B5565] font-sans uppercase font-bold block">Calculated (Items + Tax)</span>
                       <span className="font-semibold text-sky-700 text-sm">₹{calculatedGrandTotal.toFixed(2)}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-gray-500 font-sans uppercase font-bold block">Difference</span>
+                      <span className="text-[10px] text-[#4B5565] font-sans uppercase font-bold block">Difference</span>
                       <span className="font-semibold text-red-600 text-sm">₹{reconciliationDifference.toFixed(2)}</span>
                     </div>
                   </div>
@@ -2374,7 +2374,7 @@ export const PurchaseBillImport: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3.5">
                 <div className="sm:col-span-2">
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">
+                    <label className="text-[11px] font-bold text-[#4B5565] uppercase tracking-wide">
                       Supplier / Vendor Name *
                     </label>
                     {!metadata.supplier_name && (
@@ -2394,7 +2394,7 @@ export const PurchaseBillImport: React.FC = () => {
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">
+                    <label className="text-[11px] font-bold text-[#4B5565] uppercase tracking-wide">
                       Supplier GSTIN
                     </label>
                     {metadata.supplier_gst ? (
@@ -2406,7 +2406,7 @@ export const PurchaseBillImport: React.FC = () => {
                         {isValidGSTIN(metadata.supplier_gst) ? 'Valid' : 'Format check'}
                       </span>
                     ) : (
-                      <span className="text-[10px] font-medium px-1.5 py-0.2 rounded bg-gray-100 text-gray-500">
+                      <span className="text-[10px] font-medium px-1.5 py-0.2 rounded bg-gray-100 text-[#4B5565]">
                         Not printed / Unregistered
                       </span>
                     )}
@@ -2421,7 +2421,7 @@ export const PurchaseBillImport: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-wide mb-1">
+                  <label className="block text-[11px] font-bold text-[#4B5565] uppercase tracking-wide mb-1">
                     Contact Phone
                   </label>
                   <input
@@ -2434,7 +2434,7 @@ export const PurchaseBillImport: React.FC = () => {
                 </div>
 
                 <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-wide mb-1">
+                  <label className="block text-[11px] font-bold text-[#4B5565] uppercase tracking-wide mb-1">
                     Address / State
                   </label>
                   <input
@@ -2457,7 +2457,7 @@ export const PurchaseBillImport: React.FC = () => {
                     Invoice Numbers &amp; Dates
                   </h3>
                 </div>
-                <span className="text-[11px] text-gray-400">
+                <span className="text-[11px] text-[#4B5565]">
                   OCR Confidence: {metadata.confidence?.invoice_number || 95}%
                 </span>
               </div>
@@ -2465,7 +2465,7 @@ export const PurchaseBillImport: React.FC = () => {
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">
+                    <label className="text-[11px] font-bold text-[#4B5565] uppercase tracking-wide">
                       Invoice Number *
                     </label>
                     {!metadata.invoice_number && (
@@ -2485,7 +2485,7 @@ export const PurchaseBillImport: React.FC = () => {
 
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-bold text-gray-500 uppercase tracking-wide">
+                    <label className="text-[11px] font-bold text-[#4B5565] uppercase tracking-wide">
                       Invoice Date *
                     </label>
                     {!metadata.invoice_date && (
@@ -2504,7 +2504,7 @@ export const PurchaseBillImport: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-wide mb-1">
+                  <label className="block text-[11px] font-bold text-[#4B5565] uppercase tracking-wide mb-1">
                     Due Date
                   </label>
                   <input
@@ -2517,7 +2517,7 @@ export const PurchaseBillImport: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-bold text-gray-500 uppercase tracking-wide mb-1">
+                  <label className="block text-[11px] font-bold text-[#4B5565] uppercase tracking-wide mb-1">
                     P.O. Reference #
                   </label>
                   <input
@@ -2575,7 +2575,7 @@ export const PurchaseBillImport: React.FC = () => {
                 <div className="flex items-center gap-2.5">
                   {/* Search within line items */}
                   <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <Search className="w-3.5 h-3.5 text-[#4B5565] absolute left-2.5 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       value={itemSearchQuery}
@@ -2609,7 +2609,7 @@ export const PurchaseBillImport: React.FC = () => {
                   />
                   <span>Select all items ({lineItems.filter(r => r.selected).length}/{lineItems.length} selected)</span>
                 </label>
-                <span className="hidden sm:inline text-gray-400">Click any item to jump to its source page</span>
+                <span className="hidden sm:inline text-[#4B5565]">Click any item to jump to its source page</span>
               </div>
 
               <div className="divide-y divide-gray-200 max-h-[560px] overflow-y-auto bg-white" data-testid="extracted-line-items-list">
@@ -2661,7 +2661,7 @@ export const PurchaseBillImport: React.FC = () => {
                               className="rounded border-gray-300 text-sky-600 focus:ring-sky-500 w-3.5 h-3.5"
                               title={item.selected ? 'Item included for inventory update' : 'Item excluded from inventory update'}
                             />
-                            <span className="font-mono text-xs font-semibold text-gray-500 w-7 text-center tabular-nums">
+                            <span className="font-mono text-xs font-semibold text-[#4B5565] w-7 text-center tabular-nums">
                               #{actualIdx + 1}
                             </span>
                           </div>
@@ -2688,7 +2688,7 @@ export const PurchaseBillImport: React.FC = () => {
                         {/* Financial & Category Grid (wraps cleanly at 1440/1366/1024/768/390 without horizontal overflow) */}
                         <div className="grid grid-cols-2 sm:grid-cols-6 2xl:flex 2xl:items-center gap-2 shrink-0 min-w-0" onClick={e => e.stopPropagation()}>
                           <div className="col-span-2 sm:col-span-2 2xl:w-36">
-                            <label className="block text-[10px] text-gray-500 mb-0.5 2xl:hidden">Category</label>
+                            <label className="block text-[10px] text-[#4B5565] mb-0.5 2xl:hidden">Category</label>
                             <select
                               value={item.category || 'Select Category'}
                               onChange={e => handleCellEdit(actualIdx, 'category', e.target.value)}
@@ -2708,7 +2708,7 @@ export const PurchaseBillImport: React.FC = () => {
                           </div>
 
                           <div className="2xl:w-16">
-                            <label className="block text-[10px] text-gray-500 mb-0.5 2xl:hidden">Qty</label>
+                            <label className="block text-[10px] text-[#4B5565] mb-0.5 2xl:hidden">Qty</label>
                             <input
                               type="number"
                               min="1"
@@ -2727,7 +2727,7 @@ export const PurchaseBillImport: React.FC = () => {
                           </div>
 
                           <div className="2xl:w-16">
-                            <label className="block text-[10px] text-gray-500 mb-0.5 2xl:hidden">Unit</label>
+                            <label className="block text-[10px] text-[#4B5565] mb-0.5 2xl:hidden">Unit</label>
                             <select
                               value={item.unit || 'pcs'}
                               onChange={e => handleCellEdit(actualIdx, 'unit', e.target.value)}
@@ -2745,7 +2745,7 @@ export const PurchaseBillImport: React.FC = () => {
                           </div>
 
                           <div className="2xl:w-24">
-                            <label className="block text-[10px] text-gray-500 mb-0.5 2xl:hidden">Rate (₹)</label>
+                            <label className="block text-[10px] text-[#4B5565] mb-0.5 2xl:hidden">Rate (₹)</label>
                             <input
                               type="number"
                               step="0.01"
@@ -2764,7 +2764,7 @@ export const PurchaseBillImport: React.FC = () => {
                           </div>
 
                           <div className="2xl:w-24">
-                            <label className="block text-[10px] text-gray-500 mb-0.5 2xl:hidden">Amount (₹)</label>
+                            <label className="block text-[10px] text-[#4B5565] mb-0.5 2xl:hidden">Amount (₹)</label>
                             <input
                               type="number"
                               step="0.01"
@@ -2785,7 +2785,7 @@ export const PurchaseBillImport: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => deleteRow(actualIdx)}
-                              className="text-gray-400 hover:text-red-600 transition p-1.5 rounded-lg hover:bg-red-50"
+                              className="text-[#4B5565] hover:text-red-600 transition p-1.5 rounded-lg hover:bg-red-50"
                               title="Exclude item"
                               aria-label={`Delete Row ${actualIdx + 1}`}
                             >
@@ -2810,7 +2810,7 @@ export const PurchaseBillImport: React.FC = () => {
                           </div>
                           <div className="col-span-2 sm:col-span-2">
                             <div className="flex items-center gap-1">
-                              <span className="text-[10px] text-gray-400 shrink-0">HSN</span>
+                              <span className="text-[10px] text-[#4B5565] shrink-0">HSN</span>
                               <input
                                 type="text"
                                 value={item.hsn_code || ''}
@@ -2823,7 +2823,7 @@ export const PurchaseBillImport: React.FC = () => {
                           </div>
                           <div className="col-span-1 sm:col-span-2">
                             <div className="flex items-center gap-1">
-                              <span className="text-[10px] text-gray-400 shrink-0">Disc%</span>
+                              <span className="text-[10px] text-[#4B5565] shrink-0">Disc%</span>
                               <input
                                 type="number"
                                 step="0.5"
@@ -2838,7 +2838,7 @@ export const PurchaseBillImport: React.FC = () => {
                           </div>
                           <div className="col-span-1 sm:col-span-2">
                             <div className="flex items-center gap-1">
-                              <span className="text-[10px] text-gray-400 shrink-0">Tax%</span>
+                              <span className="text-[10px] text-[#4B5565] shrink-0">Tax%</span>
                               <input
                                 type="number"
                                 step="0.5"
@@ -2874,7 +2874,7 @@ export const PurchaseBillImport: React.FC = () => {
                               type="button"
                               onClick={() => handleCellEdit(actualIdx, 'image_url', '')}
                               title="Remove image URL"
-                              className="px-2 py-1 rounded-lg border border-gray-200 hover:bg-rose-50 text-[10px] font-semibold text-gray-500 hover:text-rose-700"
+                              className="px-2 py-1 rounded-lg border border-gray-200 hover:bg-rose-50 text-[10px] font-semibold text-[#4B5565] hover:text-rose-700"
                             >
                               Clear
                             </button>
@@ -2888,7 +2888,7 @@ export const PurchaseBillImport: React.FC = () => {
                                 onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }}
                               />
                             ) : (
-                              <span className="text-[9px] text-gray-400">Img</span>
+                              <span className="text-[9px] text-[#4B5565]">Img</span>
                             )}
                           </div>
                         </div>
@@ -2896,7 +2896,7 @@ export const PurchaseBillImport: React.FC = () => {
                         {/* Inline Master Matching Panel — Item Name stays visible right above */}
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2 rounded-xl bg-gray-50 border border-gray-200/80">
                           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                            <span className="text-[10px] font-semibold text-gray-500">Catalog Match:</span>
+                            <span className="text-[10px] font-semibold text-[#4B5565]">Catalog Match:</span>
                             {(item.status || '').includes('✓ VERIFIED EXISTING') ? (
                               <span className="bg-emerald-50 text-emerald-700 text-[10px] px-2 py-0.5 rounded-full font-semibold border border-emerald-200 inline-flex items-center gap-1">
                                 <Check className="w-2.5 h-2.5" /> Existing ({item.old_stock} &rarr; {item.new_stock})
@@ -3007,7 +3007,7 @@ export const PurchaseBillImport: React.FC = () => {
                         {(item.original_item_name || (item as any).manually_corrected || (item.errors && item.errors.length > 0) || (item.warnings && item.warnings.length > 0) || (!item.category || item.category === 'Select Category')) && (
                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] px-0.5">
                             {item.original_item_name && (
-                              <span className="text-gray-400 font-mono break-all">
+                              <span className="text-[#4B5565] font-mono break-all">
                                 <span className="font-sans font-medium">Source:</span> {item.original_item_name}
                                 {(item as any).source_page ? ` (p.${(item as any).source_page} row ${(item as any).source_row_index ?? '-'})` : ''}
                               </span>
@@ -3036,7 +3036,7 @@ export const PurchaseBillImport: React.FC = () => {
                 })}
 
                 {filteredLineItems.length === 0 && (
-                  <div className="px-4 py-8 text-center text-xs text-gray-400">
+                  <div className="px-4 py-8 text-center text-xs text-[#4B5565]">
                     {lineItems.length === 0 ? "No line items extracted. Click '+ Add Item' above." : "No matching items found for search query."}
                   </div>
                 )}
@@ -3049,7 +3049,7 @@ export const PurchaseBillImport: React.FC = () => {
                     <strong className="text-gray-900">{lineItems.filter(r => r.selected).length}</strong> of {lineItems.length} items selected for inventory write
                   </span>
                   <span className="text-gray-300">|</span>
-                  <span className="text-gray-500 font-mono">
+                  <span className="text-[#4B5565] font-mono">
                     Selected Subtotal: <strong className="text-gray-900">₹{selectedItemsTaxableAmount.toFixed(2)}</strong>
                   </span>
                 </div>
@@ -3066,14 +3066,14 @@ export const PurchaseBillImport: React.FC = () => {
               {/* Integrated Compact Tax Breakdown & Financial Totals Summary */}
               <div className="border-t border-gray-200 bg-gray-50/50 p-4 sm:p-5 space-y-3.5">
                 <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2 p-3 bg-white rounded-xl border border-gray-200 text-[11px]">
-                  <div><span className="text-gray-500 block text-[10px] font-medium">Pages</span><span className="font-mono font-semibold text-gray-800 tabular-nums">{liveCoverage.pages_processed}/{liveCoverage.total_pages}</span></div>
-                  <div><span className="text-gray-500 block text-[10px] font-medium">Source Rows</span><span className="font-mono font-semibold text-gray-800 tabular-nums">{liveCoverage.detected_table_rows}</span></div>
-                  <div><span className="text-gray-500 block text-[10px] font-medium">Valid Items</span><span className="font-mono font-semibold text-emerald-700 tabular-nums">{liveCoverage.valid_items}</span></div>
-                  <div><span className="text-gray-500 block text-[10px] font-medium">Unresolved</span><span className="font-mono font-semibold text-amber-700 tabular-nums">{liveCoverage.unresolved_rows}</span></div>
-                  <div><span className="text-gray-500 block text-[10px] font-medium">Excluded</span><span className="font-mono font-semibold text-gray-600 tabular-nums">{liveCoverage.excluded_non_item_rows}</span></div>
-                  <div><span className="text-gray-500 block text-[10px] font-medium">Missing</span><span className="font-mono font-semibold text-red-700 tabular-nums">{liveCoverage.missing_or_unaccounted_rows}</span></div>
-                  <div><span className="text-gray-500 block text-[10px] font-medium">Serial Gaps</span><span className="font-mono font-semibold text-amber-700 tabular-nums">{liveCoverage.serial_gaps.length}</span></div>
-                  <div><span className="text-gray-500 block text-[10px] font-medium">Status</span><span className={`font-semibold ${isReconciled ? 'text-emerald-700' : 'text-amber-700'}`}>{isReconciled ? 'Reconciled' : 'Review'}</span></div>
+                  <div><span className="text-[#4B5565] block text-[10px] font-medium">Pages</span><span className="font-mono font-semibold text-gray-800 tabular-nums">{liveCoverage.pages_processed}/{liveCoverage.total_pages}</span></div>
+                  <div><span className="text-[#4B5565] block text-[10px] font-medium">Source Rows</span><span className="font-mono font-semibold text-gray-800 tabular-nums">{liveCoverage.detected_table_rows}</span></div>
+                  <div><span className="text-[#4B5565] block text-[10px] font-medium">Valid Items</span><span className="font-mono font-semibold text-emerald-700 tabular-nums">{liveCoverage.valid_items}</span></div>
+                  <div><span className="text-[#4B5565] block text-[10px] font-medium">Unresolved</span><span className="font-mono font-semibold text-amber-700 tabular-nums">{liveCoverage.unresolved_rows}</span></div>
+                  <div><span className="text-[#4B5565] block text-[10px] font-medium">Excluded</span><span className="font-mono font-semibold text-gray-600 tabular-nums">{liveCoverage.excluded_non_item_rows}</span></div>
+                  <div><span className="text-[#4B5565] block text-[10px] font-medium">Missing</span><span className="font-mono font-semibold text-red-700 tabular-nums">{liveCoverage.missing_or_unaccounted_rows}</span></div>
+                  <div><span className="text-[#4B5565] block text-[10px] font-medium">Serial Gaps</span><span className="font-mono font-semibold text-amber-700 tabular-nums">{liveCoverage.serial_gaps.length}</span></div>
+                  <div><span className="text-[#4B5565] block text-[10px] font-medium">Status</span><span className={`font-semibold ${isReconciled ? 'text-emerald-700' : 'text-amber-700'}`}>{isReconciled ? 'Reconciled' : 'Review'}</span></div>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200/60 pb-2.5">
                   <div className="flex items-center gap-2">
@@ -3137,10 +3137,10 @@ export const PurchaseBillImport: React.FC = () => {
                   {/* Card A: Taxable Base */}
                   <div className="bg-white p-3.5 rounded-2xl border border-gray-200 shadow-xs space-y-2">
                     <div className="flex items-center justify-between">
-                      <label className="text-[10px] font-bold text-gray-500 uppercase">
+                      <label className="text-[10px] font-bold text-[#4B5565] uppercase">
                         Taxable Amount (₹)
                       </label>
-                      <span className="text-[10px] text-gray-400 font-mono">
+                      <span className="text-[10px] text-[#4B5565] font-mono">
                         {lineItems.filter(r => r.selected).length}/{lineItems.length} items
                       </span>
                     </div>
@@ -3152,7 +3152,7 @@ export const PurchaseBillImport: React.FC = () => {
                     </div>
                     {printedTaxableAmount !== null && printedTaxableAmount > 0 && (
                       <div className="pt-1 border-t border-gray-100 flex items-center justify-between text-[11px]">
-                        <span className="text-gray-500">Printed:</span>
+                        <span className="text-[#4B5565]">Printed:</span>
                         <span className="font-mono font-semibold text-gray-700">₹{printedTaxableAmount.toFixed(2)}</span>
                       </div>
                     )}
@@ -3167,7 +3167,7 @@ export const PurchaseBillImport: React.FC = () => {
                   {/* Card B: Applicable GST Mode & Rates */}
                   <div className="bg-white p-3.5 rounded-2xl border border-gray-200 shadow-xs space-y-2 lg:col-span-2">
                     <div className="flex flex-wrap items-center justify-between gap-1">
-                      <span className="text-[10px] font-bold text-gray-500 uppercase">Applicable GST</span>
+                      <span className="text-[10px] font-bold text-[#4B5565] uppercase">Applicable GST</span>
                       <div className="inline-flex rounded-lg border border-gray-200 p-0.5 bg-gray-50 text-[10px] font-bold">
                         <button
                           type="button"
@@ -3200,7 +3200,7 @@ export const PurchaseBillImport: React.FC = () => {
                         <>
                           <div className="bg-gray-50/70 p-2 rounded-xl border border-gray-100 flex items-center justify-between">
                             <div>
-                              <span className="text-[10px] font-bold text-gray-500 block">CGST</span>
+                              <span className="text-[10px] font-bold text-[#4B5565] block">CGST</span>
                               <div className="flex items-center gap-0.5 mt-0.5">
                                 <input
                                   type="number"
@@ -3211,7 +3211,7 @@ export const PurchaseBillImport: React.FC = () => {
                                   onChange={e => handleRateChange('cgst_rate', e.target.value)}
                                   className="w-10 px-1 py-0.5 border border-gray-300 rounded text-right font-mono text-[10px] bg-white font-bold"
                                 />
-                                <span className="text-[10px] text-gray-500 font-bold">%</span>
+                                <span className="text-[10px] text-[#4B5565] font-bold">%</span>
                               </div>
                             </div>
                             <span className="font-mono font-semibold text-gray-900 text-xs">
@@ -3221,7 +3221,7 @@ export const PurchaseBillImport: React.FC = () => {
 
                           <div className="bg-gray-50/70 p-2 rounded-xl border border-gray-100 flex items-center justify-between">
                             <div>
-                              <span className="text-[10px] font-bold text-gray-500 block">SGST</span>
+                              <span className="text-[10px] font-bold text-[#4B5565] block">SGST</span>
                               <div className="flex items-center gap-0.5 mt-0.5">
                                 <input
                                   type="number"
@@ -3232,7 +3232,7 @@ export const PurchaseBillImport: React.FC = () => {
                                   onChange={e => handleRateChange('sgst_rate', e.target.value)}
                                   className="w-10 px-1 py-0.5 border border-gray-300 rounded text-right font-mono text-[10px] bg-white font-bold"
                                 />
-                                <span className="text-[10px] text-gray-500 font-bold">%</span>
+                                <span className="text-[10px] text-[#4B5565] font-bold">%</span>
                               </div>
                             </div>
                             <span className="font-mono font-semibold text-gray-900 text-xs">
@@ -3245,7 +3245,7 @@ export const PurchaseBillImport: React.FC = () => {
                       {taxMode !== 'intra' && (
                         <div className="bg-gray-50/70 p-2 rounded-xl border border-gray-100 flex items-center justify-between col-span-2">
                           <div>
-                            <span className="text-[10px] font-bold text-gray-500 block">IGST (Inter-State)</span>
+                            <span className="text-[10px] font-bold text-[#4B5565] block">IGST (Inter-State)</span>
                             <div className="flex items-center gap-0.5 mt-0.5">
                               <input
                                 type="number"
@@ -3256,7 +3256,7 @@ export const PurchaseBillImport: React.FC = () => {
                                 onChange={e => handleRateChange('igst_rate', e.target.value)}
                                 className="w-12 px-1 py-0.5 border border-gray-300 rounded text-right font-mono text-[10px] bg-white font-bold"
                               />
-                              <span className="text-[10px] text-gray-500 font-bold">%</span>
+                              <span className="text-[10px] text-[#4B5565] font-bold">%</span>
                             </div>
                           </div>
                           <span className="font-mono font-semibold text-gray-900 text-xs">
@@ -3267,7 +3267,7 @@ export const PurchaseBillImport: React.FC = () => {
                     </div>
 
                     <div className="flex items-center justify-between text-[11px] pt-1 border-t border-gray-100">
-                      <span className="text-gray-500 font-medium">Calculated GST:</span>
+                      <span className="text-[#4B5565] font-medium">Calculated GST:</span>
                       <span className="font-mono font-semibold text-gray-900">₹{calculatedTotalGst.toFixed(2)}</span>
                     </div>
 
@@ -3282,14 +3282,14 @@ export const PurchaseBillImport: React.FC = () => {
                   {/* Card C: Charges & Adjustments (Freight, Packing, Discount & Round-off) */}
                   <div className="bg-white p-3.5 rounded-2xl border border-gray-200 shadow-xs space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-bold text-gray-500 uppercase">Charges &amp; Adjustments</span>
+                      <span className="text-[10px] font-bold text-[#4B5565] uppercase">Charges &amp; Adjustments</span>
                       <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
                         {metadata.tax_inclusive ? 'Tax-Inclusive' : calculatedTotalGst > 0 ? 'Tax-Exclusive' : 'No Tax (0%)'}
                       </span>
                     </div>
                     <div className="grid grid-cols-2 gap-1.5">
                       <div>
-                        <label className="text-[10px] text-gray-500 block mb-0.5">Freight (₹)</label>
+                        <label className="text-[10px] text-[#4B5565] block mb-0.5">Freight (₹)</label>
                         <input
                           type="number"
                           step="0.01"
@@ -3300,7 +3300,7 @@ export const PurchaseBillImport: React.FC = () => {
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] text-gray-500 block mb-0.5">Packing (₹)</label>
+                        <label className="text-[10px] text-[#4B5565] block mb-0.5">Packing (₹)</label>
                         <input
                           type="number"
                           step="0.01"
@@ -3311,7 +3311,7 @@ export const PurchaseBillImport: React.FC = () => {
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] text-gray-500 block mb-0.5">Addl Discount (₹)</label>
+                        <label className="text-[10px] text-[#4B5565] block mb-0.5">Addl Discount (₹)</label>
                         <input
                           type="number"
                           step="0.01"
@@ -3322,7 +3322,7 @@ export const PurchaseBillImport: React.FC = () => {
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] text-gray-500 block mb-0.5">Round-off (₹)</label>
+                        <label className="text-[10px] text-[#4B5565] block mb-0.5">Round-off (₹)</label>
                         <input
                           type="number"
                           step="0.01"
@@ -3339,9 +3339,9 @@ export const PurchaseBillImport: React.FC = () => {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-white rounded-2xl border border-gray-200">
                   <div className="flex flex-wrap items-center gap-3 sm:gap-4">
                     <div>
-                      <span className="text-[10px] font-bold text-gray-500 uppercase block">Printed Grand Total</span>
+                      <span className="text-[10px] font-bold text-[#4B5565] uppercase block">Printed Grand Total</span>
                       <div className="flex items-center gap-1">
-                        <span className="font-mono font-bold text-gray-400 text-sm">₹</span>
+                        <span className="font-mono font-bold text-[#4B5565] text-sm">₹</span>
                         <input
                           type="number"
                           step="0.01"
@@ -3353,14 +3353,14 @@ export const PurchaseBillImport: React.FC = () => {
                     </div>
                     <div className="hidden sm:block h-8 w-px bg-gray-200" />
                     <div>
-                      <span className="text-[10px] font-bold text-gray-500 uppercase block">Calculated Total</span>
+                      <span className="text-[10px] font-bold text-[#4B5565] uppercase block">Calculated Total</span>
                       <span className="font-mono font-semibold text-gray-900 text-sm">
                         ₹{calculatedGrandTotal.toFixed(2)}
                       </span>
                     </div>
                     <div className="hidden sm:block h-8 w-px bg-gray-200" />
                     <div>
-                      <span className="text-[10px] font-bold text-gray-500 uppercase block">Reconciliation</span>
+                      <span className="text-[10px] font-bold text-[#4B5565] uppercase block">Reconciliation</span>
                       <span className={`font-mono font-bold text-xs ${isReconciled ? 'text-emerald-700' : 'text-amber-700'}`}>
                         {isReconciled
                           ? 'Exact Match (₹0.00)'
@@ -3381,7 +3381,7 @@ export const PurchaseBillImport: React.FC = () => {
               <div className="bg-gray-50 rounded-2xl border border-gray-200 p-4 space-y-2">
                 <div className="flex items-center justify-between">
                   <h4 className="font-bold text-gray-800 text-xs">Excluded Overhead &amp; Expense Lines</h4>
-                  <span className="text-[11px] text-gray-500">{excludedItems.length} lines</span>
+                  <span className="text-[11px] text-[#4B5565]">{excludedItems.length} lines</span>
                 </div>
                 <div className="space-y-1.5">
                   {excludedItems.map((item: any, idx) => (
@@ -3389,10 +3389,10 @@ export const PurchaseBillImport: React.FC = () => {
                       <div className="min-w-0 pr-2">
                         <span className="font-bold text-gray-800">{item.item_name || item.original_text || 'Excluded Row'}</span>
                         {item.exclusion_reason && (
-                          <span className="ml-2 text-[11px] text-gray-500">({item.exclusion_reason})</span>
+                          <span className="ml-2 text-[11px] text-[#4B5565]">({item.exclusion_reason})</span>
                         )}
                         {typeof item.total === 'number' && (
-                          <span className="ml-2 font-mono text-gray-500">₹{item.total.toFixed(2)}</span>
+                          <span className="ml-2 font-mono text-[#4B5565]">₹{item.total.toFixed(2)}</span>
                         )}
                       </div>
                       {typeof item.total === 'number' && (
@@ -3424,15 +3424,15 @@ export const PurchaseBillImport: React.FC = () => {
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 mt-2.5 p-3 bg-white/80 rounded-xl border border-amber-100 text-xs font-mono">
                     <div>
-                      <span className="text-[10px] text-gray-500 font-sans uppercase font-bold block">Printed on Invoice</span>
+                      <span className="text-[10px] text-[#4B5565] font-sans uppercase font-bold block">Printed on Invoice</span>
                       <span className="font-semibold text-gray-900 text-sm">₹{printedGrandTotal.toFixed(2)}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-gray-500 font-sans uppercase font-bold block">Calculated (Items + Tax)</span>
+                      <span className="text-[10px] text-[#4B5565] font-sans uppercase font-bold block">Calculated (Items + Tax)</span>
                       <span className="font-semibold text-sky-700 text-sm">₹{calculatedGrandTotal.toFixed(2)}</span>
                     </div>
                     <div>
-                      <span className="text-[10px] text-gray-500 font-sans uppercase font-bold block">Difference</span>
+                      <span className="text-[10px] text-[#4B5565] font-sans uppercase font-bold block">Difference</span>
                       <span className="font-semibold text-amber-700 text-sm">₹{reconciliationDifference.toFixed(2)}</span>
                     </div>
                   </div>
@@ -3467,7 +3467,7 @@ export const PurchaseBillImport: React.FC = () => {
             <div className="flex items-center justify-between bg-white p-4 rounded-2xl border border-gray-200">
               <button
                 onClick={resetWizard}
-                className="text-xs font-semibold text-gray-500 hover:text-gray-900 px-3 py-2"
+                className="text-xs font-semibold text-[#4B5565] hover:text-gray-900 px-3 py-2"
               >
                 Clear &amp; Start Over
               </button>
@@ -3499,7 +3499,7 @@ export const PurchaseBillImport: React.FC = () => {
               <h3 className="text-xl font-semibold text-gray-900">
                 Final Review &amp; Inventory Write Confirmation
               </h3>
-              <p className="text-xs text-gray-500 mt-1">
+              <p className="text-xs text-[#4B5565] mt-1">
                 Please verify each check below to commit this purchase bill atomically to the database register.
               </p>
             </div>
@@ -3507,43 +3507,43 @@ export const PurchaseBillImport: React.FC = () => {
             {/* Summary Cards Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="bg-gray-50 p-3 rounded-xl border border-gray-200">
-                <span className="text-[11px] text-gray-500 font-medium">Invoice #</span>
+                <span className="text-[11px] text-[#4B5565] font-medium">Invoice #</span>
                 <p className="text-sm font-semibold text-gray-900 font-mono mt-0.5 truncate">{metadata.invoice_number}</p>
               </div>
               <div className="bg-gray-50 p-3 rounded-xl border border-gray-200">
-                <span className="text-[11px] text-gray-500 font-medium">Supplier</span>
+                <span className="text-[11px] text-[#4B5565] font-medium">Supplier</span>
                 <p className="text-sm font-semibold text-gray-900 truncate mt-0.5">{metadata.supplier_name}</p>
               </div>
               <div className="bg-gray-50 p-3 rounded-xl border border-gray-200">
-                <span className="text-[11px] text-gray-500 font-medium">Distinct Components</span>
+                <span className="text-[11px] text-[#4B5565] font-medium">Distinct Components</span>
                 <p className="text-sm font-semibold text-gray-900 font-mono tabular-nums mt-0.5">
                   {lineItems.filter(r => r.selected).length} items
                 </p>
               </div>
               <div className="bg-gray-50 p-3 rounded-xl border border-gray-200">
-                <span className="text-[11px] text-gray-500 font-medium">Total Stock Units</span>
+                <span className="text-[11px] text-[#4B5565] font-medium">Total Stock Units</span>
                 <p className="text-sm font-semibold text-emerald-700 font-mono tabular-nums mt-0.5">
                   +{lineItems.filter(r => r.selected).reduce((acc, r) => acc + Number(r.quantity || 0), 0)} units
                 </p>
               </div>
               <div className="bg-gray-50 p-3 rounded-xl border border-gray-200">
-                <span className="text-[11px] text-gray-500 font-medium">Item Subtotal</span>
+                <span className="text-[11px] text-[#4B5565] font-medium">Item Subtotal</span>
                 <p className="text-sm font-semibold text-gray-900 font-mono tabular-nums mt-0.5">₹{calculatedTaxableAmount.toFixed(2)}</p>
               </div>
               <div className="bg-gray-50 p-3 rounded-xl border border-gray-200">
-                <span className="text-[11px] text-gray-500 font-medium">Discount</span>
+                <span className="text-[11px] text-[#4B5565] font-medium">Discount</span>
                 <p className="text-sm font-semibold text-gray-900 font-mono tabular-nums mt-0.5">₹{(metadata.discount || 0).toFixed(2)}</p>
               </div>
               <div className="bg-gray-50 p-3 rounded-xl border border-gray-200">
-                <span className="text-[11px] text-gray-500 font-medium">Tax / GST</span>
+                <span className="text-[11px] text-[#4B5565] font-medium">Tax / GST</span>
                 <p className="text-sm font-semibold text-gray-900 font-mono tabular-nums mt-0.5">₹{calculatedTotalGst.toFixed(2)}</p>
               </div>
               <div className="bg-gray-50 p-3 rounded-xl border border-gray-200">
-                <span className="text-[11px] text-gray-500 font-medium">Other Charges &amp; Grand Total</span>
+                <span className="text-[11px] text-[#4B5565] font-medium">Other Charges &amp; Grand Total</span>
                 <p className="text-sm font-semibold text-sky-700 font-mono tabular-nums mt-0.5">
                   ₹{calculatedGrandTotal.toFixed(2)}
                   {(metadata.other_charges || 0) !== 0 && (
-                    <span className="text-[10px] text-gray-500 font-normal ml-1">(incl. ₹{(metadata.other_charges || 0).toFixed(2)})</span>
+                    <span className="text-[10px] text-[#4B5565] font-normal ml-1">(incl. ₹{(metadata.other_charges || 0).toFixed(2)})</span>
                   )}
                 </p>
               </div>
@@ -3560,7 +3560,7 @@ export const PurchaseBillImport: React.FC = () => {
                 />
                 <div>
                   <span className="text-xs font-bold text-gray-900">1. Verified Supplier Details &amp; GSTIN</span>
-                  <p className="text-[11px] text-gray-500">Supplier name, GSTIN code, invoice number, and dates accurately match the bill.</p>
+                  <p className="text-[11px] text-[#4B5565]">Supplier name, GSTIN code, invoice number, and dates accurately match the bill.</p>
                 </div>
               </label>
 
@@ -3573,7 +3573,7 @@ export const PurchaseBillImport: React.FC = () => {
                 />
                 <div>
                   <span className="text-xs font-bold text-gray-900">2. Verified Item Names &amp; HSN Codes</span>
-                  <p className="text-[11px] text-gray-500">All line items, quantities, and units map to intended hardware components.</p>
+                  <p className="text-[11px] text-[#4B5565]">All line items, quantities, and units map to intended hardware components.</p>
                 </div>
               </label>
 
@@ -3586,7 +3586,7 @@ export const PurchaseBillImport: React.FC = () => {
                 />
                 <div>
                   <span className="text-xs font-bold text-gray-900">3. Verified Stock Increments</span>
-                  <p className="text-[11px] text-gray-500">New inventory stock math (Existing Stock + Purchased Quantity = New Stock) is correct.</p>
+                  <p className="text-[11px] text-[#4B5565]">New inventory stock math (Existing Stock + Purchased Quantity = New Stock) is correct.</p>
                 </div>
               </label>
 
@@ -3599,7 +3599,7 @@ export const PurchaseBillImport: React.FC = () => {
                 />
                 <div>
                   <span className="text-xs font-bold text-gray-900">4. Verified Financials &amp; GST Taxes</span>
-                  <p className="text-[11px] text-gray-500">Tax amounts (CGST, SGST, IGST) and grand total correspond to the supplier's charge.</p>
+                  <p className="text-[11px] text-[#4B5565]">Tax amounts (CGST, SGST, IGST) and grand total correspond to the supplier's charge.</p>
                 </div>
               </label>
 
@@ -3685,7 +3685,7 @@ export const PurchaseBillImport: React.FC = () => {
             <h2 className="text-2xl font-semibold text-gray-900">
               Purchase Bill Ingested Successfully
             </h2>
-            <p className="text-xs text-gray-500 mt-1">
+            <p className="text-xs text-[#4B5565] mt-1">
               Invoice #{metadata.invoice_number} saved. Components inventory updated atomically with transaction consistency.
             </p>
           </div>
@@ -3705,7 +3705,7 @@ export const PurchaseBillImport: React.FC = () => {
             </div>
             <div className="bg-gray-50 p-4 rounded-2xl border border-gray-100">
               <span className="text-2xl font-semibold text-gray-600 font-mono">₹{metadata.grand_total.toFixed(0)}</span>
-              <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wide mt-1">Total Amount</p>
+              <p className="text-[10px] font-bold text-[#4B5565] uppercase tracking-wide mt-1">Total Amount</p>
             </div>
           </div>
 

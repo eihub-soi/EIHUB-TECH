@@ -488,7 +488,7 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
             </p>
           </div>
           <div className="relative w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-[#4B5565] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={deptSearch}
@@ -501,7 +501,7 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
                 type="button"
                 onClick={() => setDeptSearch("")}
                 aria-label="Clear department search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#4B5565] hover:text-gray-700"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -538,13 +538,13 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
             <tbody className="divide-y divide-[#E5E7EB]">
               {loading ? (
                 <tr>
-                  <td colSpan={3} className="py-6 text-center text-gray-500">
+                  <td colSpan={3} className="py-6 text-center text-[#4B5565]">
                     Loading departments...
                   </td>
                 </tr>
               ) : filteredDepts.length === 0 ? (
                 <tr>
-                  <td colSpan={3} className="py-6 text-center text-gray-500">
+                  <td colSpan={3} className="py-6 text-center text-[#4B5565]">
                     No departments match your search.
                   </td>
                 </tr>
@@ -666,7 +666,7 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
             </p>
           </div>
           <div className="relative w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-[#4B5565] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={yearSearch}
@@ -679,7 +679,7 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
                 type="button"
                 onClick={() => setYearSearch("")}
                 aria-label="Clear academic year search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#4B5565] hover:text-gray-700"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -716,13 +716,13 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
             <tbody className="divide-y divide-[#E5E7EB]">
               {loading ? (
                 <tr>
-                  <td colSpan={3} className="py-6 text-center text-gray-500">
+                  <td colSpan={3} className="py-6 text-center text-[#4B5565]">
                     Loading academic years...
                   </td>
                 </tr>
               ) : filteredYears.length === 0 ? (
                 <tr>
-                  <td colSpan={3} className="py-6 text-center text-gray-500">
+                  <td colSpan={3} className="py-6 text-center text-[#4B5565]">
                     {yearSearch.trim()
                       ? "No academic years found."
                       : "No academic years configured."}
@@ -924,7 +924,7 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="relative flex-1">
-            <Search className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-[#4B5565] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={batchSearch}
@@ -937,7 +937,7 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
                 type="button"
                 onClick={() => setBatchSearch("")}
                 aria-label="Clear batch search"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#4B5565] hover:text-gray-700"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -975,7 +975,7 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
             <tbody className="divide-y divide-[#E5E7EB] bg-white">
               {loading ? (
                 <tr>
-                  <td colSpan={5} className="py-6 text-center text-gray-500">
+                  <td colSpan={5} className="py-6 text-center text-[#4B5565]">
                     Loading batches...
                   </td>
                 </tr>
@@ -996,7 +996,7 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
                   if (filteredBatches.length === 0) {
                     return (
                       <tr>
-                        <td colSpan={5} className="py-6 text-center text-gray-500">
+                        <td colSpan={5} className="py-6 text-center text-[#4B5565]">
                           No batches found.
                         </td>
                       </tr>
@@ -1155,7 +1155,7 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
                 type="button"
                 onClick={() => setViewBatchDetails(null)}
                 aria-label="Close batch details"
-                className="p-1 rounded-lg text-gray-500 hover:text-[#111827] hover:bg-gray-100"
+                className="p-1 rounded-lg text-[#4B5565] hover:text-[#111827] hover:bg-gray-100"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1163,25 +1163,25 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
               <div>
-                <span className="text-[10px] text-gray-500 block">Batch Name</span>
+                <span className="text-[10px] text-[#4B5565] block">Batch Name</span>
                 <span className="font-mono font-bold text-[#0B1F4A]">
                   {viewBatchDetails.batch.name}
                 </span>
               </div>
               <div>
-                <span className="text-[10px] text-gray-500 block">Starting Year</span>
+                <span className="text-[10px] text-[#4B5565] block">Starting Year</span>
                 <span className="font-mono font-semibold text-[#111827]">
                   {viewBatchDetails.batch.start_year}
                 </span>
               </div>
               <div>
-                <span className="text-[10px] text-gray-500 block">Ending Year</span>
+                <span className="text-[10px] text-[#4B5565] block">Ending Year</span>
                 <span className="font-mono font-semibold text-[#111827]">
                   {viewBatchDetails.batch.end_year}
                 </span>
               </div>
               <div>
-                <span className="text-[10px] text-gray-500 block mb-0.5">Batch Status</span>
+                <span className="text-[10px] text-[#4B5565] block mb-0.5">Batch Status</span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                     viewBatchDetails.batch.is_active
@@ -1209,13 +1209,13 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
                   <tbody className="divide-y divide-[#E5E7EB]">
                     {viewBatchDetails.loading ? (
                       <tr>
-                        <td colSpan={2} className="py-6 text-center text-gray-500">
+                        <td colSpan={2} className="py-6 text-center text-[#4B5565]">
                           Loading student distribution...
                         </td>
                       </tr>
                     ) : viewBatchDetails.department_distribution.length === 0 ? (
                       <tr>
-                        <td colSpan={2} className="py-6 text-center text-gray-500">
+                        <td colSpan={2} className="py-6 text-center text-[#4B5565]">
                           No students assigned to this batch yet.
                         </td>
                       </tr>

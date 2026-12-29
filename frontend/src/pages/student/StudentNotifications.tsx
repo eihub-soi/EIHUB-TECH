@@ -248,7 +248,7 @@ export const StudentNotifications: React.FC = () => {
             type="button"
             onClick={handleMarkAllRead}
             disabled={isUpdating || notifications.every((n) => n.is_read)}
-            className="min-h-[40px] sm:min-h-0 flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-[#E6F0FF] disabled:opacity-50 disabled:cursor-not-allowed text-[#111827] text-xs font-semibold border border-[#E5E7EB] transition-colors"
+            className="min-h-[44px] sm:min-h-0 flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-[#E6F0FF] disabled:opacity-50 disabled:cursor-not-allowed text-[#111827] text-xs font-semibold border border-[#E5E7EB] transition-colors"
           >
             <Check className="w-4 h-4 text-emerald-900" /> Mark all as read
           </button>
@@ -266,7 +266,7 @@ export const StudentNotifications: React.FC = () => {
               <h2 className="text-sm font-semibold text-[#111827]">
                 Browser &amp; Mobile PWA Push Alerts
               </h2>
-              <p className="text-xs text-[#6B7280]">
+              <p className="text-xs text-[#4B5565]">
                 Receive instant alerts even when the app is closed or running in the background
               </p>
             </div>
@@ -311,29 +311,29 @@ export const StudentNotifications: React.FC = () => {
               <span className="font-semibold text-[#0B1F4A]">
                 External Push Diagnostics · {diagnostics.platformLabel}
               </span>
-              <span className="text-[10px] text-[#6B7280]">
+              <span className="text-[10px] text-[#4B5565]">
                 VAPID: {diagnostics.vapidConfigured ? "Configured" : "Missing"}
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <div className="p-2 rounded-lg bg-white border border-[#E5E7EB]">
-                <div className="text-[10px] text-gray-500">Permission</div>
+                <div className="text-[10px] text-[#4B5565]">Permission</div>
                 <div className="font-semibold text-[#111827] capitalize">{diagnostics.permission}</div>
               </div>
               <div className="p-2 rounded-lg bg-white border border-[#E5E7EB]">
-                <div className="text-[10px] text-gray-500">Service Worker</div>
+                <div className="text-[10px] text-[#4B5565]">Service Worker</div>
                 <div className="font-semibold text-[#111827]">
                   {diagnostics.serviceWorkerStatus} ({diagnostics.serviceWorkerCount} reg)
                 </div>
               </div>
               <div className="p-2 rounded-lg bg-white border border-[#E5E7EB]">
-                <div className="text-[10px] text-gray-500">Browser Push</div>
+                <div className="text-[10px] text-[#4B5565]">Browser Push</div>
                 <div className="font-semibold text-[#111827]">
                   {diagnostics.pushSubscribed ? `Subscribed${diagnostics.endpointHost ? ` (${diagnostics.endpointHost})` : ""}` : "Not subscribed"}
                 </div>
               </div>
               <div className="p-2 rounded-lg bg-white border border-[#E5E7EB]">
-                <div className="text-[10px] text-gray-500">Backend Registration</div>
+                <div className="text-[10px] text-[#4B5565]">Backend Registration</div>
                 <div className="font-semibold text-[#111827]">
                   {diagnostics.backendSubscriptionCount > 0
                     ? `Registered (${diagnostics.backendSubscriptionCount} device${diagnostics.backendSubscriptionCount === 1 ? "" : "s"})`
@@ -421,7 +421,7 @@ export const StudentNotifications: React.FC = () => {
       <div className="space-y-3">
         {filteredNotifs.length === 0 ? (
           <div className="p-12 text-center bg-white rounded-2xl border border-[#111827]/8 shadow-card space-y-2">
-            <Bell className="w-9 h-9 text-[#6B7280] mx-auto" aria-hidden="true" />
+            <Bell className="w-9 h-9 text-[#4B5565] mx-auto" aria-hidden="true" />
             <h3 className="text-sm font-semibold text-[#111827]">No Notifications</h3>
             <p className="text-xs text-[#4B5565]">You are all caught up.</p>
           </div>
@@ -469,7 +469,7 @@ export const StudentNotifications: React.FC = () => {
                   <p className="text-xs text-[#111827] mt-0.5 leading-relaxed">
                     {n.message}
                   </p>
-                  <span className="text-[11px] text-[#6B7280] block mt-2 font-mono tabular-nums">
+                  <span className="text-[11px] text-[#4B5565] block mt-2 font-mono tabular-nums">
                     {formatTimestamp(n.created_at)}
                   </span>
                 </div>
@@ -483,7 +483,7 @@ export const StudentNotifications: React.FC = () => {
                     handleMarkAsRead(n.id);
                   }}
                   disabled={isUpdating}
-                  className="min-h-[40px] sm:min-h-0 px-3 py-1.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-xs border border-[#60A5FA] shrink-0 transition-colors self-end sm:self-start"
+                  className="min-h-[44px] sm:min-h-0 px-3 py-1.5 rounded-xl bg-[#0B1F4A] hover:bg-[#163570] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-xs border border-[#60A5FA] shrink-0 transition-colors self-end sm:self-start"
                 >
                   Mark as read
                 </button>

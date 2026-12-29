@@ -64,13 +64,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search components, SKUs, or categories..."
           aria-label="Search components"
-          className="flex-1 bg-transparent text-sm text-[#111827] placeholder:text-[#6B7280] focus:outline-none"
+          className="flex-1 bg-transparent text-sm text-[#111827] placeholder:text-[#4B5565] focus:outline-none"
         />
         <button
           type="button"
           onClick={onClose}
           aria-label="Close search"
-          className="p-1.5 rounded-lg text-[#6B7280] hover:text-[#111827] hover:bg-[#ECEFF3] transition-colors"
+          className="p-1.5 rounded-lg text-[#4B5565] hover:text-[#111827] hover:bg-[#ECEFF3] transition-colors"
         >
           <X className="w-4 h-4" aria-hidden="true" />
         </button>
@@ -79,7 +79,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
       <div className="max-h-96 overflow-y-auto p-4 space-y-5 text-xs">
         {!q && (
           <div>
-            <p className="text-xs font-medium text-[#6B7280] mb-2">Quick Navigation</p>
+            <p className="text-xs font-medium text-[#4B5565] mb-2">Quick Navigation</p>
             <div className="grid grid-cols-1 gap-2">
               <button
                 type="button"
@@ -120,13 +120,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
                         className="w-8 h-8 rounded-lg object-cover border border-[#111827]/8 shrink-0 bg-[#F6F7F9]"
                       />
                     ) : (
-                      <div className="w-8 h-8 rounded-lg bg-[#ECEFF3] flex items-center justify-center text-[#6B7280] shrink-0">
+                      <div className="w-8 h-8 rounded-lg bg-[#ECEFF3] flex items-center justify-center text-[#4B5565] shrink-0">
                         <Boxes className="w-4 h-4" aria-hidden="true" />
                       </div>
                     )}
                     <div className="min-w-0">
                       <p className="font-medium text-[#111827] truncate">{comp.name}</p>
-                      <p className="text-[11px] font-mono text-[#6B7280] tabular-nums truncate">
+                      <p className="text-[11px] font-mono text-[#4B5565] tabular-nums truncate">
                         {comp.sku} · {comp.cabinet || "Lab A"}
                       </p>
                     </div>
@@ -141,7 +141,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
         )}
 
         {q && filteredComponents.length === 0 && (
-          <p className="text-center text-sm text-[#6B7280] py-8">
+          <p className="text-center text-sm text-[#4B5565] py-8">
             No matching results for &ldquo;{query}&rdquo;
           </p>
         )}

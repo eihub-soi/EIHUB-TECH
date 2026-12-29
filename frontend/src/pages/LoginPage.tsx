@@ -634,7 +634,10 @@ export const LoginPage: React.FC = () => {
               {/* Brand Logo & Header */}
               <div className="text-center space-y-2 shrink-0">
                 <div className="w-14 h-14 mx-auto rounded-xl bg-white p-1.5 border border-[#111827]/10 shadow-card flex items-center justify-center">
-                  <img src="/logo.png" alt="EI HUB Logo" className="w-full h-full object-contain rounded-lg" />
+                  <picture className="w-full h-full">
+                    <source srcSet="/logo.webp" type="image/webp" />
+                    <img src="/logo.png" alt="EI HUB Logo" width={40} height={40} className="w-full h-full object-contain rounded-lg" />
+                  </picture>
                 </div>
 
                 <div>
@@ -1225,7 +1228,7 @@ export const LoginPage: React.FC = () => {
       </div>
 
       {/* Footer Credits */}
-      <div className="w-full text-center py-4 relative z-10 shrink-0 text-xs text-[#6B7280]">
+      <div className="w-full text-center py-4 relative z-10 shrink-0 text-xs text-[#4B5565]">
         <p className="text-xs text-[#334155] font-semibold select-none">
           © 2026 KGISL Institute of Technology • School of Innovation. All rights reserved.
         </p>

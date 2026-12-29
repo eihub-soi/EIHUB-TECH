@@ -524,7 +524,7 @@ export const StudentDashboard: React.FC = () => {
                         <Icon className="w-3.5 h-3.5" />
                         <span className="capitalize">{n.title}</span>
                       </span>
-                      <span className="text-[10px] text-[#6B7280] font-mono">
+                      <span className="text-[10px] text-[#4B5565] font-mono">
                         {formatTimeOnly(n.created_at)}
                       </span>
                     </div>

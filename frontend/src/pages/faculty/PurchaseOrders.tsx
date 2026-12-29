@@ -892,7 +892,7 @@ export const PurchaseOrders: React.FC = () => {
       {/* Mobile Purchase Orders Cards (< md) */}
       <div className="md:hidden space-y-3">
         {filteredGroups.length === 0 ? (
-          <div className="bg-white rounded-xl border border-[#111827]/8 p-6 text-center text-xs text-[#6B7280]">
+          <div className="bg-white rounded-xl border border-[#111827]/8 p-6 text-center text-xs text-[#4B5565]">
             {searchQuery || statusFilter !== "all"
               ? "No matching purchase orders found."
               : "No purchase orders recorded yet."}
@@ -918,15 +918,15 @@ export const PurchaseOrders: React.FC = () => {
 
                 <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#111827]/6 text-xs">
                   <div>
-                    <p className="text-[10px] text-[#6B7280]">Items</p>
+                    <p className="text-[10px] text-[#4B5565]">Items</p>
                     <p className="font-semibold text-[#111827] tabular-nums">{group.totalComponents}</p>
                   </div>
                   <div>
-                    <p className="text-[10px] text-[#6B7280]">Units</p>
+                    <p className="text-[10px] text-[#4B5565]">Units</p>
                     <p className="font-mono font-semibold text-[#16A34A] tabular-nums">+{group.totalQuantity}</p>
                   </div>
                   <div>
-                    <p className="text-[10px] text-[#6B7280]">Amount</p>
+                    <p className="text-[10px] text-[#4B5565]">Amount</p>
                     <p className="font-mono font-semibold text-[#111827] tabular-nums">
                       ₹{group.totalAmount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                     </p>
@@ -937,7 +937,7 @@ export const PurchaseOrders: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setSelectedDetailsGroupKey(group.groupKey)}
-                    className="flex-1 min-h-[40px] px-3 py-1.5 rounded-lg bg-[#EFF6FF] text-[#1D4ED8] text-xs font-semibold flex items-center justify-center gap-1"
+                    className="flex-1 min-h-[44px] px-3 py-1.5 rounded-lg bg-[#EFF6FF] text-[#1D4ED8] text-xs font-semibold flex items-center justify-center gap-1"
                   >
                     <Eye className="w-3.5 h-3.5" /> Details
                   </button>
@@ -945,7 +945,7 @@ export const PurchaseOrders: React.FC = () => {
                     type="button"
                     onClick={() => handleOpenEdit(group)}
                     aria-label={`Edit ${group.po_number}`}
-                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-slate-100 border border-slate-200 text-[#0B1F4A]"
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg bg-slate-100 border border-slate-200 text-[#0B1F4A]"
                   >
                     <Edit3 className="w-4 h-4" />
                   </button>
@@ -953,7 +953,7 @@ export const PurchaseOrders: React.FC = () => {
                     type="button"
                     onClick={() => handleDeletePO(group)}
                     aria-label={`Delete ${group.po_number}`}
-                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg bg-red-50 border border-red-200 text-[#DC2626]"
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg bg-red-50 border border-red-200 text-[#DC2626]"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -1012,7 +1012,7 @@ export const PurchaseOrders: React.FC = () => {
                         {group.po_number}
                       </p>
                       {group.invoice_ref && (
-                        <p className="text-[10px] font-mono text-[#6B7280] mt-0.5">
+                        <p className="text-[10px] font-mono text-[#4B5565] mt-0.5">
                           Inv: {group.invoice_ref}
                         </p>
                       )}
@@ -1372,7 +1372,7 @@ export const PurchaseOrders: React.FC = () => {
                                   onError={() => handleCreateLineField(line.rowId, "imageError", true)}
                                 />
                               ) : (
-                                <span className="text-[10px] text-gray-400 text-center px-1">
+                                <span className="text-[10px] text-[#4B5565] text-center px-1">
                                   {line.imageUrl.trim() ? "No img" : "Preview"}
                                 </span>
                               )}
@@ -1441,7 +1441,7 @@ export const PurchaseOrders: React.FC = () => {
                   <h3 className="text-sm font-bold text-[#111827]">
                     Purchase Order Details — {selectedDetailsGroup.po_number}
                   </h3>
-                  <p className="text-[11px] text-[#6B7280]">
+                  <p className="text-[11px] text-[#4B5565]">
                     {selectedDetailsGroup.totalComponents}{" "}
                     {selectedDetailsGroup.totalComponents === 1
                       ? "component"
@@ -1454,7 +1454,7 @@ export const PurchaseOrders: React.FC = () => {
                 type="button"
                 onClick={() => setSelectedDetailsGroupKey(null)}
                 aria-label="Close purchase details"
-                className="p-1.5 rounded-lg text-[#6B7280] hover:text-[#111827] hover:bg-[#ECEFF3]"
+                className="p-1.5 rounded-lg text-[#4B5565] hover:text-[#111827] hover:bg-[#ECEFF3]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1463,58 +1463,58 @@ export const PurchaseOrders: React.FC = () => {
             <div className="p-6 overflow-y-auto space-y-5 flex-1">
               {/* PURCHASE INFORMATION */}
               <div className="space-y-2">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#4B5565]">
                   Purchase Information
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 p-4 rounded-xl bg-[#F6F7F9] border border-[#111827]/8">
                   <div>
-                    <span className="text-[10px] text-[#6B7280] block">Purchase Order Number</span>
+                    <span className="text-[10px] text-[#4B5565] block">Purchase Order Number</span>
                     <span className="font-mono font-bold text-[#0B1F4A]">{selectedDetailsGroup.po_number}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-[#6B7280] block">Supplier Name</span>
+                    <span className="text-[10px] text-[#4B5565] block">Supplier Name</span>
                     <span className="font-semibold text-[#111827]">{selectedDetailsGroup.supplier_name}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-[#6B7280] block">Supplier Contact</span>
+                    <span className="text-[10px] text-[#4B5565] block">Supplier Contact</span>
                     <span className="font-mono text-[#111827]">{selectedDetailsGroup.supplier_contact || "—"}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-[#6B7280] block">Supplier GSTIN</span>
+                    <span className="text-[10px] text-[#4B5565] block">Supplier GSTIN</span>
                     <span className="font-mono text-[#111827]">{selectedDetailsGroup.supplier_gst || "—"}</span>
                   </div>
                   <div className="sm:col-span-2">
-                    <span className="text-[10px] text-[#6B7280] block">Supplier Address</span>
+                    <span className="text-[10px] text-[#4B5565] block">Supplier Address</span>
                     <span className="text-[#111827]">{selectedDetailsGroup.supplier_address || "—"}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-[#6B7280] block">Invoice Number / Ref</span>
+                    <span className="text-[10px] text-[#4B5565] block">Invoice Number / Ref</span>
                     <span className="font-mono text-[#111827]">{selectedDetailsGroup.invoice_number || selectedDetailsGroup.invoice_ref || "—"}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-[#6B7280] block">Invoice Date</span>
+                    <span className="text-[10px] text-[#4B5565] block">Invoice Date</span>
                     <span className="font-mono text-[#111827]">{selectedDetailsGroup.invoice_date || "—"}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-[#6B7280] block">Purchase Date</span>
+                    <span className="text-[10px] text-[#4B5565] block">Purchase Date</span>
                     <span className="font-mono font-semibold text-[#111827]">
                       {selectedDetailsGroup.purchased_at ? formatDateOnly(selectedDetailsGroup.purchased_at) : "N/A"}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-[#6B7280] block">Due Date</span>
+                    <span className="text-[10px] text-[#4B5565] block">Due Date</span>
                     <span className="font-mono text-[#111827]">{selectedDetailsGroup.due_date || "—"}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-[#6B7280] block">Purchased By</span>
+                    <span className="text-[10px] text-[#4B5565] block">Purchased By</span>
                     <span className="font-semibold text-[#111827]">{selectedDetailsGroup.purchased_by_name}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-[#6B7280] block mb-0.5">Purchase Status</span>
+                    <span className="text-[10px] text-[#4B5565] block mb-0.5">Purchase Status</span>
                     {renderStatusBadge(selectedDetailsGroup.status)}
                   </div>
                   <div className="sm:col-span-2">
-                    <span className="text-[10px] text-[#6B7280] block">Storage Information</span>
+                    <span className="text-[10px] text-[#4B5565] block">Storage Information</span>
                     <span className="font-medium text-[#111827]">{selectedDetailsGroup.storageSummary}</span>
                   </div>
                 </div>
@@ -1522,7 +1522,7 @@ export const PurchaseOrders: React.FC = () => {
 
               {/* COMPONENT DETAILS TABLE */}
               <div className="space-y-2">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#4B5565]">
                   Component Details ({selectedDetailsGroup.items.length})
                 </p>
                 {selectedDetailsGroup.legacyLineItemsUnavailable ? (
@@ -1537,7 +1537,7 @@ export const PurchaseOrders: React.FC = () => {
                     <div className="max-h-[340px] overflow-y-auto overflow-x-auto">
                       <table className="min-w-[1180px] w-full text-left border-collapse">
                         <thead className="sticky top-0 z-10">
-                          <tr className="bg-[#F6F7F9] border-b border-[#111827]/10 text-[10px] font-bold uppercase tracking-wider text-[#6B7280]">
+                          <tr className="bg-[#F6F7F9] border-b border-[#111827]/10 text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">
                             <th className="py-2.5 px-3">Component Name</th>
                             <th className="py-2.5 px-3">Description / Specs</th>
                             <th className="py-2.5 px-3">Category</th>
@@ -1570,7 +1570,7 @@ export const PurchaseOrders: React.FC = () => {
                                 <td className="py-2.5 px-3 font-semibold text-[#111827]">{item.component_name}</td>
                                 <td className="py-2.5 px-3 text-[#4B5565] max-w-[200px] break-words">{item.description || "—"}</td>
                                 <td className="py-2.5 px-3 text-[#4B5565]">{item.component_category}</td>
-                                <td className="py-2.5 px-3 font-mono text-[#6B7280]">{item.hsn_code || "—"}</td>
+                                <td className="py-2.5 px-3 font-mono text-[#4B5565]">{item.hsn_code || "—"}</td>
                                 <td className="py-2.5 px-3 text-right font-mono font-bold text-[#16A34A] tabular-nums">+{item.quantity}</td>
                                 <td className="py-2.5 px-3 text-[#4B5565]">{item.unit || "pcs"}</td>
                                 <td className="py-2.5 px-3 text-right font-mono text-[#111827] tabular-nums">
@@ -1603,7 +1603,7 @@ export const PurchaseOrders: React.FC = () => {
 
               {/* PURCHASE FINANCIAL SUMMARY */}
               <div className="space-y-2">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#4B5565]">
                   Purchase Financial Summary
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 p-4 rounded-xl bg-[#EFF6FF] border border-blue-200">
@@ -1765,7 +1765,7 @@ export const PurchaseOrders: React.FC = () => {
 
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6B7280]">
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-[#4B5565]">
                       Components in this Purchase Order ({editLines.length})
                     </p>
                     <div className="flex items-center gap-3">
@@ -1791,7 +1791,7 @@ export const PurchaseOrders: React.FC = () => {
                         className="p-3.5 rounded-xl bg-[#F6F7F9] border border-[#111827]/8 space-y-3"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-[11px] font-mono font-semibold text-[#6B7280]">
+                          <span className="text-[11px] font-mono font-semibold text-[#4B5565]">
                             Item #{idx + 1}
                           </span>
                           <div className="flex items-center gap-3">

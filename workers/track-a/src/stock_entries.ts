@@ -348,6 +348,7 @@ function parseStockTxNotes(notes?: string): {
   entry_date: string;
   entry_code: string;
   idempotency_key: string;
+  original_quantity?: number;
 } {
   const raw = String(notes || "").trim();
   if (raw.startsWith("{")) {
@@ -360,6 +361,10 @@ function parseStockTxNotes(notes?: string): {
         entry_date: String(obj.entry_date || ""),
         entry_code: String(obj.entry_code || ""),
         idempotency_key: String(obj.idempotency_key || ""),
+        original_quantity:
+          typeof obj.original_quantity === "number" && Number.isFinite(obj.original_quantity)
+            ? obj.original_quantity
+            : undefined,
       };
     } catch {}
   }

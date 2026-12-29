@@ -253,7 +253,7 @@ export const StudentHistory: React.FC = () => {
       <div className="p-3.5 rounded-xl bg-white border border-[#111827]/8 shadow-card">
         <div className="relative">
           <Search
-            className="w-4 h-4 text-[#6B7280] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            className="w-4 h-4 text-[#4B5565] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
             aria-hidden="true"
           />
           <input
@@ -269,7 +269,7 @@ export const StudentHistory: React.FC = () => {
               type="button"
               onClick={() => setSearchQuery("")}
               aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[#6B7280] hover:text-[#111827] hover:bg-[#ECEFF3] transition-colors"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-[#4B5565] hover:text-[#111827] hover:bg-[#ECEFF3] transition-colors"
             >
               <X className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -282,15 +282,15 @@ export const StudentHistory: React.FC = () => {
         {filteredRequests.length === 0 && !mockEngine.getSyncState().hasSyncedOnce && mockEngine.getSyncState().isSyncing ? (
           <div className="bg-white rounded-xl border border-[#111827]/8 p-8 text-center">
             <div className="w-6 h-6 border-2 border-[#0B1F4A] border-t-transparent rounded-full animate-spin mx-auto" aria-hidden="true" />
-            <p className="text-xs font-medium text-[#6B7280] mt-2">Loading transaction history...</p>
+            <p className="text-xs font-medium text-[#4B5565] mt-2">Loading transaction history...</p>
           </div>
         ) : filteredRequests.length === 0 ? (
           <div className="bg-white rounded-xl border border-[#111827]/8 p-6 text-center space-y-2">
-            <History className="w-8 h-8 text-gray-400 mx-auto" aria-hidden="true" />
+            <History className="w-8 h-8 text-[#4B5565] mx-auto" aria-hidden="true" />
             <p className="text-sm font-semibold text-[#111827]">
               {q || statusFilter !== "All" ? "No matching history records found" : "No transaction history yet"}
             </p>
-            <p className="text-xs text-[#6B7280]">
+            <p className="text-xs text-[#4B5565]">
               {q || statusFilter !== "All"
                 ? "Try clearing your search or selecting another status filter."
                 : "Your submitted, approved, returned, and rejected component requests will appear here."}
@@ -331,7 +331,7 @@ export const StudentHistory: React.FC = () => {
                           ? `${req.items[0].component_name || req.component_name} (+${req.items.length - 1} more)`
                           : req.component_name}
                       </p>
-                      <p className="text-xs font-mono text-[#6B7280] mt-0.5 tabular-nums">
+                      <p className="text-xs font-mono text-[#4B5565] mt-0.5 tabular-nums">
                         Req: {qty.requested} · App: {qty.approved} · Ret: {qty.returned}
                       </p>
                     </div>
@@ -339,13 +339,13 @@ export const StudentHistory: React.FC = () => {
 
                   <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#111827]/6 text-xs">
                     <div>
-                      <p className="text-[11px] text-[#6B7280]">Due Date</p>
+                      <p className="text-[11px] text-[#4B5565]">Due Date</p>
                       <p className="font-medium text-[#111827]">
                         {dueDate ? formatDateOnly(dueDate) : "—"}
                       </p>
                     </div>
                     <div>
-                      <p className="text-[11px] text-[#6B7280]">Returned</p>
+                      <p className="text-[11px] text-[#4B5565]">Returned</p>
                       <p className="font-medium text-[#111827]">
                         {actualReturnDate ? formatDateOnly(actualReturnDate) : "—"}
                       </p>
@@ -428,7 +428,7 @@ export const StudentHistory: React.FC = () => {
                 <tr>
                   <td colSpan={8} className="py-12 px-6 text-center text-gray-700">
                     <div className="flex flex-col items-center gap-2 max-w-md mx-auto">
-                      <History className="w-8 h-8 text-gray-400" aria-hidden="true" />
+                      <History className="w-8 h-8 text-[#4B5565]" aria-hidden="true" />
                       <p className="font-semibold text-[#111827]">
                         {q || statusFilter !== "All"
                           ? "No matching history records found"
@@ -504,26 +504,26 @@ export const StudentHistory: React.FC = () => {
                       <td className="py-3.5 px-4 whitespace-nowrap">
                         <div className="space-y-0.5 text-[11px]">
                           <div>
-                            <span className="text-gray-500">Req:</span>{" "}
+                            <span className="text-[#4B5565]">Req:</span>{" "}
                             <span className="font-semibold text-[#111827]">{qty.requested}</span>
                           </div>
                           <div>
-                            <span className="text-gray-500">App:</span>{" "}
+                            <span className="text-[#4B5565]">App:</span>{" "}
                             <span className="font-semibold text-[#111827]">{qty.approved}</span>
                           </div>
                           <div>
-                            <span className="text-gray-500">Ret:</span>{" "}
+                            <span className="text-[#4B5565]">Ret:</span>{" "}
                             <span className="font-semibold text-emerald-700">{qty.returned}</span>
                           </div>
                         </div>
                       </td>
                       <td className="py-3.5 px-4 text-[11px] text-gray-700 whitespace-nowrap">
                         <div>
-                          <span className="text-gray-500">Req:</span>{" "}
+                          <span className="text-[#4B5565]">Req:</span>{" "}
                           {formatTimestamp(req.requested_at || req.created_at)}
                         </div>
                         <div className="mt-0.5">
-                          <span className="text-gray-500">
+                          <span className="text-[#4B5565]">
                             {normStatus === "rejected" ? "Rej:" : "App:"}
                           </span>{" "}
                           {req.approved_at ? formatTimestamp(req.approved_at) : "—"}
@@ -531,15 +531,15 @@ export const StudentHistory: React.FC = () => {
                       </td>
                       <td className="py-3.5 px-4 text-[11px] text-gray-700 whitespace-nowrap">
                         <div>
-                          <span className="text-gray-500">Borrow:</span>{" "}
+                          <span className="text-[#4B5565]">Borrow:</span>{" "}
                           {borrowedDate ? formatDateOnly(borrowedDate) : "—"}
                         </div>
                         <div className="mt-0.5">
-                          <span className="text-gray-500">Due:</span>{" "}
+                          <span className="text-[#4B5565]">Due:</span>{" "}
                           {dueDate ? formatDateOnly(dueDate) : "—"}
                         </div>
                         <div className="mt-0.5">
-                          <span className="text-gray-500">Return:</span>{" "}
+                          <span className="text-[#4B5565]">Return:</span>{" "}
                           {actualReturnDate ? formatDateOnly(actualReturnDate) : "—"}
                         </div>
                       </td>

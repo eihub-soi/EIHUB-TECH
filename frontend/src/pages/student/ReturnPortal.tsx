@@ -368,7 +368,7 @@ export const ReturnPortal: React.FC = () => {
                 disabled={isSubmitting}
                 onClick={() => setSelectedReq(null)}
                 aria-label="Close return modal"
-                className="p-1.5 rounded-lg text-[#6B7280] hover:text-[#111827] hover:bg-[#F6F7F9] disabled:opacity-50"
+                className="p-1.5 rounded-lg text-[#4B5565] hover:text-[#111827] hover:bg-[#F6F7F9] disabled:opacity-50"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -397,7 +397,7 @@ export const ReturnPortal: React.FC = () => {
                           />
                           <div>
                             <p className="font-semibold text-[#111827]">{item.component_name}</p>
-                            <p className="text-[10px] text-[#6B7280]">
+                            <p className="text-[10px] text-[#4B5565]">
                               Outstanding: {baseOutstanding}
                               {pendingQty > 0 ? ` (${pendingQty} pending review)` : ""} • Max returnable:{" "}
                               {availableToReturn}
@@ -406,7 +406,7 @@ export const ReturnPortal: React.FC = () => {
                         </label>
                         {isChecked && (
                           <div className="flex items-center gap-1.5">
-                            <span className="text-[10px] text-[#6B7280]">Qty:</span>
+                            <span className="text-[10px] text-[#4B5565]">Qty:</span>
                             <input
                               type="number"
                               min={1}

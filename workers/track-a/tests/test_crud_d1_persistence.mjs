@@ -279,8 +279,8 @@ assert.equal((await callApi("DELETE", `/api/purchase-orders/${poCreate.data.id}`
 const compAfterPoDel = await callApi("GET", "/api/components", { token: tokAdm });
 assert.equal(compAfterPoDel.data.items.find((c) => c.id === comp1.data.id).total_stock, 15);
 
-// 7. System Settings CRUD
-assert.equal((await callApi("PUT", "/api/system-settings", { token: tokFac, body: { max_borrow_days: 21 } })).status, 403);
+// 7. System Settings CRUD (students rejected with 403; faculty/admin allowed)
+assert.equal((await callApi("PUT", "/api/system-settings", { token: tokStu, body: { max_borrow_days: 21 } })).status, 403);
 const setPut = await callApi("PUT", "/api/system-settings", {
   token: tokAdm,
   body: { max_borrow_days: 21, max_items_per_student: 5, auto_approve_consumables: false, email_alerts: true },

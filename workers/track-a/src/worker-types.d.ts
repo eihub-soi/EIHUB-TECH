@@ -16,9 +16,25 @@ interface D1Database {
   batch<T = Record<string, unknown>>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]>;
 }
 
+interface ExecutionContext {
+  waitUntil(promise: Promise<unknown>): void;
+  passThroughOnException(): void;
+}
+
 interface KVNamespace {
+  get(key: string): Promise<string | null>;
+  get(key: string, type: "text"): Promise<string | null>;
+  get<T = unknown>(key: string, type: "json"): Promise<T | null>;
   get(key: string, type: "arrayBuffer"): Promise<ArrayBuffer | null>;
-  put(key: string, value: ArrayBuffer | Uint8Array | string, options?: { metadata?: Record<string, unknown> }): Promise<void>;
+  getWithMetadata<Metadata = Record<string, unknown>>(
+    key: string,
+    type: "arrayBuffer",
+  ): Promise<{ value: ArrayBuffer | null; metadata: Metadata | null }>;
+  put(
+    key: string,
+    value: ArrayBuffer | Uint8Array | string,
+    options?: { metadata?: Record<string, unknown>; expirationTtl?: number },
+  ): Promise<void>;
   delete(key: string): Promise<void>;
   list(options?: { prefix?: string; limit?: number; cursor?: string }): Promise<{
     keys: Array<{ name: string; metadata?: unknown }>;

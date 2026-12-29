@@ -352,13 +352,13 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
         onKeyDown={handleKeyDown}
         className={`w-full h-10 px-3 rounded-xl glass-input font-semibold text-xs text-left flex items-center justify-between gap-2 transition-colors ${
           disabled
-            ? "opacity-50 cursor-not-allowed text-gray-400"
+            ? "opacity-50 cursor-not-allowed text-[#4B5565]"
             : "text-[#111827] hover:border-[#0B1F4A]/40 focus:outline-none focus:ring-2 focus:ring-[#0B1F4A]/20"
         } ${isOpen ? "ring-2 ring-[#0B1F4A]/20 border-[#0B1F4A]/40" : ""}`}
       >
         <span className="truncate">{displayValue}</span>
         <ChevronDown
-          className={`w-3.5 h-3.5 text-gray-500 shrink-0 transition-transform duration-150 ${
+          className={`w-3.5 h-3.5 text-[#4B5565] shrink-0 transition-transform duration-150 ${
             isOpen ? "rotate-180 text-[#0B1F4A]" : ""
           }`}
         />
@@ -383,7 +383,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
             {/* Sticky Search Input */}
             <div className="p-2 border-b border-[#E5E7EB] bg-[#F8FAFC] shrink-0">
               <div className="relative flex items-center">
-                <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 pointer-events-none" />
+                <Search className="w-3.5 h-3.5 text-[#4B5565] absolute left-2.5 pointer-events-none" />
                 <input
                   ref={searchInputRef}
                   type="text"
@@ -396,7 +396,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                   aria-label={`Search ${label}`}
                   aria-controls={listboxId}
                   aria-activedescendant={activeDescendantId}
-                  className="w-full h-8 pl-8 pr-7 rounded-lg bg-white border border-[#E5E7EB] text-xs text-[#111827] placeholder:text-gray-400 focus:outline-none focus:border-[#0B1F4A]"
+                  className="w-full h-8 pl-8 pr-7 rounded-lg bg-white border border-[#E5E7EB] text-xs text-[#111827] placeholder:text-[#4B5565] focus:outline-none focus:border-[#0B1F4A]"
                 />
                 {search && (
                   <button
@@ -406,7 +406,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
                       searchInputRef.current?.focus();
                     }}
                     aria-label="Clear search"
-                    className="absolute right-2 text-gray-400 hover:text-gray-700"
+                    className="absolute right-2 text-[#4B5565] hover:text-gray-700"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -424,7 +424,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
               className="flex-1 overflow-y-auto overscroll-contain py-1"
             >
               {filteredOptions.length === 0 ? (
-                <div className="px-3 py-6 text-center text-gray-500 text-xs">
+                <div className="px-3 py-6 text-center text-[#4B5565] text-xs">
                   {loadingRemote ? (
                     <span className="inline-flex items-center gap-1.5 text-[#0B1F4A] font-medium">
                       <Loader2 className="w-3.5 h-3.5 animate-spin" /> Searching...
@@ -477,7 +477,7 @@ export const SearchableSelect: React.FC<SearchableSelectProps> = ({
               )}
 
               {(loadingRemote || remoteHasMore) && filteredOptions.length > 0 && (
-                <div className="px-3 py-1.5 text-[11px] text-gray-500 border-t border-[#F3F4F6] flex items-center justify-between bg-[#F9FAFB]">
+                <div className="px-3 py-1.5 text-[11px] text-[#4B5565] border-t border-[#F3F4F6] flex items-center justify-between bg-[#F9FAFB]">
                   <span>
                     {loadingRemote
                       ? "Loading more..."

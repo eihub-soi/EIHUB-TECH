@@ -195,11 +195,11 @@ export const CategoryDropdown: React.FC<CategoryDropdownProps> = ({
         aria-label="Category"
         className="w-full px-3 py-2 rounded-xl glass-input text-[#111827] flex items-center justify-between gap-2 text-left text-xs focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]/30"
       >
-        <span className={value ? "truncate text-[#111827]" : "truncate text-gray-400"}>
+        <span className={value ? "truncate text-[#111827]" : "truncate text-[#4B5565]"}>
           {value || "Select category..."}
         </span>
         <ChevronDown
-          className={`w-4 h-4 text-gray-500 shrink-0 transition-transform ${isOpen ? "rotate-180" : ""}`}
+          className={`w-4 h-4 text-[#4B5565] shrink-0 transition-transform ${isOpen ? "rotate-180" : ""}`}
           aria-hidden="true"
         />
       </button>
@@ -209,7 +209,7 @@ export const CategoryDropdown: React.FC<CategoryDropdownProps> = ({
           {/* Search Input */}
           <div className="p-2 border-b border-[#E5E7EB] bg-[#F9FAFB]">
             <div className="relative">
-              <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
+              <Search className="w-3.5 h-3.5 text-[#4B5565] absolute left-2.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -227,13 +227,13 @@ export const CategoryDropdown: React.FC<CategoryDropdownProps> = ({
           {/* Options List */}
           <div role="listbox" className="max-h-44 overflow-y-auto py-1">
             {loading && categories.length === 0 ? (
-              <div className="px-3 py-3 text-xs text-gray-500 flex items-center gap-2">
+              <div className="px-3 py-3 text-xs text-[#4B5565] flex items-center gap-2">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" /> Loading categories...
               </div>
             ) : loadError && categories.length === 0 ? (
               <div className="px-3 py-2.5 text-xs text-rose-600">{loadError}</div>
             ) : filteredCategories.length === 0 ? (
-              <div className="px-3 py-2.5 text-xs text-gray-500">
+              <div className="px-3 py-2.5 text-xs text-[#4B5565]">
                 No matching categories found.
               </div>
             ) : (

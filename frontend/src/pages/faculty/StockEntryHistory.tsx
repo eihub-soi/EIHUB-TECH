@@ -907,7 +907,7 @@ export const StockEntryHistory: React.FC = () => {
       <div className="p-4 rounded-xl bg-white border border-[#111827]/8 shadow-card space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
           <div className="relative sm:col-span-2 lg:col-span-4 min-w-0">
-            <Search className="w-4 h-4 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-[#4B5565] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
@@ -918,7 +918,7 @@ export const StockEntryHistory: React.FC = () => {
           </div>
 
           <div className="relative lg:col-span-2 min-w-0">
-            <Filter className="w-3.5 h-3.5 text-gray-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Filter className="w-3.5 h-3.5 text-[#4B5565] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <select
               value={entryTypeFilter}
               onChange={(e) => setEntryTypeFilter(e.target.value)}
@@ -949,7 +949,7 @@ export const StockEntryHistory: React.FC = () => {
 
           <div className="sm:col-span-2 lg:col-span-4 grid grid-cols-1 sm:grid-cols-2 gap-2 min-w-0">
             <div className="relative min-w-0">
-              <Calendar className="w-3.5 h-3.5 text-gray-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Calendar className="w-3.5 h-3.5 text-[#4B5565] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="date"
                 value={fromDate}
@@ -960,7 +960,7 @@ export const StockEntryHistory: React.FC = () => {
               />
             </div>
             <div className="relative min-w-0">
-              <Calendar className="w-3.5 h-3.5 text-gray-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Calendar className="w-3.5 h-3.5 text-[#4B5565] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="date"
                 value={toDate}
@@ -992,7 +992,7 @@ export const StockEntryHistory: React.FC = () => {
       {/* Mobile Stock Entry Cards (< md) */}
       <div className="md:hidden space-y-3">
         {entries.length === 0 && !(loading || refreshing || (!isFullyCached && isEngineSyncing)) ? (
-          <div className="rounded-xl bg-white border border-[#111827]/8 p-6 text-center text-xs text-[#6B7280]">
+          <div className="rounded-xl bg-white border border-[#111827]/8 p-6 text-center text-xs text-[#4B5565]">
             No stock entry records found
           </div>
         ) : (
@@ -1015,11 +1015,11 @@ export const StockEntryHistory: React.FC = () => {
 
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div>
-                      <p className="text-[10px] text-[#6B7280]">Components</p>
+                      <p className="text-[10px] text-[#4B5565]">Components</p>
                       <p className="font-semibold text-[#111827] tabular-nums">{entry.total_components ?? 1}</p>
                     </div>
                     <div>
-                      <p className="text-[10px] text-[#6B7280]">Total Quantity</p>
+                      <p className="text-[10px] text-[#4B5565]">Total Quantity</p>
                       <p className="font-mono font-semibold text-[#16A34A] tabular-nums">+{entry.total_quantity}</p>
                     </div>
                   </div>
@@ -1028,7 +1028,7 @@ export const StockEntryHistory: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => handleOpenDetails(entry)}
-                      className="flex-1 min-h-[40px] px-3 py-1.5 rounded-lg bg-[#EFF6FF] text-[#0B1F4A] text-xs font-semibold flex items-center justify-center gap-1"
+                      className="flex-1 min-h-[44px] px-3 py-1.5 rounded-lg bg-[#EFF6FF] text-[#0B1F4A] text-xs font-semibold flex items-center justify-center gap-1"
                     >
                       <Eye className="w-3.5 h-3.5" /> View Details
                     </button>
@@ -1250,7 +1250,7 @@ export const StockEntryHistory: React.FC = () => {
                 type="button"
                 onClick={() => setSelectedEntry(null)}
                 aria-label="Close stock entry details"
-                className="p-1.5 rounded-lg text-gray-500 hover:text-[#111827] hover:bg-slate-100 transition-colors"
+                className="p-1.5 rounded-lg text-[#4B5565] hover:text-[#111827] hover:bg-slate-100 transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1258,7 +1258,7 @@ export const StockEntryHistory: React.FC = () => {
 
             <div className="p-6 overflow-y-auto space-y-6 text-xs">
               {detailLoading && (
-                <p className="text-xs text-gray-500">Refreshing transaction details...</p>
+                <p className="text-xs text-[#4B5565]">Refreshing transaction details...</p>
               )}
 
               {/* Organized Details by Entry Type */}
@@ -1269,42 +1269,42 @@ export const StockEntryHistory: React.FC = () => {
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Entry ID</p>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Entry ID</p>
                       <p className="font-mono font-bold text-[#111827] mt-1">{selectedEntry.entry_code}</p>
                     </div>
                     <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Purchase Order Number</p>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Purchase Order Number</p>
                       <p className="font-mono font-bold text-[#0B1F4A] mt-1">{selectedEntry.purchase_reference || selectedEntry.reference || "—"}</p>
                     </div>
                     <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Supplier Name</p>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Supplier Name</p>
                       <p className="font-semibold text-[#111827] mt-1">{selectedEntry.supplier_name || "—"}</p>
                     </div>
                     <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Invoice Number / Ref</p>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Invoice Number / Ref</p>
                       <p className="font-mono font-semibold text-[#111827] mt-1">{selectedEntry.invoice_number || "—"}</p>
                     </div>
                     <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Purchase Date</p>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Purchase Date</p>
                       <p className="font-mono font-semibold text-[#111827] mt-1">
                         {selectedEntry.purchase_date ? new Date(selectedEntry.purchase_date).toLocaleDateString() : "—"}
                       </p>
                     </div>
                     <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Entered By</p>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Entered By</p>
                       <p className="font-semibold text-[#111827] mt-1">
                         {selectedEntry.entered_by_name || selectedEntry.entered_by}
                         {selectedEntry.entered_by_role ? ` (${selectedEntry.entered_by_role})` : ""}
                       </p>
                     </div>
                     <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Entry Date &amp; Time</p>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Entry Date &amp; Time</p>
                       <p className="font-mono text-[#111827] mt-1">
                         {selectedEntry.created_at ? new Date(selectedEntry.created_at).toLocaleString() : "—"}
                       </p>
                     </div>
                     <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Total Components / Qty</p>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Total Components / Qty</p>
                       <p className="font-mono font-bold text-[#111827] mt-1">
                         {selectedEntry.items?.length || selectedEntry.total_components} items (+{selectedEntry.total_quantity} units)
                       </p>
@@ -1329,47 +1329,47 @@ export const StockEntryHistory: React.FC = () => {
                     return (
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                         <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Entry ID</p>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Entry ID</p>
                           <p className="font-mono font-bold text-[#111827] mt-1">{selectedEntry.entry_code}</p>
                         </div>
                         <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Component Name</p>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Component Name</p>
                           <p className="font-semibold text-[#111827] mt-1">{m?.component_name || "—"}</p>
                         </div>
                         <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Component Code / SKU</p>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Component Code / SKU</p>
                           <p className="font-mono font-semibold text-[#111827] mt-1">{m?.component_code || selectedEntry.reference || "—"}</p>
                         </div>
                         <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Category / HSN</p>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Category / HSN</p>
                           <p className="font-medium text-[#111827] mt-1">
                             {m?.component_category || "—"} · HSN: <span className="font-mono">{m?.hsn_code || "—"}</span>
                           </p>
                         </div>
                         <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Quantity Added</p>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Quantity Added</p>
                           <p className="font-mono font-bold text-emerald-700 mt-1">
                             +{m?.quantity_entered ?? selectedEntry.total_quantity} {m?.unit || "pcs"}
                           </p>
                         </div>
                         <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Unit Cost</p>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Unit Cost</p>
                           <p className="font-mono font-semibold text-[#111827] mt-1">
                             {m?.unit_cost !== null && m?.unit_cost !== undefined ? `₹${Number(m.unit_cost).toFixed(2)}` : "—"}
                           </p>
                         </div>
                         <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Cabinet / Shelf / Location</p>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Cabinet / Shelf / Location</p>
                           <p className="text-[#111827] mt-1">
                             {[m?.cabinet, m?.shelf].filter(Boolean).join(" / ") || m?.location || "—"}
                           </p>
                         </div>
                         <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Entered By</p>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Entered By</p>
                           <p className="font-semibold text-[#111827] mt-1">{selectedEntry.entered_by_name || selectedEntry.entered_by}</p>
                         </div>
                         <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Entry Date &amp; Time</p>
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Entry Date &amp; Time</p>
                           <p className="font-mono text-[#111827] mt-1">
                             {selectedEntry.created_at ? new Date(selectedEntry.created_at).toLocaleString() : "—"}
                           </p>
@@ -1387,30 +1387,30 @@ export const StockEntryHistory: React.FC = () => {
                   </h3>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Import Ref / Job ID</p>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Import Ref / Job ID</p>
                       <p className="font-mono font-bold text-[#111827] mt-1 break-all">{selectedEntry.import_job_id || selectedEntry.entry_code}</p>
                     </div>
                     <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Original Filename</p>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Original Filename</p>
                       <p className="font-mono font-semibold text-[#111827] mt-1 break-all">{selectedEntry.import_filename || selectedEntry.reference || "—"}</p>
                     </div>
                     <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Import Date &amp; Time</p>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Import Date &amp; Time</p>
                       <p className="font-mono text-[#111827] mt-1">
                         {selectedEntry.created_at ? new Date(selectedEntry.created_at).toLocaleString() : "—"}
                       </p>
                     </div>
                     <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Imported By</p>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Imported By</p>
                       <p className="font-semibold text-[#111827] mt-1">{selectedEntry.entered_by_name || selectedEntry.entered_by}</p>
                     </div>
                     <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Row Breakdown (Total / New / Upd / Skip)</p>
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">Row Breakdown (Total / New / Upd / Skip)</p>
                       <p className="font-mono font-semibold text-[#111827] mt-1">
                         {selectedEntry.total_rows ?? selectedEntry.total_components} /{" "}
                         <span className="text-emerald-700">{selectedEntry.imported_count ?? 0}</span> /{" "}
                         <span className="text-blue-700">{selectedEntry.updated_count ?? 0}</span> /{" "}
-                        <span className="text-gray-500">{selectedEntry.skipped_count ?? 0}</span>
+                        <span className="text-[#4B5565]">{selectedEntry.skipped_count ?? 0}</span>
                       </p>
                     </div>
                     <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200">
@@ -1423,7 +1423,7 @@ export const StockEntryHistory: React.FC = () => {
 
               {/* Component Details Table */}
               <div>
-                <h3 className="text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-3">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#4B5565] mb-3">
                   Component Details ({selectedEntry.items?.length || selectedEntry.total_components})
                 </h3>
                 {selectedEntry.legacy_details_unavailable || (selectedEntry.items || []).length === 0 ? (
@@ -1483,14 +1483,14 @@ export const StockEntryHistory: React.FC = () => {
                             <td className="py-2.5 px-3 font-mono text-gray-700 whitespace-nowrap">
                               <div>{item.component_code || "—"}</div>
                               {item.sku && item.sku !== item.component_code && (
-                                <div className="text-[10px] text-gray-500">SKU: {item.sku}</div>
+                                <div className="text-[10px] text-[#4B5565]">SKU: {item.sku}</div>
                               )}
                             </td>
                             <td className="py-2.5 px-3 text-gray-700">{item.component_category || "—"}</td>
                             <td className="py-2.5 px-3 font-mono text-gray-600">{item.hsn_code || "—"}</td>
                             <td className="py-2.5 px-3 text-gray-700">
                               <div>{item.manufacturer || "—"}</div>
-                              {item.model_number && <div className="text-[10px] font-mono text-gray-500">{item.model_number}</div>}
+                              {item.model_number && <div className="text-[10px] font-mono text-[#4B5565]">{item.model_number}</div>}
                             </td>
                             <td className="py-2.5 px-3 text-gray-600 max-w-[200px]" title={item.description || ""}>
                               <span className="line-clamp-2">{item.description || "—"}</span>
@@ -1529,7 +1529,7 @@ export const StockEntryHistory: React.FC = () => {
               {/* Summary Footer */}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <div className="p-3 rounded-xl bg-slate-50 border border-[#E5E7EB]">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#4B5565]">
                     Total Components
                   </p>
                   <p className="text-base font-bold font-mono text-[#111827] mt-0.5">
@@ -1589,7 +1589,7 @@ export const StockEntryHistory: React.FC = () => {
                 type="button"
                 disabled={addSaving}
                 onClick={() => setShowAddModal(false)}
-                className="p-1.5 rounded-lg text-gray-500 hover:text-[#111827] hover:bg-slate-100"
+                className="p-1.5 rounded-lg text-[#4B5565] hover:text-[#111827] hover:bg-slate-100"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1618,17 +1618,17 @@ export const StockEntryHistory: React.FC = () => {
               {selectedAddComponent && (
                 <div className="grid grid-cols-3 gap-2.5 p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB]">
                   <div>
-                    <span className="text-[10px] font-bold uppercase text-gray-500 block">Component Code</span>
+                    <span className="text-[10px] font-bold uppercase text-[#4B5565] block">Component Code</span>
                     <span className="font-mono font-bold text-[#0B1F4A]">
                       {selectedAddComponent.sku || `COMP-${String(selectedAddComponent.id).slice(0, 4).toUpperCase()}`}
                     </span>
                   </div>
                   <div>
-                    <span className="text-[10px] font-bold uppercase text-gray-500 block">Category</span>
+                    <span className="text-[10px] font-bold uppercase text-[#4B5565] block">Category</span>
                     <span className="font-semibold text-[#111827]">{selectedAddComponent.category || "General"}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] font-bold uppercase text-gray-500 block">Available Stock</span>
+                    <span className="text-[10px] font-bold uppercase text-[#4B5565] block">Available Stock</span>
                     <span className="font-mono font-bold text-emerald-700">
                       {selectedAddComponent.available_stock} {selectedAddComponent.unit || "pcs"}
                     </span>
@@ -1712,7 +1712,7 @@ export const StockEntryHistory: React.FC = () => {
                 />
               </div>
 
-              <div className="flex items-center justify-between text-[11px] text-gray-500 pt-1">
+              <div className="flex items-center justify-between text-[11px] text-[#4B5565] pt-1">
                 <span>Entered By: <strong className="text-gray-800">{user?.full_name || user?.email || "Staff"}</strong></span>
                 {selectedAddComponent && Number(addForm.quantity) > 0 && (
                   <span>
@@ -1770,7 +1770,7 @@ export const StockEntryHistory: React.FC = () => {
                 type="button"
                 disabled={editSaving}
                 onClick={() => setEditingEntry(null)}
-                className="p-1.5 rounded-lg text-gray-500 hover:text-[#111827] hover:bg-slate-100"
+                className="p-1.5 rounded-lg text-[#4B5565] hover:text-[#111827] hover:bg-slate-100"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1888,7 +1888,7 @@ export const StockEntryHistory: React.FC = () => {
                               <p className="font-bold text-[#111827] truncate">
                                 #{idx + 1} · {li.component_name || "Component"}
                               </p>
-                              <p className="text-[10px] font-mono text-gray-500">
+                              <p className="text-[10px] font-mono text-[#4B5565]">
                                 ID: {li.component_id || li.id} · Delta: {delta >= 0 ? "+" : ""}{delta} · Line Total: ₹{lineTotal}
                               </p>
                             </div>
@@ -2100,7 +2100,7 @@ export const StockEntryHistory: React.FC = () => {
                 type="button"
                 disabled={deleteSubmitting}
                 onClick={() => setDeleteTarget(null)}
-                className="p-1 text-gray-400 hover:text-gray-700"
+                className="p-1 text-[#4B5565] hover:text-gray-700"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2111,21 +2111,21 @@ export const StockEntryHistory: React.FC = () => {
               </p>
               <div className="p-3 rounded-xl bg-[#F6F7F9] border border-[#E5E7EB] space-y-1.5">
                 <div className="flex justify-between">
-                  <span className="text-gray-500">Entry Type</span>
+                  <span className="text-[#4B5565]">Entry Type</span>
                   <span className="font-semibold text-[#111827]">{getEntryTypeMeta(deleteTarget.entry_type).label}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-500">Entry Reference Number</span>
+                  <span className="text-[#4B5565]">Entry Reference Number</span>
                   <span className="font-mono font-bold text-[#0B1F4A]">{deleteTarget.entry_code}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-500">Entry Date</span>
+                  <span className="text-[#4B5565]">Entry Date</span>
                   <span className="font-mono text-[#111827]">
                     {deleteTarget.created_at ? new Date(deleteTarget.created_at).toLocaleString() : "—"}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-500">Associated Components</span>
+                  <span className="text-[#4B5565]">Associated Components</span>
                   <span className="font-mono font-semibold text-[#111827]">
                     {deleteScope === "item" && deleteTarget.entry_type === "import"
                       ? 1
@@ -2133,7 +2133,7 @@ export const StockEntryHistory: React.FC = () => {
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-500">Stock quantity to reverse</span>
+                  <span className="text-[#4B5565]">Stock quantity to reverse</span>
                   <span className="font-mono font-semibold text-[#111827]">
                     {(() => {
                       const selectedItem =
@@ -2148,7 +2148,7 @@ export const StockEntryHistory: React.FC = () => {
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-gray-500">Actual signed stock adjustment</span>
+                  <span className="text-[#4B5565]">Actual signed stock adjustment</span>
                   <span className="font-mono font-semibold text-red-700">
                     {(() => {
                       const selectedItem =
@@ -2229,20 +2229,20 @@ export const StockEntryHistory: React.FC = () => {
                 <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-[#0B1F4A]">Live Stock Breakdown</span>
-                    {manualPreviewLoading && <span className="text-[11px] text-gray-500">Checking availability...</span>}
+                    {manualPreviewLoading && <span className="text-[11px] text-[#4B5565]">Checking availability...</span>}
                   </div>
                   {manualDeletePreview && (
                     <div className="grid grid-cols-3 gap-2 text-center">
                       <div className="p-2 rounded-lg bg-white border border-[#E5E7EB]">
-                        <div className="text-[10px] text-gray-500 uppercase">Available</div>
+                        <div className="text-[10px] text-[#4B5565] uppercase">Available</div>
                         <div className="font-mono font-bold text-emerald-700">{manualDeletePreview.available_stock}</div>
                       </div>
                       <div className="p-2 rounded-lg bg-white border border-[#E5E7EB]">
-                        <div className="text-[10px] text-gray-500 uppercase">Borrowed</div>
+                        <div className="text-[10px] text-[#4B5565] uppercase">Borrowed</div>
                         <div className="font-mono font-bold text-amber-700">{manualDeletePreview.borrowed_quantity}</div>
                       </div>
                       <div className="p-2 rounded-lg bg-white border border-[#E5E7EB]">
-                        <div className="text-[10px] text-gray-500 uppercase">Unavailable</div>
+                        <div className="text-[10px] text-[#4B5565] uppercase">Unavailable</div>
                         <div className="font-mono font-bold text-red-700">{manualDeletePreview.unavailable_quantity}</div>
                       </div>
                     </div>

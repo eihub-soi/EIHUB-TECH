@@ -453,7 +453,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
       {/* Search & Status Tabs */}
       <div className="p-4 rounded-xl bg-white border border-[#111827]/8 shadow-card flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-[#6B7280] absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+          <Search className="w-4 h-4 text-[#4B5565] absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
           <input
             type="text"
             value={searchQuery}
@@ -483,7 +483,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                 <span>{tab.label}</span>
                 <span
                   className={`font-mono text-[11px] tabular-nums ${
-                    active ? "text-white/80" : "text-[#6B7280]"
+                    active ? "text-white/80" : "text-[#4B5565]"
                   }`}
                 >
                   {counts[tab.key]}
@@ -500,7 +500,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
           <div className="bg-white rounded-xl border border-[#111827]/8 p-6 text-center space-y-2">
             <CheckCircle2 className="w-9 h-9 text-[#16A34A] mx-auto opacity-70" aria-hidden="true" />
             <p className="font-semibold text-[#111827] text-sm">No Return Requests Match Filter</p>
-            <p className="text-xs text-[#6B7280]">
+            <p className="text-xs text-[#4B5565]">
               Submitted student return requests will appear here automatically.
             </p>
           </div>
@@ -523,7 +523,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                     {req.student_name || "Unknown Student"}
                   </p>
                   {req.student_register_no && (
-                    <p className="font-mono text-xs text-[#6B7280] tabular-nums">
+                    <p className="font-mono text-xs text-[#4B5565] tabular-nums">
                       {req.student_register_no}
                     </p>
                   )}
@@ -557,7 +557,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => setDetailReq(req)}
-                    className="min-h-[40px] px-3 py-1.5 rounded-lg border border-[#111827]/12 bg-white text-[#111827] text-xs font-medium inline-flex items-center justify-center gap-1"
+                    className="min-h-[44px] px-3 py-1.5 rounded-lg border border-[#111827]/12 bg-white text-[#111827] text-xs font-medium inline-flex items-center justify-center gap-1"
                   >
                     <Eye className="w-3.5 h-3.5" aria-hidden="true" />
                     <span>Details</span>
@@ -574,7 +574,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                           setDamagedDetails("");
                           setRemarks("");
                         }}
-                        className="flex-1 min-h-[40px] px-3 py-1.5 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] text-white text-xs font-semibold inline-flex items-center justify-center gap-1 disabled:opacity-50"
+                        className="flex-1 min-h-[44px] px-3 py-1.5 rounded-lg bg-[#0B1F4A] hover:bg-[#163570] text-white text-xs font-semibold inline-flex items-center justify-center gap-1 disabled:opacity-50"
                       >
                         <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Restock</span>
@@ -583,7 +583,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                         type="button"
                         disabled={isSubmitting}
                         onClick={() => setReviewAction({ type: "reject", req })}
-                        className="min-h-[40px] px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-[#DC2626] text-xs font-medium inline-flex items-center justify-center gap-1 disabled:opacity-50"
+                        className="min-h-[44px] px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-[#DC2626] text-xs font-medium inline-flex items-center justify-center gap-1 disabled:opacity-50"
                       >
                         <X className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Reject</span>
@@ -631,7 +631,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                     <p className="font-semibold text-[#111827] text-sm">
                       No Return Requests Match Filter
                     </p>
-                    <p className="text-xs text-[#6B7280] mt-1">
+                    <p className="text-xs text-[#4B5565] mt-1">
                       Submitted student return requests will appear here automatically.
                     </p>
                   </td>
@@ -643,7 +643,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                       <span className="font-mono font-semibold text-[#0B1F4A] tabular-nums block">
                         {req.return_code || req.request_code}
                       </span>
-                      <span className="font-mono text-[10px] text-[#6B7280]">
+                      <span className="font-mono text-[10px] text-[#4B5565]">
                         {req.original_request_code ? `Orig: ${req.original_request_code}` : `#${req.id.slice(0, 8)}`}
                       </span>
                     </td>
@@ -657,7 +657,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                         </p>
                       )}
                       {(req.student_department || req.student_year) && (
-                        <p className="text-[11px] text-[#6B7280] mt-0.5">
+                        <p className="text-[11px] text-[#4B5565] mt-0.5">
                           {[req.student_department, req.student_year].filter(Boolean).join(" · ")}
                         </p>
                       )}
@@ -681,7 +681,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                                     ×{ri.return_qty}
                                   </span>
                                 </p>
-                                <p className="text-[10px] text-[#6B7280]">
+                                <p className="text-[10px] text-[#4B5565]">
                                   {ri.component_category || "Lab Hardware"} · Issued: {ri.issued_qty ?? "—"} · Prev: {ri.previously_returned_qty ?? 0} · Outst: {ri.outstanding_qty ?? "—"}
                                 </p>
                               </div>
@@ -694,7 +694,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                                   ×{req.quantity}
                                 </span>
                               </p>
-                              <p className="text-[11px] text-[#6B7280]">
+                              <p className="text-[11px] text-[#4B5565]">
                                 {req.component_category || "Lab Hardware"}
                               </p>
                             </>
@@ -704,13 +704,13 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                     </td>
                     <td className="py-3.5 px-4 whitespace-nowrap space-y-0.5 text-[11px]">
                       <p className="text-[#111827]">
-                        <span className="text-[#6B7280]">Submitted:</span>{" "}
+                        <span className="text-[#4B5565]">Submitted:</span>{" "}
                         <span className="font-mono tabular-nums">
                           {req.return_requested_at ? formatDateOnly(req.return_requested_at) : "—"}
                         </span>
                       </p>
                       <p className="text-[#4B5565]">
-                        <span className="text-[#6B7280]">Due Date:</span>{" "}
+                        <span className="text-[#4B5565]">Due Date:</span>{" "}
                         <span className="font-mono tabular-nums">
                           {(() => {
                             const due = extractDueDate(req);
@@ -719,7 +719,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                         </span>
                       </p>
                       {req.approved_at && (
-                        <p className="text-[#6B7280]">
+                        <p className="text-[#4B5565]">
                           Issued:{" "}
                           <span className="font-mono tabular-nums">
                             {formatDateOnly(req.approved_at)}
@@ -831,7 +831,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                     {detailReq.return_code || detailReq.request_code}
                   </span>
                 </h3>
-                <p className="text-xs text-[#6B7280]">
+                <p className="text-xs text-[#4B5565]">
                   Original Request:{" "}
                   <span className="font-mono font-semibold text-[#0B1F4A]">
                     {detailReq.original_request_code || detailReq.request_code}
@@ -842,7 +842,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                 type="button"
                 onClick={() => setDetailReq(null)}
                 aria-label="Close details"
-                className="p-1.5 rounded-lg text-[#6B7280] hover:bg-[#ECEFF3] hover:text-[#111827]"
+                className="p-1.5 rounded-lg text-[#4B5565] hover:bg-[#ECEFF3] hover:text-[#111827]"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -850,7 +850,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
               <div className="p-3 rounded-lg bg-[#F6F7F9] border border-[#111827]/6 space-y-1">
-                <p className="text-[#6B7280] font-medium">Student</p>
+                <p className="text-[#4B5565] font-medium">Student</p>
                 <p className="font-semibold text-[#111827]">
                   {detailReq.student_name || detailOriginalReq?.student_name || "N/A"}
                 </p>
@@ -870,7 +870,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                   </p>
                 )}
                 {(detailReq.student_email || detailOriginalReq?.student_email) && (
-                  <p className="text-[#6B7280] truncate">
+                  <p className="text-[#4B5565] truncate">
                     {detailReq.student_email || detailOriginalReq?.student_email}
                   </p>
                 )}
@@ -882,14 +882,14 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                 )}
               </div>
               <div className="p-3 rounded-lg bg-[#F6F7F9] border border-[#111827]/6 space-y-1">
-                <p className="text-[#6B7280] font-medium">Hardware Summary</p>
+                <p className="text-[#4B5565] font-medium">Hardware Summary</p>
                 <p className="font-semibold text-[#111827]">
                   {detailReq.quantity}× {detailReq.component_name}
                 </p>
                 <p className="text-[#4B5565]">{detailReq.component_category || "Lab Hardware"}</p>
               </div>
               <div className="p-3 rounded-lg bg-[#F6F7F9] border border-[#111827]/6 space-y-1">
-                <p className="text-[#6B7280] font-medium">Timeline</p>
+                <p className="text-[#4B5565] font-medium">Timeline</p>
                 <p className="text-[#111827]">
                   Issued:{" "}
                   <span className="font-mono">
@@ -911,7 +911,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                 )}
               </div>
               <div className="p-3 rounded-lg bg-[#F6F7F9] border border-[#111827]/6 space-y-1">
-                <p className="text-[#6B7280] font-medium">Due Date</p>
+                <p className="text-[#4B5565] font-medium">Due Date</p>
                 <p className="font-mono text-[#111827]">
                   {(() => {
                     const due = extractDueDate(detailReq) || (detailOriginalReq ? extractDueDate(detailOriginalReq) : null);
@@ -929,7 +929,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                     Components Submitted for Return
                   </div>
                   <table className="w-full text-left text-[11px]">
-                    <thead className="bg-white text-[#6B7280] border-b border-[#111827]/8">
+                    <thead className="bg-white text-[#4B5565] border-b border-[#111827]/8">
                       <tr>
                         <th className="py-2 px-3">Component</th>
                         <th className="py-2 px-2 text-right">Issued</th>
@@ -955,7 +955,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
 
               {detailOriginalReq?.return_history && detailOriginalReq.return_history.length > 0 && (
                 <div className="p-3 rounded-lg border border-[#111827]/8 space-y-1.5">
-                  <p className="text-[#6B7280] font-medium">
+                  <p className="text-[#4B5565] font-medium">
                     Return History for {detailOriginalReq.request_code}
                   </p>
                   {detailOriginalReq.return_history.map((ret) => (
@@ -973,11 +973,11 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
               )}
 
               <div className="p-3 rounded-lg border border-[#111827]/8 space-y-1">
-                <p className="text-[#6B7280] font-medium">Original Borrow Purpose</p>
+                <p className="text-[#4B5565] font-medium">Original Borrow Purpose</p>
                 <p className="text-[#111827]">{parsePurpose(detailReq.purpose || detailReq.notes)}</p>
               </div>
               <div className="p-3 rounded-lg border border-[#111827]/8 space-y-1">
-                <p className="text-[#6B7280] font-medium">Student Return Condition &amp; Remarks</p>
+                <p className="text-[#4B5565] font-medium">Student Return Condition &amp; Remarks</p>
                 <p className="font-semibold text-[#B45309]">
                   {detailReq.return_condition || "Good Working Condition"}
                 </p>
@@ -1051,7 +1051,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
                 disabled={isSubmitting}
                 onClick={() => setInspectReq(null)}
                 aria-label="Close inspection dialog"
-                className="p-1 text-[#6B7280] hover:text-[#111827] disabled:opacity-50"
+                className="p-1 text-[#4B5565] hover:text-[#111827] disabled:opacity-50"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>

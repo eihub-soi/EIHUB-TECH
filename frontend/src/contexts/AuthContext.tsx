@@ -24,6 +24,11 @@ export function setRegistrationInProgress(active: boolean): void {
   registrationInProgressFlag = active;
 }
 import { validateEmail } from "../utils/emailValidation";
+import {
+  checkLoginCooldown,
+  clearLoginFailures,
+  recordLoginFailure,
+} from "../utils/loginThrottle";
 import { toast } from "sonner";
 
 interface AuthContextType {
@@ -497,6 +502,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     }
     try {
       if (isFirebaseConfigured && firebaseAuth) {
+        const cooldown = checkLoginCooldown(email);
+        if (cooldown.blocked) {
+          throw new Error(
+            `Too many failed login attempts. Please wait ${cooldown.retryAfterSec}s before trying again.`,
+          );
+        }
         let userCredential;
         try {
           userCredential = await signInWithEmailAndPassword(
@@ -504,8 +515,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
             email,
             password,
           );
-        } catch {
-          throw new Error("Invalid ID/password");
+          clearLoginFailures(email);
+        } catch (err: any) {
+          const { message } = recordLoginFailure(email, err?.code);
+          throw new Error(message);
         }
 
         if (userCredential?.user) {

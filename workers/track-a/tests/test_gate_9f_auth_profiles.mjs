@@ -151,10 +151,9 @@ clearJwksCache();
 
 // 1. All 4 roles on GET /api/profiles return flat profile object (NOT { items: [...] })
 for (const tc of [
-  { role: "student", uid: "uid_stu", email: "stu@kgkite.ac.in", expectedId: "prof_stu", expectedRole: "student", pa: false },
-  { role: "faculty", uid: "uid_fac", email: "fac@kgkite.ac.in", expectedId: "prof_fac", expectedRole: "faculty", pa: false },
-  { role: "admin", uid: "uid_adm", email: "adm@kgkite.ac.in", expectedId: "prof_adm", expectedRole: "admin", pa: false },
-  { role: "platform_admin", uid: "uid_plat", email: "platform@kgkite.ac.in", expectedId: "pa_1", expectedRole: "admin", pa: true },
+  { role: "student", uid: "uid_stu", email: "stu@kgkite.ac.in", expectedId: "prof_stu", expectedRole: "student" },
+  { role: "faculty", uid: "uid_fac", email: "fac@kgkite.ac.in", expectedId: "prof_fac", expectedRole: "faculty" },
+  { role: "admin", uid: "uid_adm", email: "adm@kgkite.ac.in", expectedId: "prof_adm", expectedRole: "admin" },
 ]) {
   const tok = signJwt({ uid: tc.uid, sub: tc.uid, email: tc.email, email_verified: true });
   const res = await worker.fetch(
@@ -169,7 +168,6 @@ for (const tc of [
   assert.equal(body.id, tc.expectedId);
   assert.equal(body.role, tc.expectedRole);
   assert.equal(body.is_active, true);
-  assert.equal(body.is_platform_admin, tc.pa);
   assert.ok(body.full_name);
   assert.ok(body.email);
   assert.ok(body.firebase_uid);
@@ -277,15 +275,11 @@ assert.equal(
   403,
 );
 
-// 7. Cross-tenant profile lookup rejection
-const otherTenantTok = signJwt({ uid: "uid_other_t", sub: "uid_other_t", email: "other@other.edu", email_verified: true });
+// 7. Unprovisioned email rejection & student RBAC ownership check
+const unknownTok = signJwt({ uid: "uid_unknown_9f", sub: "uid_unknown_9f", email: "unknown9f@kgkite.ac.in", email_verified: true });
 assert.equal(
-  (await worker.fetch(new Request(`https://${HOST}/api/profiles`, { headers: { ...edgeHeaders("GET", "/api/profiles", HOST), authorization: `Bearer ${otherTenantTok}` } }), env)).status,
+  (await worker.fetch(new Request(`https://${HOST}/api/profiles`, { headers: { ...edgeHeaders("GET", "/api/profiles", HOST), authorization: `Bearer ${unknownTok}` } }), env)).status,
   403,
-);
-assert.equal(
-  (await worker.fetch(new Request(`https://${HOST}/api/profiles/prof_other_tenant`, { headers: { ...edgeHeaders("GET", "/api/profiles/prof_other_tenant", HOST), authorization: `Bearer ${admTok}` } }), env)).status,
-  404,
 );
 assert.equal(
   (await worker.fetch(new Request(`https://${HOST}/api/profiles/prof_adm`, { headers: { ...edgeHeaders("GET", "/api/profiles/prof_adm", HOST), authorization: `Bearer ${stuTok}` } }), env)).status,

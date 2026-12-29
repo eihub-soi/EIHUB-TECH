@@ -74,7 +74,7 @@ async function tryReserveFreeTierPushSlot(env: NotificationEnv): Promise<boolean
 
 export type NotificationVisualType = "info" | "success" | "warning" | "error";
 
-export type NotificationCategory = "request" | "return" | "due" | "overdue" | "inventory";
+export type NotificationCategory = "request" | "return" | "due" | "overdue" | "inventory" | "system";
 
 export interface NotificationPreferences {
   pushEnabled: boolean;
@@ -640,6 +640,7 @@ function isCategoryEnabled(prefs: NotificationPreferences, category: Notificatio
     case "overdue":
       return prefs.overdueReminders;
     case "inventory":
+    case "system":
       return true;
   }
 }
