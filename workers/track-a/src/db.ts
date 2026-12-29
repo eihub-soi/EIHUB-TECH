@@ -50,13 +50,19 @@ export async function verifyEdgeSignature(
     EDGE_SIGNING_KEY?: string;
     EDGE_SIGNING_KEY_PREV?: string;
     EDGE_REQUIRE_SIGNATURE?: string;
+    ENVIRONMENT?: string;
   },
   db: D1Database,
 ): Promise<void> {
   const keys = [env.EDGE_SIGNING_KEY, env.EDGE_SIGNING_KEY_PREV]
     .map((k) => (k || "").trim())
     .filter(Boolean);
-  const requireSig = String(env.EDGE_REQUIRE_SIGNATURE || "").toLowerCase() === "true";
+  const isProd = String(env.ENVIRONMENT || "").toLowerCase() === "production";
+  const explicitDisable = String(env.EDGE_REQUIRE_SIGNATURE || "").toLowerCase() === "false";
+  const requireSig =
+    String(env.EDGE_REQUIRE_SIGNATURE || "").toLowerCase() === "true" ||
+    isProd ||
+    (keys.length > 0 && !explicitDisable);
 
   const xHost = (request.headers.get("x-edge-host") || "").trim().toLowerCase();
   const tsStr = (request.headers.get("x-edge-timestamp") || "").trim();

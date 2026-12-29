@@ -6,6 +6,7 @@ export interface AuthenticatedUser {
   email: string;
   full_name: string;
   role: "student" | "faculty" | "admin";
+  email_verified?: boolean;
 }
 
 export interface AuthEnv {
@@ -299,6 +300,7 @@ export async function authenticateRequest(
         email: payload.email || "",
         full_name: "",
         role: "student",
+        email_verified: emailVerified,
       };
     }
     throw new HttpError(403, "User profile not found.");
@@ -340,5 +342,6 @@ export async function authenticateRequest(
     email: profile.email,
     full_name: profile.full_name,
     role,
+    email_verified: emailVerified,
   };
 }

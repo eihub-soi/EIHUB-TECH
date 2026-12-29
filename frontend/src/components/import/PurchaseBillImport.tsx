@@ -562,13 +562,17 @@ export const PurchaseBillImport: React.FC = () => {
           const rateValid = Number.isFinite(parsedRate) && parsedRate >= 0;
 
           const disc = rawDisc !== '' && Number.isFinite(Number(rawDisc)) ? Math.max(0, Math.min(100, Number(rawDisc))) : 0;
-          const taxRate = rawTax !== '' && Number.isFinite(Number(rawTax.replace(/%/g, ''))) ? Number(rawTax.replace(/%/g, '')) : 0;
-          const valid = Boolean(itemName) && qtyValid && rateValid;
+          const taxClean = rawTax.replace(/%/g, '').trim();
+          const parsedTax = taxClean !== '' ? Number(taxClean) : 0;
+          const taxValid = rawTax === '' || (Number.isFinite(parsedTax) && parsedTax >= 0 && parsedTax <= 100);
+          const taxRate = taxValid ? parsedTax : 0;
+          const valid = Boolean(itemName) && qtyValid && rateValid && taxValid;
 
           const rowErrors: string[] = [];
           if (!itemName) rowErrors.push('Component name is required');
-          if (!qtyValid) rowErrors.push('Missing or uncached quantity — manual verification required');
-          if (!rateValid) rowErrors.push('Missing or uncached unit price — manual verification required');
+          if (!qtyValid) rowErrors.push('Missing or invalid quantity — manual verification required');
+          if (!rateValid) rowErrors.push('Missing or invalid unit price — manual verification required');
+          if (!taxValid) rowErrors.push('Invalid or unreadable tax rate — manual verification required');
 
           mappedItems.push({
             id: `sheet-${activeIdx}-r${idx + 1}`,
@@ -2146,7 +2150,7 @@ export const PurchaseBillImport: React.FC = () => {
                                   hsn_code: obj.hsn || obj['hsn code'] || obj['hsn/sac'] || '',
                                   confidence_score: valid ? 100 : 40,
                                   status: valid ? '✓ VERIFIED NEW' : '⚠ UNRESOLVED',
-                                  errors: valid ? [] : ['Missing or uncached quantity/unit price — manual verification required'],
+                                  errors: valid ? [] : ['Missing or invalid quantity/unit price — manual verification required'],
                                   warnings: [],
                                   is_new: true,
                                   is_existing: false,

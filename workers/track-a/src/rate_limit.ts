@@ -224,11 +224,80 @@ export async function checkAuthenticatedRateLimit(
   return { allowed: true, retryAfter: 0, limit: maxPerMin, remaining: m.remaining, scope: "authenticated_user" };
 }
 
-export function recordAuthFailure(request: Request, env?: { AUTH_FAIL_LIMIT?: string }): void {
+export async function checkPreAuthRateLimitPersistent(
+  request: Request,
+  env: {
+    RATE_LIMIT_MAX?: string;
+    AUTH_RATE_LIMIT_MAX?: string;
+    NAT_IP_CEILING?: string;
+    AUTH_FAIL_LIMIT?: string;
+    FILES_KV?: {
+      get: (k: string) => Promise<string | null>;
+      put: (k: string, v: string, o?: { expirationTtl?: number }) => Promise<void>;
+    };
+  },
+): Promise<RateLimitResult> {
+  const localRes = checkPreAuthRateLimit(request, env);
+  if (!localRes.allowed) return localRes;
+
+  const pathname = new URL(request.url).pathname;
+  if (!env.FILES_KV || !isSensitiveAuthPath(pathname)) {
+    return localRes;
+  }
+
+  try {
+    const ip = extractClientIp(request);
+    const ipHash = await hashIdentityForKey(ip);
+    const failLimit = Math.max(10, Number(env.AUTH_FAIL_LIMIT || "60"));
+    const failRaw = await env.FILES_KV.get(`rl_fail:${ipHash}`);
+    const failCount = failRaw ? Number(failRaw) : 0;
+    if (Number.isFinite(failCount) && failCount >= failLimit) {
+      return { allowed: false, retryAfter: MINUTE_WINDOW_SEC, scope: "auth_failure" };
+    }
+
+    const authMax = Math.max(5, Number(env.AUTH_RATE_LIMIT_MAX || "20"));
+    const sensKey = `rl_sens:${ipHash}:${pathname}`;
+    const sensRaw = await env.FILES_KV.get(sensKey);
+    const sensCount = sensRaw ? Number(sensRaw) : 0;
+    if (Number.isFinite(sensCount) && sensCount >= authMax) {
+      return { allowed: false, retryAfter: MINUTE_WINDOW_SEC, scope: "pre_auth_sensitive" };
+    }
+    await env.FILES_KV.put(sensKey, String((Number.isFinite(sensCount) ? sensCount : 0) + 1), {
+      expirationTtl: MINUTE_WINDOW_SEC,
+    });
+  } catch {
+    // Fail open to isolate in-memory limit if KV is temporarily unavailable
+  }
+
+  return localRes;
+}
+
+export async function recordAuthFailure(
+  request: Request,
+  env?: {
+    AUTH_FAIL_LIMIT?: string;
+    FILES_KV?: {
+      get: (k: string) => Promise<string | null>;
+      put: (k: string, v: string, o?: { expirationTtl?: number }) => Promise<void>;
+    };
+  },
+): Promise<void> {
   const now = Math.floor(Date.now() / 1000);
   const ip = extractClientIp(request);
   const failLimit = Math.max(10, Number(env?.AUTH_FAIL_LIMIT || "60"));
-  consumeBucket(authFailBuckets, `fail:${ip}`, failLimit, MINUTE_WINDOW_SEC, now);
+  const bucket = consumeBucket(authFailBuckets, `fail:${ip}`, failLimit, MINUTE_WINDOW_SEC, now);
+
+  if (env?.FILES_KV && (bucket.remaining === 0 || authFailBuckets.get(`fail:${ip}`)?.count === 1 || (authFailBuckets.get(`fail:${ip}`)?.count ?? 0) % 5 === 0)) {
+    try {
+      const ipHash = await hashIdentityForKey(ip);
+      const kvKey = `rl_fail:${ipHash}`;
+      const existing = Number((await env.FILES_KV.get(kvKey)) || "0");
+      const nextCount = Math.max(Number.isFinite(existing) ? existing + 1 : 1, authFailBuckets.get(`fail:${ip}`)?.count ?? 1);
+      await env.FILES_KV.put(kvKey, String(nextCount), { expirationTtl: MINUTE_WINDOW_SEC });
+    } catch {
+      // Ignore KV failure; in-memory bucket still enforces limit
+    }
+  }
 }
 
 export function clearRateLimitBucketsForTests(): void {

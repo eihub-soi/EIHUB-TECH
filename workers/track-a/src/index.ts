@@ -36,7 +36,7 @@ import {
 } from "./pagination.ts";
 import {
   checkAuthenticatedRateLimit,
-  checkPreAuthRateLimit,
+  checkPreAuthRateLimitPersistent,
   recordAuthFailure,
 } from "./rate_limit.ts";
 import { handlePublicAuthRoute, handleWorkflowRoute, processPendingAccountDeletions } from "./routes_workflows.ts";
@@ -131,7 +131,7 @@ function corsHeaders(request: Request, env: Env): Record<string, string> {
       "access-control-allow-credentials": "true",
       "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
       "access-control-allow-headers":
-        "Authorization,Content-Type,X-Edge-Host,X-Edge-Timestamp,X-Edge-Nonce,X-Edge-Signature",
+        "Authorization,Content-Type,X-Idempotency-Key,X-Edge-Host,X-Edge-Timestamp,X-Edge-Nonce,X-Edge-Signature",
     };
   }
   return {};
@@ -254,7 +254,7 @@ export default {
     let appDbForRealtime: AppDB | null = null;
     const response = await (async (): Promise<Response> => {
     try {
-      const rl = checkPreAuthRateLimit(request, env);
+      const rl = await checkPreAuthRateLimitPersistent(request, env);
       if (!rl.allowed) {
         return jsonResponse(
           { detail: `Too many requests. Please try again in ${rl.retryAfter} seconds.`, retry_after: rl.retryAfter },
@@ -279,11 +279,40 @@ export default {
         if (len > bodyLimit) throw new HttpError(413, "Payload exceeds 2 MB limit.");
       }
 
+      if (["POST", "PUT", "PATCH", "DELETE"].includes(request.method.toUpperCase()) && request.body) {
+        const reader = request.body.getReader();
+        const chunks: Uint8Array[] = [];
+        let totalBytes = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value) {
+            totalBytes += value.byteLength;
+            if (totalBytes > bodyLimit) {
+              await reader.cancel().catch(() => {});
+              throw new HttpError(413, "Payload exceeds 2 MB limit.");
+            }
+            chunks.push(value);
+          }
+        }
+        const merged = new Uint8Array(totalBytes);
+        let offset = 0;
+        for (const chunk of chunks) {
+          merged.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+        request = new Request(request.url, {
+          method: request.method,
+          headers: request.headers,
+          body: merged,
+        });
+      }
+
       try {
         await verifyEdgeSignature(request, env, env.DB);
       } catch (err) {
         if (err instanceof HttpError && (err.status === 401 || err.status === 403)) {
-          recordAuthFailure(request, env);
+          await recordAuthFailure(request, env);
         }
         throw err;
       }
@@ -559,6 +588,13 @@ export default {
             ...cors,
             "content-type": entry.contentType || "application/json",
             "x-idempotent-replay": "true",
+            "x-content-type-options": "nosniff",
+            "x-frame-options": "DENY",
+            "referrer-policy": "strict-origin-when-cross-origin",
+            "strict-transport-security": "max-age=63072000; includeSubDomains; preload",
+            "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+            "cache-control": "no-store, no-cache, must-revalidate, private",
+            vary: "Origin",
           },
         });
 
@@ -1657,13 +1693,25 @@ function sanitizeImageUrl(val: unknown): string {
           }
           const nextParentStatus = approvedItems.length > 0 ? "approved" : "rejected";
           const nextApprovalStatus = nextParentStatus === "approved" ? "Approved" : "Rejected";
+          const requiredByComp = new Map<string, number>();
+          for (const ai of approvedItems) {
+            requiredByComp.set(ai.component_id, (requiredByComp.get(ai.component_id) ?? 0) + ai.requested_qty);
+          }
+          const stockGuardsSql = Array.from(requiredByComp.keys())
+            .map(() => "AND COALESCE((SELECT available_stock FROM components WHERE id = ?), -1) >= ?")
+            .join(" ");
+          const stockGuardParams: unknown[] = [];
+          for (const [compId, totalQty] of requiredByComp.entries()) {
+            stockGuardParams.push(compId, totalQty);
+          }
+          const pendingItemCount = riRows.length;
           const stmts: Array<{ sql: string; params: unknown[] }> = [
             {
               sql: `UPDATE requests
                     SET status = ?, reviewed_by = ?, reviewed_at = ?, reject_reason = ?,
                         approved_by_id = ?, approved_by_name = ?, approved_by_email = ?,
                         approved_at = ?, approval_status = ?, approval_remarks = ?
-                    WHERE id = ? AND status = 'pending'`,
+                    WHERE id = ? AND status = 'pending' ${stockGuardsSql}`,
               params: [
                 nextParentStatus,
                 user.id,
@@ -1676,30 +1724,61 @@ function sanitizeImageUrl(val: unknown): string {
                 nextApprovalStatus,
                 remark,
                 reqId,
+                ...stockGuardParams,
               ],
             },
           ];
+          const compUpdateIndices: number[] = [];
           for (const ai of approvedItems) {
-            stmts.push(
-              {
-                sql: "UPDATE components SET available_stock = available_stock - ?, updated_at = ? WHERE id = ? AND available_stock >= ?",
-                params: [ai.requested_qty, nowIso, ai.component_id, ai.requested_qty],
-              },
-              {
-                sql: "UPDATE request_items SET status = 'approved', approved_qty = ?, remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND status = 'pending'",
-                params: [ai.requested_qty, ai.remarks, user.id, nowIso, nowIso, ai.id],
-              },
-            );
+            compUpdateIndices.push(stmts.length);
+            stmts.push({
+              sql: `UPDATE components
+                    SET available_stock = available_stock - ?, updated_at = ?
+                    WHERE id = ? AND available_stock >= ?
+                      AND (SELECT status FROM requests WHERE id = ?) = ?
+                      AND (SELECT COUNT(*) FROM request_items WHERE request_id = ? AND status = 'pending') = ?`,
+              params: [
+                ai.requested_qty,
+                nowIso,
+                ai.component_id,
+                ai.requested_qty,
+                reqId,
+                nextParentStatus,
+                reqId,
+                pendingItemCount,
+              ],
+            });
+          }
+          for (const ai of approvedItems) {
+            stmts.push({
+              sql: `UPDATE request_items
+                    SET status = 'approved', approved_qty = ?, remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?
+                    WHERE id = ? AND status = 'pending'
+                      AND (SELECT status FROM requests WHERE id = ?) = ?`,
+              params: [ai.requested_qty, ai.remarks, user.id, nowIso, nowIso, ai.id, reqId, nextParentStatus],
+            });
           }
           for (const rji of rejectedItems) {
             stmts.push({
-              sql: "UPDATE request_items SET status = 'rejected', approved_qty = 0, remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ? WHERE id = ? AND status = 'pending'",
-              params: [rji.remarks, user.id, nowIso, nowIso, rji.id],
+              sql: `UPDATE request_items
+                    SET status = 'rejected', approved_qty = 0, remarks = ?, reviewed_by = ?, reviewed_at = ?, updated_at = ?
+                    WHERE id = ? AND status = 'pending'
+                      AND (SELECT status FROM requests WHERE id = ?) = ?`,
+              params: [rji.remarks, user.id, nowIso, nowIso, rji.id, reqId, nextParentStatus],
             });
           }
           const batchRes = await appDb.batch(stmts);
           if ((batchRes?.[0]?.meta?.changes ?? 0) === 0) {
-            throw new HttpError(400, "Cannot approve: request already processed.");
+            const latestReq = await appDb.first<{ status: string }>("SELECT status FROM requests WHERE id = ? LIMIT 1", [reqId]);
+            if (latestReq && latestReq.status !== "pending") {
+              throw new HttpError(400, "Cannot approve: request already processed.");
+            }
+            throw new HttpError(409, "Cannot approve: insufficient stock for one or more requested components.");
+          }
+          for (const idx of compUpdateIndices) {
+            if ((batchRes?.[idx]?.meta?.changes ?? 0) === 0) {
+              throw new HttpError(409, "Cannot approve: component stock changed concurrently.");
+            }
           }
           await writeAuditLog(appDb, user.id, "request.approve", "request", reqId);
 
@@ -2032,10 +2111,12 @@ function sanitizeImageUrl(val: unknown): string {
         if (!supplier) throw new HttpError(400, "supplier_name is required.");
         const idempotencyKey = sanitizeText(body.idempotency_key || "", 100);
         if (idempotencyKey) {
+          const escapedIdem = idempotencyKey.replace(/[\\%_]/g, "\\$&");
+          const needle = `%"idempotency_key":"${escapedIdem}"%`;
           const existingAud = await appDb
             .first<{ entity_id: string }>(
-              "SELECT entity_id FROM audit_logs WHERE action = 'po.create' AND (details_json LIKE ? OR details LIKE ?) LIMIT 1",
-              [`%"idempotency_key":"${idempotencyKey}"%`, `%"idempotency_key":"${idempotencyKey}"%`],
+              "SELECT entity_id FROM audit_logs WHERE action = 'po.create' AND (details_json LIKE ? ESCAPE '\\' OR details LIKE ? ESCAPE '\\') LIMIT 1",
+              [needle, needle],
             )
             .catch(() => null);
           if (existingAud?.entity_id) {
