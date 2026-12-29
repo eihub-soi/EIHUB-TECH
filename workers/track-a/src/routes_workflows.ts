@@ -1403,6 +1403,19 @@ export async function handleWorkflowRoute(
     if (!isAdmin && body.email && sanitizeText(body.email, 160).toLowerCase() !== (user.email || "").toLowerCase()) {
       throw new HttpError(403, "Cannot synchronize profile with a different email.");
     }
+    if (!isAdmin) {
+      if (user.email_verified !== true) {
+        throw new HttpError(403, "Verified institutional email is required for profile provisioning.");
+      }
+      const syncEmail = (sanitizeText(body.email || user.email || "", 160)).toLowerCase();
+      const allowedDomains = (env.ALLOWED_EMAIL_DOMAINS || "kgkite.ac.in")
+        .split(",")
+        .map((d) => d.trim().toLowerCase())
+        .filter(Boolean);
+      if (allowedDomains.length > 0 && !allowedDomains.some((dom) => syncEmail.endsWith(`@${dom}`))) {
+        throw new HttpError(403, "Profile provisioning is restricted to authorized institutional emails.");
+      }
+    }
     const targetId = isAdmin && requestedId ? requestedId : user.id;
     let targetFbUid: string | null = isAdmin
       ? (body.firebase_uid ? sanitizeText(body.firebase_uid, 128) : (targetId === user.id ? user.firebase_uid : null))
@@ -3008,8 +3021,8 @@ export async function handleWorkflowRoute(
     if (reqIdemKey) {
       const existingUpd = await appDb
         .first<{ id: string }>(
-          "SELECT id FROM audit_logs WHERE action = 'po.update' AND entity_id = ? AND details_json LIKE ? LIMIT 1",
-          [poId, `%"idempotency_key":"${reqIdemKey}"%`],
+          "SELECT id FROM audit_logs WHERE action = 'po.update' AND entity_id = ? AND CASE WHEN json_valid(details_json) THEN json_extract(details_json, '$.idempotency_key') END = ? LIMIT 1",
+          [poId, reqIdemKey],
         )
         .catch(() => null);
       if (existingUpd) {
@@ -5177,7 +5190,7 @@ export async function handleWorkflowRoute(
           ])
           .catch(() => { });
         if (err instanceof HttpError) throw err;
-        throw new HttpError(500, `Import commit failed: ${msg}`);
+        throw new HttpError(500, "Import commit failed due to an internal error.");
       }
     }
 

@@ -315,7 +315,7 @@ export const VerifyReceipt: React.FC = () => {
     }
     if (viewerRole === "admin") navigate("/admin/requests");
     else if (viewerRole === "faculty") navigate("/faculty/requests");
-    else navigate("/student/my-requests");
+    else navigate("/student/requests");
   };
 
   const renderStatusBadge = (status: RequestStatus) => {
