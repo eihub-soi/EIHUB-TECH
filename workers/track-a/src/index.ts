@@ -2111,12 +2111,10 @@ function sanitizeImageUrl(val: unknown): string {
         if (!supplier) throw new HttpError(400, "supplier_name is required.");
         const idempotencyKey = sanitizeText(body.idempotency_key || "", 100);
         if (idempotencyKey) {
-          const escapedIdem = idempotencyKey.replace(/[\\%_]/g, "\\$&");
-          const needle = `%"idempotency_key":"${escapedIdem}"%`;
           const existingAud = await appDb
             .first<{ entity_id: string }>(
-              "SELECT entity_id FROM audit_logs WHERE action = 'po.create' AND (details_json LIKE ? ESCAPE '\\' OR details LIKE ? ESCAPE '\\') LIMIT 1",
-              [needle, needle],
+              "SELECT entity_id FROM audit_logs WHERE action = 'po.create' AND (CASE WHEN json_valid(details_json) THEN json_extract(details_json, '$.idempotency_key') END = ? OR CASE WHEN json_valid(details) THEN json_extract(details, '$.idempotency_key') END = ?) LIMIT 1",
+              [idempotencyKey, idempotencyKey],
             )
             .catch(() => null);
           if (existingAud?.entity_id) {

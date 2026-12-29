@@ -453,7 +453,21 @@ function makeEnv(db, overrides = {}) {
   const res = await checkPreAuthRateLimitPersistent(req, { AUTH_FAIL_LIMIT: "10", FILES_KV: kv });
   assert.equal(res.allowed, false);
   assert.equal(res.scope, "auth_failure");
-  console.log("PASS: 4. KV-backed auth failure throttling persists across isolate resets");
+
+  // KV outage fallback: failing KV falls back safely to in-memory rate limiting without throwing
+  clearRateLimitBucketsForTests();
+  const brokenKv = {
+    async get() {
+      throw new Error("KV unavailable");
+    },
+    async put() {
+      throw new Error("KV unavailable");
+    },
+  };
+  await recordAuthFailure(req, { AUTH_FAIL_LIMIT: "10", FILES_KV: brokenKv });
+  const fallbackRes = await checkPreAuthRateLimitPersistent(req, { AUTH_FAIL_LIMIT: "10", AUTH_RATE_LIMIT_MAX: "5", FILES_KV: brokenKv });
+  assert.equal(fallbackRes.allowed, true);
+  console.log("PASS: 4. KV-backed auth failure throttling persists across isolate resets & falls back safely on KV error");
 }
 
 // 5. LOW Security Hardening Checks (#7)
@@ -499,7 +513,7 @@ function makeEnv(db, overrides = {}) {
   assert.ok(indexSrc.includes('"x-idempotent-replay": "true"'));
   assert.ok(indexSrc.includes('"x-frame-options": "DENY"'));
   assert.ok(rwSrc.includes('throw new HttpError(500, "Import commit failed due to an internal error.")'));
-  assert.ok(rwSrc.includes("ESCAPE '\\\\'"));
+  assert.ok(rwSrc.includes("CASE WHEN json_valid(details_json) THEN json_extract(details_json, '$.idempotency_key') END = ?"));
   console.log("PASS: 5. LOW security hardening (profiles/sync, CORS X-Idempotency-Key, replay headers, sanitized 500, LIKE escape)");
 }
 

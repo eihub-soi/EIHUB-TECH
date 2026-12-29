@@ -379,4 +379,190 @@ for (let i = 0; i < 20; i++) {
 }
 const wallMs = performance.now() - t0;
 console.log(`[Track A TS Worker + Local D1] 20x /api/health: wall=${wallMs.toFixed(2)}ms (${(wallMs / 20).toFixed(2)}ms/req)`);
+// 7. Real SQLite (Miniflare D1) Multi-Item Concurrency, Rollback, Replay & Hardening Tests
+{
+  const makeComp = async (name, stock) => {
+    const r = await fetch(`${BASE_URL}/api/components`, {
+      method: "POST",
+      headers: { ...makeHeaders("POST", "/api/components"), authorization: `Bearer ${admTok}`, "content-type": "application/json" },
+      body: JSON.stringify({ name, category: "Sensors", total_stock: stock, available_stock: stock }),
+    });
+    assert.equal(r.status, 201);
+    return (await r.json()).id;
+  };
+  const getStock = async (compId) => {
+    const r = await fetch(`${BASE_URL}/api/components/${compId}`, {
+      headers: { ...makeHeaders("GET", `/api/components/${compId}`), authorization: `Bearer ${admTok}` },
+    });
+    assert.equal(r.status, 200);
+    return (await r.json()).available_stock;
+  };
+  const submitReq = async (items) => {
+    const r = await fetch(`${BASE_URL}/api/requests/submit`, {
+      method: "POST",
+      headers: { ...makeHeaders("POST", "/api/requests/submit"), authorization: `Bearer ${stuTok}`, "content-type": "application/json" },
+      body: JSON.stringify({ purpose: "Real SQLite Concurrency Test", items }),
+    });
+    assert.equal(r.status, 201);
+    return (await r.json()).id;
+  };
+
+  const compA = await makeComp("SQLite-Conc-A", 5);
+  const compB = await makeComp("SQLite-Conc-B", 2);
+
+  // 7a. Multi-item approval with sufficient stock
+  const reqOk = await submitReq([{ component_id: compA, quantity: 2 }, { component_id: compB, quantity: 1 }]);
+  const idemOk = `idem-sqlite-${crypto.randomUUID()}`;
+  const rAppOk = await fetch(`${BASE_URL}/api/requests/${reqOk}/approve`, {
+    method: "POST",
+    headers: { ...makeHeaders("POST", `/api/requests/${reqOk}/approve`), authorization: `Bearer ${facTok}`, "x-idempotency-key": idemOk, "content-type": "application/json" },
+    body: JSON.stringify({ remarks: "approved" }),
+  });
+  assert.equal(rAppOk.status, 200);
+  assert.equal(await getStock(compA), 3);
+  assert.equal(await getStock(compB), 1);
+
+  // 7b. Idempotent replay preserves security headers and does not re-decrement stock
+  const rReplay = await fetch(`${BASE_URL}/api/requests/${reqOk}/approve`, {
+    method: "POST",
+    headers: { ...makeHeaders("POST", `/api/requests/${reqOk}/approve`), authorization: `Bearer ${facTok}`, "x-idempotency-key": idemOk, "content-type": "application/json" },
+    body: JSON.stringify({ remarks: "approved" }),
+  });
+  assert.equal(rReplay.status, 200);
+  assert.equal(rReplay.headers.get("x-idempotent-replay"), "true");
+  assert.equal(rReplay.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(rReplay.headers.get("x-frame-options"), "DENY");
+  assert.ok(rReplay.headers.get("strict-transport-security"));
+  assert.equal(await getStock(compA), 3);
+  assert.equal(await getStock(compB), 1);
+
+  // 7c. Duplicate approval with fresh idempotency key -> 400, stock unchanged
+  const rDup = await fetch(`${BASE_URL}/api/requests/${reqOk}/approve`, {
+    method: "POST",
+    headers: { ...makeHeaders("POST", `/api/requests/${reqOk}/approve`), authorization: `Bearer ${facTok}`, "x-idempotency-key": `idem-dup-${crypto.randomUUID()}`, "content-type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  assert.equal(rDup.status, 400);
+  assert.equal(await getStock(compA), 3);
+  assert.equal(await getStock(compB), 1);
+
+  // 7d & 7e. Simultaneous approval attempts for same request + insufficient stock on second item (no partial decrement)
+  const reqSim = await submitReq([{ component_id: compA, quantity: 1 }, { component_id: compB, quantity: 1 }]);
+  const reqInsuff = await submitReq([{ component_id: compA, quantity: 2 }, { component_id: compB, quantity: 1 }]);
+
+  const [sim1, sim2] = await Promise.all([
+    fetch(`${BASE_URL}/api/requests/${reqSim}/approve`, {
+      method: "POST",
+      headers: { ...makeHeaders("POST", `/api/requests/${reqSim}/approve`), authorization: `Bearer ${facTok}`, "x-idempotency-key": `idem-sim1-${crypto.randomUUID()}`, "content-type": "application/json" },
+      body: JSON.stringify({}),
+    }),
+    fetch(`${BASE_URL}/api/requests/${reqSim}/approve`, {
+      method: "POST",
+      headers: { ...makeHeaders("POST", `/api/requests/${reqSim}/approve`), authorization: `Bearer ${facTok}`, "x-idempotency-key": `idem-sim2-${crypto.randomUUID()}`, "content-type": "application/json" },
+      body: JSON.stringify({}),
+    }),
+  ]);
+  assert.deepEqual([sim1.status, sim2.status].sort(), [200, 400]);
+  assert.equal(await getStock(compA), 2);
+  assert.equal(await getStock(compB), 0);
+
+  // Now compA has 2 (sufficient for reqInsuff) and compB has 0 (insufficient for reqInsuff): must fail 400 with NO partial decrement on compA
+  const rInsuff = await fetch(`${BASE_URL}/api/requests/${reqInsuff}/approve`, {
+    method: "POST",
+    headers: { ...makeHeaders("POST", `/api/requests/${reqInsuff}/approve`), authorization: `Bearer ${facTok}`, "content-type": "application/json" },
+    body: JSON.stringify({}),
+  });
+  assert.equal(rInsuff.status, 400);
+  assert.equal(await getStock(compA), 2);
+  assert.equal(await getStock(compB), 0);
+
+  // 7f. Two competing requests for remaining compA stock (available=2) -> only 1 succeeds, stock=0 (never negative)
+  const reqComp1 = await submitReq([{ component_id: compA, quantity: 2 }]);
+  const reqComp2 = await submitReq([{ component_id: compA, quantity: 2 }]);
+  const [cmp1, cmp2] = await Promise.all([
+    fetch(`${BASE_URL}/api/requests/${reqComp1}/approve`, {
+      method: "POST",
+      headers: { ...makeHeaders("POST", `/api/requests/${reqComp1}/approve`), authorization: `Bearer ${facTok}`, "x-idempotency-key": `idem-cmp1-${crypto.randomUUID()}`, "content-type": "application/json" },
+      body: JSON.stringify({}),
+    }),
+    fetch(`${BASE_URL}/api/requests/${reqComp2}/approve`, {
+      method: "POST",
+      headers: { ...makeHeaders("POST", `/api/requests/${reqComp2}/approve`), authorization: `Bearer ${facTok}`, "x-idempotency-key": `idem-cmp2-${crypto.randomUUID()}`, "content-type": "application/json" },
+      body: JSON.stringify({}),
+    }),
+  ]);
+  const cmpStatuses = [cmp1.status, cmp2.status].sort();
+  assert.equal(cmpStatuses[0], 200);
+  assert.ok(cmpStatuses[1] === 400 || cmpStatuses[1] === 409, `Expected 400 or 409 for losing competing request, got ${cmpStatuses[1]}`);
+  assert.equal(await getStock(compA), 0);
+
+  // 7g. Exact JSON idempotency_key matching (\, %, _, combinations, concurrent, and stock integrity)
+  const stockComp = await makeComp("SQLite-Idem-Stock", 10);
+  const poKeyBackslash1 = "po_bs\\one_1";
+  const poKeyBackslash2 = "po_bs\\two_1";
+  const poKeyWild = "po_100%_test_1";
+  const poKeyOther = "po_100X_test_1";
+  const poKeyCombo = "po_mix\\100%_a_b";
+
+  // 1) Backslash key creates once (stock 10 -> 12), replays as already_committed without adding stock
+  const rBs1 = await fetch(`${BASE_URL}/api/purchase-orders`, {
+    method: "POST",
+    headers: { ...makeHeaders("POST", "/api/purchase-orders"), authorization: `Bearer ${admTok}`, "content-type": "application/json" },
+    body: JSON.stringify({ po_number: "PO-BS-1", supplier_name: "Exact Supplier", component_id: stockComp, component_name: "SQLite-Idem-Stock", quantity: 2, unit_cost: 100, idempotency_key: poKeyBackslash1 }),
+  });
+  assert.equal(rBs1.status, 201);
+  assert.equal(await getStock(stockComp), 12);
+
+  const rBs1Dup = await fetch(`${BASE_URL}/api/purchase-orders`, {
+    method: "POST",
+    headers: { ...makeHeaders("POST", "/api/purchase-orders"), authorization: `Bearer ${admTok}`, "content-type": "application/json" },
+    body: JSON.stringify({ po_number: "PO-BS-1", supplier_name: "Exact Supplier", component_id: stockComp, component_name: "SQLite-Idem-Stock", quantity: 2, unit_cost: 100, idempotency_key: poKeyBackslash1 }),
+  });
+  assert.equal(rBs1Dup.status, 200);
+  assert.equal((await rBs1Dup.json()).already_committed, true);
+  assert.equal(await getStock(stockComp), 12);
+
+  // 2) Different backslash key remains distinct (stock 12 -> 15)
+  const rBs2 = await fetch(`${BASE_URL}/api/purchase-orders`, {
+    method: "POST",
+    headers: { ...makeHeaders("POST", "/api/purchase-orders"), authorization: `Bearer ${admTok}`, "content-type": "application/json" },
+    body: JSON.stringify({ po_number: "PO-BS-2", supplier_name: "Exact Supplier", component_id: stockComp, component_name: "SQLite-Idem-Stock", quantity: 3, unit_cost: 100, idempotency_key: poKeyBackslash2 }),
+  });
+  assert.equal(rBs2.status, 201);
+  assert.equal(await getStock(stockComp), 15);
+
+  // 3) Keys containing % and _ remain distinct (stock 15 -> 16 -> 17)
+  const rPoWild = await fetch(`${BASE_URL}/api/purchase-orders`, {
+    method: "POST",
+    headers: { ...makeHeaders("POST", "/api/purchase-orders"), authorization: `Bearer ${admTok}`, "content-type": "application/json" },
+    body: JSON.stringify({ po_number: "PO-WILD-1", supplier_name: "Wildcard Supplier", component_id: stockComp, component_name: "SQLite-Idem-Stock", quantity: 1, unit_cost: 100, idempotency_key: poKeyWild }),
+  });
+  assert.equal(rPoWild.status, 201);
+  const rPoOther = await fetch(`${BASE_URL}/api/purchase-orders`, {
+    method: "POST",
+    headers: { ...makeHeaders("POST", "/api/purchase-orders"), authorization: `Bearer ${admTok}`, "content-type": "application/json" },
+    body: JSON.stringify({ po_number: "PO-WILD-2", supplier_name: "Wildcard Supplier", component_id: stockComp, component_name: "SQLite-Idem-Stock", quantity: 1, unit_cost: 100, idempotency_key: poKeyOther }),
+  });
+  assert.equal(rPoOther.status, 201);
+  assert.equal(await getStock(stockComp), 17);
+
+  // 4) Combined \, %, _ key: concurrent requests with X-Idempotency-Key + body idempotency_key deduct stock once (17 -> 21)
+  const [c1, c2] = await Promise.all([
+    fetch(`${BASE_URL}/api/purchase-orders`, {
+      method: "POST",
+      headers: { ...makeHeaders("POST", "/api/purchase-orders"), authorization: `Bearer ${admTok}`, "x-idempotency-key": poKeyCombo, "content-type": "application/json" },
+      body: JSON.stringify({ po_number: "PO-COMBO-1", supplier_name: "Combo Supplier", component_id: stockComp, component_name: "SQLite-Idem-Stock", quantity: 4, unit_cost: 100, idempotency_key: poKeyCombo }),
+    }),
+    fetch(`${BASE_URL}/api/purchase-orders`, {
+      method: "POST",
+      headers: { ...makeHeaders("POST", "/api/purchase-orders"), authorization: `Bearer ${admTok}`, "x-idempotency-key": poKeyCombo, "content-type": "application/json" },
+      body: JSON.stringify({ po_number: "PO-COMBO-1", supplier_name: "Combo Supplier", component_id: stockComp, component_name: "SQLite-Idem-Stock", quantity: 4, unit_cost: 100, idempotency_key: poKeyCombo }),
+    }),
+  ]);
+  assert.ok([200, 201].includes(c1.status) && [200, 201].includes(c2.status));
+  assert.equal(await getStock(stockComp), 21);
+
+  console.log("PASS: 7. Real SQLite (Miniflare D1) multi-item concurrency, rollback, replay headers & exact JSON idempotency");
+}
+
 console.log("ALL TRACK A WORKER INTEGRATION TESTS PASSED");

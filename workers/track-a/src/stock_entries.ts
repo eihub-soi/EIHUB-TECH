@@ -945,11 +945,10 @@ export async function handleStockEntriesRoute(opts: {
     if (!referenceNumber) throw new HttpError(400, "Reference number is required.");
 
     if (idempotencyKey) {
-      const escapedIdem = idempotencyKey.replace(/[\\%_]/g, "\\$&");
       const existingAudit = await appDb
         .first<{ entity_id: string }>(
-          "SELECT entity_id FROM audit_logs WHERE action = 'stock_entry.create' AND details_json LIKE ? ESCAPE '\\' LIMIT 1",
-          [`%"idempotency_key":"${escapedIdem}"%`],
+          "SELECT entity_id FROM audit_logs WHERE action = 'stock_entry.create' AND CASE WHEN json_valid(details_json) THEN json_extract(details_json, '$.idempotency_key') END = ? LIMIT 1",
+          [idempotencyKey],
         )
         .catch(() => null);
       if (existingAudit?.entity_id) {

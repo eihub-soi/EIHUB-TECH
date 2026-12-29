@@ -3019,11 +3019,10 @@ export async function handleWorkflowRoute(
 
     const reqIdemKey = sanitizeText(body.idempotency_key || "", 80);
     if (reqIdemKey) {
-      const escapedIdem = reqIdemKey.replace(/[\\%_]/g, "\\$&");
       const existingUpd = await appDb
         .first<{ id: string }>(
-          "SELECT id FROM audit_logs WHERE action = 'po.update' AND entity_id = ? AND details_json LIKE ? ESCAPE '\\' LIMIT 1",
-          [poId, `%"idempotency_key":"${escapedIdem}"%`],
+          "SELECT id FROM audit_logs WHERE action = 'po.update' AND entity_id = ? AND CASE WHEN json_valid(details_json) THEN json_extract(details_json, '$.idempotency_key') END = ? LIMIT 1",
+          [poId, reqIdemKey],
         )
         .catch(() => null);
       if (existingUpd) {
