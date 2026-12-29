@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   Building2,
@@ -20,6 +20,7 @@ import { mockEngine } from "../../services/mockEngine";
 import { invalidateAdminProfilesCache } from "../../services/adminProfilesCache";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { useDialogFocusTrap } from "../../hooks/useDialogFocusTrap";
 import { useRealtimeSubscription } from "../../hooks/useRealtimeSubscription";
 
 export interface DepartmentRecord {
@@ -121,7 +122,14 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
     loading: boolean;
   } | null>(null);
 
-  useEscapeKey(() => setViewBatchDetails(null), !!viewBatchDetails);
+  const batchDialogRef = useRef<HTMLDivElement>(null);
+  const batchDetailsReqIdRef = useRef(0);
+  const closeBatchDetails = useCallback(() => {
+    batchDetailsReqIdRef.current += 1;
+    setViewBatchDetails(null);
+  }, []);
+  useEscapeKey(closeBatchDetails, !!viewBatchDetails);
+  useDialogFocusTrap(!!viewBatchDetails, batchDialogRef);
 
   const loadAll = useCallback(async (silent = false) => {
     if (!silent) {
@@ -351,6 +359,7 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
   };
 
   const handleOpenBatchDetails = async (batch: BatchRecord) => {
+    const reqId = ++batchDetailsReqIdRef.current;
     setViewBatchDetails({
       batch,
       department_distribution: [],
@@ -359,6 +368,7 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
     });
     try {
       const res = await apiRequest(`/api/batches/${batch.id}/details`);
+      if (batchDetailsReqIdRef.current !== reqId) return;
       setViewBatchDetails({
         batch: res?.batch || batch,
         department_distribution: Array.isArray(res?.department_distribution)
@@ -368,6 +378,7 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
         loading: false,
       });
     } catch (err: any) {
+      if (batchDetailsReqIdRef.current !== reqId) return;
       toast.error(err?.message || "Failed to load batch details");
       setViewBatchDetails(null);
     }
@@ -1138,22 +1149,27 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
       {/* Batch View Details Modal */}
       {viewBatchDetails && (
         <div
+          ref={batchDialogRef}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="batch-details-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setViewBatchDetails(null);
+            if (e.target === e.currentTarget) closeBatchDetails();
           }}
         >
           <div className="w-full max-w-xl bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto text-xs">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
               <div className="flex items-center gap-2">
-                <GraduationCap className="w-4 h-4 text-[#0B1F4A]" />
-                <h3 className="text-sm font-bold text-[#0B1F4A]">
+                <GraduationCap className="w-4 h-4 text-[#0B1F4A]" aria-hidden="true" />
+                <h3 id="batch-details-modal-title" className="text-sm font-bold text-[#0B1F4A]">
                   Batch Details — {viewBatchDetails.batch.name}
                 </h3>
               </div>
               <button
                 type="button"
-                onClick={() => setViewBatchDetails(null)}
+                onClick={closeBatchDetails}
                 aria-label="Close batch details"
                 className="p-1 rounded-lg text-[#4B5565] hover:text-[#111827] hover:bg-gray-100"
               >

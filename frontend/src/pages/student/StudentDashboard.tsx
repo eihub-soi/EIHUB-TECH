@@ -377,9 +377,9 @@ export const StudentDashboard: React.FC = () => {
         <div className="lg:col-span-2 p-4 sm:p-6 rounded-xl bg-white border border-[#111827]/8 shadow-card space-y-4 overflow-hidden">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-bold text-[#111827]">
+              <h2 className="text-sm font-bold text-[#111827]">
                 Borrowing Overview (This Month)
-              </h3>
+              </h2>
               <p className="text-[11px] text-gray-700">
                 Total component transactions activity{isZoomed ? " • Drag horizontally to pan" : ""}
               </p>
@@ -481,9 +481,9 @@ export const StudentDashboard: React.FC = () => {
         {/* Recent Notifications List */}
         <div className="p-4 sm:p-6 rounded-xl bg-white border border-[#111827]/8 shadow-card space-y-4">
           <div className="flex items-center justify-between pb-2 border-b border-[#E5E7EB]">
-            <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
-              <Bell className="w-4 h-4 text-blue-900" /> Recent Notifications
-            </h3>
+            <h2 className="text-sm font-bold text-[#111827] flex items-center gap-2">
+              <Bell className="w-4 h-4 text-blue-900" aria-hidden="true" /> Recent Notifications
+            </h2>
             <button
               onClick={() => navigate("/student/notifications")}
               className="text-[11px] text-blue-900 hover:text-indigo-900 font-semibold"

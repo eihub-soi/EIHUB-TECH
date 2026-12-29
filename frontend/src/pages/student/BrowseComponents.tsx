@@ -234,6 +234,7 @@ export const BrowseComponents: React.FC = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search components"
+              aria-label="Search components"
               className="w-full min-h-[44px] sm:min-h-0 pl-10 pr-4 py-2.5 rounded-xl glass-input text-xs sm:text-sm"
             />
           </div>
@@ -335,9 +336,9 @@ export const BrowseComponents: React.FC = () => {
                 </div>
 
                 <div>
-                  <h3 className="text-sm font-semibold text-[#111827] group-hover:text-[#1D4ED8] transition-colors">
+                  <h2 className="text-sm font-semibold text-[#111827] group-hover:text-[#1D4ED8] transition-colors">
                     {comp.name}
-                  </h3>
+                  </h2>
                   {cleanDesc && (
                     <p className="text-[11px] text-[#4B5565] line-clamp-2 mt-1">
                       {cleanDesc}

@@ -1724,9 +1724,9 @@ export const PurchaseBillImport: React.FC = () => {
             <ScanText className="w-3.5 h-3.5 text-[#1D4ED8]" aria-hidden="true" />
             Purchase Bill OCR Extraction
           </div>
-          <h1 className="text-2xl sm:text-3xl font-semibold text-gray-900 tracking-tight flex items-center gap-2.5">
+          <h2 className="text-2xl sm:text-3xl font-semibold text-gray-900 tracking-tight flex items-center gap-2.5">
             Import Purchase Bills from PDF &amp; JPG
-          </h1>
+          </h2>
           <p className="text-xs sm:text-sm text-[#4B5565] mt-1 max-w-3xl leading-relaxed">
             Eliminate manual purchase invoice data entry. Upload supplier PDF bills or capture invoice photographs to automatically extract invoice headers, line items, and GST taxes, match items against existing inventory, and commit verified records into the register.
           </p>
@@ -1922,7 +1922,7 @@ export const PurchaseBillImport: React.FC = () => {
           <div className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-5 flex items-start gap-4 shadow-xs">
             <Info className="w-5 h-5 text-sky-600 shrink-0 mt-0.5" />
             <div className="text-xs text-gray-600 space-y-1">
-              <h5 className="font-bold text-gray-900 text-sm">Best Practices for High OCR Accuracy:</h5>
+              <h4 className="font-bold text-gray-900 text-sm">Best Practices for High OCR Accuracy:</h4>
               <p>&bull; For paper invoices, ensure even lighting without glare, shadows, or folded edges.</p>
               <p>&bull; Multi-page invoices are fully processed across all pages with automated table alignment.</p>
               <p>&bull; Items in invoice will be automatically fuzzy-matched against your existing Components catalog.</p>

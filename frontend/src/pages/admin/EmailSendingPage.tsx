@@ -671,9 +671,9 @@ export const EmailSendingPage: React.FC = () => {
 
       {/* Compact Report Details Card */}
       <div className="p-4 rounded-2xl bg-[#F0F6FF]/60 border border-blue-100/70 space-y-3">
-        <h3 className="text-xs font-bold text-blue-950 uppercase tracking-wide">
+        <h2 className="text-xs font-bold text-blue-950 uppercase tracking-wide">
           Report Details
-        </h3>
+        </h2>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
           <div>
             <p className="text-[#4B5565]">Report Type</p>
@@ -720,7 +720,9 @@ export const EmailSendingPage: React.FC = () => {
           </label>
           <div className="flex-1">
             <input
+              id="email-from-input"
               type="email"
+              aria-label="Sender email address"
               value="eihubsoi@gmail.com"
               disabled
               className="w-full p-2.5 rounded-xl bg-slate-100 border border-transparent text-xs text-gray-600 font-semibold cursor-not-allowed"
@@ -750,14 +752,17 @@ export const EmailSendingPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleRemoveEmail(idx, to, setTo)}
+                    aria-label={`Remove ${email}`}
                     className="hover:text-red-600 focus:outline-none transition-colors"
                   >
-                    <X className="w-3 h-3" />
+                    <X className="w-3 h-3" aria-hidden="true" />
                   </button>
                 </span>
               ))}
               <input
+                id="email-to-input"
                 type="text"
+                aria-label="Recipient email addresses"
                 value={toInput}
                 onChange={(e) => {
                   setToInput(e.target.value);
@@ -803,14 +808,17 @@ export const EmailSendingPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleRemoveEmail(idx, cc, setCc)}
+                    aria-label={`Remove ${email}`}
                     className="hover:text-red-600 focus:outline-none transition-colors"
                   >
-                    <X className="w-3 h-3" />
+                    <X className="w-3 h-3" aria-hidden="true" />
                   </button>
                 </span>
               ))}
               <input
+                id="email-cc-input"
                 type="text"
+                aria-label="CC email addresses"
                 value={ccInput}
                 onChange={(e) => {
                   setCcInput(e.target.value);
@@ -856,14 +864,17 @@ export const EmailSendingPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => handleRemoveEmail(idx, bcc, setBcc)}
+                    aria-label={`Remove ${email}`}
                     className="hover:text-red-600 focus:outline-none transition-colors"
                   >
-                    <X className="w-3 h-3" />
+                    <X className="w-3 h-3" aria-hidden="true" />
                   </button>
                 </span>
               ))}
               <input
+                id="email-bcc-input"
                 type="text"
+                aria-label="BCC email addresses"
                 value={bccInput}
                 onChange={(e) => {
                   setBccInput(e.target.value);
@@ -889,11 +900,12 @@ export const EmailSendingPage: React.FC = () => {
 
         {/* Subject Field */}
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
-          <label className="w-full sm:w-28 text-xs font-bold text-gray-700 sm:text-right shrink-0">
+          <label htmlFor="email-subject-input" className="w-full sm:w-28 text-xs font-bold text-gray-700 sm:text-right shrink-0">
             Subject <span className="text-red-500">*</span>
           </label>
           <div className="flex-1">
             <input
+              id="email-subject-input"
               type="text"
               value={subject}
               onChange={(e) => setSubject(e.target.value)}
@@ -906,11 +918,12 @@ export const EmailSendingPage: React.FC = () => {
 
         {/* Message Field */}
         <div className="flex flex-col sm:flex-row sm:items-start gap-2 sm:gap-4">
-          <label className="w-full sm:w-28 text-xs font-bold text-gray-700 sm:text-right shrink-0 pt-2.5">
+          <label htmlFor="email-body-input" className="w-full sm:w-28 text-xs font-bold text-gray-700 sm:text-right shrink-0 pt-2.5">
             Message <span className="text-red-500">*</span>
           </label>
           <div className="flex-1">
             <textarea
+              id="email-body-input"
               rows={8}
               value={message}
               onChange={(e) => setMessage(e.target.value)}

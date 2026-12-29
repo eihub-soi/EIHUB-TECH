@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   X,
   Check,
@@ -22,6 +22,7 @@ import { ReturnApprovalInfoSection } from "./ReturnApprovalInfoSection";
 import { StudentPhoneLink } from "./StudentPhoneLink";
 import { extractDueDate } from "../../utils/purposeParser";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { useDialogFocusTrap } from "../../hooks/useDialogFocusTrap";
 import { toast } from "sonner";
 
 interface RequestDetailsModalProps {
@@ -50,7 +51,9 @@ export const RequestDetailsModal: React.FC<RequestDetailsModalProps> = ({
   const [showRejectBox, setShowRejectBox] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
 
-  useEscapeKey(onClose, Boolean(request));
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEscapeKey(onClose, Boolean(detail));
+  useDialogFocusTrap(Boolean(detail), dialogRef);
 
   useEffect(() => {
     setDetail(request);
@@ -186,15 +189,22 @@ export const RequestDetailsModal: React.FC<RequestDetailsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/50 backdrop-blur-[2px]">
+    <div
+      ref={dialogRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="request-details-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/50 backdrop-blur-[2px]"
+    >
       <div className="w-full max-w-3xl bg-white border border-[#111827]/10 shadow-dialog rounded-2xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="px-6 py-4 border-b border-[#111827]/8 flex items-center justify-between bg-[#F6F7F9]">
           <div className="flex items-center gap-3 flex-wrap">
             <div>
-              <h3 className="text-base font-bold text-[#111827]">
+              <h2 id="request-details-modal-title" className="text-base font-bold text-[#111827]">
                 Request Details · <span className="font-mono text-[#0B1F4A]">{detail.request_code}</span>
-              </h3>
+              </h2>
               <p className="text-[11px] text-[#4B5565] font-mono">
                 ID: {detail.id}
               </p>

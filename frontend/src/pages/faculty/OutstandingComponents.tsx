@@ -356,6 +356,7 @@ export const OutstandingComponents: React.FC = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search by component, SKU, student name, register no, department, or request code..."
+              aria-label="Search outstanding components"
               className="w-full pl-9 pr-3 py-2 rounded-lg glass-input text-xs"
             />
           </div>

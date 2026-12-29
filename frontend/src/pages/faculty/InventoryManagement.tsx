@@ -301,6 +301,7 @@ export const InventoryManagement: React.FC = () => {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search components"
+            aria-label="Search components"
             className="w-full min-h-[42px] sm:min-h-0 pl-10 pr-4 py-2 rounded-xl glass-input text-xs"
           />
         </div>
@@ -309,6 +310,7 @@ export const InventoryManagement: React.FC = () => {
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
+            aria-label="Filter by category"
             className="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-3 py-2 rounded-xl glass-input text-xs text-[#111827]"
           >
             <option value="All">All Categories</option>

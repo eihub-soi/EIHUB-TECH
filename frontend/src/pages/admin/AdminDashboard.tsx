@@ -212,54 +212,54 @@ export const AdminDashboard: React.FC = () => {
           <p className="text-[10px] text-gray-700 font-bold uppercase">
             Total Categories
           </p>
-          <h4 className="text-xl font-semibold text-[#111827]">
+          <p className="text-xl font-semibold text-[#111827]">
             {totalCategories}
-          </h4>
+          </p>
         </div>
 
         <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
           <p className="text-[10px] text-gray-700 font-bold uppercase">
             Total Components
           </p>
-          <h4 className="text-xl font-semibold text-[#111827]">
+          <p className="text-xl font-semibold text-[#111827]">
             {stats.totalComponents}
-          </h4>
+          </p>
         </div>
 
         <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
           <p className="text-[10px] text-gray-700 font-bold uppercase">
             Available Stock
           </p>
-          <h4 className="text-xl font-semibold text-emerald-900">
+          <p className="text-xl font-semibold text-emerald-900">
             {stats.availableStock}
-          </h4>
+          </p>
         </div>
 
         <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
           <p className="text-[10px] text-gray-700 font-bold uppercase">
             Outstanding Stock
           </p>
-          <h4 className="text-xl font-semibold text-blue-900">
+          <p className="text-xl font-semibold text-blue-900">
             {stats.outstandingStock}
-          </h4>
+          </p>
         </div>
 
         <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
           <p className="text-[10px] text-gray-700 font-bold uppercase">
             Low Stock Items
           </p>
-          <h4 className="text-xl font-semibold text-amber-900">
+          <p className="text-xl font-semibold text-amber-900">
             {stats.lowStockItemsCount}
-          </h4>
+          </p>
         </div>
 
         <div className="p-4 rounded-2xl bg-white border border-slate-200/80 border-t-2 border-t-purple-400/60 shadow-sm hover:shadow-md hover:border-purple-400 hover:border-t-purple-600 transition-colors duration-300 hover:-translate-y-0.5 text-center space-y-1">
           <p className="text-[10px] text-gray-700 font-bold uppercase">
             Out of Stock Items
           </p>
-          <h4 className="text-xl font-semibold text-rose-900">
+          <p className="text-xl font-semibold text-rose-900">
             {stats.outOfStockItemsCount}
-          </h4>
+          </p>
         </div>
       </div>
       )}
@@ -320,7 +320,7 @@ export const AdminDashboard: React.FC = () => {
           <div className="flex items-center justify-between">
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-[#111827]">System Overview</h3>
+                <h2 className="text-sm font-bold text-[#111827]">System Overview</h2>
                 {isReconnecting && (
                   <span className="flex items-center gap-1.5 text-xs font-medium text-[#B45309] bg-amber-50 px-2.5 py-0.5 rounded-md border border-amber-200">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#B45309]" aria-hidden="true" />
@@ -395,7 +395,7 @@ export const AdminDashboard: React.FC = () => {
         {/* Inventory Summary Donut Chart */}
         <div className="p-6 rounded-2xl glass-card border border-[#E5E7EB] space-y-4">
           <div>
-            <h3 className="text-sm font-bold text-[#111827]">Inventory Summary</h3>
+            <h2 className="text-sm font-bold text-[#111827]">Inventory Summary</h2>
             <p className="text-[11px] text-gray-700">
               Stock health status distribution
             </p>

@@ -1042,7 +1042,7 @@ export const ReportsAnalytics: React.FC = () => {
               className={`p-3 rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] border-l-4 text-center ${k.cls}`}
             >
               <p className="text-[10px] text-gray-600 font-bold uppercase">{k.label}</p>
-              <h4 className="text-xl font-semibold mt-0.5 tabular-nums">{k.val}</h4>
+              <p className="text-xl font-semibold mt-0.5 tabular-nums">{k.val}</p>
             </div>
           ))}
         </div>

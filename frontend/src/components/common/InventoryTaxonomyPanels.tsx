@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   CheckCircle2,
@@ -14,6 +14,7 @@ import {
 import { apiRequest } from "../../utils/api";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { useDialogFocusTrap } from "../../hooks/useDialogFocusTrap";
 import { useRealtimeSubscription } from "../../hooks/useRealtimeSubscription";
 
 export interface InventoryCategoryRecord {
@@ -75,8 +76,12 @@ export const InventoryTaxonomyPanels: React.FC<InventoryTaxonomyPanelsProps> = (
   const [deleteUnitTarget, setDeleteUnitTarget] = useState<InventoryUnitRecord | null>(null);
   const [unitDeleting, setUnitDeleting] = useState(false);
 
+  const catDialogRef = useRef<HTMLDivElement>(null);
+  const unitDialogRef = useRef<HTMLDivElement>(null);
   useEscapeKey(() => { if (!catSaving) setCatModalOpen(false); }, catModalOpen);
   useEscapeKey(() => { if (!unitSaving) setUnitModalOpen(false); }, unitModalOpen);
+  useDialogFocusTrap(catModalOpen, catDialogRef);
+  useDialogFocusTrap(unitModalOpen, unitDialogRef);
 
   const loadCategories = useCallback(async (silent = false) => {
     if (!silent) setCatLoading(true);
@@ -568,19 +573,27 @@ export const InventoryTaxonomyPanels: React.FC<InventoryTaxonomyPanelsProps> = (
 
       {/* Add/Edit Category Modal */}
       {catModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+        <div
+          ref={catDialogRef}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cat-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs"
+        >
           <div className="bg-white rounded-2xl border border-[#111827]/10 shadow-2xl w-full max-w-md overflow-hidden">
             <div className="px-5 py-4 border-b border-[#E5E7EB] flex items-center justify-between">
-              <h3 className="text-sm font-bold text-[#111827]">
+              <h3 id="cat-modal-title" className="text-sm font-bold text-[#111827]">
                 {editingCat ? "Edit Category" : "Add Category"}
               </h3>
               <button
                 type="button"
                 disabled={catSaving}
                 onClick={() => setCatModalOpen(false)}
+                aria-label="Close category modal"
                 className="p-1 text-[#4B5565] hover:text-gray-700"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
             <form onSubmit={handleSaveCategory} className="p-5 space-y-3 text-xs">
@@ -652,19 +665,27 @@ export const InventoryTaxonomyPanels: React.FC<InventoryTaxonomyPanelsProps> = (
 
       {/* Add/Edit Unit Modal */}
       {unitModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+        <div
+          ref={unitDialogRef}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="unit-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs"
+        >
           <div className="bg-white rounded-2xl border border-[#111827]/10 shadow-2xl w-full max-w-md overflow-hidden">
             <div className="px-5 py-4 border-b border-[#E5E7EB] flex items-center justify-between">
-              <h3 className="text-sm font-bold text-[#111827]">
+              <h3 id="unit-modal-title" className="text-sm font-bold text-[#111827]">
                 {editingUnit ? "Edit Unit of Measurement" : "Add Unit of Measurement"}
               </h3>
               <button
                 type="button"
                 disabled={unitSaving}
                 onClick={() => setUnitModalOpen(false)}
+                aria-label="Close unit modal"
                 className="p-1 text-[#4B5565] hover:text-gray-700"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
             <form onSubmit={handleSaveUnit} className="p-5 space-y-3 text-xs">

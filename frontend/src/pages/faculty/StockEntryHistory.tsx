@@ -913,6 +913,7 @@ export const StockEntryHistory: React.FC = () => {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search entry ID, component, code, supplier, reference, or user..."
+              aria-label="Search stock entry history"
               className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#E5E7EB] text-xs text-[#111827] focus:outline-none focus:border-[#1D4ED8]"
             />
           </div>

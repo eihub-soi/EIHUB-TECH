@@ -1,6 +1,7 @@
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { AlertTriangle, X } from "lucide-react";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { useDialogFocusTrap } from "../../hooks/useDialogFocusTrap";
 
 export interface ConfirmDialogProps {
   isOpen: boolean;
@@ -49,7 +50,9 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
     setInputValue(defaultInputValue);
   }, [defaultInputValue, isOpen]);
 
-  useEffect(() => {
+  useDialogFocusTrap(isOpen, dialogRef);
+
+  useLayoutEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
@@ -67,6 +70,7 @@ export const ConfirmDialog: React.FC<ConfirmDialogProps> = ({
   return (
     <dialog
       ref={dialogRef}
+      tabIndex={-1}
       aria-labelledby={titleId}
       onCancel={(e) => {
         e.preventDefault();

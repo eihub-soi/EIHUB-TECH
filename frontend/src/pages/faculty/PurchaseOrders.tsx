@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { mockEngine } from "../../services/mockEngine";
 import { useAuth } from "../../contexts/AuthContext";
@@ -11,6 +11,7 @@ import { ConfirmDialog } from "../../components/common/ConfirmDialog";
 import { PaginationBar } from "../../components/common/PaginationBar";
 import { toast } from "sonner";
 import { useEscapeKey } from "../../hooks/useEscapeKey";
+import { useDialogFocusTrap } from "../../hooks/useDialogFocusTrap";
 import { usePagination } from "../../hooks/usePagination";
 import {
   ShoppingBag,
@@ -131,12 +132,20 @@ export const PurchaseOrders: React.FC = () => {
   const [editRoundOff, setEditRoundOff] = useState(0);
   const [editLines, setEditLines] = useState<EditablePOLine[]>([]);
 
+  const createDialogRef = useRef<HTMLDivElement>(null);
+  const detailsDialogRef = useRef<HTMLDivElement>(null);
+  const editDialogRef = useRef<HTMLDivElement>(null);
+
   useEscapeKey(() => setShowCreateModal(false), showCreateModal);
   useEscapeKey(
     () => setSelectedDetailsGroupKey(null),
     selectedDetailsGroupKey !== null,
   );
   useEscapeKey(() => setShowEditModal(false), showEditModal);
+
+  useDialogFocusTrap(showCreateModal, createDialogRef);
+  useDialogFocusTrap(selectedDetailsGroupKey !== null, detailsDialogRef);
+  useDialogFocusTrap(showEditModal, editDialogRef);
 
   // Create Form State (Multi-Component Purchase Order)
   interface CreatePOLine {
@@ -823,9 +832,9 @@ export const PurchaseOrders: React.FC = () => {
             <ShoppingBag className="w-4 h-4 text-blue-900" /> Total Purchase
             Orders
           </p>
-          <h3 className="text-2xl font-semibold text-[#111827] tabular-nums">
+          <p className="text-2xl font-semibold text-[#111827] tabular-nums">
             {groupedPurchases.length} Orders
-          </h3>
+          </p>
         </div>
 
         <div className="p-5 rounded-2xl glass-card border border-[#E5E7EB] space-y-1">
@@ -833,10 +842,10 @@ export const PurchaseOrders: React.FC = () => {
             <DollarSign className="w-4 h-4 text-emerald-900" /> Total
             Expenditure
           </p>
-          <h3 className="text-2xl font-semibold text-emerald-900 tabular-nums">
+          <p className="text-2xl font-semibold text-emerald-900 tabular-nums">
             ₹
             {totalCostSum.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
-          </h3>
+          </p>
         </div>
 
         <div className="p-5 rounded-2xl glass-card border border-[#E5E7EB] space-y-1">
@@ -844,9 +853,9 @@ export const PurchaseOrders: React.FC = () => {
             <TrendingUp className="w-4 h-4 text-amber-900" /> Units Procured &amp;
             Stocked
           </p>
-          <h3 className="text-2xl font-semibold text-amber-900 tabular-nums">
+          <p className="text-2xl font-semibold text-amber-900 tabular-nums">
             +{totalUnitsSum} Units
-          </h3>
+          </p>
         </div>
       </div>
 
@@ -859,6 +868,7 @@ export const PurchaseOrders: React.FC = () => {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search by PO number, supplier name, or component name..."
+            aria-label="Search purchase orders"
             className="w-full pl-10 pr-4 py-2 rounded-2xl glass-input text-xs"
           />
         </div>
@@ -1098,19 +1108,27 @@ export const PurchaseOrders: React.FC = () => {
 
       {/* Create Purchase Order Modal */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
+        <div
+          ref={createDialogRef}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="po-create-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]"
+        >
           <div className="w-full max-w-3xl bg-white p-6 border border-[#111827]/10 shadow-dialog rounded-2xl space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#E5E7EB] pb-3">
-              <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
-                <ShoppingBag className="w-4 h-4 text-blue-900" /> New Hardware
+              <h3 id="po-create-modal-title" className="text-sm font-bold text-[#111827] flex items-center gap-2">
+                <ShoppingBag className="w-4 h-4 text-blue-900" aria-hidden="true" /> New Hardware
                 Purchase Order
               </h3>
               <button
                 type="button"
+                aria-label="Close create purchase order modal"
                 onClick={() => setShowCreateModal(false)}
                 className="p-1 text-gray-700 hover:text-[#111827]"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -1426,6 +1444,11 @@ export const PurchaseOrders: React.FC = () => {
       {/* View Grouped Purchase Order Details Modal */}
       {selectedDetailsGroup && (
         <div
+          ref={detailsDialogRef}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="po-details-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]"
           onClick={(e) => {
             if (e.target === e.currentTarget) setSelectedDetailsGroupKey(null);
@@ -1438,7 +1461,7 @@ export const PurchaseOrders: React.FC = () => {
                   PO
                 </div>
                 <div>
-                  <h3 className="text-sm font-bold text-[#111827]">
+                  <h3 id="po-details-modal-title" className="text-sm font-bold text-[#111827]">
                     Purchase Order Details — {selectedDetailsGroup.po_number}
                   </h3>
                   <p className="text-[11px] text-[#4B5565]">
@@ -1700,18 +1723,26 @@ export const PurchaseOrders: React.FC = () => {
 
       {/* Edit Grouped Purchase Order Modal */}
       {showEditModal && editingGroup && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]">
+        <div
+          ref={editDialogRef}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="po-edit-modal-title"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#111827]/45 backdrop-blur-[2px]"
+        >
           <div className="w-full max-w-5xl bg-white border border-[#111827]/10 shadow-dialog rounded-2xl max-h-[90vh] flex flex-col overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-[#E5E7EB] shrink-0">
-              <h3 className="text-sm font-bold text-[#111827] flex items-center gap-2">
-                <ShoppingBag className="w-4 h-4 text-blue-900" /> Edit Purchase Order ({editingGroup.po_number})
+              <h3 id="po-edit-modal-title" className="text-sm font-bold text-[#111827] flex items-center gap-2">
+                <ShoppingBag className="w-4 h-4 text-blue-900" aria-hidden="true" /> Edit Purchase Order ({editingGroup.po_number})
               </h3>
               <button
                 type="button"
+                aria-label="Close edit purchase order modal"
                 onClick={() => setShowEditModal(false)}
                 className="p-1 text-gray-700 hover:text-[#111827]"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
