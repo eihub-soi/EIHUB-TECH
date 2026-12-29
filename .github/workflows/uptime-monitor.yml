@@ -1,0 +1,71 @@
+name: Production Uptime Monitor (5-Min)
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ei-hub-production-uptime-monitor
+  cancel-in-progress: false
+
+jobs:
+  uptime-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Restore Previous Uptime State
+        id: cache-restore
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: .uptime-state
+          key: uptime-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            uptime-state-
+      - name: Run Production Health Monitor
+        id: monitor
+        continue-on-error: true
+        env:
+          EIHUB_SITE_URL: 'https://ei-hub.vercel.app'
+          EIHUB_WORKER_URL: 'https://eihub-track-a-worker-production.eihubsoi.workers.dev'
+          EIHUB_STATE_PATH: '.uptime-state/state.json'
+          EIHUB_FAILURE_THRESHOLD: '2'
+          EIHUB_CACHE_RESTORE_OUTCOME: ${{ steps.cache-restore.outcome }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          OPS_ALERT_EMAIL: eihubsoi@gmail.com
+        run: node scripts/ops/health_monitor.mjs
+      - name: Persist Updated Uptime State
+        id: cache-save
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: .uptime-state
+          key: uptime-state-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Report Status and Fail on Probe or Persistence Error
+        run: |
+          echo "Probe outcome: ${{ steps.monitor.outcome }}"
+          echo "Cache restore outcome: ${{ steps.cache-restore.outcome }} (hit=${{ steps.cache-restore.outputs.cache-hit }})"
+          echo "Cache save outcome: ${{ steps.cache-save.outcome }}"
+          if [ "${{ steps.cache-restore.outcome }}" = "failure" ]; then
+            echo "::warning::Uptime state cache restore failed; monitoring ran in degraded mode without reliable outage history."
+          fi
+          if [ "${{ steps.cache-save.outcome }}" = "failure" ]; then
+            echo "::warning::Uptime state cache save failed; current state may not survive to the next execution."
+          fi
+          if [ "${{ steps.monitor.outcome }}" = "failure" ]; then
+            echo "::error::One or more production health probes failed."
+            exit 1
+          fi
+          if [ "${{ steps.cache-restore.outcome }}" = "failure" ] || [ "${{ steps.cache-save.outcome }}" = "failure" ]; then
+            echo "::error::Health probes passed, but uptime state cache persistence failed."
+            exit 1
+          fi
