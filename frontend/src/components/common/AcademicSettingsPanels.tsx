@@ -474,14 +474,31 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
               : "Batch deactivated.",
           );
         } else {
-          await apiRequest(`/api/batches/${id}`, {
-            method: "PUT",
-            body: JSON.stringify({ is_active: true }),
+          const res = await apiRequest(`/api/batches/${id}/activate`, {
+            method: "POST",
           });
-          setBatches((prev) => prev.map((b) => (b.id === id ? { ...b, is_active: true } : b)));
+          const reactivatedCount = Number(res?.reactivated_students_count ?? 0);
+          setBatches((prev) =>
+            prev.map((b) =>
+              b.id === id
+                ? {
+                    ...b,
+                    is_active: true,
+                    active_student_count:
+                      res?.active_student_count !== undefined
+                        ? Number(res.active_student_count)
+                        : b.active_student_count,
+                  }
+                : b,
+            ),
+          );
           invalidateAdminProfilesCache();
           void mockEngine.syncWithD1(true);
-          toast.success("Batch activated. Existing suspended student accounts remain suspended until explicitly reactivated.");
+          toast.success(
+            reactivatedCount > 0
+              ? `Batch activated. ${reactivatedCount} student account${reactivatedCount === 1 ? "" : "s"} automatically reactivated.`
+              : "Batch activated.",
+          );
         }
       } catch (err: any) {
         toast.error(err?.message || "Failed to update batch status");
@@ -1313,7 +1330,7 @@ export const AcademicSettingsPanels: React.FC<AcademicSettingsPanelsProps> = ({ 
         }
         description={
           confirmToggle?.kind === "batch"
-            ? `Batch: ${confirmToggle.name} | Department: ${confirmToggle.departmentName || "All Departments"} | Academic Year: ${confirmToggle.academicYear || confirmToggle.name} | Student Accounts Affected: ${confirmToggle.affectedStudents ?? 0}. All active students belonging to this batch will be automatically suspended (reason: "Academic batch deactivated"). Admin and Faculty accounts, existing requests, returns, and inventory history will be preserved. Reactivating the batch later will not automatically unsuspend students.`
+            ? `Batch: ${confirmToggle.name} | Department: ${confirmToggle.departmentName || "All Departments"} | Academic Year: ${confirmToggle.academicYear || confirmToggle.name} | Student Accounts Affected: ${confirmToggle.affectedStudents ?? 0}. All active students belonging to this batch will be automatically suspended (reason: "Academic batch deactivated"). Admin and Faculty accounts, existing requests, returns, and inventory history will be preserved. Reactivating this batch later will automatically reactivate students suspended due to batch deactivation (manually suspended accounts remain suspended).`
             : "Deactivating hides this option from new Student Registrations while preserving all existing student records and associations."
         }
         confirmLabel={confirmToggle?.kind === "batch" ? "Deactivate Batch" : "Deactivate"}

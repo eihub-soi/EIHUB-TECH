@@ -217,10 +217,8 @@ assert.equal((await callApi("GET", "/api/profiles", { token: tokStu })).status, 
 assert.equal((await callApi("GET", "/api/auth/me", { token: tokAdm })).status, 200);
 assert.equal((await callApi("GET", "/api/auth/me", { token: tokFac })).status, 200);
 
-// Reactivating the batch does NOT automatically unsuspend students; Admin must explicitly reactivate them
+// Reactivating the batch automatically reactivates batch-deactivated students
 assert.equal((await callApi("PUT", `/api/batches/${b1.id}`, { token: tokFac, body: { is_active: true } })).status, 200);
-assert.equal((await callApi("GET", "/api/auth/me", { token: tokStu })).status, 403);
-assert.equal((await callApi("POST", "/api/profiles/prof_stu/activate", { token: tokAdm })).status, 200);
 assert.equal((await callApi("GET", "/api/auth/me", { token: tokStu })).status, 200);
 
 // 6. Editing batch updates student's batch_name

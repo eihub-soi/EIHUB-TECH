@@ -182,6 +182,8 @@ const stuB2Token = makeJwt("uid_stu_b2_1", "stub2@kgkite.ac.in");
 // 7. Unauthorized Student API calls rejected
 const unauthDeact = await callApi("POST", "/api/batches/batch_1/deactivate", { token: stuB1Token });
 assert.equal(unauthDeact.status, 403, "Student must not deactivate batch");
+const unauthAct = await callApi("POST", "/api/batches/batch_1/activate", { token: stuB1Token });
+assert.equal(unauthAct.status, 403, "Student must not activate batch");
 const unauthPut = await callApi("PUT", "/api/batches/batch_1", { token: stuB1Token, body: { is_active: false } });
 assert.equal(unauthPut.status, 403, "Student must not PUT deactivate batch");
 
@@ -248,21 +250,48 @@ assert.equal(failBatchRow.is_active, 1, "Batch must remain active after rollback
 assert.equal(failStuRow.is_active, 1, "Student must remain active after rollback");
 assert.equal(failStuRow.suspended_reason, null);
 
-// 9. Batch reactivation does NOT automatically unsuspend students; explicit Admin activation does
-const reactRes = await callApi("PUT", "/api/batches/batch_1", { token: admToken, body: { is_active: true } });
+// 9. Batch reactivation automatically reactivates ONLY batch-deactivated students, preserves manual suspensions & other batches, and rolls back atomically on failure
+const reactRes = await callApi("POST", "/api/batches/batch_1/activate", { token: facToken });
 assert.equal(reactRes.status, 200);
 assert.equal(reactRes.json.is_active, true);
-const stu1PostReact = db.prepare("SELECT is_active, suspended_reason FROM profiles WHERE id = 'stu_b1_1'").get();
-assert.equal(stu1PostReact.is_active, 0, "Student must stay suspended after batch reactivation");
-assert.equal(stu1PostReact.suspended_reason, "Academic batch deactivated");
-assert.equal((await callApi("GET", "/api/profiles", { token: stuB1Token })).status, 403);
+assert.equal(reactRes.json.reactivated_students_count, 2);
 
-const explicitAct = await callApi("POST", "/api/profiles/stu_b1_1/activate", { token: admToken });
-assert.equal(explicitAct.status, 200);
-const stu1AfterAct = db.prepare("SELECT is_active, suspended_reason, suspended_at FROM profiles WHERE id = 'stu_b1_1'").get();
-assert.equal(stu1AfterAct.is_active, 1);
-assert.equal(stu1AfterAct.suspended_reason, null);
-assert.equal(stu1AfterAct.suspended_at, null);
+const stu1PostReact = db.prepare("SELECT is_active, suspended_reason, suspended_at FROM profiles WHERE id = 'stu_b1_1'").get();
+const stu2PostReact = db.prepare("SELECT is_active, suspended_reason, suspended_at FROM profiles WHERE id = 'stu_b1_2'").get();
+const stuManualPostReact = db.prepare("SELECT is_active, suspended_reason, suspended_at FROM profiles WHERE id = 'stu_b1_manual'").get();
+assert.equal(stu1PostReact.is_active, 1, "Batch-deactivated student 1 must be automatically reactivated");
+assert.equal(stu1PostReact.suspended_reason, null);
+assert.equal(stu1PostReact.suspended_at, null);
+assert.equal(stu2PostReact.is_active, 1, "Batch-deactivated student 2 must be automatically reactivated");
+assert.equal(stu2PostReact.suspended_reason, null);
+assert.equal(stu2PostReact.suspended_at, null);
+assert.equal(stuManualPostReact.is_active, 0, "Manually suspended student must remain suspended");
+assert.equal(stuManualPostReact.suspended_reason, "Manual disciplinary suspension");
+assert.equal(stuManualPostReact.suspended_at, "2026-12-01T09:00:00Z");
 assert.equal((await callApi("GET", "/api/profiles", { token: stuB1Token })).status, 200);
 
-console.log("ALL BATCH DEACTIVATION & STUDENT SUSPENSION TESTS PASSED (9/9)");
+// Repeated activation is idempotent (0 additional reactivations)
+const repeatActRes = await callApi("POST", "/api/batches/batch_1/activate", { token: admToken });
+assert.equal(repeatActRes.status, 200);
+assert.equal(repeatActRes.json.reactivated_students_count, 0);
+
+// Suspended Users list now excludes reactivated students and still includes manually suspended student
+const adminProfilesAfterReact = await callApi("GET", "/api/admin/profiles", { token: admToken });
+assert.equal(adminProfilesAfterReact.status, 200);
+const listedAfter = adminProfilesAfterReact.json.items || adminProfilesAfterReact.json;
+assert.equal(Boolean(listedAfter.find((p) => p.id === "stu_b1_1").is_active), true);
+assert.equal(Boolean(listedAfter.find((p) => p.id === "stu_b1_manual").is_active), false);
+
+// Atomic rollback on activation failure (deactivate batch_fail first, then fail audit on activate)
+assert.equal((await callApi("POST", "/api/batches/batch_fail/deactivate", { token: admToken })).status, 200);
+forceAuditFailure = true;
+const failActRes = await callApi("POST", "/api/batches/batch_fail/activate", { token: admToken });
+assert.equal(failActRes.status, 500);
+forceAuditFailure = false;
+const failBatchAfterAct = db.prepare("SELECT is_active FROM batches WHERE id = 'batch_fail'").get();
+const failStuAfterAct = db.prepare("SELECT is_active, suspended_reason FROM profiles WHERE id = 'stu_fail_1'").get();
+assert.equal(failBatchAfterAct.is_active, 0, "Batch must remain inactive after activation rollback");
+assert.equal(failStuAfterAct.is_active, 0, "Student must remain suspended after activation rollback");
+assert.equal(failStuAfterAct.suspended_reason, "Academic batch deactivated");
+
+console.log("ALL BATCH DEACTIVATION & STUDENT SUSPENSION TESTS PASSED (10/10)");
