@@ -47,3 +47,13 @@ interface ScheduledEvent {
   scheduledTime: number;
   cron: string;
 }
+
+interface AnalyticsEngineDataPoint {
+  blobs?: string[];
+  doubles?: number[];
+  indexes?: string[];
+}
+
+interface AnalyticsEngineDataset {
+  writeDataPoint(event?: AnalyticsEngineDataPoint): void;
+}

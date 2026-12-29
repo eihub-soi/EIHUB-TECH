@@ -43,6 +43,7 @@ import { handlePublicAuthRoute, handleWorkflowRoute, processPendingAccountDeleti
 import { handleStockEntriesRoute } from "./stock_entries.ts";
 import {
   checkAndAlertTelemetry,
+  emitPersistentTelemetry,
   getOpsMetricsSnapshot,
   readOpsKvRecord,
   recordApiTelemetry,
@@ -54,6 +55,7 @@ import {
 export interface Env {
   DB: D1Database;
   FILES_KV?: KVNamespace;
+  OPS_ANALYTICS?: AnalyticsEngineDataset;
   ENVIRONMENT?: string;
   FIREBASE_PROJECT_ID?: string;
   FIREBASE_API_KEY?: string;
@@ -2451,6 +2453,7 @@ function sanitizeImageUrl(val: unknown): string {
             service_health: dbConnected ? "healthy" : "degraded",
             database_connected: dbConnected,
             db_latency_ms: dbLatencyMs,
+            persistence_mode: env.OPS_ANALYTICS ? "analytics_engine" : "isolate_memory_only",
             metrics: getOpsMetricsSnapshot(),
             last_cron: lastCron,
             last_backup: lastBackup,
@@ -2514,9 +2517,34 @@ function sanitizeImageUrl(val: unknown): string {
       }
     }
 
-    recordApiTelemetry(response.status, Date.now() - reqStart, {
+    const reqLatencyMs = Date.now() - reqStart;
+    const isDbFailure = response.status === 503 && reqPathForRt === "/api/health";
+    recordApiTelemetry(response.status, reqLatencyMs, {
       isException: isUnhandledException,
-      isDbFailure: response.status === 503 && new URL(request.url).pathname === "/api/health",
+      isDbFailure,
+    });
+    const telemetryCategory = isUnhandledException
+      ? "worker_exception"
+      : isDbFailure
+        ? "db_failure"
+        : response.status >= 500
+          ? "api_5xx"
+          : response.status === 429
+            ? "rate_limit_429"
+            : response.status === 401
+              ? "auth_401"
+              : response.status === 403
+                ? "auth_403"
+                : "api_request";
+    emitPersistentTelemetry(env.OPS_ANALYTICS, {
+      category: telemetryCategory,
+      routeGroup: reqPathForRt,
+      method: request.method,
+      environment: env.ENVIRONMENT,
+      status: response.status,
+      latencyMs: reqLatencyMs,
+      isException: isUnhandledException,
+      isDbFailure,
     });
     return response;
   },
@@ -2558,6 +2586,15 @@ function sanitizeImageUrl(val: unknown): string {
       jobs,
     };
     await saveCronRunRecord(env.FILES_KV, record);
+    emitPersistentTelemetry(env.OPS_ANALYTICS, {
+      category: failedJobs.length > 0 ? "cron_failure" : "cron_run",
+      routeGroup: "/internal/cron/scheduled",
+      method: "CRON",
+      environment: env.ENVIRONMENT,
+      status: failedJobs.length > 0 ? 500 : 200,
+      latencyMs: record.duration_ms,
+      cronFailed: failedJobs.length > 0,
+    });
 
     if (failedJobs.length > 0) {
       await sendOpsAlertEmail(

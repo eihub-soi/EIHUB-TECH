@@ -395,10 +395,13 @@ assert.equal(del99First.status, 200);
 assert.equal(del99Concurrent.status, 200);
 const del99FirstJson = await del99First.json();
 const del99ConcJson = await del99Concurrent.json();
-assert.equal(del99FirstJson.deleted, true);
-assert.equal(del99FirstJson.stock_reversed, 99 * 5);
-assert.equal(del99ConcJson.already_deleted, true);
-assert.equal(del99ConcJson.stock_reversed, 0);
+const del99Results = [del99FirstJson, del99ConcJson];
+const winner = del99Results.find((r) => r.deleted === true && !r.already_deleted);
+const loser = del99Results.find((r) => r.already_deleted === true);
+assert.ok(winner, "Exactly one concurrent delete must succeed as the primary delete");
+assert.ok(loser, "Exactly one concurrent delete must see already_deleted=true");
+assert.equal(winner.stock_reversed, 99 * 5);
+assert.equal(loser.stock_reversed, 0);
 assert.ok(del99Ms < 5000, `99-item batch delete took too long: ${del99Ms}ms`);
 
 // Pre-existing component stock must be restored to exact pre-import stock (not deleted or negative)

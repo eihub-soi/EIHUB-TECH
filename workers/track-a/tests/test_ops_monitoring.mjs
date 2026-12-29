@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../src/index.ts";
-import { resetOpsMetricsForTests } from "../src/ops_monitor.ts";
+import { emitPersistentTelemetry, normalizeRouteGroup, resetOpsMetricsForTests } from "../src/ops_monitor.ts";
 import { clearRateLimitBucketsForTests } from "../src/rate_limit.ts";
 
 function createSqliteD1Shim(sqlite) {
@@ -161,9 +161,51 @@ assert.equal(opsRes.status, 200);
 const opsJson = await opsRes.json();
 assert.equal(opsJson.service_health, "healthy");
 assert.equal(opsJson.database_connected, true);
+assert.equal(opsJson.persistence_mode, "isolate_memory_only");
 assert.ok(opsJson.metrics.total_requests >= 3);
 assert.equal(opsJson.metrics.status_counts.s401, 1);
 assert.equal(opsJson.metrics.status_counts.s403, 1);
 assert.ok(opsJson.last_cron);
+
+// 4. Persistent telemetry (Analytics Engine) sanitizes routes, reports analytics_engine mode, and never throws
+{
+  const points = [];
+  const mockAe = {
+    writeDataPoint(dp) {
+      points.push(dp);
+    },
+  };
+  assert.equal(
+    normalizeRouteGroup("/api/requests/550e8400-e29b-41d4-a716-446655440000/items?token=secret"),
+    "/api/requests/:id/items",
+  );
+  const resWithAe = await worker.fetch(
+    new Request("https://testcase-ei.vercel.app/api/admin/ops-status", {
+      method: "GET",
+      headers: {
+        origin: "https://testcase-ei.vercel.app",
+        "cf-connecting-ip": "198.51.100.77",
+        "x-edge-host": "testcase-ei.vercel.app",
+        "x-edge-timestamp": String(Math.floor(Date.now() / 1000)),
+        "x-edge-nonce": crypto.randomUUID(),
+        "x-edge-signature": "", // computed below
+      },
+    }),
+    { ...env, OPS_ANALYTICS: mockAe },
+  );
+  // Unsigned -> 403, still emits auth_403 telemetry point
+  assert.equal(resWithAe.status, 403);
+  assert.equal(points.length, 1);
+  assert.deepEqual(points[0].indexes, ["auth_403"]);
+  assert.equal(points[0].blobs[0], "/api/admin/ops-status");
+  assert.equal(points[0].doubles[0], 403);
+
+  // Throwing writeDataPoint must be swallowed cleanly without breaking callers
+  const ok = emitPersistentTelemetry(
+    { writeDataPoint() { throw new Error("AE unavailable"); } },
+    { category: "api_request", routeGroup: "/api/health", method: "GET", status: 200, latencyMs: 12 },
+  );
+  assert.equal(ok, false);
+}
 
 console.log("ALL OPS MONITORING, CRON ISOLATION, AND ALERTING TESTS PASSED");

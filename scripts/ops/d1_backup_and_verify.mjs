@@ -53,6 +53,10 @@ export async function verifySqlDumpInIsolatedDb(sqlFilePath) {
 
   isolated.exec(sanitizedSql);
 
+  const integrityRows = isolated.prepare("PRAGMA integrity_check;").all();
+  const integrityOk = integrityRows.length === 1 && String(integrityRows[0]?.integrity_check || "").toLowerCase() === "ok";
+  assert.ok(integrityOk, `SQLite integrity_check failed: ${JSON.stringify(integrityRows)}`);
+
   const fkViolations = isolated.prepare("PRAGMA foreign_key_check;").all();
   assert.equal(fkViolations.length, 0, `Foreign key violations found: ${JSON.stringify(fkViolations)}`);
 
@@ -147,6 +151,7 @@ export async function verifySqlDumpInIsolatedDb(sqlFilePath) {
     file: path.basename(sqlFilePath),
     bytes: Buffer.byteLength(sql, "utf8"),
     sha256,
+    integrity_check: "ok",
     table_count: tables.length,
     fk_violations: fkViolations.length,
     counts,
@@ -199,11 +204,13 @@ async function main() {
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error("BACKUP/RESTORE VERIFICATION FAILED:", msg);
-    await sendFailureAlert("D1 Backup or Restore Verification Failed", [
-      `Database: ei-hub-soi`,
-      `Error: ${msg}`,
-      `Timestamp: ${new Date().toISOString()}`,
-    ]);
+    if (!DRY_RUN) {
+      await sendFailureAlert("D1 Backup or Restore Verification Failed", [
+        `Database: ei-hub-soi`,
+        `Error: ${msg}`,
+        `Timestamp: ${new Date().toISOString()}`,
+      ]);
+    }
     process.exit(1);
   }
 }

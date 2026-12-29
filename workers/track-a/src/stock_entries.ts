@@ -95,7 +95,7 @@ const STOCK_ACTIVE_OR_RETURNED_STATUSES = new Set([
   "returned",
 ]);
 
-async function computeComponentBorrowedQty(appDb: AppDB, componentId: string): Promise<number> {
+export async function computeComponentBorrowedQty(appDb: AppDB, componentId: string): Promise<number> {
   const [reqRows, itemRows] = await Promise.all([
     appDb
       .all<{ id: string; component_id?: string; quantity?: number; status?: string; returned_at?: string | null }>(

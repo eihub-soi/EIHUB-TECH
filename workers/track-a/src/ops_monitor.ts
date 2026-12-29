@@ -48,6 +48,84 @@ const FIVE_XX_WINDOW_MS = 5 * 60 * 1000;
 const FIVE_XX_THRESHOLD = 3;
 const EMAIL_FAIL_THRESHOLD = 3;
 
+export interface PersistentTelemetryEvent {
+  category:
+    | "api_request"
+    | "api_5xx"
+    | "auth_401"
+    | "auth_403"
+    | "rate_limit_429"
+    | "worker_exception"
+    | "db_failure"
+    | "cron_run"
+    | "cron_failure"
+    | "email_delivery"
+    | "email_failure";
+  routeGroup: string;
+  method: string;
+  environment?: string;
+  status: number;
+  latencyMs: number;
+  isException?: boolean;
+  isDbFailure?: boolean;
+  cronFailed?: boolean;
+  emailFailed?: boolean;
+}
+
+/**
+ * Collapses UUIDs, numeric IDs, and long tokens in URL paths into `:id`
+ * so Analytics Engine blobs never capture user IDs, emails, or tokens.
+ */
+export function normalizeRouteGroup(rawPath: string): string {
+  const pathOnly = String(rawPath || "/").split("?")[0].split("#")[0];
+  return (
+    pathOnly
+      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, ":id")
+      .replace(/\/[0-9]{2,}(?=\/|$)/g, "/:id")
+      .replace(/\/[A-Za-z0-9_-]{24,}(?=\/|$)/g, "/:token")
+      .slice(0, 120) || "/"
+  );
+}
+
+/**
+ * Emits a non-blocking, PII-free telemetry point to Cloudflare Workers Analytics Engine
+ * when the OPS_ANALYTICS binding is configured. Never throws and never writes to D1.
+ */
+export function emitPersistentTelemetry(
+  dataset: AnalyticsEngineDataset | undefined,
+  event: PersistentTelemetryEvent,
+): boolean {
+  if (!dataset || typeof dataset.writeDataPoint !== "function") {
+    return false;
+  }
+  try {
+    const safeCategory = String(event.category || "api_request").slice(0, 96);
+    const safeRoute = sanitizeAlertLine(normalizeRouteGroup(event.routeGroup)).slice(0, 120);
+    const safeMethod = String(event.method || "GET").toUpperCase().slice(0, 16);
+    const safeEnv = String(event.environment || "production").toLowerCase().slice(0, 32);
+    const status = Number.isFinite(event.status) ? event.status : 0;
+    const latency = Number.isFinite(event.latencyMs) && event.latencyMs >= 0 ? event.latencyMs : 0;
+    const is5xx = status >= 500 ? 1 : 0;
+
+    dataset.writeDataPoint({
+      indexes: [safeCategory],
+      blobs: [safeRoute, safeMethod, safeEnv],
+      doubles: [
+        status,
+        latency,
+        is5xx,
+        event.isException ? 1 : 0,
+        event.isDbFailure ? 1 : 0,
+        event.cronFailed ? 1 : 0,
+        event.emailFailed ? 1 : 0,
+      ],
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function sanitizeAlertLine(raw: string): string {
   return String(raw || "")
     .replace(/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]")
@@ -335,10 +413,20 @@ export async function recordEmailDeliveryOutcome(
     OPS_ALERT_EMAIL?: string;
     DISABLE_EMAIL_SENDING?: string;
     ENVIRONMENT?: string;
+    OPS_ANALYTICS?: AnalyticsEngineDataset;
   },
   sent: boolean,
   status: string,
 ): Promise<{ alerted: boolean; reason?: string }> {
+  emitPersistentTelemetry(env.OPS_ANALYTICS, {
+    category: sent ? "email_delivery" : "email_failure",
+    routeGroup: "/internal/email/brevo",
+    method: "POST",
+    environment: env.ENVIRONMENT,
+    status: sent ? 200 : 502,
+    latencyMs: 0,
+    emailFailed: !sent,
+  });
   if (sent) {
     consecutiveEmailFailures = 0;
     return { alerted: false };
