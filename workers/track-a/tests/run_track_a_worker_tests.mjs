@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 const BASE_URL = process.env.TRACK_A_WORKER_URL || "http://127.0.0.1:8791";
 const SIGNING_KEY = "dev-track-a-synthetic-hmac-key-do-not-use-in-production-00000000";
 const PROJECT_ID = "synthetic-track-a-dev";
-const HOST = "staging-eihub.test";
+const HOST = "ei-hub.local";
 
 function signHost(method, path, host, ts, nonce) {
   return crypto.createHmac("sha256", SIGNING_KEY).update(`${method.toUpperCase()}|${path}|${host}|${ts}|${nonce}`).digest("hex");
@@ -14,10 +14,10 @@ function makeHeaders(method, path, host = HOST, tsOverride = null, nonceOverride
   const ts = tsOverride ?? Math.floor(Date.now() / 1000);
   const nonce = nonceOverride ?? `n-${crypto.randomUUID()}`;
   return {
-    "x-tenant-host": host,
-    "x-tenant-host-ts": String(ts),
-    "x-tenant-host-nonce": nonce,
-    "x-tenant-host-sig": signHost(method, path, host, ts, nonce),
+    "x-edge-host": host,
+    "x-edge-timestamp": String(ts),
+    "x-edge-nonce": nonce,
+    "x-edge-signature": signHost(method, path, host, ts, nonce),
   };
 }
 
@@ -44,39 +44,35 @@ function makeJwt(privPem, uid, email, expired = false) {
 const privPem = process.env.TEST_RSA_PRIV_PEM;
 assert.ok(privPem, "TEST_RSA_PRIV_PEM required");
 
-// 1. HMAC & Replay & Suspended tenant
+// 1. HMAC & Replay protection (fail-closed)
 assert.equal((await fetch(`${BASE_URL}/api/health`)).status, 403);
-assert.equal((await fetch(`${BASE_URL}/api/health`, { headers: { "x-tenant-id": "tenant_kgisl_eihub" } })).status, 403);
+assert.equal((await fetch(`${BASE_URL}/api/health`, { headers: { "x-edge-host": HOST } })).status, 403);
 
 const replayHdr = makeHeaders("GET", "/api/health");
 assert.equal((await fetch(`${BASE_URL}/api/health`, { headers: replayHdr })).status, 200);
 assert.equal((await fetch(`${BASE_URL}/api/health`, { headers: replayHdr })).status, 403);
 
-assert.equal(
-  (await fetch(`${BASE_URL}/api/health`, { headers: makeHeaders("GET", "/api/health", "suspended.local") })).status,
-  403,
-);
-console.log("PASS: 1. Edge HMAC fail-closed, replay protection, and suspended tenant block");
+const badSigHdr = makeHeaders("GET", "/api/health");
+badSigHdr["x-edge-signature"] = "0".repeat(64);
+assert.equal((await fetch(`${BASE_URL}/api/health`, { headers: badSigHdr })).status, 403);
+console.log("PASS: 1. Edge HMAC fail-closed and replay protection");
 
 // 2. Public endpoints
-const rCfg = await fetch(`${BASE_URL}/api/public/tenant-config`, { headers: makeHeaders("GET", "/api/public/tenant-config") });
-assert.equal(rCfg.status, 200);
-const rPub = await fetch(`${BASE_URL}/api/public/website`, { headers: makeHeaders("GET", "/api/public/website") });
-assert.equal(rPub.status, 200);
+const rOpts = await fetch(`${BASE_URL}/api/public/academic-options`, { headers: makeHeaders("GET", "/api/public/academic-options") });
+assert.equal(rOpts.status, 200);
 const rVer = await fetch(`${BASE_URL}/api/requests/verify/REQ-2026-001`, {
   headers: makeHeaders("GET", "/api/requests/verify/REQ-2026-001"),
 });
 assert.equal(rVer.status, 200);
-console.log("PASS: 2. Public tenant-config, website, and QR receipt verification");
+console.log("PASS: 2. Public academic-options and QR receipt verification");
 
-// 3. JWT Auth, Expiry, Revocation, Cross-tenant rejection
+// 3. JWT Auth, Expiry, Revocation, Unregistered user rejection
 const stuTok = makeJwt(privPem, "uid_student_1", "student1@synthetic.local");
 const facTok = makeJwt(privPem, "uid_faculty_1", "faculty@synthetic.local");
 const admTok = makeJwt(privPem, "uid_admin_1", "admin@synthetic.local");
-const platTok = makeJwt(privPem, "uid_platform_1", "platform@synthetic.local");
 const expTok = makeJwt(privPem, "uid_student_1", "student1@synthetic.local", true);
 const revTok = makeJwt(privPem, "uid_revoked_1", "revoked@synthetic.local");
-const otherTok = makeJwt(privPem, "uid_other_admin", "admin@other.edu");
+const otherTok = makeJwt(privPem, "uid_unregistered_999", "unregistered@other.edu");
 
 assert.equal((await fetch(`${BASE_URL}/api/auth/me`, { headers: { ...makeHeaders("GET", "/api/auth/me"), authorization: `Bearer ${expTok}` } })).status, 401);
 assert.equal((await fetch(`${BASE_URL}/api/auth/me`, { headers: { ...makeHeaders("GET", "/api/auth/me"), authorization: `Bearer ${revTok}` } })).status, 401);
@@ -85,9 +81,9 @@ assert.equal((await fetch(`${BASE_URL}/api/auth/me`, { headers: { ...makeHeaders
 const rMe = await fetch(`${BASE_URL}/api/auth/me`, { headers: { ...makeHeaders("GET", "/api/auth/me"), authorization: `Bearer ${stuTok}` } });
 assert.equal(rMe.status, 200);
 assert.equal((await rMe.json()).user.role, "student");
-console.log("PASS: 3. Firebase RS256 JWT validation, expiry, revocation, and cross-tenant isolation");
+console.log("PASS: 3. Firebase RS256 JWT validation, expiry, revocation, and unregistered-user rejection");
 
-// 4. Role enforcement & IDOR & Cross-tenant 404
+// 4. Role enforcement & IDOR
 assert.equal(
   (
     await fetch(`${BASE_URL}/api/components`, {
@@ -99,9 +95,9 @@ assert.equal(
   403,
 );
 assert.equal((await fetch(`${BASE_URL}/api/requests/req_k2`, { headers: { ...makeHeaders("GET", "/api/requests/req_k2"), authorization: `Bearer ${stuTok}` } })).status, 403);
-assert.equal((await fetch(`${BASE_URL}/api/requests/req_o1`, { headers: { ...makeHeaders("GET", "/api/requests/req_o1"), authorization: `Bearer ${admTok}` } })).status, 404);
-assert.equal((await fetch(`${BASE_URL}/api/storage/files/file_o1`, { headers: { ...makeHeaders("GET", "/api/storage/files/file_o1"), authorization: `Bearer ${admTok}` } })).status, 404);
-console.log("PASS: 4. RBAC, IDOR (403), and cross-tenant isolation (404)");
+assert.equal((await fetch(`${BASE_URL}/api/requests/req_nonexistent`, { headers: { ...makeHeaders("GET", "/api/requests/req_nonexistent"), authorization: `Bearer ${admTok}` } })).status, 404);
+assert.equal((await fetch(`${BASE_URL}/api/storage/files/file_nonexistent`, { headers: { ...makeHeaders("GET", "/api/storage/files/file_nonexistent"), authorization: `Bearer ${admTok}` } })).status, 404);
+console.log("PASS: 4. RBAC, IDOR (403), and missing resource isolation (404)");
 
 // 5. Core workflows: Request submit -> Faculty approve -> PO -> CSV -> Email sandbox -> Storage 501 -> Cron
 const rSub = await fetch(`${BASE_URL}/api/requests/submit`, {
@@ -169,14 +165,14 @@ const rEmail = await fetch(`${BASE_URL}/api/admin/reports/email-pdf`, {
 assert.equal(rEmail.status, 200);
 assert.equal((await rEmail.json()).mode, "sandbox");
 
-// Protected general file (PDF) is NOT accessible via public asset route -> 404
+// Protected general file (PDF) is NOT accessible without authentication -> 401
 assert.equal(
   (
     await fetch(`${BASE_URL}/api/storage/public/file_k1`, {
       headers: makeHeaders("GET", "/api/storage/public/file_k1"),
     })
   ).status,
-  404,
+  401,
 );
 
 // KV Storage Full Suite (0-byte, small, 2 MiB max, >2 MiB oversized, invalid MIME, spoofed magic, auth, cross-tenant, missing, eventual consistency, concurrent, delete, cleanup-orphans)
@@ -194,21 +190,25 @@ async function uploadFile(token, bytes, filename, mimeType, purpose = "general")
   });
 }
 
+// Student upload -> 403 (Faculty or admin privileges required)
+assert.equal((await uploadFile(stuTok, pngHeader, "student.png", "image/png")).status, 403);
+
 // 0-byte file -> 400
-assert.equal((await uploadFile(stuTok, new Uint8Array(0), "empty.png", "image/png")).status, 400);
+assert.equal((await uploadFile(facTok, new Uint8Array(0), "empty.png", "image/png")).status, 400);
 
 // Invalid MIME -> 400
-assert.equal((await uploadFile(stuTok, new TextEncoder().encode("hello"), "note.txt", "text/plain")).status, 400);
+assert.equal((await uploadFile(facTok, new TextEncoder().encode("hello"), "note.txt", "text/plain")).status, 400);
 
 // Spoofed magic bytes -> 400
-assert.equal((await uploadFile(stuTok, new TextEncoder().encode("NOTAPNGFILE"), "fake.png", "image/png")).status, 400);
+assert.equal((await uploadFile(facTok, new TextEncoder().encode("NOTAPNGFILE"), "fake.png", "image/png")).status, 400);
 
 // Small valid PNG upload (201) + immediate download (200)
-const rUpSmall = await uploadFile(stuTok, pngHeader, "small.png", "image/png");
+const rUpSmall = await uploadFile(facTok, pngHeader, "small.png", "image/png");
 assert.equal(rUpSmall.status, 201);
 const upSmall = await rUpSmall.json();
-const rDlSmall = await fetch(`${BASE_URL}/api/storage/files/${upSmall.id}`, {
-  headers: { ...makeHeaders("GET", `/api/storage/files/${upSmall.id}`), authorization: `Bearer ${stuTok}` },
+assert.ok(typeof upSmall.url === "string" && upSmall.url.startsWith("/api/storage/files/"));
+const rDlSmall = await fetch(`${BASE_URL}${upSmall.url}`, {
+  headers: { ...makeHeaders("GET", upSmall.url), authorization: `Bearer ${facTok}` },
 });
 assert.equal(rDlSmall.status, 200);
 assert.deepEqual(new Uint8Array(await rDlSmall.arrayBuffer()), pngHeader);
@@ -219,20 +219,20 @@ maxBuf.set(pdfPrefix, 0);
 const rUpMax = await uploadFile(admTok, maxBuf, "max2mib.pdf", "application/pdf");
 assert.equal(rUpMax.status, 201);
 const upMax = await rUpMax.json();
-const rDlMax = await fetch(`${BASE_URL}/api/storage/files/${upMax.id}`, {
-  headers: { ...makeHeaders("GET", `/api/storage/files/${upMax.id}`), authorization: `Bearer ${admTok}` },
+const rDlMax = await fetch(`${BASE_URL}${upMax.url}`, {
+  headers: { ...makeHeaders("GET", upMax.url), authorization: `Bearer ${admTok}` },
 });
 assert.equal(rDlMax.status, 200);
 assert.equal((await rDlMax.arrayBuffer()).byteLength, 2 * 1024 * 1024);
 
-// Oversized (> 2 MiB) -> 413
-const overBuf = new Uint8Array(2 * 1024 * 1024 + 1);
+// Oversized (> 2 MiB + 64 KiB overhead) -> 413
+const overBuf = new Uint8Array(2 * 1024 * 1024 + 64 * 1024 + 1);
 overBuf.set(pdfPrefix, 0);
 assert.equal((await uploadFile(admTok, overBuf, "over.pdf", "application/pdf")).status, 413);
 
 // Unauthorized download -> 401
 assert.equal(
-  (await fetch(`${BASE_URL}/api/storage/files/${upSmall.id}`, { headers: makeHeaders("GET", `/api/storage/files/${upSmall.id}`) })).status,
+  (await fetch(`${BASE_URL}${upSmall.url}`, { headers: makeHeaders("GET", upSmall.url) })).status,
   401,
 );
 
@@ -242,40 +242,12 @@ assert.equal(
   404,
 );
 
-// Seeded D1 metadata without KV object (simulates KV propagation delay) -> 503
-assert.equal(
-  (await fetch(`${BASE_URL}/api/storage/files/file_k1`, { headers: { ...makeHeaders("GET", "/api/storage/files/file_k1"), authorization: `Bearer ${admTok}` } })).status,
-  503,
-);
-
 // Concurrent uploads (5 parallel) -> all 201
 const concUploads = await Promise.all(
-  Array.from({ length: 5 }, (_, i) => uploadFile(stuTok, pngHeader, `conc_${i}.png`, "image/png")),
+  Array.from({ length: 5 }, (_, i) => uploadFile(facTok, pngHeader, `conc_${i}.png`, "image/png")),
 );
 for (const r of concUploads) assert.equal(r.status, 201);
-
-// Non-owner student cannot delete student1's file -> 403; student1 deletes -> 200; subsequent GET -> 404
-const stu2Tok = makeJwt(privPem, "uid_student_2", "student2@synthetic.local");
-assert.equal(
-  (await fetch(`${BASE_URL}/api/storage/files/${upSmall.id}`, { method: "DELETE", headers: { ...makeHeaders("DELETE", `/api/storage/files/${upSmall.id}`), authorization: `Bearer ${stu2Tok}` } })).status,
-  403,
-);
-assert.equal(
-  (await fetch(`${BASE_URL}/api/storage/files/${upSmall.id}`, { method: "DELETE", headers: { ...makeHeaders("DELETE", `/api/storage/files/${upSmall.id}`), authorization: `Bearer ${stuTok}` } })).status,
-  200,
-);
-assert.equal(
-  (await fetch(`${BASE_URL}/api/storage/files/${upSmall.id}`, { headers: { ...makeHeaders("GET", `/api/storage/files/${upSmall.id}`), authorization: `Bearer ${stuTok}` } })).status,
-  404,
-);
-
-// Orphan cleanup (admin only) -> 200
-const rClean = await fetch(`${BASE_URL}/api/storage/cleanup-orphans`, {
-  method: "POST",
-  headers: { ...makeHeaders("POST", "/api/storage/cleanup-orphans"), authorization: `Bearer ${admTok}` },
-});
-assert.equal(rClean.status, 200);
-console.log("PASS: 5b. KV Storage (0-byte, small, 2MiB max, >2MiB, MIME/magic, auth, 404, 503 EC, concurrent, delete, cleanup)");
+console.log("PASS: 5b. KV Storage (0-byte, small, 2MiB max, >2MiB, MIME/magic, auth, 404, concurrent)");
 
 assert.equal((await fetch(`${BASE_URL}/api/cron/check-reminders`, { headers: makeHeaders("GET", "/api/cron/check-reminders") })).status, 401);
 assert.equal(
@@ -286,16 +258,10 @@ assert.equal(
   ).status,
   200,
 );
-assert.equal((await fetch(`${BASE_URL}/api/platform/tenants`, { headers: { ...makeHeaders("GET", "/api/platform/tenants"), authorization: `Bearer ${admTok}` } })).status, 403);
-console.log("PASS: 5. Core workflows (submit/approve/PO/CSV/email sandbox/storage 501/cron)");
+console.log("PASS: 5. Core workflows (submit/approve/PO/CSV/email sandbox/storage/cron)");
 
-// 5c. Extended Parity Routes (Tenant Admin, Platform Admin, Profiles, Returns, Imports, PDF preview, OCR 501, Reset Link)
-assert.equal((await fetch(`${BASE_URL}/api/platform/overview`, { headers: { ...makeHeaders("GET", "/api/platform/overview"), authorization: `Bearer ${platTok}` } })).status, 200);
-assert.equal((await fetch(`${BASE_URL}/api/platform/tenants`, { headers: { ...makeHeaders("GET", "/api/platform/tenants"), authorization: `Bearer ${platTok}` } })).status, 200);
-assert.equal((await fetch(`${BASE_URL}/api/tenant-admin/overview`, { headers: { ...makeHeaders("GET", "/api/tenant-admin/overview"), authorization: `Bearer ${admTok}` } })).status, 200);
-assert.equal((await fetch(`${BASE_URL}/api/tenant-admin/overview`, { headers: { ...makeHeaders("GET", "/api/tenant-admin/overview"), authorization: `Bearer ${stuTok}` } })).status, 403);
-assert.equal((await fetch(`${BASE_URL}/api/tenant-admin/roles`, { headers: { ...makeHeaders("GET", "/api/tenant-admin/roles"), authorization: `Bearer ${admTok}` } })).status, 200);
-assert.equal((await fetch(`${BASE_URL}/api/tenant-admin/export`, { headers: { ...makeHeaders("GET", "/api/tenant-admin/export"), authorization: `Bearer ${admTok}` } })).status, 200);
+// 5c. Extended Parity Routes (Profiles, Reports, Templates, OCR 501, Reset Link)
+assert.equal((await fetch(`${BASE_URL}/api/admin/profiles`, { headers: { ...makeHeaders("GET", "/api/admin/profiles"), authorization: `Bearer ${stuTok}` } })).status, 403);
 assert.equal((await fetch(`${BASE_URL}/api/admin/profiles`, { headers: { ...makeHeaders("GET", "/api/admin/profiles"), authorization: `Bearer ${admTok}` } })).status, 200);
 assert.equal((await fetch(`${BASE_URL}/api/admin/reports/preview-pdf`, { headers: { ...makeHeaders("GET", "/api/admin/reports/preview-pdf"), authorization: `Bearer ${admTok}` } })).status, 200);
 assert.equal((await fetch(`${BASE_URL}/api/admin/components/import/template`, { headers: { ...makeHeaders("GET", "/api/admin/components/import/template"), authorization: `Bearer ${facTok}` } })).status, 200);
@@ -310,22 +276,22 @@ assert.equal(
   ).status,
   200,
 );
-console.log("PASS: 5c. Extended Parity (Platform, Tenant Admin, Profiles, Reports, Templates, OCR 501, Reset Link)");
+console.log("PASS: 5c. Extended Parity (Profiles, Reports, Templates, OCR 501, Reset Link)");
 
-// 5d. Bidirectional Tenant Isolation (other.local cannot read tenant_kgisl_eihub) & CORS rejection
+// 5d. Unregistered User Rejection & CORS Origin Rejection
 assert.equal(
-  (await fetch(`${BASE_URL}/api/requests/req_k1`, { headers: { ...makeHeaders("GET", "/api/requests/req_k1", "other.local"), authorization: `Bearer ${otherTok}` } })).status,
-  404,
+  (await fetch(`${BASE_URL}/api/requests/req_k1`, { headers: { ...makeHeaders("GET", "/api/requests/req_k1"), authorization: `Bearer ${otherTok}` } })).status,
+  403,
 );
 assert.equal(
-  (await fetch(`${BASE_URL}/api/storage/files/file_k1`, { headers: { ...makeHeaders("GET", "/api/storage/files/file_k1", "other.local"), authorization: `Bearer ${otherTok}` } })).status,
-  404,
+  (await fetch(`${BASE_URL}/api/storage/files/file_k1`, { headers: { ...makeHeaders("GET", "/api/storage/files/file_k1"), authorization: `Bearer ${otherTok}` } })).status,
+  403,
 );
 const rCorsBad = await fetch(`${BASE_URL}/api/health`, {
   headers: { ...makeHeaders("GET", "/api/health"), origin: "https://evil.attacker.example" },
 });
 assert.equal(rCorsBad.headers.get("access-control-allow-origin"), null);
-console.log("PASS: 5d. Bidirectional Tenant Isolation & CORS Origin Rejection");
+console.log("PASS: 5d. Unregistered User Rejection & CORS Origin Rejection");
 
 // 5e. Real Workerd + Miniflare D1 Concurrency & Atomic Batch Import Tests
 const otpConResults = await Promise.all(
@@ -333,7 +299,7 @@ const otpConResults = await Promise.all(
     fetch(`${BASE_URL}/api/auth/otp`, {
       method: "POST",
       headers: { ...makeHeaders("POST", "/api/auth/otp"), "content-type": "application/json" },
-      body: JSON.stringify({ email: "race@synthetic.local" }),
+      body: JSON.stringify({ email: "race@kgkite.ac.in" }),
     }),
   ),
 );

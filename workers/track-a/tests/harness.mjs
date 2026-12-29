@@ -27,6 +27,15 @@ for (const sqlFile of [
   "migrations/0013_stock_entries_grouping.sql",
   "migrations/0014_single_institution_cleanup.sql",
   "migrations/0015_consolidate_schema_migrations.sql",
+  "migrations/0016_request_approval_audit_fields.sql",
+  "migrations/0017_drop_stock_entries_table.sql",
+  "migrations/0018_component_extended_fields.sql",
+  "migrations/0019_purchase_order_items.sql",
+  "migrations/0020_categories_and_units.sql",
+  "migrations/0020_import_job_items.sql",
+  "migrations/0021_import_crud_tracking.sql",
+  "migrations/0022_purchase_order_full_fields.sql",
+  "migrations/0023_realtime_events.sql",
 ]) {
   const res = spawnSync("node", [wranglerBin, "d1", "execute", "DB", "--local", `--file=${sqlFile}`], {
     cwd,
