@@ -265,7 +265,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
   } = usePagination(filteredItems, [statusFilter, q]);
 
   const handleConfirmReviewAction = async (inputRemarks?: string) => {
-    if (!reviewAction) return;
+    if (!reviewAction || isSubmitting) return;
     setIsSubmitting(true);
     try {
       const reviewerId = user?.id || (mode === "admin" ? "usr-admin-1" : "usr-faculty-1");
@@ -322,7 +322,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
 
   const handleConfirmInspectComplete = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inspectReq) return;
+    if (!inspectReq || isSubmitting) return;
     setIsSubmitting(true);
     try {
       const reviewerId = user?.id || (mode === "admin" ? "usr-admin-1" : "usr-faculty-1");

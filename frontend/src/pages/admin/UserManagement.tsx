@@ -439,6 +439,7 @@ export const UserManagement: React.FC = () => {
       }
     }
 
+    if (isSaving) return;
     try {
       setIsSaving(true);
       if (editingUser) {

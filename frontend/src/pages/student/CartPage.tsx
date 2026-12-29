@@ -92,7 +92,7 @@ export const CartPage: React.FC = () => {
 
   const handleSubmitRequest = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (cart.length === 0 || !user) return;
+    if (cart.length === 0 || !user || isSubmitting) return;
 
     const disabledItem = cart.find((item) => {
       const latest = inventory.find((c) => c.id === item.component.id);

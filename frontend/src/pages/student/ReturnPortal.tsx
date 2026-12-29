@@ -142,7 +142,7 @@ export const ReturnPortal: React.FC = () => {
 
   const handleProcessReturn = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedReq) return;
+    if (!selectedReq || isSubmitting) return;
 
     const returnable = getReturnableItems(selectedReq);
     const chosenItems = returnable

@@ -140,7 +140,7 @@ export const PendingRequests: React.FC = () => {
 
   const handleConfirmReject = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedReqForReject) return;
+    if (!selectedReqForReject || isProcessing) return;
     setIsProcessing(true);
     try {
       await mockEngine.rejectBorrowRequest(
@@ -164,7 +164,7 @@ export const PendingRequests: React.FC = () => {
   };
 
   const handleConfirmApprovalDialog = async (remark?: string) => {
-    if (!approvalDialog) return;
+    if (!approvalDialog || isProcessing) return;
     const note = remark || (approvalDialog.mode === "bulk" ? "Bulk approved by coordinator" : "Approved for lab project");
     setIsProcessing(true);
     try {

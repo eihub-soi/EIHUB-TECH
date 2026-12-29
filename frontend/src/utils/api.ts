@@ -75,8 +75,11 @@ export const buildApiUrl = (endpoint: string): string => {
   return base ? `${base}${clean}` : clean;
 };
 
+const inFlightGetRequests = new Map<string, Promise<any>>();
+
 /**
- * Makes an authenticated request to the Python backend
+ * Makes an authenticated request to the backend Worker API.
+ * Deduplicates concurrent identical GET requests and retries transient GET failures with jitter.
  */
 export const apiRequest = async (
   url: string,
@@ -84,57 +87,76 @@ export const apiRequest = async (
 ): Promise<any> => {
   const { timeout = 10000, retryOn401 = true, ...fetchOptions } = options;
   const targetUrl = buildApiUrl(url);
-  
-  const headers = await getAuthHeaders();
-  const mergedOptions = {
-    ...fetchOptions,
-    headers: {
-      ...headers,
-      ...(fetchOptions.headers || {}),
-    },
-  };
 
   const hasExternalSignal = !!options.signal;
   const method = (fetchOptions.method || "GET").toUpperCase();
   const isIdempotentGet = method === "GET" && !hasExternalSignal;
-  const maxAttempts = isIdempotentGet ? 2 : 1;
+  const headers = await getAuthHeaders();
+  const extraHeaders = new Headers(fetchOptions.headers || {});
+  const authScope = extraHeaders.get("Authorization") || headers["Authorization"] || "";
+  const dedupeKey = `${targetUrl}|${authScope}`;
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const controller = hasExternalSignal ? null : new AbortController();
-    const signal = options.signal || controller!.signal;
-    const id = controller ? setTimeout(() => controller.abort(), timeout) : null;
-    const attemptOptions = { ...mergedOptions, signal };
+  if (isIdempotentGet) {
+    const existing = inFlightGetRequests.get(dedupeKey);
+    if (existing) {
+      return existing.then((res) =>
+        res && typeof res === "object" ? structuredClone(res) : res,
+      );
+    }
+  }
 
-    try {
-      let response = await fetch(targetUrl, attemptOptions);
-      if (id) clearTimeout(id);
+  const executeRequest = async (): Promise<any> => {
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && !extraHeaders.has("X-Idempotency-Key")) {
+      extraHeaders.set("X-Idempotency-Key", crypto.randomUUID());
+    }
+    const mergedHeaders: Record<string, string> = { ...headers };
+    extraHeaders.forEach((v, k) => {
+      mergedHeaders[k] = v;
+    });
 
-      // If request failed with 401 and retryOn401 is enabled, attempt one force-refresh of Firebase ID token
-      if (response.status === 401 && retryOn401 && firebaseAuth?.currentUser) {
-        try {
-          const freshHeaders = await getAuthHeaders(true);
-          const retryOptions = {
-            ...attemptOptions,
-            headers: {
-              ...freshHeaders,
-              ...(fetchOptions.headers || {}),
-            },
-          };
-          const retryResponse = await fetch(targetUrl, retryOptions);
-          response = retryResponse;
-        } catch {
-          // Fall through to standard error handling
+    const mergedOptions = {
+      ...fetchOptions,
+      headers: mergedHeaders,
+    };
+
+    const maxAttempts = isIdempotentGet ? 2 : 1;
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const controller = hasExternalSignal ? null : new AbortController();
+      const signal = options.signal || controller!.signal;
+      const id = controller ? setTimeout(() => controller.abort(), timeout) : null;
+      const attemptOptions = { ...mergedOptions, signal };
+
+      try {
+        let response = await fetch(targetUrl, attemptOptions);
+        if (id) clearTimeout(id);
+
+        // If request failed with 401 and retryOn401 is enabled, attempt one force-refresh of Firebase ID token
+        if (response.status === 401 && retryOn401 && firebaseAuth?.currentUser) {
+          try {
+            const freshHeaders = await getAuthHeaders(true);
+            const retryOptions = {
+              ...attemptOptions,
+              headers: {
+                ...freshHeaders,
+                ...Object.fromEntries(extraHeaders.entries()),
+              },
+            };
+            const retryResponse = await fetch(targetUrl, retryOptions);
+            response = retryResponse;
+          } catch {
+            // Fall through to standard error handling
+          }
         }
-      }
 
-      if (response.status === 401 && typeof window !== "undefined") {
-        window.dispatchEvent(new Event("ei_hub_auth_invalid"));
-      }
+        if (response.status === 401 && typeof window !== "undefined") {
+          window.dispatchEvent(new Event("ei_hub_auth_invalid"));
+        }
 
-      if ((response.status === 502 || response.status === 503 || response.status === 504) && attempt < maxAttempts) {
-        await new Promise((r) => setTimeout(r, 350));
-        continue;
-      }
+        if ((response.status === 502 || response.status === 503 || response.status === 504) && attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 250 + Math.floor(Math.random() * 150)));
+          continue;
+        }
 
       if (!response.ok) {
         const errorText = await response.text();
@@ -175,32 +197,52 @@ export const apiRequest = async (
       // Attempt to parse JSON, if it fails return text or null
       const text = await response.text();
       if (
-        typeof window !== "undefined" &&
         ["POST", "PUT", "PATCH", "DELETE"].includes(method) &&
         !url.includes("/api/realtime/")
       ) {
-        window.dispatchEvent(new CustomEvent("ei_hub_local_mutation", { detail: { url, method } }));
+        inFlightGetRequests.clear();
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("ei_hub_local_mutation", { detail: { url, method } }));
+        }
       }
       try {
         return text ? JSON.parse(text) : null;
       } catch {
         return text;
       }
-    } catch (error: any) {
-      if (id) clearTimeout(id);
-      if (error.name === 'AbortError') {
-        if (hasExternalSignal) {
-          throw error;
+      } catch (error: any) {
+        if (id) clearTimeout(id);
+        if (error?.name === 'AbortError') {
+          if (hasExternalSignal) {
+            throw error;
+          }
+          if (attempt < maxAttempts) {
+            await new Promise((r) => setTimeout(r, 250 + Math.floor(Math.random() * 150)));
+            continue;
+          }
+          throw new Error(`Request timed out after ${timeout}ms`);
         }
-        if (attempt < maxAttempts) {
-          await new Promise((r) => setTimeout(r, 350));
+        // Retry transient network drops (e.g. TypeError: Failed to fetch) on idempotent GETs
+        if (isIdempotentGet && error instanceof TypeError && attempt < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 250 + Math.floor(Math.random() * 150)));
           continue;
         }
-        throw new Error(`Request timed out after ${timeout}ms`);
+        throw error;
       }
-      throw error;
     }
+  };
+
+  if (isIdempotentGet) {
+    const promise = executeRequest().finally(() => {
+      inFlightGetRequests.delete(dedupeKey);
+    });
+    inFlightGetRequests.set(dedupeKey, promise);
+    return promise.then((res) =>
+      res && typeof res === "object" ? structuredClone(res) : res,
+    );
   }
+
+  return executeRequest();
 };
 
 /**

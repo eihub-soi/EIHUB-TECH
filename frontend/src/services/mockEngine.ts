@@ -10,7 +10,6 @@ import { apiRequest, fetchAllPaginated } from "../utils/api";
 import { normalizeListResponse } from "../utils/apiResponse";
 import { calculateOutstandingStock, calculateOutstandingStockBreakdown } from "../utils/inventoryStats";
 import { auth as firebaseAuth } from "../firebase/client";
-import { generateStudentReceiptPdf } from "../utils/pdfGenerator";
 import { invalidateAdminProfilesCache } from "./adminProfilesCache";
 import { realtimeClient } from "./realtimeClient";
 
@@ -862,26 +861,12 @@ class MockEngine {
     this.requireAuthSession();
     const req = this.getRequests().find((r) => r.id === requestId);
 
-    let pdfBase64 = "";
-    if (req) {
-      try {
-        const doc = await generateStudentReceiptPdf(req, false);
-        pdfBase64 = doc.output("datauristring").split(",")[1];
-      } catch (pdfErr) {
-        console.warn(
-          "[MockEngine] Failed to generate PDF for email attachment:",
-          pdfErr,
-        );
-      }
-    }
-
     const serverRes = await apiRequest(`/api/requests/${encodeURIComponent(requestId)}/approve`, {
       method: "POST",
       body: JSON.stringify({
         reviewed_by: facultyId,
         notes: remark,
         item_decisions: itemDecisions,
-        pdf_base64: pdfBase64 || undefined,
       }),
     });
 

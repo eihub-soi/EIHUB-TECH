@@ -222,6 +222,23 @@ async function ensureComponentsActiveColumn(db: D1Database): Promise<void> {
   }
 }
 
+interface StoredIdempotentResponse {
+  status: number;
+  bodyText: string;
+  contentType: string;
+  expiresAt: number;
+}
+
+const IDEMPOTENCY_TTL_MS = 5 * 60 * 1000;
+const IDEMPOTENCY_CACHE_MAX = 2000;
+const completedIdempotencyCache = new Map<string, StoredIdempotentResponse>();
+const inFlightIdempotencyCache = new Map<string, Promise<StoredIdempotentResponse>>();
+
+export function clearIdempotencyCacheForTests(): void {
+  completedIdempotencyCache.clear();
+  inFlightIdempotencyCache.clear();
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const reqStart = Date.now();
@@ -527,6 +544,59 @@ export default {
       const isAdmin = user.role === "admin";
       authedUserIdForRealtime = user.id;
       appDbForRealtime = appDb;
+
+      const isMutationMethod = ["POST", "PUT", "PATCH", "DELETE"].includes(request.method.toUpperCase());
+      const rawIdemKey = sanitizeText(request.headers.get("x-idempotency-key") || "", 128);
+      const idemScopeKey =
+        isMutationMethod && rawIdemKey && !path.startsWith("/api/realtime/")
+          ? `${user.id}|${user.role}|${request.method.toUpperCase()}|${path}|${rawIdemKey}`
+          : "";
+
+      const buildReplayResponse = (entry: StoredIdempotentResponse) =>
+        new Response(entry.bodyText, {
+          status: entry.status,
+          headers: {
+            ...cors,
+            "content-type": entry.contentType || "application/json",
+            "x-idempotent-replay": "true",
+          },
+        });
+
+      if (idemScopeKey) {
+        const nowMs = Date.now();
+        const memHit = completedIdempotencyCache.get(idemScopeKey);
+        if (memHit && memHit.expiresAt > nowMs) {
+          return buildReplayResponse(memHit);
+        }
+        if (memHit) completedIdempotencyCache.delete(idemScopeKey);
+
+        const inFlight = inFlightIdempotencyCache.get(idemScopeKey);
+        if (inFlight) {
+          const settled = await inFlight;
+          return buildReplayResponse(settled);
+        }
+
+        if (env.FILES_KV) {
+          try {
+            const kvRaw = await env.FILES_KV.get(`idem:${idemScopeKey}`);
+            if (kvRaw) {
+              const parsed = JSON.parse(kvRaw) as StoredIdempotentResponse;
+              if (parsed && typeof parsed.status === "number" && parsed.expiresAt > nowMs) {
+                if (completedIdempotencyCache.size >= IDEMPOTENCY_CACHE_MAX) {
+                  const oldest = completedIdempotencyCache.keys().next().value;
+                  if (oldest) completedIdempotencyCache.delete(oldest);
+                }
+                completedIdempotencyCache.set(idemScopeKey, parsed);
+                return buildReplayResponse(parsed);
+              }
+            }
+          } catch {
+            // Non-fatal KV read error; continue to authoritative handler & D1 checks
+          }
+        }
+      }
+
+      const executeAuthedRoute = async (): Promise<Response> => {
 
       if (path === "/api/realtime/events" && request.method === "GET") {
         const sinceRaw = new URL(request.url).searchParams.get("since") || "0";
@@ -1437,7 +1507,29 @@ function sanitizeImageUrl(val: unknown): string {
           }
         }
 
-        const id = `req_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+        const submitIdemKey = sanitizeText(request.headers.get("x-idempotency-key") || "", 128);
+        let id = `req_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+        if (submitIdemKey) {
+          const digest = await crypto.subtle.digest(
+            "SHA-256",
+            new TextEncoder().encode(`${user.id}|${submitIdemKey}`),
+          );
+          const hex = Array.from(new Uint8Array(digest))
+            .map((b) => b.toString(16).padStart(2, "0"))
+            .join("");
+          id = `req_${hex.slice(0, 24)}`;
+          const existingReq = await appDb.first<{
+            id: string;
+            request_code: string;
+            status: string;
+            component_id: string;
+            quantity: number;
+            notes: string;
+          }>("SELECT id, request_code, status, component_id, quantity, notes FROM requests WHERE id = ? LIMIT 1", [id]);
+          if (existingReq) {
+            return jsonResponse(existingReq, 201, { ...cors, "x-idempotent-replay": "true" });
+          }
+        }
         const code = `REQ-${Date.now().toString().slice(-6)}`;
         const now = new Date().toISOString();
         const rawNotes = body.notes !== undefined ? body.notes : body.purpose;
@@ -1461,7 +1553,24 @@ function sanitizeImageUrl(val: unknown): string {
           });
           createdItems.push({ id: riId, request_id: id, component_id: cid, requested_qty: qty, status: "pending" });
         }
-        await appDb.batch(stmts);
+        try {
+          await appDb.batch(stmts);
+        } catch (batchErr) {
+          if (submitIdemKey && /unique|primary key/i.test(batchErr instanceof Error ? batchErr.message : String(batchErr))) {
+            const existingReq = await appDb.first<{
+              id: string;
+              request_code: string;
+              status: string;
+              component_id: string;
+              quantity: number;
+              notes: string;
+            }>("SELECT id, request_code, status, component_id, quantity, notes FROM requests WHERE id = ? LIMIT 1", [id]);
+            if (existingReq) {
+              return jsonResponse(existingReq, 201, { ...cors, "x-idempotent-replay": "true" });
+            }
+          }
+          throw batchErr;
+        }
         await writeAuditLog(appDb, user.id, "request.submit", "request", id);
 
         const stuProf = await appDb
@@ -2469,6 +2578,55 @@ function sanitizeImageUrl(val: unknown): string {
       if (wfRes) return wfRes;
 
       throw new HttpError(404, "Route not found.");
+      };
+
+      if (!idemScopeKey) {
+        return await executeAuthedRoute();
+      }
+
+      let resolveInFlight!: (val: StoredIdempotentResponse) => void;
+      let rejectInFlight!: (err: unknown) => void;
+      const inFlightPromise = new Promise<StoredIdempotentResponse>((res, rej) => {
+        resolveInFlight = res;
+        rejectInFlight = rej;
+      });
+      inFlightIdempotencyCache.set(idemScopeKey, inFlightPromise);
+      // Prevent unhandledRejection when no concurrent follower awaits inFlightPromise
+      inFlightPromise.catch(() => {});
+
+      try {
+        const res = await executeAuthedRoute();
+        const bodyText = await res.text();
+        const contentType = res.headers.get("content-type") || "application/json";
+        const stored: StoredIdempotentResponse = {
+          status: res.status,
+          bodyText,
+          contentType,
+          expiresAt: Date.now() + IDEMPOTENCY_TTL_MS,
+        };
+        if (res.status >= 200 && res.status < 300) {
+          if (completedIdempotencyCache.size >= IDEMPOTENCY_CACHE_MAX) {
+            const oldest = completedIdempotencyCache.keys().next().value;
+            if (oldest) completedIdempotencyCache.delete(oldest);
+          }
+          completedIdempotencyCache.set(idemScopeKey, stored);
+          if (env.FILES_KV) {
+            const kvWrite = env.FILES_KV.put(`idem:${idemScopeKey}`, JSON.stringify(stored), {
+              expirationTtl: 300,
+            }).catch(() => {});
+            if (ctx?.waitUntil) ctx.waitUntil(kvWrite);
+            else await kvWrite;
+          }
+        }
+        resolveInFlight(stored);
+        const outHeaders = new Headers(res.headers);
+        return new Response(bodyText, { status: res.status, headers: outHeaders });
+      } catch (err) {
+        rejectInFlight(err);
+        throw err;
+      } finally {
+        inFlightIdempotencyCache.delete(idemScopeKey);
+      }
     } catch (err) {
       if (err instanceof HttpError) {
         return jsonResponse({ detail: err.message }, err.status, cors);

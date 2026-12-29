@@ -175,6 +175,7 @@ export const BrowseComponents: React.FC = () => {
       return;
     }
 
+    if (isSubmitting) return;
     setIsSubmitting(true);
     try {
       // Calculate days difference
