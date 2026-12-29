@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ComponentImage } from "./ComponentImage";
 import { mockEngine } from "../../services/mockEngine";
 import { useAuth } from "../../contexts/AuthContext";
@@ -66,7 +66,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
   subtitle = "Review student return submissions, verify physical inspection condition, and update cabinet stock",
   compactHeader = false,
 }) => {
-  const { user } = useAuth();
+  const { user, isAuthReady, isLoading: isAuthLoading } = useAuth();
   const [requests, setRequests] = useState<BorrowRequest[]>(() => mockEngine.getRequests());
   const [partialReturnRecords, setPartialReturnRecords] = useState<BorrowRequest[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -74,6 +74,7 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [hasLoadedReturns, setHasLoadedReturns] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
 
   // Modals & Action state
   const [detailReq, setDetailReq] = useState<BorrowRequest | null>(null);
@@ -99,32 +100,46 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const refreshFromServer = useCallback(async (silent = false) => {
+    if (!isAuthReady || isAuthLoading || !user) {
+      if (!silent) {
+        setIsRefreshing(true);
+      }
+      return;
+    }
+    if (refreshInFlightRef.current) {
+      return refreshInFlightRef.current;
+    }
     if (!silent) {
       setIsRefreshing(true);
     }
     setSyncError(null);
-    try {
-      const [_, returnRows] = await Promise.all([
-        mockEngine.syncWithD1(true),
-        mockEngine.fetchReturnRequests(),
-      ]);
-      const engineErr = mockEngine.getSyncState().lastSyncError;
-      if (engineErr) {
-        setSyncError(engineErr);
+    const run = (async () => {
+      try {
+        const [_, returnRows] = await Promise.all([
+          mockEngine.syncWithD1(true),
+          mockEngine.fetchReturnRequests(),
+        ]);
+        const engineErr = mockEngine.getSyncState().lastSyncError;
+        if (engineErr) {
+          setSyncError(engineErr);
+        }
+        setRequests(mockEngine.getRequests());
+        setPartialReturnRecords(returnRows.filter((r) => r.is_partial_return_record));
+        setHasLoadedReturns(true);
+      } catch (err: any) {
+        if (!silent) {
+          setSyncError(err?.message || "Failed to refresh return requests");
+        }
+      } finally {
+        refreshInFlightRef.current = null;
+        if (!silent) {
+          setIsRefreshing(false);
+        }
       }
-      setRequests(mockEngine.getRequests());
-      setPartialReturnRecords(returnRows.filter((r) => r.is_partial_return_record));
-      setHasLoadedReturns(true);
-    } catch (err: any) {
-      if (!silent) {
-        setSyncError(err?.message || "Failed to refresh return requests");
-      }
-    } finally {
-      if (!silent) {
-        setIsRefreshing(false);
-      }
-    }
-  }, []);
+    })();
+    refreshInFlightRef.current = run;
+    return run;
+  }, [isAuthReady, isAuthLoading, user]);
 
   useEffect(() => {
     if (!detailReq) {
@@ -148,13 +163,19 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
 
   useEffect(() => {
     setRequests(mockEngine.getRequests());
+    if (!isAuthReady || isAuthLoading || !user) {
+      setIsRefreshing(true);
+      return;
+    }
     void refreshFromServer(false);
 
     const unsubscribe = mockEngine.subscribe(() => {
       setRequests(mockEngine.getRequests());
     });
     const onFocus = () => {
-      void refreshFromServer(true);
+      if (isAuthReady && !isAuthLoading && user) {
+        void refreshFromServer(true);
+      }
     };
     window.addEventListener("focus", onFocus);
 
@@ -162,10 +183,12 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
       unsubscribe();
       window.removeEventListener("focus", onFocus);
     };
-  }, [refreshFromServer]);
+  }, [refreshFromServer, isAuthReady, isAuthLoading, user]);
 
   useRealtimeSubscription(["returns", "requests"], () => {
-    void refreshFromServer(true);
+    if (isAuthReady && !isAuthLoading && user) {
+      void refreshFromServer(true);
+    }
   });
 
   const partialParentIds = new Set(

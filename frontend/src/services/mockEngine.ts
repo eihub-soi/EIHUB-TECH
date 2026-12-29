@@ -251,6 +251,18 @@ class MockEngine {
     }
   }
 
+  private async ensureAuthSession(): Promise<void> {
+    if (this.hasAuthSession()) return;
+    if (firebaseAuth && typeof (firebaseAuth as { authStateReady?: () => Promise<void> }).authStateReady === "function") {
+      try {
+        await (firebaseAuth as { authStateReady: () => Promise<void> }).authStateReady();
+      } catch {
+        // Fall through to requireAuthSession
+      }
+    }
+    this.requireAuthSession();
+  }
+
   public clearCache(): void {
     localStorage.removeItem(STORAGE_KEYS.COMPONENTS);
     localStorage.removeItem(STORAGE_KEYS.PROFILES);
@@ -822,7 +834,7 @@ class MockEngine {
   }
 
   public async fetchRequestDetail(requestId: string): Promise<BorrowRequest> {
-    this.requireAuthSession();
+    await this.ensureAuthSession();
     const data = await apiRequest(`/api/requests/${requestId}`);
     if (!data || !data.id) {
       throw new Error("Request details not found.");
@@ -831,7 +843,7 @@ class MockEngine {
   }
 
   public async fetchReturnRequests(statusFilter: string = "all", search: string = ""): Promise<BorrowRequest[]> {
-    this.requireAuthSession();
+    await this.ensureAuthSession();
     const params = new URLSearchParams();
     if (statusFilter && statusFilter !== "all") params.set("status", statusFilter);
     if (search.trim()) params.set("search", search.trim());

@@ -36,6 +36,7 @@ interface AuthContextType {
   setUser: (user: Profile | null) => void;
   role: UserRole;
   isLoading: boolean;
+  isAuthReady: boolean;
   authError: string | null;
   retryAuth: () => void;
   syncError: string | null;
@@ -103,6 +104,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   const userRef = React.useRef<Profile | null>(user);
   userRef.current = user;
   const [isLoading, setIsLoading] = useState<boolean>(() => !getSavedUser());
+  const [isAuthReady, setIsAuthReady] = useState<boolean>(
+    () => !(isFirebaseConfigured && firebaseAuth) && !isD1Configured,
+  );
   const [authError, setAuthError] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
 
@@ -382,6 +386,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         } finally {
           if (isMountedRef.current && !controller.signal.aborted) {
             setIsLoading(false);
+            setIsAuthReady(true);
           }
         }
       });
@@ -423,6 +428,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
           // ignore
         } finally {
           setIsLoading(false);
+          setIsAuthReady(true);
         }
       };
 
@@ -999,6 +1005,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         setUser,
         role: user ? user.role : "student",
         isLoading,
+        isAuthReady,
         authError,
         retryAuth,
         syncError,
