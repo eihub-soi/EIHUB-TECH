@@ -37,6 +37,21 @@ export function clearJwksCache(): void {
   cachedJwks = null;
   inFlightJwksRefresh = null;
 }
+
+const REVOCATION_CACHE_TTL_MS = 60_000;
+const REVOCATION_CACHE_MAX_ENTRIES = 10_000;
+const revocationPassCache = new Map<string, number>();
+
+export function clearRevocationCache(): void {
+  revocationPassCache.clear();
+}
+
+async function hashTokenForCache(rawToken: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rawToken));
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
 const GOOGLE_JWKS_URL =
   "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 
@@ -107,6 +122,16 @@ async function isTokenRevoked(uid: string, iat: number, rawToken: string, env: A
     if (revoked.includes(uid)) return true;
   }
   if (!(allowDev && env.DEV_JWKS_JSON)) {
+    const cacheKey = await hashTokenForCache(rawToken);
+    const nowMs = Date.now();
+    const cachedUntil = revocationPassCache.get(cacheKey);
+    if (cachedUntil !== undefined) {
+      if (nowMs < cachedUntil) {
+        return false;
+      }
+      revocationPassCache.delete(cacheKey);
+    }
+
     const apiKey = (env.FIREBASE_API_KEY || "").trim();
     if (!apiKey || apiKey.startsWith("REPLACE_WITH_")) {
       throw new HttpError(503, "Firebase API key is not configured for revocation check (fail-closed).");
@@ -129,6 +154,12 @@ async function isTokenRevoked(uid: string, iat: number, rawToken: string, env: A
     const u = data.users?.[0];
     if (!u || u.disabled) return true;
     if (u.validSince && iat < Number(u.validSince)) return true;
+
+    if (revocationPassCache.size >= REVOCATION_CACHE_MAX_ENTRIES) {
+      const oldestKey = revocationPassCache.keys().next().value;
+      if (oldestKey !== undefined) revocationPassCache.delete(oldestKey);
+    }
+    revocationPassCache.set(cacheKey, nowMs + REVOCATION_CACHE_TTL_MS);
   }
   return false;
 }
@@ -239,28 +270,20 @@ export async function authenticateRequest(
   }
 
   const matchedById = new Map<string, ProfileAuthRow>();
-
-  const fbRows = await appDb.all<ProfileAuthRow>(
-    "SELECT id, firebase_uid, email, full_name, role, is_active, batch_id FROM profiles WHERE firebase_uid = ?",
-    [uid],
-  );
-  for (const row of fbRows) matchedById.set(row.id, row);
-
-  const idRows = await appDb.all<ProfileAuthRow>(
-    "SELECT id, firebase_uid, email, full_name, role, is_active, batch_id FROM profiles WHERE id = ?",
-    [uid],
-  );
-  for (const row of idRows) matchedById.set(row.id, row);
-
   const normalizedEmail = (payload.email || "").trim().toLowerCase();
   const emailVerified = payload.email_verified === true;
-  if (emailVerified && normalizedEmail) {
-    const emailRows = await appDb.all<ProfileAuthRow>(
-      "SELECT id, firebase_uid, email, full_name, role, is_active, batch_id FROM profiles WHERE LOWER(TRIM(email)) = ?",
-      [normalizedEmail],
-    );
-    for (const row of emailRows) matchedById.set(row.id, row);
-  }
+
+  const profileRows =
+    emailVerified && normalizedEmail
+      ? await appDb.all<ProfileAuthRow>(
+          "SELECT id, firebase_uid, email, full_name, role, is_active, batch_id FROM profiles WHERE firebase_uid = ? OR id = ? OR LOWER(TRIM(email)) = ?",
+          [uid, uid, normalizedEmail],
+        )
+      : await appDb.all<ProfileAuthRow>(
+          "SELECT id, firebase_uid, email, full_name, role, is_active, batch_id FROM profiles WHERE firebase_uid = ? OR id = ?",
+          [uid, uid],
+        );
+  for (const row of profileRows) matchedById.set(row.id, row);
 
   if (matchedById.size > 1) {
     throw new HttpError(409, "Ambiguous or conflicting profile mapping detected.");

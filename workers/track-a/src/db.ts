@@ -37,6 +37,12 @@ export function timingSafeHexEqual(a: string, b: string): boolean {
 }
 
 const EDGE_MAX_SKEW_SEC = 120;
+const ISOLATE_NONCE_CACHE_MAX = 20_000;
+const seenEdgeNonces = new Map<string, number>();
+
+export function clearIsolateEdgeNonceCache(): void {
+  seenEdgeNonces.clear();
+}
 
 export async function verifyEdgeSignature(
   request: Request,
@@ -103,18 +109,36 @@ export async function verifyEdgeSignature(
     throw new HttpError(403, "Invalid edge signature.");
   }
 
-  // Prune expired nonces probabilistically (~5% of requests) to halve D1 write load;
-  // daily scheduled cleanup (cleanup.ts) also purges all expired nonces.
-  if (Math.random() < 0.05) {
-    await db
-      .prepare("DELETE FROM edge_nonces WHERE expires_at < ?")
-      .bind(nowSec)
-      .run();
+  const nonceExpiresAt = nowSec + EDGE_MAX_SKEW_SEC + 60;
+  const cachedExp = seenEdgeNonces.get(nonce);
+  if (cachedExp !== undefined && cachedExp >= nowSec) {
+    throw new HttpError(403, "Replayed edge request.");
   }
-  const insertRes = await db
-    .prepare("INSERT OR IGNORE INTO edge_nonces (nonce, host, expires_at) VALUES (?, ?, ?)")
-    .bind(nonce, xHost, nowSec + EDGE_MAX_SKEW_SEC + 60)
-    .run();
+  if (seenEdgeNonces.size >= ISOLATE_NONCE_CACHE_MAX) {
+    const oldest = seenEdgeNonces.keys().next().value;
+    if (oldest !== undefined) seenEdgeNonces.delete(oldest);
+  }
+  seenEdgeNonces.set(nonce, nonceExpiresAt);
+
+  let insertRes: { meta?: { changes?: number } };
+  try {
+    // Prune expired nonces probabilistically (~5% of requests) to halve D1 write load;
+    // daily scheduled cleanup (cleanup.ts) also purges all expired nonces.
+    if (Math.random() < 0.05) {
+      await db
+        .prepare("DELETE FROM edge_nonces WHERE expires_at < ?")
+        .bind(nowSec)
+        .run();
+    }
+    insertRes = await db
+      .prepare("INSERT OR IGNORE INTO edge_nonces (nonce, host, expires_at) VALUES (?, ?, ?)")
+      .bind(nonce, xHost, nonceExpiresAt)
+      .run();
+  } catch (err) {
+    // Roll back isolate fast-reject entry if D1 write failed transiently so retries are not poisoned.
+    seenEdgeNonces.delete(nonce);
+    throw err;
+  }
   if ((insertRes.meta?.changes ?? 0) === 0) {
     throw new HttpError(403, "Replayed edge request.");
   }
