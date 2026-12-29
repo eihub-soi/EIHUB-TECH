@@ -1360,12 +1360,15 @@ export const UserManagement: React.FC = () => {
 
               {!editingUser && (
                 <div>
-                  <label className="block text-[#111827] font-semibold mb-1">
+                  <label htmlFor="user-mgmt-password" className="block text-[#111827] font-semibold mb-1">
                     Password
                   </label>
                   <div className="relative">
                     <input
+                      id="user-mgmt-password"
+                      name="password"
                       type={showPassword ? "text" : "password"}
+                      autoComplete="new-password"
                       value={formData.password || ""}
                       onChange={(e) =>
                         setFormData({ ...formData, password: e.target.value })

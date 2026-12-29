@@ -197,12 +197,15 @@ export const ResetPasswordPage: React.FC = () => {
 
             <div className="space-y-3.5">
               <div>
-                <label className="block text-[#111827] font-semibold mb-1">
+                <label htmlFor="reset-new-password" className="block text-[#111827] font-semibold mb-1">
                   New Password
                 </label>
                 <div className="relative">
                   <input
+                    id="reset-new-password"
+                    name="new-password"
                     type={showPassword ? "text" : "password"}
+                    autoComplete="new-password"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="••••••••••••"
@@ -212,6 +215,7 @@ export const ResetPasswordPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
                     className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-700 hover:text-[#111827]"
                   >
                     {showPassword ? (
@@ -224,11 +228,14 @@ export const ResetPasswordPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-[#111827] font-semibold mb-1">
+                <label htmlFor="reset-confirm-password" className="block text-[#111827] font-semibold mb-1">
                   Confirm Password
                 </label>
                 <input
+                  id="reset-confirm-password"
+                  name="confirm-password"
                   type="password"
+                  autoComplete="new-password"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="••••••••••••"

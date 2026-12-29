@@ -742,13 +742,17 @@ export const LoginPage: React.FC = () => {
                   {/* Login Form */}
                   <form onSubmit={handleLoginSubmit} className="space-y-4 flex-grow flex flex-col justify-between mt-2">
                     <div>
-                      <label className="block text-[#102044] font-semibold text-xs mb-1 uppercase tracking-wide">
+                      <label htmlFor="login-email" className="block text-[#102044] font-semibold text-xs mb-1 uppercase tracking-wide">
                         Email
                       </label>
                       <div className="flex items-center gap-2.5 px-3.5 rounded-xl bg-[#F8FAFC] border border-[#D8E4E8] focus-within:border-[#475569] focus-within:ring-1 focus-within:ring-[#475569] transition-colors">
                         <Mail className="w-4 h-4 text-[#475569] shrink-0 pointer-events-none" aria-hidden="true" />
                         <input
+                          id="login-email"
+                          name="email"
                           type="text"
+                          inputMode="email"
+                          autoComplete="username"
                           value={email}
                           onChange={(e) => {
                             const val = e.target.value;
@@ -792,13 +796,16 @@ export const LoginPage: React.FC = () => {
                     </div>
 
                     <div>
-                      <label className="block text-[#102044] font-semibold text-xs mb-1 uppercase tracking-wide">
+                      <label htmlFor="login-password" className="block text-[#102044] font-semibold text-xs mb-1 uppercase tracking-wide">
                         Password
                       </label>
                       <div className="relative">
-                        <KeyRound className="w-4 h-4 text-[#475569] absolute left-4 top-1/2 -translate-y-1/2" />
+                        <KeyRound className="w-4 h-4 text-[#475569] absolute left-4 top-1/2 -translate-y-1/2" aria-hidden="true" />
                         <input
+                          id="login-password"
+                          name="password"
                           type={showPassword ? 'text' : 'password'}
+                          autoComplete="current-password"
                           value={password}
                           onChange={(e) => {
                             setPassword(e.target.value);
@@ -816,6 +823,7 @@ export const LoginPage: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setShowPassword(!showPassword)}
+                          aria-label={showPassword ? 'Hide password' : 'Show password'}
                           className="absolute right-4 top-1/2 -translate-y-1/2 text-[#475569] hover:text-[#102044]"
                         >
                           {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -1146,11 +1154,14 @@ export const LoginPage: React.FC = () => {
                     {/* Password & Confirm Password */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
-                        <label className="block text-[#102044] font-semibold text-xs mb-1 uppercase tracking-wide">Password</label>
+                        <label htmlFor="register-password" className="block text-[#102044] font-semibold text-xs mb-1 uppercase tracking-wide">Password</label>
                         <div className="relative">
-                          <KeyRound className="w-3.5 h-3.5 text-[#475569] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                          <KeyRound className="w-3.5 h-3.5 text-[#475569] absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
                           <input
+                            id="register-password"
+                            name="new-password"
                             type={showRegPassword ? 'text' : 'password'}
+                            autoComplete="new-password"
                             value={regPassword}
                             onChange={(e) => setRegPassword(e.target.value)}
                             onKeyDown={(e) => {
@@ -1168,6 +1179,7 @@ export const LoginPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => setShowRegPassword(!showRegPassword)}
+                            aria-label={showRegPassword ? 'Hide password' : 'Show password'}
                             className="absolute right-3.5 top-1/2 -translate-y-1/2 text-[#475569] hover:text-[#102044]"
                           >
                             {showRegPassword ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
@@ -1176,11 +1188,14 @@ export const LoginPage: React.FC = () => {
                       </div>
 
                       <div>
-                        <label className="block text-[#102044] font-semibold text-xs mb-1 uppercase tracking-wide">Re-enter Password</label>
+                        <label htmlFor="register-confirm-password" className="block text-[#102044] font-semibold text-xs mb-1 uppercase tracking-wide">Re-enter Password</label>
                         <div className="relative">
-                          <KeyRound className="w-3.5 h-3.5 text-[#475569] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                          <KeyRound className="w-3.5 h-3.5 text-[#475569] absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden="true" />
                           <input
+                            id="register-confirm-password"
+                            name="confirm-password"
                             type={showRegPassword ? 'text' : 'password'}
+                            autoComplete="new-password"
                             value={regConfirmPassword}
                             onChange={(e) => setRegConfirmPassword(e.target.value)}
                             onKeyDown={(e) => {

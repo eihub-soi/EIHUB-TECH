@@ -58,6 +58,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({ isOpen, onClose 
       <div className="flex items-center gap-3 px-4 py-3.5 border-b border-[#111827]/8">
         <Search className="w-4 h-4 text-[#4B5565] shrink-0" aria-hidden="true" />
         <input
+          id="command-palette-search"
+          name="command-palette-search"
           type="text"
           autoFocus
           value={query}
