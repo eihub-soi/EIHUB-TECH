@@ -243,7 +243,7 @@ export const UserManagement: React.FC = () => {
   }, [roleFilter, adminScope, loadProfiles]);
 
   useRealtimeSubscription(["users", "academic"], () => {
-    void loadProfiles(false);
+    void loadProfiles(true);
   });
 
   const filteredUsers = React.useMemo(

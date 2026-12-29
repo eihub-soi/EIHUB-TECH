@@ -69,6 +69,7 @@ for (const sqlFile of [
   "migrations/0021_import_crud_tracking.sql",
   "migrations/0022_purchase_order_full_fields.sql",
   "migrations/0023_realtime_events.sql",
+  "migrations/0024_profile_suspension_metadata.sql",
 ]) {
   const res = spawnSync("node", [wranglerBin, "d1", "execute", "DB", "--local", `--file=${sqlFile}`], {
     cwd: workerDir,
