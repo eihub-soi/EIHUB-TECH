@@ -34,5 +34,22 @@
       "0 9 * * *",
       "0 10 * * *"
     ]
+  },
+  "observability": {
+    "enabled": true,
+    "issues": {
+      "enabled": true
+    },
+    "logs": {
+      "enabled": true,
+      "persist": true,
+      "invocation_logs": false,
+      "head_sampling_rate": 1
+    },
+    "traces": {
+      "enabled": true,
+      "persist": true,
+      "head_sampling_rate": 1
+    }
   }
 }

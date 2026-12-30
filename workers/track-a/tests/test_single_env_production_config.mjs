@@ -62,6 +62,13 @@ try {
     };
     const r200 = await middleware(new Request("https://ei-hub.vercel.app/api/health", { headers: { host: "ei-hub.vercel.app" } }));
     assert.equal(r200.status, 200);
+
+    process.env.VERCEL_ENV = "preview";
+    process.env.WORKER_BACKEND_URL = "https://eihub-track-a-worker-production.eihubsoi.workers.dev";
+    const rPreview503 = await middleware(new Request("https://ei-hub-git-preview-ei-hub.vercel.app/api/health"));
+    assert.equal(rPreview503.status, 503);
+    process.env.VERCEL_ENV = "production";
+    delete process.env.WORKER_BACKEND_URL;
   } finally {
     globalThis.fetch = origFetch;
   }

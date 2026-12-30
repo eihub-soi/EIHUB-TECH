@@ -1,64 +1,143 @@
-# EI HUB TECH — Multi-Tenant Website & Lab Platform
+# EI HUB TECH — Innoventry
 
-## Project Overview
-EI HUB TECH is a zero-cost (₹0), multi-tenant website and institutional lab operations platform. The original KGISL EI HUB institution (`tenant_kgisl_eihub`) is preserved as the first tenant alongside a central Super Admin Control Plane (`/platform/dashboard`), per-tenant Admin & Website Builder (`/admin/website`), and public tenant websites (`/site`).
+Official hardware and component inventory management platform for **KGISL Institute of Technology — School of Innovation**.
 
-## Architecture & Tech Stack (₹0 Free-Tier Compatible)
-- **Edge & Frontend:** React 18, TypeScript, Vite 5, Tailwind CSS, Vercel Hobby + `middleware.ts` (HMAC-SHA256 tenant-host signing)
-- **Backend API:** Python 3.13, FastAPI (`backend/app/main.py`, `tenant.py`, `api/routes/platform.py`, `tenant_admin.py`, `storage.py`) on Render Free (`plan: free`)
-- **Database:** Cloudflare D1 (`ei-hub-soi`) / isolated SQLite for local dev & testing (migrations `001`–`008`)
-- **Authentication:** Firebase Auth (Spark Free) + server-side `verify_tenant_membership`
-- **Email:** Brevo Free HTTP API (`backend/app/services/email_service.py`)
+**Production Frontend:** https://ei-hub.vercel.app
 
-## Quick Start (Local Development)
+**Production API:** Cloudflare Worker (`eihub-track-a-worker-production`) proxied via Vercel `/api/*` rewrites
 
-### 1. Environment Setup
-Copy `.env.example` to `.env` and configure your local environment variables (see `security/FINAL_ENVIRONMENT_VARIABLES.md`). Never commit secrets.
+---
 
-### 2. Firebase Emulators (Optional Local Auth/Firestore)
-```powershell
-firebase emulators:start
+## Architecture & Tech Stack
+
+| Layer | Technology | Details |
+| :--- | :--- | :--- |
+| **Frontend** | React 18, TypeScript, Vite 5, Tailwind CSS | Hosted on Vercel (`frontend/`), built to `frontend/dist` |
+| **Backend API** | Cloudflare Workers (TypeScript) | Single-institution API in `workers/track-a/src/` |
+| **Database** | Cloudflare D1 (`ei-hub-soi`) | SQLite-backed D1 with 26 SQL migration files (`0001`–`0024`) in `workers/track-a/migrations/` |
+| **Object/KV Storage** | Cloudflare KV (`FILES_KV`) | File/attachment metadata, taxonomy cache, and rate-limit state |
+| **Authentication** | Firebase Auth (`ei-hub-9a4a2`) + Brevo OTP | Institutional `@kgkite.ac.in` email OTP verification, role-based access control, and HMAC-signed edge/OTP tokens |
+| **Operations & CI** | GitHub Actions | Daily D1 backup & restore verification (`d1-daily-backup.yml`), 5-minute uptime monitor (`uptime-monitor.yml`), and deploy/verify (`deploy-and-verify.yml`) |
+
+---
+
+## Core Capabilities
+
+### Student
+- Browse and search component inventory, view availability, and manage cart requests (`/student/browse`, `/student/cart`).
+- Submit component borrow requests, track approval status, and view history (`/student/requests`, `/student/history`).
+- Submit component return requests and view notifications (`/student/return`, `/student/notifications`, `/student/profile`).
+
+### Faculty
+- Review and atomically approve/reject student borrow requests and return approvals (`/faculty/pending-requests`, `/faculty/return-approvals`, `/faculty/approval-history`).
+- Inspect inventory, outstanding items, purchase orders, and stock entry history (`/faculty/inventory`, `/faculty/outstanding`, `/faculty/purchases`, `/faculty/stock-entry-history`).
+- View reports and manage academic settings (`/faculty/reports`, `/faculty/settings`).
+
+### Admin
+- Full user lifecycle management, including active/suspended users, role management, and password reset (`/admin/users`).
+- Academic batch management: deactivating a batch atomically suspends its active students (`Academic batch deactivated`), and reactivating a batch automatically reactivates batch-suspended students while preserving manually suspended accounts (`/admin/settings`).
+- Smart CSV/Excel component import and Purchase Bill OCR/CSV import with reconciliation and confirmation checklist (`/admin/imports`, `/admin/purchases`).
+- Inventory, outstanding tracking, approvals, email reports, and audit logs (`/admin/inventory`, `/admin/outstanding`, `/admin/pending-requests`, `/admin/return-approvals`, `/admin/reports`, `/admin/reports/email`).
+
+---
+
+## Repository Structure
+
+```text
+.
+├── .github/workflows/          # Daily D1 backup, uptime monitoring, and CI/CD workflows
+├── docs/                       # System docs and docs/production/ audit & ops guides
+├── frontend/                   # React + Vite + Tailwind web application
+│   ├── src/                    # Pages, components, contexts, services, and frontend tests
+│   └── package.json            # Frontend build, lint, unit test, and Playwright E2E scripts
+├── workers/track-a/            # Cloudflare Worker API & D1 backend
+│   ├── migrations/             # D1 SQL migrations (0001 through 0024)
+│   ├── src/                    # Worker TypeScript source
+│   ├── tests/                  # Miniflare/D1 integration and regression tests
+│   ├── wrangler.jsonc          # Local development Wrangler configuration
+│   └── wrangler.production.jsonc # Production Wrangler configuration
+├── .env.example                # Environment variable template
+├── package.json                # Root workspace scripts delegating to frontend/
+└── vercel.json                 # Vercel outputDirectory and /api/* rewrite configuration
 ```
-Configured in `firebase.json` (Auth `:9099`, Firestore `:8080`, UI `:4000`).
 
-### 3. Run Backend & Local D1/SQLite
-```powershell
-cd backend
-python -m uvicorn app.main:app --reload --port 8000
+---
+
+## Local Development
+
+### Prerequisites
+- Node.js 20+ and npm
+- Cloudflare Wrangler CLI (installed via `frontend/devDependencies` or `npx wrangler`)
+- Optional for full-stack Playwright E2E: Playwright Chromium browser
+
+### Setup
+
+1. **Install dependencies**
+   ```bash
+   cd frontend
+   npm install
+   cd ..
+   ```
+
+2. **Configure environment variables**
+   - Copy `.env.example` as needed for local frontend/Firebase variables.
+   - Configure `workers/track-a/.dev.vars` for local Worker secrets (such as `BREVO_API_KEY`, `OTP_HMAC_SECRET`, and `EDGE_SIGNATURE_SECRET`) if testing authenticated/OTP flows locally.
+
+3. **Run local dev servers** (Vite frontend + local Wrangler Worker on port `8787`)
+   ```bash
+   npm run dev
+   ```
+   The frontend runs via Vite and proxies `/api/*` requests to the local Wrangler Worker (`workers/track-a/wrangler.jsonc`).
+
+---
+
+## Testing & Verification
+
+### Frontend Unit Tests, Lint & Build
+Run from the repository root:
+```bash
+npm test       # Runs frontend unit & regression test suites
+npm run lint   # TypeScript type-checking (tsc --noEmit)
+npm run build  # Production TypeScript + Vite build (frontend/dist)
 ```
-For local D1 testing with Wrangler:
-```powershell
-npx wrangler d1 migrations list ei-hub-soi --local
+
+### Worker Integration & Regression Tests
+Run individual or full Miniflare/D1 Worker suites from `workers/track-a/`:
+```bash
+node workers/track-a/tests/run_track_a_worker_tests.mjs
 ```
+Targeted suites in `workers/track-a/tests/` include:
+- `test_otp_registration_and_jwt.mjs` — OTP registration, JWT validation, and edge-signature checks
+- `test_batch_deactivation_suspension.mjs` — Atomic batch deactivation suspension and automatic batch reactivation
+- `test_idempotency_and_workflows_e2e.mjs` — Request, approval, return, and idempotency replay flows
+- `test_audit_remediations_2026_12_29.mjs` — Multi-item stock atomicity, rate limiting, and security checks
 
-### 4. Run Frontend
-```powershell
-cd frontend
-npm install
-npm run dev
+### Isolated Full-Stack Playwright E2E Suite
+Runs against isolated local Vite, local Wrangler Worker, and disposable local Miniflare D1 state (without touching Production):
+```bash
+npm run test:e2e:fullstack
 ```
-Access the app at `http://localhost:5173`, public tenant site at `http://localhost:5173/site`, tenant website manager at `/admin/website`, and Super Admin at `/platform/dashboard`.
+See [docs/production/FULLSTACK_E2E_REGRESSION_GUIDE.md](docs/production/FULLSTACK_E2E_REGRESSION_GUIDE.md) for prerequisites and details.
 
-## Testing
-```powershell
-# Backend (full isolated suite)
-python -m pytest backend/ -q --tb=short
+---
 
-# Frontend
-cd frontend
-npm run lint
-npm test
-npm run build
-```
+## Production Operations & Deployment
 
-## Security & Operations Documentation
-- [Final Architecture](security/FINAL_PROJECT_ARCHITECTURE.md)
-- [Final Security Audit](security/FINAL_SECURITY_AUDIT.md)
-- [Tenant Isolation Report](security/FINAL_TENANT_ISOLATION_REPORT.md)
-- [Database Migration Guide](security/FINAL_DATABASE_MIGRATION_GUIDE.md)
-- [Backup & Recovery Guide](security/FINAL_BACKUP_AND_RECOVERY_GUIDE.md)
-- [Deployment Guide](security/FINAL_DEPLOYMENT_GUIDE.md)
-- [Free-Tier Limits](security/FINAL_FREE_TIER_LIMITS.md)
-- [Testing Guide](security/FINAL_TESTING_GUIDE.md)
-- [Operations Guide](security/FINAL_OPERATIONS_GUIDE.md)
-- [Rollback Guide](security/FINAL_ROLLBACK_GUIDE.md)
+- **Frontend (Vercel):** Automatically deploys from `main` using `vercel.json` (`frontend/dist`, `/api/:path*` rewrite to the Production Worker).
+- **Backend Worker (Cloudflare):** Deployed from `workers/track-a/` using `wrangler.production.jsonc`.
+- **Database Backup & Monitoring:**
+  - `.github/workflows/d1-daily-backup.yml` exports Production D1 daily, restores into an isolated SQLite database, and verifies `PRAGMA integrity_check`, zero foreign-key violations, and inventory consistency.
+  - `.github/workflows/uptime-monitor.yml` runs scheduled health probes against Production endpoints.
+
+---
+
+## Documentation
+
+- [Architecture Overview](docs/architecture.md)
+- [API Reference](docs/api.md)
+- [Authentication Flow](docs/auth-flow.md)
+- [Email & OTP Flow](docs/email-flow.md)
+- [Deployment Guide](docs/deployment.md)
+- [Full-Stack E2E Regression Guide](docs/production/FULLSTACK_E2E_REGRESSION_GUIDE.md)
+- [Production Operations & Maintenance](docs/production/PRODUCTION_OPERATIONS_AND_MAINTENANCE.md)
+- [Uptime Monitoring Guide](docs/production/UPTIME_MONITORING_GUIDE.md)

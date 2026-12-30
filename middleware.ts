@@ -80,12 +80,17 @@ export default async function middleware(request: Request): Promise<Response> {
     ""
   ).trim();
 
-  if (isPreview && !rawBackendUrl) {
+  if (isPreview) {
     return new Response(
-      JSON.stringify({ detail: "Preview WORKER_BACKEND_URL is not configured (fail closed)." }),
+      JSON.stringify({
+        detail: "Preview deployments are disabled because staging has been discontinued and Preview cannot access production.",
+      }),
       {
         status: 503,
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          "cache-control": "no-store, no-cache, must-revalidate, private",
+        },
       },
     );
   }
