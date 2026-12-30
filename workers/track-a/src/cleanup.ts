@@ -26,17 +26,19 @@ export interface D1CleanupSummary {
   };
 }
 
-function parseRetentionDays(raw: string | undefined, fallback = 90, min = 1): number {
+const DEFAULT_RETENTION_DAYS = 30;
+
+function parseRetentionDays(raw: string | undefined, fallback = DEFAULT_RETENTION_DAYS, min = 1): number {
   const n = Number.parseInt(String(raw ?? "").trim(), 10);
   if (!Number.isFinite(n) || n <= 0) return fallback;
   return n < min ? min : n;
 }
 
 /**
- * Runs scheduled 90-day UTC retention cleanup across operational D1 tables.
+ * Runs scheduled 30-day UTC retention cleanup across operational D1 tables.
  * Each table runs independently so a failure on one table does not block others.
- * Preserves unread/younger-than-90d records, in-flight email_logs ('sending'),
- * active reminder deduplication/quota rows, valid/younger-than-90d OTPs, and recent audit_logs.
+ * Preserves younger-than-30d records, in-flight email_logs ('sending'),
+ * today's UTC/IST reminder deduplication rows, valid/younger-than-30d OTPs, and recent audit_logs.
  */
 export async function runScheduledD1Cleanup(
   db: D1Database,
@@ -49,10 +51,10 @@ export async function runScheduledD1Cleanup(
   const todayUtc = nowIso.slice(0, 10);
   const todayIst = getIstDateString(nowDate);
 
-  const notificationDays = parseRetentionDays(env.NOTIFICATION_RETENTION_DAYS, 90, 1);
-  const emailLogDays = parseRetentionDays(env.EMAIL_LOG_RETENTION_DAYS, 90, 2);
-  const otpDays = parseRetentionDays(env.OTP_RETENTION_DAYS, 90, 1);
-  const auditLogDays = parseRetentionDays(env.AUDIT_LOG_RETENTION_DAYS, 90, 1);
+  const notificationDays = parseRetentionDays(env.NOTIFICATION_RETENTION_DAYS, DEFAULT_RETENTION_DAYS, 1);
+  const emailLogDays = parseRetentionDays(env.EMAIL_LOG_RETENTION_DAYS, DEFAULT_RETENTION_DAYS, 2);
+  const otpDays = parseRetentionDays(env.OTP_RETENTION_DAYS, DEFAULT_RETENTION_DAYS, 1);
+  const auditLogDays = parseRetentionDays(env.AUDIT_LOG_RETENTION_DAYS, DEFAULT_RETENTION_DAYS, 1);
 
   const notifCutoffIso = new Date(nowMs - notificationDays * 86_400_000).toISOString();
   const emailCutoffIso = new Date(nowMs - emailLogDays * 86_400_000).toISOString();
