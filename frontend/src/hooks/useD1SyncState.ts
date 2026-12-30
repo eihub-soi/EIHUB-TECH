@@ -48,7 +48,7 @@ export function useD1SyncState(onUpdate?: () => void): D1SyncHookState {
   }, [runSync]);
 
   return {
-    isLoading: mountPending || (!syncState.hasSyncedOnce && syncState.isSyncing),
+    isLoading: mountPending || syncState.isSyncing,
     isSyncing: syncState.isSyncing,
     hasSyncedOnce: syncState.hasSyncedOnce,
     error: syncState.lastSyncError,

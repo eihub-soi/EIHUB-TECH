@@ -153,7 +153,7 @@ export const apiRequest = async (
   url: string,
   options: RequestInit & { timeout?: number; retryOn401?: boolean } = {},
 ): Promise<any> => {
-  const { timeout = 10000, retryOn401 = true, ...fetchOptions } = options;
+  const { timeout = 20000, retryOn401 = true, ...fetchOptions } = options;
   const targetUrl = buildApiUrl(url);
 
   const hasExternalSignal = !!options.signal;
@@ -200,6 +200,9 @@ export const apiRequest = async (
 
         // If request failed with 401 and retryOn401 is enabled, attempt one force-refresh of Firebase ID token
         if (response.status === 401 && includeAuth && retryOn401 && firebaseAuth?.currentUser) {
+          const retryController = hasExternalSignal ? null : new AbortController();
+          const retrySignal = options.signal || retryController!.signal;
+          const retryTimer = retryController ? setTimeout(() => retryController.abort(), timeout) : null;
           try {
             const freshHeaders = await getAuthHeaders(true);
             const retryHeaders = buildMergedHeaders(freshHeaders, fetchOptions.headers, true);
@@ -207,13 +210,16 @@ export const apiRequest = async (
               retryHeaders.set("X-Idempotency-Key", mergedHeaders.get("X-Idempotency-Key")!);
             }
             const retryOptions = {
-              ...attemptOptions,
+              ...mergedOptions,
+              signal: retrySignal,
               headers: retryHeaders,
             };
             const retryResponse = await fetch(targetUrl, retryOptions);
             response = retryResponse;
           } catch {
             // Fall through to standard error handling
+          } finally {
+            if (retryTimer) clearTimeout(retryTimer);
           }
         }
 
@@ -294,6 +300,11 @@ export const apiRequest = async (
         if (isIdempotentGet && error instanceof TypeError && attempt < maxAttempts) {
           await new Promise((r) => setTimeout(r, 250 + Math.floor(Math.random() * 150)));
           continue;
+        }
+        if (error instanceof TypeError) {
+          const netErr = new Error("Network error: unable to reach the server. Please check your connection and retry.");
+          (netErr as Error & { isNetworkError?: boolean }).isNetworkError = true;
+          throw netErr;
         }
         throw error;
       }

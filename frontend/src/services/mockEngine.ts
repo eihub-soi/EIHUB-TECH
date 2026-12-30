@@ -310,6 +310,7 @@ class MockEngine {
     const wasAlreadySynced = this.hasSyncedOnce;
     this.syncPromise = (async () => {
       this.isSyncing = true;
+      this.lastSyncError = null;
       this.notify();
       try {
         this.lastSyncTime = Date.now();

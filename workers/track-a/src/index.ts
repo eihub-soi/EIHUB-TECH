@@ -1609,40 +1609,55 @@ function sanitizeImageUrl(val: unknown): string {
         }
         await writeAuditLog(appDb, user.id, "request.submit", "request", id);
 
-        const stuProf = await appDb
-          .getById<{ full_name?: string; department?: string }>("profiles", user.id)
-          .catch(() => null);
-        const staffRecipients = await getStaffRecipientsForDepartment(appDb, stuProf?.department);
-        await notifyUsers({
-          appDb,
-          env,
-          recipients: [{ userId: user.id, link: `/student/requests?requestId=${encodeURIComponent(id)}` }],
-          title: "Request Submitted",
-          message: `Your component request ${code} has been submitted successfully.`,
-          type: "info",
-          eventType: "request_submitted",
-          category: "request",
-          defaultLink: `/student/requests?requestId=${encodeURIComponent(id)}`,
-          requestId: id,
-          dedupKey: `req_submit:${id}`,
-        });
-        if (staffRecipients.length > 0) {
-          await notifyUsers({
-            appDb,
-            env,
-            recipients: staffRecipients.map((s) => ({
-              userId: s.id,
-              link: s.role === "admin" ? "/admin/pending-requests" : "/faculty/pending-requests",
-            })),
-            title: "New Component Request",
-            message: `${stuProf?.full_name || "A student"} submitted request ${code} (${totalQty} unit${totalQty === 1 ? "" : "s"}).`,
-            type: "info",
-            eventType: "request_awaiting_approval",
-            category: "request",
-            defaultLink: "/faculty/pending-requests",
-            requestId: id,
-            dedupKey: `req_staff:${id}`,
-          });
+        const dispatchSubmitNotifications = async () => {
+          try {
+            const stuProf = await appDb
+              .getById<{ full_name?: string; department?: string }>("profiles", user.id)
+              .catch(() => null);
+            const staffRecipients = await getStaffRecipientsForDepartment(appDb, stuProf?.department);
+            await Promise.allSettled([
+              notifyUsers({
+                appDb,
+                env,
+                recipients: [{ userId: user.id, link: `/student/requests?requestId=${encodeURIComponent(id)}` }],
+                title: "Request Submitted",
+                message: `Your component request ${code} has been submitted successfully.`,
+                type: "info",
+                eventType: "request_submitted",
+                category: "request",
+                defaultLink: `/student/requests?requestId=${encodeURIComponent(id)}`,
+                requestId: id,
+                dedupKey: `req_submit:${id}`,
+                waitUntil: ctx?.waitUntil ? (p) => ctx.waitUntil(p) : undefined,
+              }),
+              staffRecipients.length > 0
+                ? notifyUsers({
+                  appDb,
+                  env,
+                  recipients: staffRecipients.map((s) => ({
+                    userId: s.id,
+                    link: s.role === "admin" ? "/admin/pending-requests" : "/faculty/pending-requests",
+                  })),
+                  title: "New Component Request",
+                  message: `${stuProf?.full_name || "A student"} submitted request ${code} (${totalQty} unit${totalQty === 1 ? "" : "s"}).`,
+                  type: "info",
+                  eventType: "request_awaiting_approval",
+                  category: "request",
+                  defaultLink: "/faculty/pending-requests",
+                  requestId: id,
+                  dedupKey: `req_staff:${id}`,
+                  waitUntil: ctx?.waitUntil ? (p) => ctx.waitUntil(p) : undefined,
+                })
+                : Promise.resolve(),
+            ]);
+          } catch {
+            // Non-fatal notification failure
+          }
+        };
+        if (ctx?.waitUntil) {
+          ctx.waitUntil(dispatchSubmitNotifications());
+        } else {
+          await dispatchSubmitNotifications();
         }
 
         return jsonResponse({ id, request_code: code, status: "pending", component_id: primaryCid, quantity: totalQty, notes: notesText, items: createdItems }, 201, cors);
@@ -1782,66 +1797,78 @@ function sanitizeImageUrl(val: unknown): string {
           }
           await writeAuditLog(appDb, user.id, "request.approve", "request", reqId);
 
-          const fullReq = await appDb
-            .first<{ student_id: string; request_code?: string; notes?: string }>(
-              "SELECT student_id, request_code, notes FROM requests WHERE id = ? LIMIT 1",
-              [reqId],
-            )
-            .catch(() => null);
-          if (fullReq?.student_id) {
-            const reqCode = fullReq.request_code || reqId;
-            const dueMatch = String(fullReq.notes || "").match(/(?:^|\r?\n)\s*To Date:\s*(\d{4}-\d{2}-\d{2})\b/i);
-            const dueText = dueMatch ? ` Due Date: ${dueMatch[1]}.` : "";
-            const isPartialApp = rejectedItems.length > 0;
-            await notifyUsers({
-              appDb,
-              env,
-              recipients: [{ userId: fullReq.student_id, link: `/student/requests?requestId=${encodeURIComponent(reqId)}` }],
-              title: isPartialApp ? "Request Partially Approved" : "Request Approved",
-              message: isPartialApp
-                ? `Your request ${reqCode} has been partially approved.${dueText} Please check your request details.`
-                : `Your request ${reqCode} has been approved.${dueText} Please check your request details.`,
-              type: "success",
-              eventType: isPartialApp ? "request_partially_approved" : "request_approved",
-              category: "request",
-              defaultLink: `/student/requests?requestId=${encodeURIComponent(reqId)}`,
-              requestId: reqId,
-              dedupKey: `req_approve:${reqId}`,
-            });
-          }
+          const dispatchApproveNotifications = async () => {
+            try {
+              const fullReq = await appDb
+                .first<{ student_id: string; request_code?: string; notes?: string }>(
+                  "SELECT student_id, request_code, notes FROM requests WHERE id = ? LIMIT 1",
+                  [reqId],
+                )
+                .catch(() => null);
+              if (fullReq?.student_id) {
+                const reqCode = fullReq.request_code || reqId;
+                const dueMatch = String(fullReq.notes || "").match(/(?:^|\r?\n)\s*To Date:\s*(\d{4}-\d{2}-\d{2})\b/i);
+                const dueText = dueMatch ? ` Due Date: ${dueMatch[1]}.` : "";
+                const isPartialApp = rejectedItems.length > 0;
+                await notifyUsers({
+                  appDb,
+                  env,
+                  recipients: [{ userId: fullReq.student_id, link: `/student/requests?requestId=${encodeURIComponent(reqId)}` }],
+                  title: isPartialApp ? "Request Partially Approved" : "Request Approved",
+                  message: isPartialApp
+                    ? `Your request ${reqCode} has been partially approved.${dueText} Please check your request details.`
+                    : `Your request ${reqCode} has been approved.${dueText} Please check your request details.`,
+                  type: "success",
+                  eventType: isPartialApp ? "request_partially_approved" : "request_approved",
+                  category: "request",
+                  defaultLink: `/student/requests?requestId=${encodeURIComponent(reqId)}`,
+                  requestId: reqId,
+                  dedupKey: `req_approve:${reqId}`,
+                  waitUntil: ctx?.waitUntil ? (p) => ctx.waitUntil(p) : undefined,
+                });
+              }
 
-          // Low-stock / out-of-stock alerts after stock decrement
-          const affectedCids = Array.from(new Set(approvedItems.map((a) => a.component_id)));
-          const todayIst = getIstDateString();
-          const allStaff = await getStaffRecipientsForDepartment(appDb);
-          for (const cid of affectedCids) {
-            const comp = await appDb
-              .getById<{ id: string; name?: string; available_stock?: number }>("components", cid)
-              .catch(() => null);
-            if (!comp) continue;
-            const avail = Number(comp.available_stock ?? 0);
-            if (avail <= 5 && allStaff.length > 0) {
-              const isOut = avail <= 0;
-              await notifyUsers({
-                appDb,
-                env,
-                recipients: allStaff.map((s) => ({
-                  userId: s.id,
-                  link: s.role === "admin" ? "/admin/inventory" : "/faculty/inventory",
-                })),
-                title: isOut ? "Out of Stock Alert" : "Low Stock Alert",
-                message: isOut
-                  ? `${comp.name || cid} is now out of stock (0 available).`
-                  : `${comp.name || cid} is running low (${avail} available).`,
-                type: "warning",
-                eventType: isOut ? "out_of_stock" : "low_stock",
-                category: "inventory",
-                defaultLink: "/faculty/inventory",
-                componentName: comp.name || cid,
-                dedupKey: `stock_alert:${cid}:${isOut ? "out" : "low"}:${todayIst}`,
-                waitUntil: ctx?.waitUntil ? (p) => ctx.waitUntil(p) : undefined,
-              });
+              // Low-stock / out-of-stock alerts after stock decrement
+              const affectedCids = Array.from(new Set(approvedItems.map((a) => a.component_id)));
+              const todayIst = getIstDateString();
+              const allStaff = await getStaffRecipientsForDepartment(appDb);
+              for (const cid of affectedCids) {
+                const comp = await appDb
+                  .getById<{ id: string; name?: string; available_stock?: number }>("components", cid)
+                  .catch(() => null);
+                if (!comp) continue;
+                const avail = Number(comp.available_stock ?? 0);
+                if (avail <= 5 && allStaff.length > 0) {
+                  const isOut = avail <= 0;
+                  await notifyUsers({
+                    appDb,
+                    env,
+                    recipients: allStaff.map((s) => ({
+                      userId: s.id,
+                      link: s.role === "admin" ? "/admin/inventory" : "/faculty/inventory",
+                    })),
+                    title: isOut ? "Out of Stock Alert" : "Low Stock Alert",
+                    message: isOut
+                      ? `${comp.name || cid} is now out of stock (0 available).`
+                      : `${comp.name || cid} is running low (${avail} available).`,
+                    type: "warning",
+                    eventType: isOut ? "out_of_stock" : "low_stock",
+                    category: "inventory",
+                    defaultLink: "/faculty/inventory",
+                    componentName: comp.name || cid,
+                    dedupKey: `stock_alert:${cid}:${isOut ? "out" : "low"}:${todayIst}`,
+                    waitUntil: ctx?.waitUntil ? (p) => ctx.waitUntil(p) : undefined,
+                  });
+                }
+              }
+            } catch {
+              // Non-fatal notification failure
             }
+          };
+          if (ctx?.waitUntil) {
+            ctx.waitUntil(dispatchApproveNotifications());
+          } else {
+            await dispatchApproveNotifications();
           }
 
           return jsonResponse(
@@ -1972,6 +1999,7 @@ function sanitizeImageUrl(val: unknown): string {
             defaultLink: `/student/requests?requestId=${encodeURIComponent(reqId)}`,
             requestId: reqId,
             dedupKey: `req_reject:${reqId}`,
+            waitUntil: ctx?.waitUntil ? (p) => ctx.waitUntil(p) : undefined,
           });
         }
         return jsonResponse(

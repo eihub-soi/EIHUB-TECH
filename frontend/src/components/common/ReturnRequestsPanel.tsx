@@ -270,9 +270,11 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
     try {
       const reviewerId = user?.id || (mode === "admin" ? "usr-admin-1" : "usr-faculty-1");
       if (reviewAction.req.is_partial_return_record && reviewAction.req.return_record_id) {
+        const targetRetId = reviewAction.req.return_record_id;
+        const nextReturnStatus = reviewAction.type === "approve" ? "completed" : "rejected";
         if (reviewAction.type === "approve") {
           await mockEngine.approvePartialReturn(
-            reviewAction.req.return_record_id,
+            targetRetId,
             inputRemarks || "Return approved and inventory restocked",
           );
           toast.success(
@@ -280,14 +282,21 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
           );
         } else {
           await mockEngine.rejectPartialReturn(
-            reviewAction.req.return_record_id,
+            targetRetId,
             inputRemarks || "Return request rejected during review",
           );
           toast.success(
             `Rejected ${reviewAction.req.return_code || "return"} (${reviewAction.req.original_request_code || reviewAction.req.request_code}).`,
           );
         }
-        await refreshFromServer();
+        setPartialReturnRecords((prev) =>
+          prev.map((rec) =>
+            rec.return_record_id === targetRetId || rec.id === targetRetId
+              ? { ...rec, return_status: nextReturnStatus, status: nextReturnStatus === "completed" ? "returned" : "return-rejected" }
+              : rec,
+          ),
+        );
+        void refreshFromServer(true).catch(() => {});
       } else if (reviewAction.type === "approve") {
         await mockEngine.approveReturnRequest(
           reviewAction.req.id,
@@ -354,7 +363,14 @@ export const ReturnRequestsPanel: React.FC<ReturnRequestsPanelProps> = ({
           restock: shouldRestock,
           condition: inspectionCondition,
         });
-        await refreshFromServer();
+        setPartialReturnRecords((prev) =>
+          prev.map((rec) =>
+            rec.return_record_id === retRecordId || rec.id === retRecordId
+              ? { ...rec, return_status: "completed", status: "returned" }
+              : rec,
+          ),
+        );
+        void refreshFromServer(true).catch(() => {});
       } else {
         await mockEngine.processReturnComponent(
           inspectReq.id,

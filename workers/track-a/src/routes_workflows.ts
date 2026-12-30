@@ -2745,36 +2745,48 @@ export async function handleWorkflowRoute(
     });
     await appDb.batch(atomicStmts);
 
-    const rrFull = await appDb
-      .first<{ student_id: string; return_code: string }>(
-        "SELECT student_id, return_code FROM return_requests WHERE id = ? LIMIT 1",
-        [retId],
-      )
-      .catch(() => null);
-    if (rrFull?.student_id) {
-      const acceptedTotal = rriRows.reduce((s, r) => s + Number(r.return_qty ?? 0), 0);
-      const remainingOut = Math.max(0, totApp - totRet);
-      const isFullyCompleted = nextParent === "returned";
-      const retCode = rrFull.return_code || retId;
-      const msg = isFullyCompleted
-        ? `Your component return (${retCode}) has been completed successfully.${shouldRestock ? " Inventory stock has been updated." : ""}`
-        : remainingOut > 0
-          ? `Your return (${retCode}) was partially accepted. Accepted: ${acceptedTotal} unit${acceptedTotal === 1 ? "" : "s"}. Remaining outstanding: ${remainingOut} unit${remainingOut === 1 ? "" : "s"}.`
-          : `Your returned component (${retCode}) has been accepted. Accepted quantity: ${acceptedTotal}.`;
-      await notifyUsers({
-        appDb,
-        env,
-        recipients: [{ userId: rrFull.student_id, link: `/student/return?returnId=${encodeURIComponent(retId)}` }],
-        title: isFullyCompleted ? "Return Completed" : remainingOut > 0 ? "Partial Return Accepted" : "Return Accepted",
-        message: msg,
-        type: "success",
-        eventType: isFullyCompleted ? "return_completed" : remainingOut > 0 ? "return_partially_accepted" : "return_accepted",
-        category: "return",
-        defaultLink: `/student/return?returnId=${encodeURIComponent(retId)}`,
-        requestId: rr.original_request_id,
-        returnId: retId,
-        dedupKey: `ret_approve:${retId}`,
-      });
+    const dispatchReturnApproveNotification = async () => {
+      try {
+        const rrFull = await appDb
+          .first<{ student_id: string; return_code: string }>(
+            "SELECT student_id, return_code FROM return_requests WHERE id = ? LIMIT 1",
+            [retId],
+          )
+          .catch(() => null);
+        if (rrFull?.student_id) {
+          const acceptedTotal = rriRows.reduce((s, r) => s + Number(r.return_qty ?? 0), 0);
+          const remainingOut = Math.max(0, totApp - totRet);
+          const isFullyCompleted = nextParent === "returned";
+          const retCode = rrFull.return_code || retId;
+          const msg = isFullyCompleted
+            ? `Your component return (${retCode}) has been completed successfully.${shouldRestock ? " Inventory stock has been updated." : ""}`
+            : remainingOut > 0
+              ? `Your return (${retCode}) was partially accepted. Accepted: ${acceptedTotal} unit${acceptedTotal === 1 ? "" : "s"}. Remaining outstanding: ${remainingOut} unit${remainingOut === 1 ? "" : "s"}.`
+              : `Your returned component (${retCode}) has been accepted. Accepted quantity: ${acceptedTotal}.`;
+          await notifyUsers({
+            appDb,
+            env,
+            recipients: [{ userId: rrFull.student_id, link: `/student/return?returnId=${encodeURIComponent(retId)}` }],
+            title: isFullyCompleted ? "Return Completed" : remainingOut > 0 ? "Partial Return Accepted" : "Return Accepted",
+            message: msg,
+            type: "success",
+            eventType: isFullyCompleted ? "return_completed" : remainingOut > 0 ? "return_partially_accepted" : "return_accepted",
+            category: "return",
+            defaultLink: `/student/return?returnId=${encodeURIComponent(retId)}`,
+            requestId: rr.original_request_id,
+            returnId: retId,
+            dedupKey: `ret_approve:${retId}`,
+            waitUntil: ctx?.waitUntil ? (p) => ctx.waitUntil(p) : undefined,
+          });
+        }
+      } catch {
+        // Non-fatal notification failure
+      }
+    };
+    if (ctx?.waitUntil) {
+      ctx.waitUntil(dispatchReturnApproveNotification());
+    } else {
+      await dispatchReturnApproveNotification();
     }
 
     return {
@@ -2846,6 +2858,7 @@ export async function handleWorkflowRoute(
         requestId: rr.original_request_id,
         returnId: retId,
         dedupKey: `ret_reject:${retId}`,
+        waitUntil: ctx?.waitUntil ? (p) => ctx.waitUntil(p) : undefined,
       });
     }
     return json({
