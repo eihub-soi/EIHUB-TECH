@@ -395,6 +395,15 @@ export const LoginPage: React.FC = () => {
     ) {
       return 'Unable to verify OTP. Please check your internet connection.';
     }
+    if (status === 401 || lower.includes('malformed jwt') || lower.includes('jwt') || lower.includes('bearer')) {
+      return 'Authentication session could not be verified. Please try again.';
+    }
+    if (status === 403 && lower.includes('verified institutional email')) {
+      return 'Your registration verification session expired. Please request a new OTP and try again.';
+    }
+    if (lower.includes('email-already-in-use')) {
+      return 'An account with this email already exists. Please sign in instead.';
+    }
     if (status >= 500) {
       return 'Verification failed. Please try again later.';
     }
@@ -442,7 +451,7 @@ export const LoginPage: React.FC = () => {
     setIsLoading(true);
     setOtpError('');
     try {
-      await verifyBrevoOtp(regEmail, trimmedOtp);
+      const otpVerifyResult = await verifyBrevoOtp(regEmail, trimmedOtp);
       let resolvedRole: UserRole = 'student';
 
       if (isFirebaseConfigured && firebaseAuth) {
@@ -482,7 +491,8 @@ export const LoginPage: React.FC = () => {
                   academic_year_id: yearOptions.find((y) => y.name === regYear)?.id,
                   batch_id: regBatchId,
                   batch_name: selectedBatch?.name,
-                  username: regUsername
+                  username: regUsername,
+                  otp_verification_token: otpVerifyResult.otpVerificationToken,
                 }),
                 headers: {
                   Authorization: `Bearer ${token}`

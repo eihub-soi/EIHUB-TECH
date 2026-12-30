@@ -24,19 +24,31 @@ export interface OtpVerifyError extends Error {
   code?: string;
 }
 
+export interface OtpVerifyResult {
+  verified: boolean;
+  otpVerificationToken?: string;
+}
+
 /**
  * Verifies a 6-digit OTP code against server-stored cryptographic hash.
  */
 export const verifyBrevoOtp = async (
   email: string,
   code: string,
-): Promise<boolean> => {
+): Promise<OtpVerifyResult> => {
   try {
     const res = await apiRequest(`/api/auth/otp/verify`, {
       method: "POST",
       body: JSON.stringify({ email, code }),
     });
-    return Boolean(res && (res.success === true || res.status === "success"));
+    const verified = Boolean(res && (res.success === true || res.status === "success"));
+    return {
+      verified,
+      otpVerificationToken:
+        typeof res?.otp_verification_token === "string"
+          ? res.otp_verification_token
+          : undefined,
+    };
   } catch (error: any) {
     console.error("[Brevo OTP Verify Error]", error);
     const wrapped = new Error(

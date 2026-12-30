@@ -1,5 +1,71 @@
 import { auth as firebaseAuth } from "../firebase/client";
 
+const PUBLIC_NO_AUTH_PATHS = new Set([
+  "/api/auth/otp",
+  "/api/auth/otp/verify",
+  "/api/auth/reset-link",
+  "/api/health",
+]);
+
+function isPublicNoAuthEndpoint(url: string): boolean {
+  try {
+    const pathname = url.startsWith("http://") || url.startsWith("https://")
+      ? new URL(url).pathname
+      : url.split("?")[0];
+    return PUBLIC_NO_AUTH_PATHS.has(pathname) || pathname.startsWith("/api/public/");
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Normalizes an Authorization header value: strips duplicate "Bearer " prefixes,
+ * rejects empty/undefined/null strings, and validates 3-part JWT structure in production.
+ */
+export function sanitizeAuthorizationHeader(rawValue: string | null | undefined): string | null {
+  if (!rawValue || typeof rawValue !== "string") return null;
+  let token = rawValue.trim();
+  while (/^Bearer\s+/i.test(token)) {
+    token = token.replace(/^Bearer\s+/i, "").trim();
+  }
+  if (!token || token === "undefined" || token === "null" || token.includes(",")) {
+    return null;
+  }
+  const isProd = import.meta.env?.PROD || import.meta.env?.MODE === "production";
+  if (isProd && token.split(".").length !== 3) {
+    return null;
+  }
+  return `Bearer ${token}`;
+}
+
+export function buildMergedHeaders(
+  baseHeaders: Record<string, string>,
+  extraHeadersInit?: HeadersInit,
+  includeAuth = true,
+): Headers {
+  const merged = new Headers();
+  for (const [k, v] of Object.entries(baseHeaders)) {
+    if (!includeAuth && k.toLowerCase() === "authorization") continue;
+    merged.set(k, v);
+  }
+  if (extraHeadersInit) {
+    const extra = new Headers(extraHeadersInit);
+    extra.forEach((v, k) => {
+      if (!includeAuth && k.toLowerCase() === "authorization") return;
+      merged.set(k, v);
+    });
+  }
+  if (includeAuth && merged.has("Authorization")) {
+    const cleanAuth = sanitizeAuthorizationHeader(merged.get("Authorization"));
+    if (cleanAuth) {
+      merged.set("Authorization", cleanAuth);
+    } else {
+      merged.delete("Authorization");
+    }
+  }
+  return merged;
+}
+
 /**
  * Returns authorization headers containing the active user's Firebase ID token
  * or their local demo identifier.
@@ -21,8 +87,9 @@ export const getAuthHeaders = async (forceRefresh = false): Promise<Record<strin
     if (firebaseAuth.currentUser) {
       try {
         const token = await firebaseAuth.currentUser.getIdToken(forceRefresh);
-        if (token) {
-          headers["Authorization"] = `Bearer ${token}`;
+        const clean = sanitizeAuthorizationHeader(token);
+        if (clean) {
+          headers["Authorization"] = clean;
           return headers;
         }
       } catch {
@@ -35,8 +102,9 @@ export const getAuthHeaders = async (forceRefresh = false): Promise<Record<strin
   const isProd = import.meta.env.PROD || import.meta.env.MODE === "production";
   if (!isProd && import.meta.env.VITE_ENABLE_MOCK_ENGINE === "true") {
     const savedId = localStorage.getItem("ei_hub_active_user_id");
-    if (savedId) {
-      headers["Authorization"] = `Bearer ${savedId}`;
+    const clean = sanitizeAuthorizationHeader(savedId);
+    if (clean) {
+      headers["Authorization"] = clean;
     }
   }
 
@@ -91,9 +159,12 @@ export const apiRequest = async (
   const hasExternalSignal = !!options.signal;
   const method = (fetchOptions.method || "GET").toUpperCase();
   const isIdempotentGet = method === "GET" && !hasExternalSignal;
-  const headers = await getAuthHeaders();
-  const extraHeaders = new Headers(fetchOptions.headers || {});
-  const authScope = extraHeaders.get("Authorization") || headers["Authorization"] || "";
+  const includeAuth = !isPublicNoAuthEndpoint(targetUrl);
+  const headers = includeAuth
+    ? await getAuthHeaders()
+    : { "Content-Type": "application/json" };
+  const mergedHeaders = buildMergedHeaders(headers, fetchOptions.headers, includeAuth);
+  const authScope = mergedHeaders.get("Authorization") || "";
   const dedupeKey = `${targetUrl}|${authScope}`;
 
   if (isIdempotentGet) {
@@ -106,13 +177,9 @@ export const apiRequest = async (
   }
 
   const executeRequest = async (): Promise<any> => {
-    if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && !extraHeaders.has("X-Idempotency-Key")) {
-      extraHeaders.set("X-Idempotency-Key", crypto.randomUUID());
+    if (["POST", "PUT", "PATCH", "DELETE"].includes(method) && !mergedHeaders.has("X-Idempotency-Key")) {
+      mergedHeaders.set("X-Idempotency-Key", crypto.randomUUID());
     }
-    const mergedHeaders: Record<string, string> = { ...headers };
-    extraHeaders.forEach((v, k) => {
-      mergedHeaders[k] = v;
-    });
 
     const mergedOptions = {
       ...fetchOptions,
@@ -132,15 +199,16 @@ export const apiRequest = async (
         if (id) clearTimeout(id);
 
         // If request failed with 401 and retryOn401 is enabled, attempt one force-refresh of Firebase ID token
-        if (response.status === 401 && retryOn401 && firebaseAuth?.currentUser) {
+        if (response.status === 401 && includeAuth && retryOn401 && firebaseAuth?.currentUser) {
           try {
             const freshHeaders = await getAuthHeaders(true);
+            const retryHeaders = buildMergedHeaders(freshHeaders, fetchOptions.headers, true);
+            if (mergedHeaders.has("X-Idempotency-Key")) {
+              retryHeaders.set("X-Idempotency-Key", mergedHeaders.get("X-Idempotency-Key")!);
+            }
             const retryOptions = {
               ...attemptOptions,
-              headers: {
-                ...freshHeaders,
-                ...Object.fromEntries(extraHeaders.entries()),
-              },
+              headers: retryHeaders,
             };
             const retryResponse = await fetch(targetUrl, retryOptions);
             response = retryResponse;

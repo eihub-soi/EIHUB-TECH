@@ -190,6 +190,79 @@ function getOtpHmacSecret(env: Record<string, string | undefined>): string {
   return s;
 }
 
+async function signOtpRegistrationToken(
+  secret: string,
+  email: string,
+  otpId: string,
+  ttlSeconds = 900,
+): Promise<string> {
+  const payload = {
+    typ: "otp_reg",
+    email: email.trim().toLowerCase(),
+    otp_id: otpId,
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  const payloadB64 = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payloadB64)));
+  const hex = Array.from(sig).map((b) => b.toString(16).padStart(2, "0")).join("");
+  return `${payloadB64}.${hex}`;
+}
+
+async function verifyOtpRegistrationToken(
+  secret: string,
+  token: string,
+  expectedEmail: string,
+): Promise<{ otpId: string; email: string } | null> {
+  const trimmed = String(token || "").trim();
+  const dot = trimmed.indexOf(".");
+  if (dot <= 0 || dot === trimmed.length - 1) return null;
+  const payloadB64 = trimmed.slice(0, dot);
+  const sigHex = trimmed.slice(dot + 1);
+  if (!/^[0-9a-f]{64}$/i.test(sigHex)) return null;
+
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const expectedSig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payloadB64)));
+  const expectedHex = Array.from(expectedSig).map((b) => b.toString(16).padStart(2, "0")).join("");
+  if (!timingSafeHexEqual(sigHex.toLowerCase(), expectedHex)) return null;
+
+  try {
+    const b64 = payloadB64.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    const parsed = JSON.parse(atob(padded)) as { typ?: string; email?: string; otp_id?: string; exp?: number };
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      parsed.typ !== "otp_reg" ||
+      typeof parsed.email !== "string" ||
+      parsed.email.trim().toLowerCase() !== expectedEmail.trim().toLowerCase() ||
+      typeof parsed.otp_id !== "string" ||
+      !parsed.otp_id ||
+      typeof parsed.exp !== "number" ||
+      parsed.exp < nowSec
+    ) {
+      return null;
+    }
+    return { otpId: parsed.otp_id, email: parsed.email.trim().toLowerCase() };
+  } catch {
+    return null;
+  }
+}
+
 function generateSecure6DigitOtp(): string {
   const arr = new Uint32Array(1);
   crypto.getRandomValues(arr);
@@ -869,7 +942,16 @@ export async function handlePublicAuthRoute(
       );
     }
 
-    return json({ success: true, status: "success", message: "Email verified successfully." }, 200);
+    const otpVerificationToken = await signOtpRegistrationToken(otpSecret, emailClean, rec.id);
+    return json(
+      {
+        success: true,
+        status: "success",
+        message: "Email verified successfully.",
+        otp_verification_token: otpVerificationToken,
+      },
+      200,
+    );
   }
 
   return null;
@@ -1421,6 +1503,7 @@ export async function handleWorkflowRoute(
       batch_name?: string;
       username?: string;
       password?: string;
+      otp_verification_token?: string;
     };
     const requestedId = body.id ? sanitizeText(body.id, 128) : (body.user_id ? sanitizeText(body.user_id, 128) : "");
     if (!isAdmin && requestedId && requestedId !== user.id) {
@@ -1430,10 +1513,30 @@ export async function handleWorkflowRoute(
       throw new HttpError(403, "Cannot synchronize profile with a different email.");
     }
     if (!isAdmin) {
-      if (user.email_verified !== true) {
+      const syncEmail = (sanitizeText(body.email || user.email || "", 160)).toLowerCase();
+      let otpVerifiedProof = false;
+      if (user.email_verified !== true && body.otp_verification_token) {
+        const otpSecret = (env.OTP_HMAC_SECRET || "").trim();
+        if (otpSecret.length >= 16) {
+          const verifiedProof = await verifyOtpRegistrationToken(
+            otpSecret,
+            body.otp_verification_token,
+            syncEmail,
+          );
+          if (verifiedProof) {
+            const otpRow = await appDb
+              .first<{ id: string }>(
+                "SELECT id FROM otp_verifications WHERE id = ? AND email = ? AND is_used = 1 LIMIT 1",
+                [verifiedProof.otpId, syncEmail],
+              )
+              .catch(() => null);
+            otpVerifiedProof = Boolean(otpRow);
+          }
+        }
+      }
+      if (user.email_verified !== true && !otpVerifiedProof) {
         throw new HttpError(403, "Verified institutional email is required for profile provisioning.");
       }
-      const syncEmail = (sanitizeText(body.email || user.email || "", 160)).toLowerCase();
       const allowedDomains = (env.ALLOWED_EMAIL_DOMAINS || "kgkite.ac.in")
         .split(",")
         .map((d) => d.trim().toLowerCase())
